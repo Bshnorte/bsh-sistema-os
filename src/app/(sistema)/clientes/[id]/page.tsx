@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
 import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
+import { iniciarAtendimento } from "@/app/(sistema)/atendimentos/acoes";
+import { SITUACOES } from "@/lib/atendimento";
 
 type Contato = {
   id: string;
@@ -42,11 +44,13 @@ export default async function FichaCliente({
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const supabase = await clienteDaSessao();
-  const [{ data: cliente }, { data: contatos }, { data: maquinas }] = await Promise.all([
+  const [{ data: cliente }, { data: contatos }, { data: maquinas }, { data: ordens }] = await Promise.all([
     supabase.from("clientes").select("*").eq("id", id).maybeSingle(),
     supabase.from("contatos_cliente").select("*").eq("cliente_id", id).order("ativo", { ascending: false }).order("criado_em"),
     supabase.from("maquinas").select("*").eq("cliente_id", id).order("criado_em"),
+    supabase.from("ordens_servico").select("id, codigo, maquina_id, situacao, criado_em, bling_numero").eq("cliente_id", id).order("criado_em", { ascending: false }),
   ]);
+  const listaOrdens = (ordens ?? []) as { id: string; codigo: string; maquina_id: string; situacao: string; criado_em: string; bling_numero: string | null }[];
   if (!cliente) notFound();
 
   const listaContatos = (contatos ?? []) as Contato[];
@@ -177,6 +181,7 @@ export default async function FichaCliente({
               <strong>{m.marca} {m.modelo}</strong>
               {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
               <span className="suave pequeno"> · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+              {listaOrdens.some((o) => o.maquina_id === m.id && o.situacao === "rascunho") && <> <span className="etiqueta">atendimento em rascunho</span></>}
             </summary>
             <div className="campos-2">
               <p><span className="suave pequeno">Tipo</span><br />{m.tipo}</p>
@@ -184,7 +189,22 @@ export default async function FichaCliente({
               <p><span className="suave pequeno">Série</span><br />{m.sem_serie ? "sem série" : m.numero_serie}</p>
               <p><span className="suave pequeno">Código</span><br />{m.codigo}</p>
             </div>
-            <p className="pequeno"><Link href={`/maquinas/${m.id}`}>Editar máquina ou ver só o histórico dela</Link></p>
+            {listaOrdens.filter((o) => o.maquina_id === m.id).length > 0 && (
+              <ul className="lista-simples">
+                {listaOrdens.filter((o) => o.maquina_id === m.id).map((o) => (
+                  <li key={o.id}>
+                    <Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
+                    <span className="suave pequeno"> · {dataHora(o.criado_em)} · {SITUACOES[o.situacao] ?? o.situacao}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form action={iniciarAtendimento} className="acoes">
+              <input type="hidden" name="maquina_id" value={m.id} />
+              <input type="hidden" name="cliente_id" value={id} />
+              <button type="submit">Nova OS para esta máquina</button>
+              <Link href={`/maquinas/${m.id}`} className="pequeno">Editar máquina</Link>
+            </form>
           </details>
         ))}
         <details className="maquina-item" open={Boolean(nova)}>

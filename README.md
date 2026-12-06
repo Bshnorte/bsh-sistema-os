@@ -26,9 +26,19 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 | --- | --- |
 | `/clientes` | Busca por celular, nome, CPF/CNPJ, código ou número de série. Sem resultado, leva ao cadastro já com o que foi digitado. |
 | `/clientes/novo` | Cadastro rápido: só nome e celular obrigatórios. Mesmo celular (últimos 8 dígitos) ou nome parecido mostra os cadastros parecidos antes de salvar; "é outro cliente" exige motivo. CPF/CNPJ é validado e não pode repetir. |
-| `/clientes/[id]` | Ficha: dados (editáveis), máquinas, pessoas de contato (entrega, decide, recebe mensagens), notas do cliente e linha do tempo. |
-| `/clientes/[id]/maquinas/nova` | Máquina individual: marca, modelo (com "a conferir"), tipo, série ou "sem série", tensão. Mesma marca + série abre a máquina existente; em outro cliente, pede troca de dono com motivo. Sem série igual no mesmo cliente pergunta se é a mesma. |
+| `/clientes/[id]` | Ficha em **tela única** (duas colunas): dados (editáveis), pessoas de contato, notas, máquinas (detalhes, atendimentos e "Nova OS" abrem ali mesmo) e linha do tempo. A máquina nova é cadastrada na própria ficha: marca, modelo (com "a conferir"), tipo, série ou "sem série", tensão. Mesma marca + série abre a máquina existente; em outro cliente, pede troca de dono com motivo. Sem série igual no mesmo cliente pergunta se é a mesma. |
 | `/maquinas/[id]` | Ficha da máquina com dono atual e histórico. |
+
+### Pedaço 3: atendimento, taxa e fotos
+
+| Tela | O que faz |
+| --- | --- |
+| `/atendimentos/[id]` | Nova OS em **tela única**: tipo de atendimento (normal, retorno, garantia de fabricante com prazo calculado), defeito relatado, pedidos, prazo do cliente, condição, acessórios em um toque, fotos (câmera ou arquivo), serviço e taxa de análise, ciência, dispensa com motivo, desistência e histórico. |
+
+- Taxa = 70% da mão de obra, para cima em múltiplos de R$ 5 (REC-01). Retorno no prazo e sem mau uso não paga (REC-05).
+- "Abrir OS" só libera com a ciência do cliente (ou taxa dispensada). Aberta, a OS fica **aguardando Bling**: o envio ao Bling é o pedaço 5. O código `ATD-nnnnnn` é interno; o número oficial será o do Bling.
+- Fotos ficam no armazenamento privado `fotos-os` do Supabase. Ninguém apaga nem troca (nem pela chave secreta, no registro); foto depois da abertura aparece como "adicionada depois".
+- Provisório até o pedaço 4: o atendente escreve o serviço e o valor da mão de obra, e confere sozinho se o retorno está nos 90 dias.
 
 Tudo que se cadastra ou altera vira **evento** (quem, quando, antes e depois) na tabela `eventos`, que ninguém altera nem apaga.
 
@@ -36,6 +46,7 @@ Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e 
 
 ## Banco de dados
 
+- Migração 0003 (`20261207000000_atendimento_taxa_fotos.sql`): `ordens_servico`, `fotos`, coluna `ordem_id` em `eventos`, armazenamento `fotos-os` e funções de ciência, dispensa, desistência, abertura e foto. RLS em tudo; armazenamento sem regra de troca ou exclusão.
 - Migração 0002 (`20261206230000_clientes_maquinas_eventos.sql`): `clientes`, `contatos_cliente`, `maquinas` e `eventos`, com RLS; só usuário ativo lê e grava; nada se apaga.
 - Migrações versionadas em `supabase/migrations/`. A primeira (`20261206210000_usuarios_e_perfis.sql`) cria `public.usuarios` com **RLS ligado**:
   - sem login: nenhuma linha;
@@ -70,6 +81,8 @@ npm run dev
 ## Testes
 
 - `npm run verificar`: tipos, lint e build.
-- `npm run teste:seguranca`: confere o RLS, o login e as regras de cliente e máquina pela chave pública (13 + 27 verificações). Só roda contra o banco local; cria e apaga contas temporárias. Antes, rode `testes/limpar-clientes-local.sh`.
+- `npm run teste:seguranca`: confere o RLS, o login e as regras de cliente e máquina pela chave pública (13 + 27 + 32 verificações). Só roda contra o banco local; cria e apaga contas temporárias. Antes, rode `testes/limpar-clientes-local.sh`.
 - `node testes/telas.cjs <pasta-prints>`: percorre as telas com Playwright (login, gestor, vendedor, desativação).
 - `node testes/telas-clientes.cjs <pasta-prints>`: busca, cadastro, possível duplicado, máquina conhecida, troca de dono, notas e contatos (18 verificações; rodar depois de `testes/limpar-clientes-local.sh`).
+- `node testes/telas-atendimento.cjs <pasta-prints>`: nova OS, taxa na tela, ciência, foto por arquivo que continua depois de fechar o navegador, dispensa e desistência (17 verificações).
+- Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).

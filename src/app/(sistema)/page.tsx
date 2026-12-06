@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { dataHora } from "@/lib/formatos";
 
 export default async function Inicio({
   searchParams,
@@ -9,6 +11,14 @@ export default async function Inicio({
   const usuario = await usuarioAtual();
   const { aviso } = await searchParams;
   const gestor = usuario.perfil === "gestor";
+  const supabase = await clienteDaSessao();
+  const { data: abertos } = await supabase
+    .from("ordens_servico")
+    .select("id, codigo, criado_em")
+    .eq("situacao", "rascunho")
+    .order("criado_em", { ascending: false })
+    .limit(10);
+  const rascunhos = (abertos ?? []) as { id: string; codigo: string; criado_em: string }[];
 
   return (
     <>
@@ -24,9 +34,17 @@ export default async function Inicio({
           <p className="suave pequeno">Buscar, cadastrar e ver o histórico de clientes e máquinas.</p>
           <Link href="/clientes">Abrir</Link>
         </div>
-        <div className="cartao futuro">
+        <div className="cartao">
           <h2>Recepção de OS</h2>
-          <p className="suave pequeno">Em construção. Chega nos próximos pedaços, cada um com o seu OK.</p>
+          <p className="suave pequeno">Busque o cliente, abra a ficha e clique em &quot;Nova OS para esta máquina&quot;.</p>
+          {rascunhos.length > 0 && (
+            <ul className="lista-simples pequeno">
+              {rascunhos.map((r) => (
+                <li key={r.id}><Link href={`/atendimentos/${r.id}`}>{r.codigo}</Link> <span className="suave">· rascunho · {dataHora(r.criado_em)}</span></li>
+              ))}
+            </ul>
+          )}
+          <Link href="/clientes">Começar pela busca</Link>
         </div>
         <div className="cartao futuro">
           <h2>Lista do dia</h2>
