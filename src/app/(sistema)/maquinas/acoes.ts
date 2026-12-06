@@ -1,0 +1,175 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { usuarioAtual } from "@/lib/usuario";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { TENSOES } from "@/lib/formatos";
+
+export type DadosMaquina = {
+  marca: string;
+  modelo: string;
+  modelo_a_conferir: boolean;
+  tipo: string;
+  sem_serie: boolean;
+  numero_serie: string;
+  tensao: string;
+};
+
+export type MaquinaResumo = {
+  id: string;
+  codigo: string;
+  marca: string;
+  modelo: string;
+  numero_serie: string | null;
+  cliente_id: string;
+  cliente_nome?: string;
+};
+
+export type EstadoMaquina = {
+  erro?: string;
+  valores?: DadosMaquina;
+  /** Série já registrada para OUTRO cliente: pede confirmação de troca de dono. */
+  outroDono?: MaquinaResumo;
+  /** Sem série: o cliente já tem máquina igual sem série. Pergunta se é a mesma. */
+  possivelMesma?: MaquinaResumo[];
+};
+
+function normalizarSerie(s: string): string {
+  return s.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+function lerMaquina(form: FormData): DadosMaquina {
+  const marcaEscolhida = String(form.get("marca") ?? "");
+  const marca = marcaEscolhida === "outra" ? String(form.get("marca_outra") ?? "") : marcaEscolhida;
+  const semSerie = form.get("sem_serie") === "on";
+  return {
+    marca: marca.trim().replace(/\s+/g, " "),
+    modelo: String(form.get("modelo") ?? "").trim().replace(/\s+/g, " "),
+    modelo_a_conferir: form.get("modelo_a_conferir") === "on",
+    tipo: String(form.get("tipo") ?? "").trim().replace(/\s+/g, " "),
+    sem_serie: semSerie,
+    numero_serie: semSerie ? "" : String(form.get("numero_serie") ?? "").trim(),
+    tensao: String(form.get("tensao") ?? ""),
+  };
+}
+
+function validarMaquina(v: DadosMaquina): string | null {
+  if (v.marca.length < 2) return "Informe a marca.";
+  if (v.modelo.length < 1) return "Informe o modelo (se não souber, escreva o que estiver na máquina e marque \"a conferir\").";
+  if (v.tipo.length < 2) return "Informe o tipo de equipamento.";
+  if (!v.sem_serie && !normalizarSerie(v.numero_serie)) return "Informe o número de série ou marque \"sem série\".";
+  if (v.numero_serie.length > 80) return "Número de série muito longo.";
+  if (!TENSOES.some((t) => t.valor === v.tensao)) return "Escolha a tensão.";
+  return null;
+}
+
+export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
+  await usuarioAtual();
+  const clienteId = String(form.get("cliente_id") ?? "");
+  const valores = lerMaquina(form);
+  const erro = validarMaquina(valores);
+  if (erro) return { erro, valores };
+
+  const supabase = await clienteDaSessao();
+
+  if (!valores.sem_serie) {
+    // REC-10: marca + série identificam a máquina.
+    const { data: existente } = await supabase
+      .from("maquinas")
+      .select("id, codigo, marca, modelo, numero_serie, cliente_id, clientes(nome)")
+      .eq("marca_normalizada", valores.marca.toLowerCase())
+      .eq("serie_normalizada", normalizarSerie(valores.numero_serie))
+      .maybeSingle();
+
+    if (existente) {
+      if (existente.cliente_id === clienteId) {
+        // CA-06: máquina conhecida, sem criar outra.
+        redirect(`/maquinas/${existente.id}?ok=${encodeURIComponent("Esta máquina já está registrada para este cliente. Veja o histórico.")}`);
+      }
+      const dono = existente.clientes as unknown as { nome: string } | null;
+      const motivo = String(form.get("motivo_troca") ?? "").trim();
+      if (form.get("confirmou_troca") !== "sim") {
+        return { valores, outroDono: { ...existente, cliente_nome: dono?.nome } };
+      }
+      if (motivo.length < 3) {
+        return {
+          erro: "Escreva o motivo da troca de dono.",
+          valores,
+          outroDono: { ...existente, cliente_nome: dono?.nome },
+        };
+      }
+      // CA-07: troca de dono com motivo e evento.
+      const { error } = await supabase.rpc("trocar_dono_maquina", {
+        p_maquina: existente.id,
+        p_novo_cliente: clienteId,
+        p_motivo: motivo,
+      });
+      if (error) return { erro: "Não foi possível registrar a troca de dono.", valores, outroDono: existente };
+      revalidatePath(`/clientes/${clienteId}`);
+      redirect(`/maquinas/${existente.id}?ok=${encodeURIComponent("Troca de dono registrada.")}`);
+    }
+  } else if (form.get("confirmou_outra") !== "sim") {
+    // DAD-004: sem série, pergunta se é a mesma máquina já cadastrada.
+    const { data: iguais } = await supabase
+      .from("maquinas")
+      .select("id, codigo, marca, modelo, numero_serie, cliente_id")
+      .eq("cliente_id", clienteId)
+      .eq("sem_serie", true)
+      .eq("marca_normalizada", valores.marca.toLowerCase())
+      .ilike("modelo", valores.modelo.replace(/[\\%_]/g, (c) => `\\${c}`));
+    if (iguais && iguais.length > 0) {
+      return { valores, possivelMesma: iguais };
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("maquinas")
+    .insert({
+      cliente_id: clienteId,
+      marca: valores.marca,
+      modelo: valores.modelo,
+      modelo_a_conferir: valores.modelo_a_conferir,
+      tipo: valores.tipo,
+      sem_serie: valores.sem_serie,
+      numero_serie: valores.sem_serie ? null : valores.numero_serie,
+      tensao: valores.tensao,
+    })
+    .select("id")
+    .single();
+  if (error || !data) {
+    if (error?.code === "23505") return { erro: "Essa marca + série acabou de ser registrada. Busque de novo.", valores };
+    return { erro: "Não foi possível cadastrar a máquina.", valores };
+  }
+  revalidatePath(`/clientes/${clienteId}`);
+  redirect(`/maquinas/${data.id}?ok=${encodeURIComponent("Máquina cadastrada.")}`);
+}
+
+export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
+  const eu = await usuarioAtual();
+  const id = String(form.get("id") ?? "");
+  const valores = lerMaquina(form);
+  const erro = validarMaquina(valores);
+  if (erro) return { erro, valores };
+
+  const supabase = await clienteDaSessao();
+  const { error } = await supabase
+    .from("maquinas")
+    .update({
+      marca: valores.marca,
+      modelo: valores.modelo,
+      modelo_a_conferir: valores.modelo_a_conferir,
+      tipo: valores.tipo,
+      sem_serie: valores.sem_serie,
+      numero_serie: valores.sem_serie ? null : valores.numero_serie,
+      tensao: valores.tensao,
+      atualizado_por: eu.id,
+    })
+    .eq("id", id);
+  if (error) {
+    if (error.code === "23505") return { erro: "Já existe outra máquina com essa marca + série.", valores };
+    return { erro: "Não foi possível salvar.", valores };
+  }
+  revalidatePath(`/maquinas/${id}`);
+  redirect(`/maquinas/${id}?ok=${encodeURIComponent("Máquina atualizada.")}`);
+}

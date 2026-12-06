@@ -48,6 +48,13 @@ async function criarConta(email, perfil, marcarPerfil = true) {
   });
   if (error) throw error;
   contas.push(data.user.id);
+  // O serviço de login grava app_metadata DEPOIS de criar a conta, então
+  // o gatilho do banco ainda não enxerga o perfil. Por isso a tela de
+  // Usuários confirma o perfil logo em seguida; o teste faz o mesmo.
+  if (marcarPerfil) {
+    const { error: e2 } = await admin.from("usuarios").update({ perfil }).eq("id", data.user.id);
+    if (e2) throw e2;
+  }
   return data.user.id;
 }
 async function entrar(email) {

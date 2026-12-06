@@ -2,7 +2,7 @@
 
 Código do **Sistema de OS da BSH Norte**, primeira entrega da fundação E0: a recepção de balcão da ordem de serviço.
 
-**Situação (06/12/2026):** pedaço 1 da fundação (esqueleto e login) autorizado pelo gestor e em revisão. Recepção, Bling, PrintNode e fotos ainda **não** foram construídos: cada pedaço seguinte precisa de novo OK do gestor.
+**Situação (06/12/2026):** pedaço 1 (esqueleto e login) aprovado; pedaço 2 (cliente e máquina) autorizado e em revisão. Recepção da OS, Bling, PrintNode e fotos ainda **não** foram construídos: cada pedaço seguinte precisa de novo OK do gestor.
 
 - Instruções para IAs e desenvolvedores: [AGENTS.md](AGENTS.md)
 - Documentação, decisões e passagem de bastão: repositório [Bshnorte/central-bsh](https://github.com/Bshnorte/central-bsh) (STATUS.md e `docs/`)
@@ -20,10 +20,23 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 | `/diagnostico` | só Gestor | Mostra SIM/NÃO para cada chave e ligação (nunca o valor). |
 | `/conta` | logados | Trocar o próprio nome e a própria senha. |
 
+### Pedaço 2: clientes e máquinas
+
+| Tela | O que faz |
+| --- | --- |
+| `/clientes` | Busca por celular, nome, CPF/CNPJ, código ou número de série. Sem resultado, leva ao cadastro já com o que foi digitado. |
+| `/clientes/novo` | Cadastro rápido: só nome e celular obrigatórios. Mesmo celular (últimos 8 dígitos) ou nome parecido mostra os cadastros parecidos antes de salvar; "é outro cliente" exige motivo. CPF/CNPJ é validado e não pode repetir. |
+| `/clientes/[id]` | Ficha: dados (editáveis), máquinas, pessoas de contato (entrega, decide, recebe mensagens), notas do cliente e linha do tempo. |
+| `/clientes/[id]/maquinas/nova` | Máquina individual: marca, modelo (com "a conferir"), tipo, série ou "sem série", tensão. Mesma marca + série abre a máquina existente; em outro cliente, pede troca de dono com motivo. Sem série igual no mesmo cliente pergunta se é a mesma. |
+| `/maquinas/[id]` | Ficha da máquina com dono atual e histórico. |
+
+Tudo que se cadastra ou altera vira **evento** (quem, quando, antes e depois) na tabela `eventos`, que ninguém altera nem apaga.
+
 Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e ação confere de novo, no servidor, se a pessoa está ativa e qual o perfil (`src/lib/usuario.ts`).
 
 ## Banco de dados
 
+- Migração 0002 (`20261206230000_clientes_maquinas_eventos.sql`): `clientes`, `contatos_cliente`, `maquinas` e `eventos`, com RLS; só usuário ativo lê e grava; nada se apaga.
 - Migrações versionadas em `supabase/migrations/`. A primeira (`20261206210000_usuarios_e_perfis.sql`) cria `public.usuarios` com **RLS ligado**:
   - sem login: nenhuma linha;
   - vendedor: só o próprio cadastro;
@@ -32,7 +45,7 @@ Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e 
 - Toda conta criada no login (Supabase Auth) ganha cadastro automático. **A primeira conta da base vira Gestor**; as demais nascem Vendedor, a menos que o servidor marque `app_metadata.perfil = "gestor"`.
 - Desativar um usuário também bloqueia o login dele no Supabase.
 
-### Aplicar a migração no `bsh-os-dev` (por enquanto, manual)
+#### Aplicar as migrações no `bsh-os-dev` (por enquanto, manual)
 
 Supabase → projeto `bsh-os-dev` → **SQL Editor** → New query → colar o conteúdo do arquivo da migração → **Run**. Rode uma vez só. **Situação:** migração 0001 aplicada no `bsh-os-dev` em 06/12/2026 (RLS conferido; primeira conta = Gestor). (Mais adiante a aplicação pode ser automatizada pela Supabase CLI ou GitHub Actions; nesse caso, registrar esta migração como já aplicada com `supabase migration repair`.)
 
@@ -57,5 +70,6 @@ npm run dev
 ## Testes
 
 - `npm run verificar`: tipos, lint e build.
-- `npm run teste:seguranca`: confere o RLS e o login pela chave pública (13 verificações). Só roda contra o banco local; cria e apaga contas temporárias.
+- `npm run teste:seguranca`: confere o RLS, o login e as regras de cliente e máquina pela chave pública (13 + 27 verificações). Só roda contra o banco local; cria e apaga contas temporárias. Antes, rode `testes/limpar-clientes-local.sh`.
 - `node testes/telas.cjs <pasta-prints>`: percorre as telas com Playwright (login, gestor, vendedor, desativação).
+- `node testes/telas-clientes.cjs <pasta-prints>`: busca, cadastro, possível duplicado, máquina conhecida, troca de dono, notas e contatos (18 verificações; rodar depois de `testes/limpar-clientes-local.sh`).

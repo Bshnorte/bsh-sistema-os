@@ -1,0 +1,190 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { usuarioAtual } from "@/lib/usuario";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES } from "@/lib/formatos";
+import LinhaDoTempo from "@/componentes/LinhaDoTempo";
+import FormCliente from "../FormCliente";
+import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
+
+type Contato = {
+  id: string;
+  nome: string;
+  telefone: string | null;
+  entrega_maquina: boolean;
+  decide_orcamento: boolean;
+  recebe_mensagens: boolean;
+  ativo: boolean;
+};
+type Maquina = {
+  id: string;
+  codigo: string;
+  marca: string;
+  modelo: string;
+  modelo_a_conferir: boolean;
+  tipo: string;
+  numero_serie: string | null;
+  sem_serie: boolean;
+  tensao: string;
+};
+
+export default async function FichaCliente({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ok?: string; erro?: string; editar?: string }>;
+}) {
+  await usuarioAtual();
+  const { id } = await params;
+  const { ok, erro, editar } = await searchParams;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+
+  const supabase = await clienteDaSessao();
+  const [{ data: cliente }, { data: contatos }, { data: maquinas }] = await Promise.all([
+    supabase.from("clientes").select("*").eq("id", id).maybeSingle(),
+    supabase.from("contatos_cliente").select("*").eq("cliente_id", id).order("ativo", { ascending: false }).order("criado_em"),
+    supabase.from("maquinas").select("*").eq("cliente_id", id).order("criado_em"),
+  ]);
+  if (!cliente) notFound();
+
+  const listaContatos = (contatos ?? []) as Contato[];
+  const listaMaquinas = (maquinas ?? []) as Maquina[];
+  const papeis = (c: Contato) =>
+    [c.entrega_maquina && "entrega a máquina", c.decide_orcamento && "decide o orçamento", c.recebe_mensagens && "recebe as mensagens"]
+      .filter(Boolean)
+      .join(", ");
+
+  return (
+    <>
+      <p className="pequeno"><Link href="/clientes">← Clientes</Link></p>
+      <div className="cabecalho-ficha">
+        <div>
+          <h1>{cliente.nome}</h1>
+          <p className="suave pequeno">{cliente.codigo} · {cliente.tipo_pessoa === "juridica" ? "Empresa" : "Pessoa física"}</p>
+        </div>
+        <Link className="botao" href={`/clientes/${id}/maquinas/nova`}>Adicionar máquina</Link>
+      </div>
+      {ok && <p className="mensagem ok" role="status">{ok}</p>}
+      {erro && <p className="mensagem erro" role="alert">{erro}</p>}
+
+      <div className="cartao">
+        <div className="cabecalho-ficha">
+          <h2>Dados</h2>
+          {!editar && <Link href={`/clientes/${id}?editar=1`} className="pequeno">Editar</Link>}
+        </div>
+        {editar ? (
+          <FormCliente
+            modo="editar"
+            id={id}
+            inicial={{
+              nome: cliente.nome,
+              celular: cliente.celular,
+              tipo_pessoa: cliente.tipo_pessoa,
+              documento: cliente.documento ?? "",
+              email: cliente.email ?? "",
+              cep: cliente.cep ?? "",
+              endereco: cliente.endereco ?? "",
+            }}
+          />
+        ) : (
+          <div className="campos-2">
+            <p><span className="suave pequeno">Celular</span><br />{formatarCelular(cliente.celular)}</p>
+            <p><span className="suave pequeno">CPF/CNPJ</span><br />{cliente.documento ? formatarDocumento(cliente.documento) : "—"}</p>
+            <p><span className="suave pequeno">E-mail</span><br />{cliente.email ?? "—"}</p>
+            <p>
+              <span className="suave pequeno">Endereço</span><br />
+              {[cliente.endereco, cliente.cep && `CEP ${formatarCep(cliente.cep)}`].filter(Boolean).join(" · ") || "—"}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="cartao">
+        <h2>Máquinas ({listaMaquinas.length})</h2>
+        {listaMaquinas.length === 0 ? (
+          <p className="suave">Nenhuma máquina registrada.</p>
+        ) : (
+          <ul className="lista-simples">
+            {listaMaquinas.map((m) => (
+              <li key={m.id}>
+                <Link href={`/maquinas/${m.id}`}><strong>{m.marca} {m.modelo}</strong></Link>
+                {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
+                <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`} ·{" "}
+                  {TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao} · {m.codigo}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="cartao">
+        <h2>Pessoas de contato</h2>
+        <p className="suave pequeno">Só quando não é o próprio cliente: quem entrega a máquina, quem decide o orçamento, qual WhatsApp recebe as mensagens.</p>
+        {listaContatos.length > 0 && (
+          <ul className="lista-simples">
+            {listaContatos.map((c) => (
+              <li key={c.id}>
+                <strong>{c.nome}</strong>
+                {c.telefone && <> · {formatarCelular(c.telefone)}</>}
+                <span className="suave pequeno"> · {papeis(c)}</span>
+                {!c.ativo ? (
+                  <> <span className="etiqueta inativo">desativado</span></>
+                ) : (
+                  <form action={desativarContato} style={{ display: "inline", marginLeft: "0.5rem" }}>
+                    <input type="hidden" name="cliente_id" value={id} />
+                    <input type="hidden" name="id" value={c.id} />
+                    <button type="submit" className="secundario pequeno">Desativar</button>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <details>
+          <summary>Adicionar pessoa de contato</summary>
+          <form action={adicionarContato}>
+            <input type="hidden" name="cliente_id" value={id} />
+            <div className="campos-2">
+              <div>
+                <label htmlFor="contato-nome">Nome</label>
+                <input id="contato-nome" name="nome" required minLength={2} maxLength={150} autoComplete="off" />
+              </div>
+              <div>
+                <label htmlFor="contato-tel">Telefone com DDD</label>
+                <input id="contato-tel" name="telefone" inputMode="tel" autoComplete="off" />
+              </div>
+            </div>
+            <div className="opcoes">
+              <label><input type="checkbox" name="entrega_maquina" /> Entrega a máquina</label>
+              <label><input type="checkbox" name="decide_orcamento" /> Decide o orçamento</label>
+              <label><input type="checkbox" name="recebe_mensagens" /> Recebe as mensagens (WhatsApp)</label>
+            </div>
+            <div className="acoes"><button type="submit">Adicionar contato</button></div>
+          </form>
+        </details>
+      </div>
+
+      <div className="cartao">
+        <h2>Notas do cliente</h2>
+        <p className="suave pequeno">Preferências, reclamações, elogios e pontos de atenção. Ficam no cliente e nunca são apagadas.</p>
+        <form action={adicionarNota}>
+          <input type="hidden" name="cliente_id" value={id} />
+          <div className="opcoes">
+            {Object.entries(CATEGORIAS_NOTA).map(([valor, rotulo], i) => (
+              <label key={valor}><input type="radio" name="categoria" value={valor} defaultChecked={i === 0} /> {rotulo}</label>
+            ))}
+          </div>
+          <label htmlFor="nota-texto">Nota</label>
+          <textarea id="nota-texto" name="texto" required minLength={2} maxLength={1000} />
+          <div className="acoes"><button type="submit">Registrar nota</button></div>
+        </form>
+      </div>
+
+      <div className="cartao">
+        <h2>Linha do tempo</h2>
+        <LinhaDoTempo clienteId={id} />
+      </div>
+    </>
+  );
+}
