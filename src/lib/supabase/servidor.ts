@@ -8,12 +8,13 @@ import { supabaseChavePublica, supabaseUrl } from "@/lib/config";
  * Usado em páginas e ações do servidor.
  */
 export async function clienteDaSessao() {
+  // Ler os cookies primeiro deixa a tela sempre dinâmica (nunca pré-gerada no build).
+  const loja = await cookies();
   const url = supabaseUrl();
   const chave = supabaseChavePublica();
   if (!url || !chave) {
     throw new Error("Supabase não configurado (variáveis de ambiente ausentes).");
   }
-  const loja = await cookies();
   return createServerClient(url, chave, {
     cookies: {
       getAll() {

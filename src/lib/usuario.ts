@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { supabaseConfigurado } from "@/lib/config";
 
 export type Perfil = "gestor" | "vendedor";
 
@@ -19,6 +20,7 @@ export type UsuarioAtual = {
  * manda para a tela de login.
  */
 export const usuarioAtual = cache(async (): Promise<UsuarioAtual> => {
+  if (!supabaseConfigurado()) redirect("/login");
   const supabase = await clienteDaSessao();
   const { data, error } = await supabase.auth.getClaims();
   const id = data?.claims?.sub;
