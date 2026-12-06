@@ -1,0 +1,314 @@
+"use client";
+
+import { useActionState, useState, type ReactNode } from "react";
+import {
+  ACESSORIOS,
+  CONDICOES,
+  DEFEITOS_RAPIDOS,
+  TIPOS_ATENDIMENTO,
+  calcularTaxa,
+  dataCurta,
+  fimGarantia,
+  hojeManaus,
+  lerValor,
+  reais,
+  somarDiasUteis,
+  type Acessorio,
+} from "@/lib/atendimento";
+import { salvarAtendimento, type EstadoAtendimento } from "./acoes";
+
+export type DadosOS = {
+  id: string;
+  situacao: string;
+  tipo_atendimento: string;
+  entregue_por_contato_id: string;
+  os_anterior_numero: string;
+  retorno_dentro_prazo: boolean | null;
+  mau_uso: boolean | null;
+  garantia_fabricante: string;
+  garantia_linha: string;
+  garantia_data_compra: string;
+  garantia_extensao: boolean;
+  defeitos_rapidos: string[];
+  defeito_relatado: string;
+  condicao: string[];
+  condicao_obs: string;
+  acessorios: Acessorio[];
+  acessorios_nenhum: boolean;
+  acessorios_obs: string;
+  pedidos_cliente: string;
+  prazo_cliente: string;
+  servico_descricao: string;
+  valor_servico: number | null;
+  taxa_analise: number | null;
+  taxa_isenta_motivo: string | null;
+  taxa_dispensada: boolean;
+  taxa_dispensa_motivo: string | null;
+  taxa_dispensada_por: string | null;
+  ciencia_valor: number | null;
+  ciencia_por: string | null;
+  ciencia_em: string | null;
+  temNotaFiscal: boolean;
+};
+
+const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
+
+export default function FormAtendimento({
+  dados: d,
+  contatos,
+  fotos,
+  historico,
+}: {
+  dados: DadosOS;
+  contatos: { id: string; nome: string }[];
+  fotos: ReactNode;
+  historico: ReactNode;
+}) {
+  const [estado, acao, enviando] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
+  const rascunho = d.situacao === "rascunho";
+
+  // Estado da tela (só o que muda o que aparece; o resto é formulário comum).
+  const [tipo, setTipo] = useState(d.tipo_atendimento);
+  const [valorTexto, setValorTexto] = useState(d.valor_servico === null ? "" : d.valor_servico.toFixed(2).replace(".", ","));
+  const [dentroPrazo, setDentroPrazo] = useState(valorSimNao(d.retorno_dentro_prazo));
+  const [mauUso, setMauUso] = useState(valorSimNao(d.mau_uso));
+  const [fabricante, setFabricante] = useState(d.garantia_fabricante);
+  const [linha, setLinha] = useState(d.garantia_linha);
+  const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
+  const [extensao, setExtensao] = useState(d.garantia_extensao);
+  const [ciencia, setCiencia] = useState(false);
+  const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
+  const [prazo, setPrazo] = useState(d.prazo_cliente);
+
+  const valor = lerValor(valorTexto);
+  const isento = tipo === "retorno" && dentroPrazo === "sim" && mauUso === "nao";
+  const taxa = isento ? 0 : calcularTaxa(Number.isNaN(valor) ? null : valor);
+  const cienciaRegistrada = d.ciencia_em !== null && d.ciencia_valor === taxa;
+  const precisaCiencia = taxa !== null && taxa > 0 && !d.taxa_dispensada;
+  const podeAbrir = taxa !== null && (!precisaCiencia || cienciaRegistrada || ciencia);
+
+  const fim = tipo === "garantia_fabricante" ? fimGarantia(fabricante, linha, dataCompra) : null;
+  const vencida = fim !== null && fim.toISOString().slice(0, 10) < hojeManaus();
+  const padrao = somarDiasUteis(hojeManaus(), 4);
+  const tem = (a: string) => d.acessorios.find((x) => x.item === a);
+
+  return (
+    <form action={acao} key={JSON.stringify(estado)}>
+      <input type="hidden" name="id" value={d.id} />
+      {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
+
+      <div className="ficha-2col">
+        <div className="coluna">
+          <fieldset disabled={!rascunho} className="sem-borda">
+            <div className="cartao">
+              <h2>Atendimento</h2>
+              <fieldset className="opcoes">
+                <legend>Tipo de atendimento *</legend>
+                {TIPOS_ATENDIMENTO.map((t) => (
+                  <label key={t.valor}>
+                    <input type="radio" name="tipo_atendimento" value={t.valor} checked={tipo === t.valor} onChange={() => setTipo(t.valor)} /> {t.rotulo}
+                  </label>
+                ))}
+              </fieldset>
+
+              {tipo === "retorno" && (
+                <div className="bloco-destaque">
+                  <label htmlFor="os_anterior_numero">Número da OS anterior *</label>
+                  <input id="os_anterior_numero" name="os_anterior_numero" defaultValue={d.os_anterior_numero} maxLength={30} />
+                  <p className="suave pequeno">No pedaço 4 o sistema busca a OS anterior no Bling e conta os 90 dias sozinho. Por enquanto, o atendente confere.</p>
+                  <fieldset className="opcoes">
+                    <legend>Dentro de 90 dias da conclusão do serviço? *</legend>
+                    <label><input type="radio" name="retorno_dentro_prazo" value="sim" checked={dentroPrazo === "sim"} onChange={() => setDentroPrazo("sim")} /> Sim</label>
+                    <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
+                  </fieldset>
+                  <fieldset className="opcoes">
+                    <legend>Mau uso constatado? *</legend>
+                    <label><input type="radio" name="mau_uso" value="sim" checked={mauUso === "sim"} onChange={() => setMauUso("sim")} /> Sim</label>
+                    <label><input type="radio" name="mau_uso" value="nao" checked={mauUso === "nao"} onChange={() => setMauUso("nao")} /> Não</label>
+                  </fieldset>
+                </div>
+              )}
+
+              {tipo === "garantia_fabricante" && (
+                <div className="bloco-destaque">
+                  <fieldset className="opcoes">
+                    <legend>Fabricante *</legend>
+                    <label><input type="radio" name="garantia_fabricante" value="bosch" checked={fabricante === "bosch"} onChange={() => setFabricante("bosch")} /> Bosch</label>
+                    <label><input type="radio" name="garantia_fabricante" value="makita" checked={fabricante === "makita"} onChange={() => setFabricante("makita")} /> Makita</label>
+                  </fieldset>
+                  {fabricante === "bosch" && (
+                    <fieldset className="opcoes">
+                      <legend>Linha Bosch *</legend>
+                      <label><input type="radio" name="garantia_linha" value="industrial" checked={linha === "industrial"} onChange={() => setLinha("industrial")} /> Industrial (2 anos)</label>
+                      <label><input type="radio" name="garantia_linha" value="profissional" checked={linha === "profissional"} onChange={() => setLinha("profissional")} /> Profissional (1 ano)</label>
+                    </fieldset>
+                  )}
+                  <div className="campos-2">
+                    <div>
+                      <label htmlFor="garantia_data_compra">Data da nota fiscal *</label>
+                      <input id="garantia_data_compra" name="garantia_data_compra" type="date" value={dataCompra} onChange={(e) => setDataCompra(e.target.value)} />
+                    </div>
+                    {fabricante === "bosch" && (
+                      <div className="opcoes" style={{ alignSelf: "end" }}>
+                        <label><input type="checkbox" name="garantia_extensao" checked={extensao} onChange={(e) => setExtensao(e.target.checked)} /> Extensão conferida no site da Bosch</label>
+                      </div>
+                    )}
+                  </div>
+                  {fim && (
+                    <p className={`mensagem ${vencida && !extensao ? "aviso" : "ok"}`}>
+                      Garantia padrão até {fim.toLocaleDateString("pt-BR")}.
+                      {vencida && !extensao && " Vencida pelo prazo padrão: o consultor técnico decide."}
+                      {vencida && extensao && " Vencida no prazo padrão, mas com extensão conferida no site."}
+                    </p>
+                  )}
+                  <p className={`pequeno ${d.temNotaFiscal ? "suave" : ""}`}>
+                    {d.temNotaFiscal ? "Foto da nota fiscal anexada." : "Sem nota fiscal não é recebida como garantia: anexe a foto da nota em Fotos (tipo \"Nota fiscal\")."}
+                  </p>
+                </div>
+              )}
+
+              {contatos.length > 0 && (
+                <>
+                  <label htmlFor="entregue_por_contato_id">Quem entregou a máquina</label>
+                  <select id="entregue_por_contato_id" name="entregue_por_contato_id" defaultValue={d.entregue_por_contato_id}>
+                    <option value="">O próprio cliente</option>
+                    {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                  </select>
+                </>
+              )}
+            </div>
+
+            <div className="cartao">
+              <h2>Defeito relatado pelo cliente *</h2>
+              <p className="suave pequeno">Nas palavras do cliente. O que o técnico constatar fica separado, depois.</p>
+              <div className="opcoes">
+                {DEFEITOS_RAPIDOS.map((x) => (
+                  <label key={x}><input type="checkbox" name="defeitos_rapidos" value={x} defaultChecked={d.defeitos_rapidos.includes(x)} /> {x}</label>
+                ))}
+              </div>
+              <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000} />
+              <label htmlFor="pedidos_cliente">Pedidos do cliente</label>
+              <input id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} placeholder='Ex.: "não trocar o cabo", "ligar antes de fazer"' />
+              <label htmlFor="prazo_cliente">Prazo que o cliente precisa</label>
+              <input id="prazo_cliente" name="prazo_cliente" type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+              {prazo && prazo < padrao && (
+                <p className="mensagem aviso pequeno">Antes do prazo padrão: 4 dias úteis contados da aprovação do orçamento (se aprovar hoje, {dataCurta(padrao)}).</p>
+              )}
+            </div>
+
+            <div className="cartao">
+              <h2>Condição e acessórios</h2>
+              <p className="suave pequeno">O atendente marca o que vê. Não precisa perguntar ao cliente.</p>
+              <fieldset className="opcoes">
+                <legend>Condição física *</legend>
+                {CONDICOES.map((x) => (
+                  <label key={x}><input type="checkbox" name="condicao" value={x} defaultChecked={d.condicao.includes(x)} /> {x}</label>
+                ))}
+              </fieldset>
+              <input name="condicao_obs" aria-label="Observação da condição" defaultValue={d.condicao_obs} maxLength={500} placeholder="Observação da condição (opcional)" />
+              <fieldset className="opcoes">
+                <legend>Acessórios entregues *</legend>
+                <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
+                {!nenhum && ACESSORIOS.map((a) => (
+                  <label key={a.valor}>
+                    <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
+                    {"quantidade" in a && (
+                      <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
+                    )}
+                  </label>
+                ))}
+                {!nenhum && (
+                  <label>
+                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
+                    <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
+                  </label>
+                )}
+              </fieldset>
+              <input name="acessorios_obs" aria-label="Observação dos acessórios" defaultValue={d.acessorios_obs} maxLength={500} placeholder="Observação dos acessórios (opcional)" />
+            </div>
+          </fieldset>
+        </div>
+
+        <div className="coluna">
+          {fotos}
+
+          <fieldset disabled={!rascunho} className="sem-borda">
+            <div className="cartao">
+              <h2>Serviço e taxa de análise</h2>
+              <p className="suave pequeno">No pedaço 4 o serviço vem da tabela do Bling. Por enquanto, escreva o serviço e o valor da mão de obra.</p>
+              <div className="campos-2">
+                <div>
+                  <label htmlFor="servico_descricao">Serviço de manutenção</label>
+                  <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_descricao} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
+                </div>
+                <div>
+                  <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
+                  <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
+                </div>
+              </div>
+              <p className="taxa">
+                Taxa de análise: <strong>{taxa === null ? "—" : reais(taxa)}</strong>
+                {isento && <span className="pequeno suave"> (retorno dentro do prazo, sem mau uso)</span>}
+                {!isento && taxa !== null && <span className="pequeno suave"> (70% da mão de obra, arredondado para cima de R$ 5 em R$ 5)</span>}
+              </p>
+              <p className="suave pequeno">Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).</p>
+
+              {d.taxa_dispensada ? (
+                <p className="mensagem ok">Taxa dispensada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
+              ) : precisaCiencia ? (
+                cienciaRegistrada ? (
+                  <p className="mensagem ok">Cliente informado e de acordo com {reais(d.ciencia_valor)} ({d.ciencia_em}, {d.ciencia_por}).</p>
+                ) : (
+                  <label className="ciencia">
+                    <input type="checkbox" name="ciencia" checked={ciencia} onChange={(e) => setCiencia(e.target.checked)} />{" "}
+                    <strong>Cliente informado e de acordo</strong> com a taxa de análise de {reais(taxa)}
+                  </label>
+                )
+              ) : null}
+
+              {rascunho && !d.taxa_dispensada && taxa !== null && taxa > 0 && (
+                <details>
+                  <summary>Dispensar a taxa</summary>
+                  <label htmlFor="motivo_dispensa">Motivo da dispensa *</label>
+                  <textarea id="motivo_dispensa" name="motivo_dispensa" maxLength={500} />
+                  <div className="acoes">
+                    <button type="submit" name="acao" value="dispensar" className="secundario" disabled={enviando}>Dispensar taxa</button>
+                  </div>
+                </details>
+              )}
+            </div>
+
+            {rascunho && (
+              <div className="cartao">
+                <h2>Concluir</h2>
+                <div className="acoes">
+                  <button type="submit" name="acao" value="abrir" disabled={!podeAbrir || enviando}>Abrir OS</button>
+                  <button type="submit" name="acao" value="salvar" className="secundario" disabled={enviando}>Salvar rascunho</button>
+                </div>
+                {!podeAbrir && (
+                  <p className="pequeno suave">
+                    {taxa === null ? "Informe o valor da mão de obra para calcular a taxa." : "Marque \"cliente informado e de acordo\" (ou dispense a taxa) para abrir a OS."}
+                  </p>
+                )}
+                <details>
+                  <summary>Cliente não aceitou a taxa (desistiu na entrada)</summary>
+                  <p className="suave pequeno">A OS não é aberta e nada vai ao Bling. O atendimento fica registrado.</p>
+                  <label htmlFor="motivo_desistencia">Observação (opcional)</label>
+                  <input id="motivo_desistencia" name="motivo_desistencia" maxLength={500} />
+                  <div className="acoes">
+                    <button type="submit" name="acao" value="desistir" className="perigo" disabled={enviando}>Registrar desistência</button>
+                  </div>
+                </details>
+              </div>
+            )}
+          </fieldset>
+
+          <div className="cartao">
+            <h2>Histórico deste atendimento</h2>
+            {historico}
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}

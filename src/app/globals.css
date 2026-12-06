@@ -141,3 +141,29 @@ textarea { width: 100%; padding: 0.6rem 0.7rem; font-size: 1rem; border: 1px sol
 a.botao { display: inline-block; background: var(--marca); color: #fff; padding: 0.6rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; }
 a.botao.secundario { background: #fff; color: var(--marca); border: 1px solid var(--marca); }
 .cabecalho-ficha { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; align-items: flex-start; }
+
+/* Tela única (premissa do gestor): o máximo de informação numa página só */
+.ficha-2col { display: grid; grid-template-columns: 1fr; gap: 1rem; align-items: start; }
+.ficha-2col .coluna { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.ficha-2col .coluna > .cartao { margin: 0; }
+@media (min-width: 1000px) { .ficha-2col { grid-template-columns: 1fr 1fr; } }
+.maquina-item { border-top: 1px solid var(--borda, #ddd); padding: 0.5rem 0; }
+.maquina-item > summary { cursor: pointer; }
+main:has(.ficha-2col) { max-width: 1320px; }
+
+/* Atendimento (pedaço 3) */
+fieldset.sem-borda { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
+fieldset.sem-borda > .cartao { margin: 0; }
+fieldset.opcoes { border: 0; padding: 0; margin: 0.5rem 0; }
+fieldset.opcoes legend { font-weight: 600; margin-bottom: 0.25rem; }
+.bloco-destaque { border-left: 3px solid var(--marca); padding: 0.25rem 0 0.25rem 0.75rem; margin: 0.75rem 0; }
+.faixa-resumo { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; }
+.opcoes input.qtd, input.qtd { width: 4.2rem; margin-left: 0.4rem; display: inline-block; }
+.opcoes input.curto, input.curto { width: 12rem; margin-left: 0.4rem; display: inline-block; }
+.taxa { font-size: 1.15rem; margin: 0.75rem 0 0.25rem; }
+label.ciencia { display: block; padding: 0.6rem 0.8rem; border: 2px solid #e0a800; background: var(--aviso-fundo); border-radius: 8px; margin: 0.75rem 0; }
+video.camera { width: 100%; max-height: 360px; background: #000; border-radius: 8px; margin-top: 0.5rem; }
+.grade-fotos { list-style: none; padding: 0; margin: 0.75rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.75rem; }
+.grade-fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; border: 1px solid var(--borda); }
+.foto-vazia { aspect-ratio: 4 / 3; display: grid; place-items: center; background: #eee; border-radius: 6px; }
+label.ciencia input[type="checkbox"] { width: auto; display: inline; margin-right: 0.4rem; transform: scale(1.3); }

@@ -85,7 +85,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     if (existente) {
       if (existente.cliente_id === clienteId) {
         // CA-06: máquina conhecida, sem criar outra.
-        redirect(`/maquinas/${existente.id}?ok=${encodeURIComponent("Esta máquina já está registrada para este cliente. Veja o histórico.")}`);
+        redirect(`/clientes/${clienteId}?maquina=${existente.id}&ok=${encodeURIComponent("Esta máquina já está registrada para este cliente. Veja abaixo.")}#maquinas`);
       }
       const dono = existente.clientes as unknown as { nome: string } | null;
       const motivo = String(form.get("motivo_troca") ?? "").trim();
@@ -107,7 +107,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
       });
       if (error) return { erro: "Não foi possível registrar a troca de dono.", valores, outroDono: existente };
       revalidatePath(`/clientes/${clienteId}`);
-      redirect(`/maquinas/${existente.id}?ok=${encodeURIComponent("Troca de dono registrada.")}`);
+      redirect(`/clientes/${clienteId}?maquina=${existente.id}&ok=${encodeURIComponent("Troca de dono registrada.")}#maquinas`);
     }
   } else if (form.get("confirmou_outra") !== "sim") {
     // DAD-004: sem série, pergunta se é a mesma máquina já cadastrada.
@@ -142,7 +142,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     return { erro: "Não foi possível cadastrar a máquina.", valores };
   }
   revalidatePath(`/clientes/${clienteId}`);
-  redirect(`/maquinas/${data.id}?ok=${encodeURIComponent("Máquina cadastrada.")}`);
+  redirect(`/clientes/${clienteId}?maquina=${data.id}&ok=${encodeURIComponent("Máquina cadastrada.")}#maquinas`);
 }
 
 export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {

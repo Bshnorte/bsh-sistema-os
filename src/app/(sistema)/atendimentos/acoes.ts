@@ -1,0 +1,181 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { usuarioAtual } from "@/lib/usuario";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { ACESSORIOS, CATEGORIAS_FOTO, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const DATA = /^\d{4}-\d{2}-\d{2}$/;
+
+export type EstadoAtendimento = { erro?: string; ok?: string };
+
+/** Começa um atendimento (OS em rascunho) para uma máquina. */
+export async function iniciarAtendimento(form: FormData) {
+  await usuarioAtual();
+  const maquina = String(form.get("maquina_id") ?? "");
+  const cliente = String(form.get("cliente_id") ?? "");
+  if (!UUID.test(maquina)) redirect(`/clientes/${cliente}?erro=${encodeURIComponent("Máquina inválida.")}`);
+  const supabase = await clienteDaSessao();
+  const { data, error } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquina });
+  if (error || !data) redirect(`/clientes/${cliente}?erro=${encodeURIComponent("Não foi possível começar o atendimento.")}`);
+  redirect(`/atendimentos/${data}`);
+}
+
+function texto(form: FormData, campo: string, max: number): string | null {
+  const v = String(form.get(campo) ?? "").trim();
+  return v ? v.slice(0, max) : null;
+}
+
+function simNao(form: FormData, campo: string): boolean | null {
+  const v = form.get(campo);
+  return v === "sim" ? true : v === "nao" ? false : null;
+}
+
+function data(form: FormData, campo: string): string | null {
+  const v = String(form.get(campo) ?? "");
+  return DATA.test(v) ? v : null;
+}
+
+/**
+ * Um só formulário para a tela inteira: salva o rascunho e, conforme o
+ * botão apertado, registra a ciência, dispensa a taxa, registra a
+ * desistência ou abre a OS.
+ */
+export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): Promise<EstadoAtendimento> {
+  const eu = await usuarioAtual();
+  const id = String(form.get("id") ?? "");
+  if (!UUID.test(id)) return { erro: "Atendimento inválido." };
+  const acao = String(form.get("acao") ?? "salvar");
+  const supabase = await clienteDaSessao();
+  const caminho = `/atendimentos/${id}`;
+
+  const { data: atual } = await supabase
+    .from("ordens_servico")
+    .select("situacao, cliente_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (!atual) return { erro: "Atendimento não encontrado." };
+  if (atual.situacao !== "rascunho") return { erro: "Este atendimento já foi encerrado e não muda mais por aqui." };
+
+  const valor = lerValor(form.get("valor_servico"));
+  if (Number.isNaN(valor)) return { erro: "Valor do serviço inválido. Use só números, por exemplo 95,00." };
+
+  const tipoForm = String(form.get("tipo_atendimento") ?? "normal");
+  const tipo = ["normal", "retorno", "garantia_fabricante"].includes(tipoForm) ? tipoForm : "normal";
+
+  const acessorios: Acessorio[] = [];
+  for (const a of ACESSORIOS) {
+    if (form.get(`acc_${a.valor}`) === "on") {
+      const item: Acessorio = { item: a.valor };
+      if ("quantidade" in a) {
+        const q = Number(form.get(`acc_${a.valor}_qtd`) ?? 1);
+        item.qtd = Number.isInteger(q) && q > 0 && q < 100 ? q : 1;
+      }
+      acessorios.push(item);
+    }
+  }
+  const outroAcc = texto(form, "acc_outro_texto", 200);
+  if (form.get("acc_outro") === "on" && outroAcc) acessorios.push({ item: "outro", texto: outroAcc });
+  const nenhum = form.get("acessorios_nenhum") === "on" && acessorios.length === 0;
+
+  const contato = String(form.get("entregue_por_contato_id") ?? "");
+  const fabricante = String(form.get("garantia_fabricante") ?? "");
+  const linha = String(form.get("garantia_linha") ?? "");
+
+  const campos = {
+    tipo_atendimento: tipo,
+    entregue_por_contato_id: UUID.test(contato) ? contato : null,
+    os_anterior_numero: tipo === "retorno" ? texto(form, "os_anterior_numero", 30) : null,
+    retorno_dentro_prazo: tipo === "retorno" ? simNao(form, "retorno_dentro_prazo") : null,
+    mau_uso: tipo === "retorno" ? simNao(form, "mau_uso") : null,
+    garantia_fabricante: tipo === "garantia_fabricante" && ["bosch", "makita"].includes(fabricante) ? fabricante : null,
+    garantia_linha: tipo === "garantia_fabricante" && fabricante === "bosch" && ["industrial", "profissional"].includes(linha) ? linha : null,
+    garantia_data_compra: tipo === "garantia_fabricante" ? data(form, "garantia_data_compra") : null,
+    garantia_extensao: tipo === "garantia_fabricante" && fabricante === "bosch" && form.get("garantia_extensao") === "on",
+    defeitos_rapidos: form.getAll("defeitos_rapidos").map(String).filter((d) => DEFEITOS_RAPIDOS.includes(d)),
+    defeito_relatado: texto(form, "defeito_relatado", 2000),
+    condicao: form.getAll("condicao").map(String).filter((c) => CONDICOES.includes(c)),
+    condicao_obs: texto(form, "condicao_obs", 500),
+    acessorios,
+    acessorios_nenhum: nenhum,
+    acessorios_obs: texto(form, "acessorios_obs", 500),
+    pedidos_cliente: texto(form, "pedidos_cliente", 1000),
+    prazo_cliente: data(form, "prazo_cliente"),
+    servico_descricao: texto(form, "servico_descricao", 200),
+    valor_servico: valor,
+    atualizado_por: eu.id,
+  };
+
+  const { data: salvo, error } = await supabase
+    .from("ordens_servico")
+    .update(campos)
+    .eq("id", id)
+    .select("taxa_analise, taxa_dispensada, ciencia_em, ciencia_valor")
+    .maybeSingle();
+  if (error || !salvo) return { erro: "Não foi possível salvar o atendimento." };
+
+  // CA-09: a ciência marcada vale para o valor que está na tela agora.
+  const taxa = salvo.taxa_analise === null ? null : Number(salvo.taxa_analise);
+  const cienciaValida = salvo.ciencia_em && Number(salvo.ciencia_valor) === taxa;
+  if (form.get("ciencia") === "on" && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
+    const { error: e } = await supabase.rpc("registrar_ciencia", { p_ordem: id });
+    if (e) {
+      revalidatePath(caminho);
+      return { erro: "Rascunho salvo, mas a ciência não foi registrada." };
+    }
+  }
+
+  if (acao === "dispensar") {
+    const motivo = String(form.get("motivo_dispensa") ?? "").trim();
+    if (motivo.length < 3) {
+      revalidatePath(caminho);
+      return { erro: "Para dispensar a taxa, escreva o motivo." };
+    }
+    const { error: e } = await supabase.rpc("dispensar_taxa", { p_ordem: id, p_motivo: motivo });
+    revalidatePath(caminho);
+    if (e) return { erro: "Não foi possível dispensar a taxa." };
+    redirect(`${caminho}?ok=${encodeURIComponent("Taxa dispensada. O motivo ficou registrado.")}`);
+  }
+
+  if (acao === "desistir") {
+    const motivo = String(form.get("motivo_desistencia") ?? "").trim();
+    const { error: e } = await supabase.rpc("registrar_desistencia", { p_ordem: id, p_motivo: motivo });
+    revalidatePath(caminho);
+    revalidatePath(`/clientes/${atual.cliente_id}`);
+    if (e) return { erro: "Não foi possível registrar a desistência." };
+    redirect(`${caminho}?ok=${encodeURIComponent("Registrado como \"desistiu na entrada\". Nenhuma OS vai ao Bling.")}`);
+  }
+
+  if (acao === "abrir") {
+    const { error: e } = await supabase.rpc("abrir_os", { p_ordem: id });
+    revalidatePath(caminho);
+    revalidatePath(`/clientes/${atual.cliente_id}`);
+    if (e) {
+      const falta = e.message.startsWith("FALTA: ") ? e.message.slice(7) : null;
+      return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : "Não foi possível abrir a OS." };
+    }
+    redirect(`${caminho}?ok=${encodeURIComponent("OS aberta. Ela vai ao Bling quando o pedaço 5 estiver pronto.")}`);
+  }
+
+  revalidatePath(caminho);
+  redirect(`${caminho}?ok=${encodeURIComponent("Rascunho salvo.")}`);
+}
+
+/** Registra uma foto que o navegador já enviou ao armazenamento. */
+export async function registrarFoto(ordemId: string, caminho: string, origem: string, categoria: string) {
+  await usuarioAtual();
+  if (!UUID.test(ordemId)) return { erro: "Atendimento inválido." };
+  if (!["camera", "upload"].includes(origem) || !(categoria in CATEGORIAS_FOTO)) return { erro: "Foto inválida." };
+  const supabase = await clienteDaSessao();
+  const { error } = await supabase.rpc("registrar_foto", {
+    p_ordem: ordemId,
+    p_caminho: caminho,
+    p_origem: origem,
+    p_categoria: categoria,
+  });
+  if (error) return { erro: "A foto foi enviada, mas não foi registrada. Tente de novo." };
+  revalidatePath(`/atendimentos/${ordemId}`);
+  return { ok: true };
+}

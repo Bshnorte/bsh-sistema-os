@@ -1,5 +1,6 @@
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { CATEGORIAS_NOTA, dataHora } from "@/lib/formatos";
+import { CATEGORIAS_FOTO, reais } from "@/lib/atendimento";
 
 type Evento = {
   id: number;
@@ -20,6 +21,14 @@ const ROTULOS: Record<string, string> = {
   troca_de_dono: "Troca de dono (máquina entrou)",
   maquina_saiu_do_cliente: "Troca de dono (máquina saiu)",
   nota_cliente: "Nota",
+  atendimento_iniciado: "Atendimento iniciado",
+  atendimento_alterado: "Atendimento alterado",
+  ciencia_taxa: "Cliente informado e de acordo com a taxa",
+  taxa_dispensada: "Taxa de análise dispensada",
+  desistiu_na_entrada: "Desistiu na entrada",
+  os_aberta: "OS aberta (aguardando Bling)",
+  foto_anexada: "Foto anexada",
+  foto_adicionada_depois: "Foto adicionada depois",
 };
 
 const NOMES_CAMPOS: Record<string, string> = {
@@ -42,10 +51,38 @@ const NOMES_CAMPOS: Record<string, string> = {
   sem_serie: "sem série",
   numero_serie: "série",
   tensao: "tensão",
+  tipo_atendimento: "tipo de atendimento",
+  entregue_por_contato_id: "quem entregou",
+  os_anterior_numero: "OS anterior",
+  retorno_dentro_prazo: "dentro de 90 dias",
+  mau_uso: "mau uso",
+  garantia_fabricante: "fabricante",
+  garantia_linha: "linha Bosch",
+  garantia_data_compra: "data da nota",
+  garantia_extensao: "extensão Bosch",
+  defeitos_rapidos: "defeitos",
+  defeito_relatado: "defeito relatado",
+  condicao: "condição",
+  condicao_obs: "obs. da condição",
+  acessorios: "acessórios",
+  acessorios_nenhum: "nenhum acessório",
+  acessorios_obs: "obs. dos acessórios",
+  pedidos_cliente: "pedidos do cliente",
+  prazo_cliente: "prazo do cliente",
+  servico_descricao: "serviço",
+  valor_servico: "mão de obra",
+  taxa_analise: "taxa",
+  ciencia_em: "ciência",
+  ciencia_por: "ciência (quem)",
+  ciencia_valor: "ciência (valor)",
 };
 
 function valorTexto(v: unknown): string {
   if (v === null || v === undefined || v === "") return "vazio";
+  if (Array.isArray(v)) {
+    if (v.length === 0) return "vazio";
+    return v.map((x) => (typeof x === "object" && x ? [x.item, x.qtd ? `x${x.qtd}` : "", x.texto ?? ""].filter(Boolean).join(" ") : String(x))).join(", ");
+  }
   if (v === true) return "sim";
   if (v === false) return "não";
   return String(v);
@@ -66,6 +103,15 @@ function Detalhe({ evento }: { evento: Evento }) {
   if (evento.tipo === "cliente_cadastrado" && d.motivo_outro_cliente) {
     return <span>Havia cadastro parecido. Motivo para ser outro cliente: {String(d.motivo_outro_cliente)}</span>;
   }
+  if (evento.tipo === "ciencia_taxa") return <span>Valor: {reais(Number(d.valor))}</span>;
+  if (evento.tipo === "taxa_dispensada") return <span>{reais(Number(d.valor))}. Motivo: {String(d.motivo ?? "")}</span>;
+  if (evento.tipo === "desistiu_na_entrada") {
+    return <span>{d.valor_taxa !== undefined ? `Taxa: ${reais(Number(d.valor_taxa))}` : ""}{d.motivo ? `. ${String(d.motivo)}` : ""}</span>;
+  }
+  if (evento.tipo === "os_aberta") return <span>Taxa: {reais(Number(d.taxa))}</span>;
+  if (evento.tipo === "foto_anexada" || evento.tipo === "foto_adicionada_depois") {
+    return <span>{CATEGORIAS_FOTO[String(d.categoria)] ?? ""} ({d.origem === "camera" ? "câmera" : "arquivo"})</span>;
+  }
   if (evento.tipo === "maquina_cadastrada") {
     return <span>{[d.marca, d.modelo, d.serie ? `série ${d.serie}` : "sem série"].filter(Boolean).join(" · ")}</span>;
   }
@@ -82,7 +128,7 @@ function Detalhe({ evento }: { evento: Evento }) {
   return null;
 }
 
-export default async function LinhaDoTempo({ clienteId, maquinaId }: { clienteId?: string; maquinaId?: string }) {
+export default async function LinhaDoTempo({ clienteId, maquinaId, ordemId }: { clienteId?: string; maquinaId?: string; ordemId?: string }) {
   const supabase = await clienteDaSessao();
   let consulta = supabase
     .from("eventos")
@@ -92,6 +138,7 @@ export default async function LinhaDoTempo({ clienteId, maquinaId }: { clienteId
     .limit(100);
   if (clienteId) consulta = consulta.eq("cliente_id", clienteId);
   if (maquinaId) consulta = consulta.eq("maquina_id", maquinaId);
+  if (ordemId) consulta = consulta.eq("ordem_id", ordemId);
   const [{ data: eventos }, { data: nomes }] = await Promise.all([consulta, supabase.rpc("nomes_usuarios")]);
   const nomePor = new Map(((nomes ?? []) as { id: string; nome: string }[]).map((n) => [n.id, n.nome]));
   const lista = (eventos ?? []) as Evento[];

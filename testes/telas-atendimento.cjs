@@ -1,0 +1,132 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+// Teste de telas do pedaço 3 (Playwright): nova OS a partir da ficha,
+// taxa na tela, ciência que libera "Abrir OS", foto por arquivo que
+// continua lá depois de fechar o navegador, dispensa e desistência.
+// Pré-requisito: conta gestor marcus.teste@exemplo.com / Gestor-12345,
+// servidor rodando (next build && next start) e base limpa
+// (testes/limpar-clientes-local.sh).
+// Uso: node testes/telas-atendimento.cjs /pasta/para/prints
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const shots = process.argv[2] || '/tmp';
+const suf = String(Date.now()).slice(-7);
+
+(async () => {
+  const browser = await chromium.launch();
+  const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) process.exitCode = 1; };
+  const entrar = async (ctx) => {
+    const p = await ctx.newPage();
+    await p.goto(B + '/login');
+    await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
+    await p.click('button[type=submit]'); await p.waitForURL(B + '/');
+    return p;
+  };
+  const foto = path.join(shots, 'foto-teste.jpg');
+  fs.writeFileSync(foto, Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64'));
+
+  let ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
+  let p = await entrar(ctx);
+  try {
+    // Cliente e máquina
+    await p.goto(B + '/clientes/novo?termo=9296' + suf);
+    await p.fill('#nome', 'Ana Teste Atendimento');
+    await p.click('button:has-text("Cadastrar cliente")');
+    await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
+    const urlCliente = p.url().split('?')[0];
+    await p.goto(urlCliente + '?nova=1#maquinas', { waitUntil: 'networkidle' });
+    await p.check('input[name=marca][value=Makita]');
+    await p.fill('#modelo', 'HR2470'); await p.fill('#tipo', 'Martelete'); await p.fill('#numero_serie', 'TELA-' + suf);
+    await p.selectOption('#tensao', '220V');
+    await p.click('button:has-text("Cadastrar máquina")');
+    await p.waitForSelector('text=Máquina cadastrada.');
+
+    // Nova OS direto da ficha
+    await p.click('button:has-text("Nova OS para esta máquina")');
+    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    const urlOs = p.url().split('?')[0];
+    ok(await p.isVisible('text=Rascunho'), 'nova OS começa como rascunho, direto da ficha do cliente');
+    ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
+
+    // Taxa calculada na tela (CA-08) e botão bloqueado sem ciência (CA-09)
+    await p.fill('#valor_servico', '95,00');
+    ok(await p.isVisible('.taxa >> text=R$ 70,00'), 'mão de obra R$ 95,00 mostra taxa R$ 70,00 (CA-08)');
+    ok(await p.isDisabled('button[value=abrir]'), 'sem marcar a ciência, "Abrir OS" fica bloqueado (CA-09)');
+
+    // Preenche
+    await p.check('input[name=defeitos_rapidos][value="Não liga"]');
+    await p.fill('#defeito_relatado', 'Parou depois de cair');
+    await p.check('input[name=condicao][value="Carcaça quebrada"]');
+    await p.check('input[name=acc_bateria]'); await p.fill('input[name=acc_bateria_qtd]', '2');
+    await p.check('input[name=acc_maleta]');
+
+    // CA-13: foto por arquivo
+    await p.selectOption('#categoria_foto', 'acessorios');
+    await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
+    await p.waitForSelector('text=Foto anexada.');
+    await p.waitForSelector('.grade-fotos img');
+    ok(true, 'foto enviada por arquivo aparece na tela (CA-13)');
+
+    await p.check('input[name=ciencia]');
+    ok(!(await p.isDisabled('button[value=abrir]')), 'marcando a ciência, "Abrir OS" libera (CA-09)');
+    await p.screenshot({ path: shots + '/a1-atendimento.png', fullPage: true });
+    await p.click('button[value=abrir]');
+    await p.waitForSelector('text=OS aberta.');
+    ok(await p.isVisible('text=Aberta, aguardando Bling'), 'OS aberta fica aguardando o Bling');
+    ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ciência aparece no histórico do atendimento');
+    ok(await p.isVisible('text=Bateria x2') || await p.isVisible('text=bateria x2'), 'acessórios com quantidade ficam registrados');
+    await p.screenshot({ path: shots + '/a2-aberta.png', fullPage: true });
+
+    // CA-13: continua lá depois de fechar o navegador
+    await ctx.close();
+    ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    p = await entrar(ctx);
+    await p.goto(urlOs);
+    await p.waitForSelector('.grade-fotos img');
+    ok(await p.isVisible('text=Máquina com todos os acessórios'), 'foto continua ligada à OS depois de fechar o navegador (CA-13)');
+    ok(await p.isDisabled('#defeito_relatado'), 'OS aberta fica só para leitura');
+
+    // CA-10: dispensa com motivo
+    await p.goto(urlCliente + '?maquina=x');
+    await p.click('summary:has-text("HR2470")');
+    await p.click('button:has-text("Nova OS para esta máquina")');
+    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.fill('#valor_servico', '150');
+    ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
+    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.click('button[value=dispensar]');
+    await p.waitForSelector('text=Para dispensar a taxa, escreva o motivo.');
+    ok(true, 'sem motivo não dispensa (CA-10)');
+    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.fill('#motivo_dispensa', 'Cliente de muitos anos');
+    await p.click('button[value=dispensar]');
+    await p.waitForSelector('text=Taxa dispensada. O motivo ficou registrado.');
+    ok(await p.isVisible('text=Motivo: Cliente de muitos anos'), 'dispensa mostra quem dispensou e o motivo (CA-10)');
+    ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa dispensada, não precisa de ciência');
+
+    // CA-11: desistência
+    await p.goto(urlCliente);
+    await p.click('summary:has-text("HR2470")');
+    await p.click('button:has-text("Nova OS para esta máquina")');
+    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.fill('#valor_servico', '100');
+    await p.click('summary:has-text("Cliente não aceitou a taxa")');
+    await p.fill('#motivo_desistencia', 'Achou caro');
+    await p.click('button[value=desistir]');
+    await p.waitForSelector('text=Nenhuma OS vai ao Bling.');
+    ok(await p.isVisible('.etiqueta.nao >> text=Desistiu na entrada'), 'cliente que não aceita fica como "desistiu na entrada" (CA-11)');
+    await p.screenshot({ path: shots + '/a3-desistiu.png', fullPage: true });
+
+    // Ficha do cliente lista os atendimentos
+    await p.goto(urlCliente);
+    await p.click('summary:has-text("HR2470")');
+    ok((await p.locator('a[href^="/atendimentos/"]').count()) === 3, 'ficha do cliente lista os 3 atendimentos da máquina');
+    await p.screenshot({ path: shots + '/a4-ficha.png', fullPage: true });
+  } catch (e) {
+    console.error(e);
+    await p.screenshot({ path: shots + '/a-erro.png', fullPage: true }).catch(() => {});
+    process.exitCode = 1;
+  }
+  await browser.close();
+})();
