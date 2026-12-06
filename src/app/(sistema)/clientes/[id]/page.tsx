@@ -5,6 +5,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
+import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
 import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
 
 type Contato = {
@@ -33,11 +34,11 @@ export default async function FichaCliente({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ok?: string; erro?: string; editar?: string }>;
+  searchParams: Promise<{ ok?: string; erro?: string; editar?: string; maquina?: string; nova?: string }>;
 }) {
   await usuarioAtual();
   const { id } = await params;
-  const { ok, erro, editar } = await searchParams;
+  const { ok, erro, editar, maquina: maquinaAberta, nova } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const supabase = await clienteDaSessao();
@@ -63,11 +64,13 @@ export default async function FichaCliente({
           <h1>{cliente.nome}</h1>
           <p className="suave pequeno">{cliente.codigo} · {cliente.tipo_pessoa === "juridica" ? "Empresa" : "Pessoa física"}</p>
         </div>
-        <Link className="botao" href={`/clientes/${id}/maquinas/nova`}>Adicionar máquina</Link>
+        <a className="botao" href={`/clientes/${id}?nova=1#maquinas`}>Adicionar máquina</a>
       </div>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
 
+      <div className="ficha-2col">
+      <div className="coluna">
       <div className="cartao">
         <div className="cabecalho-ficha">
           <h2>Dados</h2>
@@ -97,24 +100,6 @@ export default async function FichaCliente({
               {[cliente.endereco, cliente.cep && `CEP ${formatarCep(cliente.cep)}`].filter(Boolean).join(" · ") || "—"}
             </p>
           </div>
-        )}
-      </div>
-
-      <div className="cartao">
-        <h2>Máquinas ({listaMaquinas.length})</h2>
-        {listaMaquinas.length === 0 ? (
-          <p className="suave">Nenhuma máquina registrada.</p>
-        ) : (
-          <ul className="lista-simples">
-            {listaMaquinas.map((m) => (
-              <li key={m.id}>
-                <Link href={`/maquinas/${m.id}`}><strong>{m.marca} {m.modelo}</strong></Link>
-                {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
-                <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`} ·{" "}
-                  {TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao} · {m.codigo}</span>
-              </li>
-            ))}
-          </ul>
         )}
       </div>
 
@@ -181,9 +166,39 @@ export default async function FichaCliente({
         </form>
       </div>
 
+      </div>
+      <div className="coluna">
+      <div className="cartao" id="maquinas">
+        <h2>Máquinas ({listaMaquinas.length})</h2>
+        {listaMaquinas.length === 0 && <p className="suave">Nenhuma máquina registrada.</p>}
+        {listaMaquinas.map((m) => (
+          <details key={m.id} className="maquina-item" open={m.id === maquinaAberta}>
+            <summary>
+              <strong>{m.marca} {m.modelo}</strong>
+              {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
+              <span className="suave pequeno"> · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+            </summary>
+            <div className="campos-2">
+              <p><span className="suave pequeno">Tipo</span><br />{m.tipo}</p>
+              <p><span className="suave pequeno">Tensão</span><br />{TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao}</p>
+              <p><span className="suave pequeno">Série</span><br />{m.sem_serie ? "sem série" : m.numero_serie}</p>
+              <p><span className="suave pequeno">Código</span><br />{m.codigo}</p>
+            </div>
+            <p className="pequeno"><Link href={`/maquinas/${m.id}`}>Editar máquina ou ver só o histórico dela</Link></p>
+          </details>
+        ))}
+        <details className="maquina-item" open={Boolean(nova)}>
+          <summary><strong>+ Adicionar máquina</strong></summary>
+          <p className="suave pequeno">Marca + número de série identificam a máquina. Se ela já estiver registrada, o sistema mostra a que existe em vez de criar outra.</p>
+          <FormMaquina modo="nova" clienteId={id} clienteNome={cliente.nome} />
+        </details>
+      </div>
+
       <div className="cartao">
         <h2>Linha do tempo</h2>
         <LinhaDoTempo clienteId={id} />
+      </div>
+      </div>
       </div>
     </>
   );

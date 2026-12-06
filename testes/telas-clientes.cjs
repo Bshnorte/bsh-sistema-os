@@ -60,9 +60,9 @@ const serie = `TST-${suf}`;
   await p.selectOption('#tensao', '127V');
   await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
   await p.click('button:has-text("Cadastrar máquina")');
-  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  await p.waitForURL(/maquina=/);
   ok(await p.isVisible('text=Máquina cadastrada.'), 'máquina cadastrada com série');
-  const urlMaq = p.url().split('?')[0];
+  const maqId = new URL(p.url()).searchParams.get('maquina');
 
   // CA-06: mesma série no mesmo cliente abre a máquina existente
   await p.goto(urlJoao + '/maquinas/nova');
@@ -70,8 +70,8 @@ const serie = `TST-${suf}`;
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
   await p.selectOption('#tensao', '127V');
   await p.click('button:has-text("Cadastrar máquina")');
-  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
-  ok(p.url().split('?')[0] === urlMaq && await p.isVisible('text=já está registrada'), 'mesma série abre a máquina existente, sem criar outra (CA-06)');
+  await p.waitForURL(/maquina=/);
+  ok(new URL(p.url()).searchParams.get('maquina') === maqId && p.url().startsWith(urlJoao) && await p.isVisible('text=já está registrada'), 'mesma série abre a máquina existente, sem criar outra (CA-06)');
 
   // CA-07: mesma série em outro cliente pede troca de dono com motivo
   await p.goto(urlFilho + '/maquinas/nova');
@@ -87,7 +87,7 @@ const serie = `TST-${suf}`;
   await p.screenshot({ path: shots + '/c4-troca.png', fullPage: true });
   await p.fill('#motivo_troca', 'comprou do pai');
   await p.click('button:has-text("Confirmar troca de dono")');
-  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  await p.waitForURL(/maquina=/);
   ok(await p.isVisible('text=Troca de dono registrada.') && await p.isVisible('text=Motivo: comprou do pai'), 'troca de dono gravada com motivo no histórico (CA-07)');
   await p.screenshot({ path: shots + '/c5-historico-maquina.png', fullPage: true });
 
@@ -97,12 +97,12 @@ const serie = `TST-${suf}`;
 
   // Sem série: pergunta se é a mesma
   for (let i = 0; i < 2; i++) {
-    await p.goto(urlJoao + '/maquinas/nova');
+    await p.goto(urlJoao + '/maquinas/nova', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
     await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); await p.check('input[name=sem_serie]');
     await p.selectOption('#tensao', '220V');
     await p.click('button:has-text("Cadastrar máquina")');
-    if (i === 0) await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+    if (i === 0) await p.waitForSelector('text=Máquina cadastrada.');
   }
   await p.waitForSelector('text=Este cliente já tem máquina igual sem série');
   ok(true, 'máquina igual sem série pergunta se é a mesma (DAD-004)');
