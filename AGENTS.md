@@ -49,4 +49,5 @@ Atualize o [STATUS.md](https://github.com/Bshnorte/central-bsh/blob/main/STATUS.
 - **Nenhum segredo no repositório**: chaves do Bling, PrintNode, Supabase (secret/service_role) e o endereço do webhook do Make ficam só em variáveis de ambiente (Vercel). Arquivos `.env*` estão no `.gitignore`.
 - RLS ligado em todas as tabelas desde a primeira migração; cadastro aberto desligado.
 - Testes no Bling real: no máximo 3 OS de teste por rodada, com OK do gestor; cliente "TESTE BSH"; OS de teste são **canceladas, nunca apagadas**.
-- Até nova ordem do gestor, **programação não autorizada**.
+- Programação autorizada **pedaço a pedaço** pelo gestor. Pedaço 1 (esqueleto e login) autorizado em 06/12/2026. Os demais (recepção, Bling, PrintNode, fotos etc.) só com novo OK expresso.
+- Migrações do banco ficam em `supabase/migrations/`, uma por mudança, nunca editando uma já aplicada.

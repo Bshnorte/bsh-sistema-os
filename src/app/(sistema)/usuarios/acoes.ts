@@ -1,0 +1,116 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { exigirGestor, type Perfil } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
+
+export type EstadoForm = { erro?: string; ok?: string };
+
+const SENHA_MINIMA = 8;
+const BLOQUEIO = "876000h"; // ~100 anos: desativado até o gestor reativar
+
+function perfilValido(valor: unknown): valor is Perfil {
+  return valor === "gestor" || valor === "vendedor";
+}
+
+function emailValido(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function voltar(tipo: "ok" | "erro", texto: string): never {
+  revalidatePath("/usuarios");
+  redirect(`/usuarios?${tipo}=${encodeURIComponent(texto)}`);
+}
+
+export async function criarUsuario(_a: EstadoForm, form: FormData): Promise<EstadoForm> {
+  const gestor = await exigirGestor();
+
+  const nome = String(form.get("nome") ?? "").trim().replace(/\s+/g, " ");
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  const perfil = form.get("perfil");
+  const senha = String(form.get("senha") ?? "");
+
+  if (nome.length < 2 || nome.length > 120) return { erro: "Informe o nome (2 a 120 letras)." };
+  if (!emailValido(email)) return { erro: "E-mail inválido." };
+  if (!perfilValido(perfil)) return { erro: "Escolha o perfil." };
+  if (senha.length < SENHA_MINIMA) return { erro: `A senha provisória precisa de pelo menos ${SENHA_MINIMA} caracteres.` };
+
+  const admin = clienteAdmin();
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password: senha,
+    email_confirm: true,
+    user_metadata: { nome },
+    app_metadata: { perfil },
+  });
+  if (error || !data.user) {
+    const jaExiste = /already|registered|exists/i.test(error?.message ?? "");
+    return { erro: jaExiste ? "Já existe um acesso com esse e-mail." : "Não foi possível criar o acesso. Tente de novo." };
+  }
+
+  // O cadastro em public.usuarios nasce pelo gatilho do banco; aqui
+  // registramos quem criou e garantimos nome e perfil escolhidos.
+  const { error: erroCadastro } = await admin
+    .from("usuarios")
+    .update({ nome, perfil, criado_por: gestor.id, atualizado_por: gestor.id })
+    .eq("id", data.user.id);
+  if (erroCadastro) {
+    return { erro: "O login foi criado, mas o cadastro não foi completado. Confira a lista." };
+  }
+
+  revalidatePath("/usuarios");
+  return { ok: `Acesso criado para ${nome}. Passe a senha provisória pessoalmente e peça para trocar em "Minha conta".` };
+}
+
+export async function mudarPerfil(form: FormData) {
+  const gestor = await exigirGestor();
+  const id = String(form.get("id") ?? "");
+  const perfil = form.get("perfil");
+  if (!id || !perfilValido(perfil)) voltar("erro", "Pedido inválido.");
+  if (id === gestor.id) voltar("erro", "Você não pode mudar o seu próprio perfil (evita ficar sem gestor).");
+
+  const admin = clienteAdmin();
+  const { error } = await admin
+    .from("usuarios")
+    .update({ perfil, atualizado_por: gestor.id })
+    .eq("id", id);
+  if (error) voltar("erro", "Não foi possível mudar o perfil.");
+  await admin.auth.admin.updateUserById(id, { app_metadata: { perfil } });
+  voltar("ok", "Perfil alterado.");
+}
+
+export async function alternarAtivo(form: FormData) {
+  const gestor = await exigirGestor();
+  const id = String(form.get("id") ?? "");
+  const ativar = form.get("ativar") === "sim";
+  if (!id) voltar("erro", "Pedido inválido.");
+  if (id === gestor.id) voltar("erro", "Você não pode desativar o seu próprio acesso.");
+
+  const admin = clienteAdmin();
+  const { error } = await admin
+    .from("usuarios")
+    .update({ ativo: ativar, atualizado_por: gestor.id })
+    .eq("id", id);
+  if (error) voltar("erro", "Não foi possível alterar o acesso.");
+
+  // Bloqueia (ou libera) também o login no Supabase.
+  const { error: erroLogin } = await admin.auth.admin.updateUserById(id, {
+    ban_duration: ativar ? "none" : BLOQUEIO,
+  });
+  if (erroLogin) voltar("erro", "O cadastro mudou, mas o login não foi atualizado. Tente de novo.");
+  voltar("ok", ativar ? "Acesso reativado." : "Acesso desativado.");
+}
+
+export async function definirSenhaNova(_a: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirGestor();
+  const id = String(form.get("id") ?? "");
+  const senha = String(form.get("senha") ?? "");
+  if (!id) return { erro: "Pedido inválido." };
+  if (senha.length < SENHA_MINIMA) return { erro: `Pelo menos ${SENHA_MINIMA} caracteres.` };
+
+  const admin = clienteAdmin();
+  const { error } = await admin.auth.admin.updateUserById(id, { password: senha });
+  if (error) return { erro: "Não foi possível trocar a senha." };
+  return { ok: "Senha provisória definida. Passe pessoalmente." };
+}
