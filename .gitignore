@@ -1,0 +1,16 @@
+# Segredos e arquivos locais: nunca versionar
+.env
+.env.*
+!.env.example
+
+# Dependências e builds
+node_modules/
+.next/
+out/
+.vercel/
+
+# Sistema
+.DS_Store
+
+# TypeScript
+*.tsbuildinfo

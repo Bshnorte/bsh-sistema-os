@@ -1,0 +1,97 @@
+import { exigirGestor, NOME_PERFIL, type Perfil } from "@/lib/usuario";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { chaveSecretaPresente } from "@/lib/supabase/admin";
+import { alternarAtivo, mudarPerfil } from "./acoes";
+import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
+
+type Linha = { id: string; nome: string; email: string; perfil: Perfil; ativo: boolean; criado_em: string };
+
+export default async function PaginaUsuarios({
+  searchParams,
+}: {
+  searchParams: Promise<{ ok?: string; erro?: string }>;
+}) {
+  const eu = await exigirGestor();
+  const { ok, erro } = await searchParams;
+
+  // Lido em nome do gestor: o RLS do banco é quem libera ver todos.
+  const supabase = await clienteDaSessao();
+  const { data, error } = await supabase
+    .from("usuarios")
+    .select("id, nome, email, perfil, ativo, criado_em")
+    .order("ativo", { ascending: false })
+    .order("nome");
+  const lista = (data ?? []) as Linha[];
+  const podeAlterar = chaveSecretaPresente();
+
+  return (
+    <>
+      <h1>Usuários</h1>
+      <p className="suave">Só o gestor vê esta tela. Não existe cadastro aberto: todo acesso nasce aqui.</p>
+      {ok && <p className="mensagem ok" role="status">{ok}</p>}
+      {erro && <p className="mensagem erro" role="alert">{erro}</p>}
+      {error && <p className="mensagem erro">Não foi possível ler a lista de usuários.</p>}
+      {!podeAlterar && (
+        <p className="mensagem aviso">
+          Falta a chave secreta do Supabase na Vercel (SUPABASE_SECRET_KEY). Sem ela, dá para ver a lista, mas não criar nem alterar acessos.
+        </p>
+      )}
+
+      <div className="cartao">
+        <h2>Equipe ({lista.length})</h2>
+        <div className="tabela-rolagem">
+          <table>
+            <thead>
+              <tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Ações</th></tr>
+            </thead>
+            <tbody>
+              {lista.map((u) => {
+                const souEu = u.id === eu.id;
+                return (
+                  <tr key={u.id}>
+                    <td>{u.nome}{souEu && <span className="suave pequeno"> (você)</span>}</td>
+                    <td className="pequeno">{u.email}</td>
+                    <td><span className="etiqueta">{NOME_PERFIL[u.perfil]}</span></td>
+                    <td>
+                      <span className={`etiqueta ${u.ativo ? "sim" : "inativo"}`}>{u.ativo ? "Ativo" : "Desativado"}</span>
+                    </td>
+                    <td>
+                      {souEu || !podeAlterar ? (
+                        <span className="suave pequeno">—</span>
+                      ) : (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "flex-start" }}>
+                          <form action={mudarPerfil}>
+                            <input type="hidden" name="id" value={u.id} />
+                            <input type="hidden" name="perfil" value={u.perfil === "gestor" ? "vendedor" : "gestor"} />
+                            <button type="submit" className="secundario pequeno">
+                              Tornar {u.perfil === "gestor" ? "Vendedor" : "Gestor"}
+                            </button>
+                          </form>
+                          <form action={alternarAtivo}>
+                            <input type="hidden" name="id" value={u.id} />
+                            <input type="hidden" name="ativar" value={u.ativo ? "nao" : "sim"} />
+                            <button type="submit" className={`${u.ativo ? "perigo" : "secundario"} pequeno`}>
+                              {u.ativo ? "Desativar" : "Reativar"}
+                            </button>
+                          </form>
+                          <FormSenhaNova id={u.id} />
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {podeAlterar && (
+        <div className="cartao">
+          <h2>Criar acesso</h2>
+          <FormNovoUsuario />
+        </div>
+      )}
+    </>
+  );
+}
