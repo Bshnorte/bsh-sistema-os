@@ -19,6 +19,11 @@ export default async function Inicio({
       )}
 
       <div className="grade" style={{ marginTop: "1rem" }}>
+        <div className="cartao">
+          <h2>Clientes e máquinas</h2>
+          <p className="suave pequeno">Buscar, cadastrar e ver o histórico de clientes e máquinas.</p>
+          <Link href="/clientes">Abrir</Link>
+        </div>
         <div className="cartao futuro">
           <h2>Recepção de OS</h2>
           <p className="suave pequeno">Em construção. Chega nos próximos pedaços, cada um com o seu OK.</p>

@@ -1,13 +1,13 @@
 {
   "name": "bsh-sistema-os",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs",
+    "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs",
     "verificar": "tsc --noEmit && eslint && next build"
   },
   "dependencies": {

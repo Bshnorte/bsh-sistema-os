@@ -14,6 +14,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
         <Link href="/" className="marca">Sistema de OS · BSH Norte</Link>
         <nav aria-label="Menu principal">
           <Link href="/">Início</Link>
+          <Link href="/clientes">Clientes</Link>
           {gestor && <Link href="/usuarios">Usuários</Link>}
           {gestor && <Link href="/diagnostico">Diagnóstico</Link>}
           <Link href="/conta">Minha conta</Link>

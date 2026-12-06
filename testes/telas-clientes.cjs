@@ -1,0 +1,136 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+// Teste de telas do pedaço 2 (Playwright): busca, cadastro mínimo,
+// possível duplicado, máquina, máquina conhecida, troca de dono, notas.
+// Pré-requisito: conta gestor marcus.teste@exemplo.com / Gestor-12345.
+// Uso: node testes/telas-clientes.cjs /pasta/para/prints
+const { chromium } = require('playwright');
+const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const shots = process.argv[2] || '/tmp';
+const suf = String(Date.now()).slice(-7);
+const cel = `9298${suf}`;
+const serie = `TST-${suf}`;
+
+(async () => {
+  const browser = await chromium.launch();
+  const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) process.exitCode = 1; };
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 }, deviceScaleFactor: 2 });
+  const p = await ctx.newPage();
+  await p.goto(B + '/login');
+  await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
+  await p.click('button[type=submit]'); await p.waitForURL(B + '/');
+
+  // Busca sem resultado leva ao cadastro com o celular preenchido
+  await p.click('nav >> text=Clientes'); await p.waitForURL(/clientes/);
+  await p.fill('input[name=termo]', cel); await p.click('button:has-text("Buscar")');
+  await p.waitForSelector('text=Nenhum cliente encontrado');
+  ok(true, 'busca sem resultado avisa');
+  await p.click('text=Cadastrar cliente novo'); await p.waitForURL(/clientes\/novo/);
+  ok((await p.inputValue('#celular')).replace(/\D/g, '') === cel, 'celular buscado já vem preenchido no cadastro');
+  await p.fill('#nome', 'João Teste da Silva');
+  await p.screenshot({ path: shots + '/c1-cadastro.png' });
+  await p.click('button:has-text("Cadastrar cliente")');
+  await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Cliente cadastrado.'), 'cliente cadastrado só com nome e celular (CA-05 base nova)');
+  const urlJoao = p.url().split('?')[0];
+
+  // CA-02: busca pelo celular acha
+  await p.goto(B + '/clientes?termo=' + cel.slice(-8));
+  ok(await p.isVisible('a:has-text("João Teste da Silva")'), 'busca pelo celular mostra o cliente (CA-02)');
+
+  // CA-03: possível duplicado
+  await p.goto(B + '/clientes/novo');
+  await p.fill('#nome', 'Joao Teste Silva'); await p.fill('#celular', cel);
+  await p.click('button:has-text("Cadastrar cliente")');
+  await p.waitForSelector('text=Encontramos cadastro parecido');
+  ok(await p.isVisible('.alerta-escolha >> text=João Teste da Silva'), 'mesmo celular mostra o cadastro parecido antes de salvar (CA-03)');
+  await p.screenshot({ path: shots + '/c2-duplicado.png', fullPage: true });
+  await p.click('button:has-text("É outro cliente")');
+  await p.waitForSelector('text=Escreva o motivo para dizer');
+  ok(true, 'sem motivo não cadastra outro cliente');
+  await p.fill('#motivo_outro_cliente', 'é o filho, mesmo celular');
+  await p.click('button:has-text("É outro cliente")');
+  await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Havia cadastro parecido'), 'motivo aparece na linha do tempo do cliente novo');
+  const urlFilho = p.url().split('?')[0];
+
+  // Máquina com série no João
+  await p.goto(urlJoao + '/maquinas/nova');
+  await p.check('input[name=marca][value=Bosch]');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
+  await p.selectOption('#tensao', '127V');
+  await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
+  await p.click('button:has-text("Cadastrar máquina")');
+  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Máquina cadastrada.'), 'máquina cadastrada com série');
+  const urlMaq = p.url().split('?')[0];
+
+  // CA-06: mesma série no mesmo cliente abre a máquina existente
+  await p.goto(urlJoao + '/maquinas/nova');
+  await p.check('input[name=marca][value=Bosch]');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
+  await p.selectOption('#tensao', '127V');
+  await p.click('button:has-text("Cadastrar máquina")');
+  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  ok(p.url().split('?')[0] === urlMaq && await p.isVisible('text=já está registrada'), 'mesma série abre a máquina existente, sem criar outra (CA-06)');
+
+  // CA-07: mesma série em outro cliente pede troca de dono com motivo
+  await p.goto(urlFilho + '/maquinas/nova');
+  await p.check('input[name=marca][value=Bosch]');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
+  await p.selectOption('#tensao', '127V');
+  await p.click('button:has-text("Cadastrar máquina")');
+  await p.waitForSelector('text=Máquina registrada para outro cliente');
+  ok(true, 'série de outro cliente mostra o alerta de troca de dono');
+  await p.click('button:has-text("Confirmar troca de dono")');
+  await p.waitForSelector('text=Escreva o motivo da troca');
+  ok(true, 'troca sem motivo é recusada');
+  await p.screenshot({ path: shots + '/c4-troca.png', fullPage: true });
+  await p.fill('#motivo_troca', 'comprou do pai');
+  await p.click('button:has-text("Confirmar troca de dono")');
+  await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Troca de dono registrada.') && await p.isVisible('text=Motivo: comprou do pai'), 'troca de dono gravada com motivo no histórico (CA-07)');
+  await p.screenshot({ path: shots + '/c5-historico-maquina.png', fullPage: true });
+
+  // Busca pela série
+  await p.goto(B + '/clientes?termo=' + serie);
+  ok(await p.isVisible('text=Máquinas com essa série'), 'busca pela série acha a máquina');
+
+  // Sem série: pergunta se é a mesma
+  for (let i = 0; i < 2; i++) {
+    await p.goto(urlJoao + '/maquinas/nova');
+    await p.check('input[name=marca][value=Makita]');
+    await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); await p.check('input[name=sem_serie]');
+    await p.selectOption('#tensao', '220V');
+    await p.click('button:has-text("Cadastrar máquina")');
+    if (i === 0) await p.waitForURL(/maquinas\/[0-9a-f-]{36}/);
+  }
+  await p.waitForSelector('text=Este cliente já tem máquina igual sem série');
+  ok(true, 'máquina igual sem série pergunta se é a mesma (DAD-004)');
+
+  // Nota, contato e edição
+  await p.goto(urlJoao);
+  await p.check('input[name=categoria][value=atencao]');
+  await p.fill('#nota-texto', 'Cliente exigente com prazo');
+  await p.click('button:has-text("Registrar nota")');
+  await p.waitForSelector('text=Nota registrada.');
+  ok(await p.isVisible('text=Cliente exigente com prazo'), 'nota do cliente aparece na linha do tempo');
+  await p.click('summary:has-text("Adicionar pessoa de contato")');
+  await p.fill('#contato-nome', 'Pedro Entregador'); await p.fill('#contato-tel', '92988887777');
+  await p.check('input[name=entrega_maquina]');
+  await p.click('button:has-text("Adicionar contato")');
+  await p.waitForSelector('text=Pessoa de contato adicionada.');
+  ok(await p.isVisible('li:has-text("Pedro Entregador")'), 'pessoa de contato adicionada');
+  await p.goto(urlJoao + '?editar=1');
+  await p.fill('#email', 'joao.teste@exemplo.com');
+  await p.click('button:has-text("Salvar")');
+  await p.waitForSelector('text=Dados do cliente salvos.');
+  ok(await p.isVisible('text=e-mail: vazio → joao.teste@exemplo.com'), 'alteração do cliente fica no histórico com antes e depois');
+  await p.screenshot({ path: shots + '/c6-ficha-cliente.png', fullPage: true });
+
+  // Celular
+  const cel2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, storageState: await ctx.storageState() });
+  const pc = await cel2.newPage();
+  await pc.goto(urlJoao);
+  await pc.screenshot({ path: shots + '/c7-ficha-celular.png', fullPage: true });
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
