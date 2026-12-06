@@ -34,7 +34,7 @@ Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e 
 
 ### Aplicar a migração no `bsh-os-dev` (por enquanto, manual)
 
-Supabase → projeto `bsh-os-dev` → **SQL Editor** → New query → colar o conteúdo do arquivo da migração → **Run**. Rode uma vez só. (Mais adiante a aplicação pode ser automatizada pela Supabase CLI ou GitHub Actions; nesse caso, registrar esta migração como já aplicada com `supabase migration repair`.)
+Supabase → projeto `bsh-os-dev` → **SQL Editor** → New query → colar o conteúdo do arquivo da migração → **Run**. Rode uma vez só. **Situação:** migração 0001 aplicada no `bsh-os-dev` em 06/12/2026 (RLS conferido; primeira conta = Gestor). (Mais adiante a aplicação pode ser automatizada pela Supabase CLI ou GitHub Actions; nesse caso, registrar esta migração como já aplicada com `supabase migration repair`.)
 
 ## Variáveis de ambiente (Vercel e `.env.local`)
 
