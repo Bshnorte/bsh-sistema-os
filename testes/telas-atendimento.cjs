@@ -113,7 +113,7 @@ const suf = String(Date.now()).slice(-7);
     await p.fill('#motivo_desistencia', 'Achou caro');
     await p.click('button[value=desistir]');
     await p.waitForSelector('text=Nenhuma OS vai ao Bling.');
-    ok(await p.isVisible('.etiqueta.nao >> text=Desistiu na entrada'), 'cliente que não aceita fica como "desistiu na entrada" (CA-11)');
+    ok(await p.isVisible('.sit.s-recus >> text=Desistiu na entrada'), 'cliente que não aceita fica como "desistiu na entrada" (CA-11)');
     await p.screenshot({ path: shots + '/a3-desistiu.png', fullPage: true });
 
     // Ficha do cliente lista os atendimentos

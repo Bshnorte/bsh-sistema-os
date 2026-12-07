@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
+import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { desvincularOsAnterior, vincularOsAnterior } from "./acoes";
 
 export type ServicoBling = { id: number; codigo: string; nome: string; preco: number };
@@ -105,7 +105,7 @@ export default function OsAnteriores({
       {escolhida && (
         <div className="os-anterior escolhida" data-teste="os-escolhida">
           <p>
-            <strong>OS nº {escolhida.numero}</strong> <span className="suave pequeno">({escolhida.situacao})</span><br />
+            <strong>OS nº {escolhida.numero}</strong> <span className={`sit ${classeSituacao(escolhida.situacao)}`}>{escolhida.situacao}</span><br />
             <PrazoRetorno conclusao={escolhida.conclusao} />
           </p>
           <DetalheOs os={escolhida} />
@@ -136,7 +136,7 @@ export default function OsAnteriores({
             {outras.map((o) => (
               <details key={o.id} className={`os-anterior${o.mesmaMaquina ? " mesma-maquina" : ""}`} open={o.mesmaMaquina}>
                 <summary>
-                  <strong>OS nº {o.numero}</strong> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"} · {o.situacao}{o.equipamento ? ` · ${o.equipamento}` : ""}</span>
+                  <strong>OS nº {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao)}`}>{o.situacao}</span> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"}{o.equipamento ? ` · ${o.equipamento}` : ""}</span>
                   {o.mesmaMaquina && <span className="etiqueta sim">mesma máquina?</span>}
                   <br />
                   <PrazoRetorno conclusao={o.conclusao} />

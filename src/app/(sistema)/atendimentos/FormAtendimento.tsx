@@ -6,7 +6,6 @@ import {
   ACESSORIOS,
   CONDICOES,
   DEFEITOS_RAPIDOS,
-  TIPOS_ATENDIMENTO,
   calcularTaxa,
   dataCurta,
   fimGarantia,
@@ -58,6 +57,13 @@ export type DadosOS = {
   os_anterior_conclusao: string | null;
   retorno_prazo_fonte: string | null;
 };
+
+const BOTOES_TIPO = [
+  { chave: "normal", tipo: "normal", fabricante: null, titulo: "🔧 Serviço normal", sub: "orçamento" },
+  { chave: "bosch", tipo: "garantia_fabricante", fabricante: "bosch", titulo: "Garantia BOSCH", sub: "fabricante" },
+  { chave: "makita", tipo: "garantia_fabricante", fabricante: "makita", titulo: "Garantia MAKITA", sub: "fabricante" },
+  { chave: "retorno", tipo: "retorno", fabricante: null, titulo: "↩ Retorno de serviço", sub: "garantia da loja · 90 dias" },
+] as const;
 
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
 
@@ -188,19 +194,22 @@ export default function FormAtendimento({
       {antes?.(estado)}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
 
-      <div className="ficha-2col">
-        <div className="coluna">
-          <fieldset disabled={!rascunho} className="sem-borda">
+      <fieldset disabled={!rascunho} className="sem-borda">
             <div className="cartao">
-              <h2>Atendimento</h2>
-              <fieldset className="opcoes">
-                <legend>Tipo de atendimento *</legend>
-                {TIPOS_ATENDIMENTO.map((t) => (
-                  <label key={t.valor}>
-                    <input type="radio" name="tipo_atendimento" value={t.valor} checked={tipo === t.valor} onChange={() => setTipo(t.valor)} /> {t.rotulo}
-                  </label>
-                ))}
-              </fieldset>
+              <h2><span className="n">★</span>Tipo de atendimento</h2>
+              {/* Quatro botões grandes, como no protótipo aprovado: garantia já diz o fabricante. */}
+              <div className="botoes-tipo" role="radiogroup" aria-label="Tipo de atendimento">
+                {BOTOES_TIPO.map((b) => {
+                  const marcado = tipo === b.tipo && (b.fabricante === null || fabricante === b.fabricante);
+                  return (
+                    <label key={b.chave} className={`tipo-${b.chave}`}>
+                      <input type="radio" name="tipo_atendimento" value={b.tipo} checked={marcado}
+                        onChange={() => { setTipo(b.tipo); if (b.fabricante) setFabricante(b.fabricante); }} />
+                      {b.titulo}<small>{b.sub}</small>
+                    </label>
+                  );
+                })}
+              </div>
 
               {tipo === "retorno" && (
                 <div className="bloco-destaque">
@@ -239,11 +248,7 @@ export default function FormAtendimento({
 
               {tipo === "garantia_fabricante" && (
                 <div className="bloco-destaque">
-                  <fieldset className="opcoes">
-                    <legend>Fabricante *</legend>
-                    <label><input type="radio" name="garantia_fabricante" value="bosch" checked={fabricante === "bosch"} onChange={() => setFabricante("bosch")} /> Bosch</label>
-                    <label><input type="radio" name="garantia_fabricante" value="makita" checked={fabricante === "makita"} onChange={() => setFabricante("makita")} /> Makita</label>
-                  </fieldset>
+                  <input type="hidden" name="garantia_fabricante" value={fabricante} />
                   {fabricante === "bosch" && (
                     <fieldset className="opcoes">
                       <legend>Linha Bosch *</legend>
@@ -288,6 +293,11 @@ export default function FormAtendimento({
               )}
             </div>
 
+      </fieldset>
+
+      <div className="ficha-2col">
+        <div className="coluna">
+          <fieldset disabled={!rascunho} className="sem-borda">
             <div className="cartao">
               <h2>Defeito relatado pelo cliente *</h2>
               <p className="suave pequeno">Nas palavras do cliente. O que o técnico constatar fica separado, depois.</p>
@@ -368,12 +378,14 @@ export default function FormAtendimento({
                   </div>
                 </div>
               )}
-              <p className="taxa">
-                Taxa de análise: <strong>{taxa === null ? "—" : reais(taxa)}</strong>
-                {isento && <span className="pequeno suave"> (retorno dentro do prazo, sem mau uso)</span>}
-                {!isento && taxa !== null && <span className="pequeno suave"> (70% da mão de obra, arredondado para cima de R$ 5 em R$ 5)</span>}
-              </p>
-              <p className="suave pequeno">Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).</p>
+              <div className="caixa-taxa">
+                <p className="taxa">
+                  <b>Taxa de análise</b> <strong>{taxa === null ? "—" : reais(taxa)}</strong>
+                </p>
+                <p className="suave pequeno">
+                  {isento ? "Retorno dentro do prazo, sem mau uso: não paga taxa." : "70% da mão de obra, arredondado para cima de R$ 5 em R$ 5."}{" "}
+                  Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).
+                </p>
 
               {d.taxa_dispensada ? (
                 <p className="mensagem ok">Taxa retirada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
@@ -395,13 +407,16 @@ export default function FormAtendimento({
                   </div>
                 </details>
               )}
+              </div>
             </div>
 
             {rascunho && (
-              <div className="cartao">
+              <div className="cartao concluir">
                 <h2>Concluir</h2>
+                <button type="submit" name="acao" value="abrir" className="grande" disabled={!podeAbrir || enviando}>
+                  {enviando ? "Gravando…" : "Abrir OS"}
+                </button>
                 <div className="acoes">
-                  <button type="submit" name="acao" value="abrir" disabled={!podeAbrir || enviando}>Abrir OS</button>
                   <button type="submit" name="acao" value="salvar" className="secundario" disabled={enviando}>Salvar rascunho</button>
                 </div>
                 {!podeAbrir && (

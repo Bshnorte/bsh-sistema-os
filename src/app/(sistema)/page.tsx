@@ -10,7 +10,7 @@ import EntradaNova from "./atendimentos/EntradaNova";
 import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
-import { SITUACOES } from "@/lib/atendimento";
+import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
 import { TENSOES } from "@/lib/formatos";
@@ -181,7 +181,7 @@ export default async function TelaAtendimento({
             <ul className="lista-historico">
               {historicoBling.map((o) => (
                 <li key={o.bling_id}>
-                  <strong>OS {o.numero}</strong> <span className="suave">· {o.situacao_nome ?? ""}{o.total === null ? "" : ` · ${reais(Number(o.total))}`}</span><br />
+                  <strong>OS {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao_nome)}`}>{o.situacao_nome ?? ""}</span>{o.total === null ? "" : <span className="suave"> · {reais(Number(o.total))}</span>}<br />
                   <span className="suave">Entrada {dataCurta(o.data) || "?"}{o.data_conclusao ? ` · concluída ${dataCurta(o.data_conclusao)}` : ""}</span><br />
                   {o.equipamento ?? ""}
                   {o.numero_serie && o.numero_serie !== o.equipamento ? <span className="suave"> · série {o.numero_serie}</span> : null}
@@ -222,7 +222,7 @@ export default async function TelaAtendimento({
           <span className="suave">No sistema novo: </span>
           {historicoLocal.map((o, i) => (
             <span key={o.id}>{i > 0 && " · "}<Link href={`/?os=${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
-              <span className="suave">({SITUACOES[o.situacao] ?? o.situacao})</span></span>
+              <span className={`sit ${classeSituacao(o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span></span>
           ))}
         </p>
       )}
@@ -267,7 +267,7 @@ export default async function TelaAtendimento({
                           <li key={o.chave} className="linha-maquina">
                             <span>
                               <strong>{o.rotulo}</strong>
-                              <span className="suave pequeno"> · {SITUACOES[o.situacao] ?? o.situacao}{o.clienteNome && <> · {o.clienteNome}</>}</span>
+                               <span className={`sit ${classeSituacao(SITUACOES[o.situacao] ?? o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span><span className="suave pequeno">{o.clienteNome && <> · {o.clienteNome}</>}</span>
                             </span>
                             {o.ordemId ? (
                               <Link className="botao" href={`/?os=${o.ordemId}`}>Abrir OS</Link>

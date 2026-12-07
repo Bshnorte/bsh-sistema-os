@@ -119,14 +119,14 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
       {pedirMarca ? (
         <>
       <label>Marca *</label>
-        <div className="opcoes">
+        <div className="botoes-marca">
           {MARCAS_PRINCIPAIS.map((m) => (
-            <label key={m}>
-              <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => setMarca(m)} /> {m}
+            <label key={m} className={`marca-${m.toLowerCase()}`}>
+              <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => setMarca(m)} /> {m.toUpperCase()}
             </label>
           ))}
-          <label>
-            <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => setMarca("outra")} /> Outra
+          <label className="marca-outra">
+            <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => setMarca("outra")} /> OUTRA
           </label>
         </div>
         {marca === "outra" && (

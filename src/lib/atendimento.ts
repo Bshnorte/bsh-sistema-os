@@ -14,6 +14,19 @@ export const SITUACOES: Record<string, string> = {
   descartado: "Rascunho descartado",
 };
 
+/** Cor do selo da situação (sistema ou Bling), como no protótipo aprovado. */
+export function classeSituacao(nome: string | null | undefined): string {
+  const t = (nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/rascunho|aberto|aberta, aguardando/.test(t) && !/aguardando bling|aguardando_bling/.test(t)) return "s-aberto";
+  if (/aguardando.?bling/.test(t)) return "s-aprov";
+  if (/orcad|aguardando aprova/.test(t)) return "s-orcada";
+  if (/liberad|negocia/.test(t)) return "s-lib";
+  if (/aprovad|montar/.test(t)) return "s-aprov";
+  if (/finaliz|entregue|conclu|pronto/.test(t)) return "s-final";
+  if (/recus|desist|descart|cancel/.test(t)) return "s-recus";
+  return "s-aberto";
+}
+
 export const DEFEITOS_RAPIDOS = [
   "Não liga",
   "Liga e para",

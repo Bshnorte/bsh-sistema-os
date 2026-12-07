@@ -289,3 +289,57 @@ details.retirar-taxa > summary::-webkit-details-marker { display: none; }
 .selo-rascunho { color: #9a5b00; font-size: 0.8rem; }
 details.cancelar-atendimento { margin-top: 0.5rem; }
 details.cancelar-atendimento summary { font-size: 0.8rem; color: #6b7280; cursor: pointer; text-decoration: underline; list-style: none; }
+
+/* ===== Conceito visual do protótipo v2 (gestor, 07/12): botões grandes ===== */
+:root { --bosch: #c8102e; --makita: #00909e; --retorno: #7c3aed; --outra: #c2410c; }
+
+/* Tipo de atendimento: 4 botões grandes com subtítulo */
+.botoes-tipo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 760px) { .botoes-tipo { grid-template-columns: 1fr 1fr; } }
+.botoes-tipo label { position: relative; display: block; margin: 0; border: 2px solid var(--borda); background: #fff; border-radius: 9px;
+  padding: 12px 8px; text-align: center; font-size: 14.5px; font-weight: 600; line-height: 1.25; color: var(--texto); cursor: pointer; user-select: none; }
+.botoes-tipo label small { display: block; font-weight: 500; font-size: 11.5px; color: var(--suave); margin-top: 3px; }
+.botoes-tipo label input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.botoes-tipo label:hover { border-color: var(--marca); }
+.botoes-tipo label:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 1px; }
+.botoes-tipo label.tipo-normal:has(input:checked) { border-color: var(--marca); background: var(--marca-clara); color: var(--marca); }
+.botoes-tipo label.tipo-bosch:has(input:checked) { border-color: var(--bosch); background: #fdecef; color: var(--bosch); }
+.botoes-tipo label.tipo-makita:has(input:checked) { border-color: var(--makita); background: #e5f6f7; color: var(--makita); }
+.botoes-tipo label.tipo-retorno:has(input:checked) { border-color: var(--retorno); background: #f3eeff; color: #6d28d9; }
+.botoes-tipo label:has(input:checked) small { color: inherit; opacity: 0.8; }
+.botoes-tipo label:has(input:disabled) { opacity: 0.55; cursor: default; }
+.botoes-tipo + .bloco-destaque { margin-top: 12px; }
+
+/* Marca: BOSCH / MAKITA / OUTRA em botões largos com a cor da marca */
+.botoes-marca { display: flex; gap: 10px; margin-top: 0.3rem; }
+.botoes-marca label { position: relative; flex: 1; margin: 0; padding: 14px; border: 2px solid var(--borda); background: #fff; border-radius: 9px;
+  text-align: center; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; color: var(--texto); cursor: pointer; user-select: none; }
+.botoes-marca label input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.botoes-marca label:hover { border-color: var(--marca); }
+.botoes-marca label.marca-bosch:has(input:checked) { border-color: var(--bosch); color: var(--bosch); background: #fdecef; }
+.botoes-marca label.marca-makita:has(input:checked) { border-color: var(--makita); color: var(--makita); background: #e5f6f7; }
+.botoes-marca label.marca-outra:has(input:checked) { border-color: var(--outra); color: var(--outra); background: #fff1e6; }
+.botoes-marca label:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 1px; }
+
+/* Selos coloridos de situação (sistema e Bling) */
+.sit { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; vertical-align: 1px; }
+.s-aberto { background: #eef2ff; color: #3730a3; }
+.s-orcada { background: #fff4e0; color: #9a5b00; }
+.s-lib { background: #fdf2f8; color: #9d174d; }
+.s-aprov { background: #e0f2fe; color: #075985; }
+.s-final { background: #e7f6ed; color: #137a3f; }
+.s-recus { background: #f3f4f6; color: #6b7280; }
+
+/* Taxa em caixa própria, valor em destaque à direita */
+.caixa-taxa { margin-top: 10px; border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+.caixa-taxa .taxa { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 15px; }
+.caixa-taxa .taxa strong { font-size: 18px; }
+.caixa-taxa p.suave { margin: 0; }
+
+/* Botão principal grande (Abrir OS) */
+button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
+.cartao.concluir .acoes { margin-top: 8px; }
+
+/* Marca no topo */
+.topo .marca b { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.01em; }
+.tela-atendimento > aside { align-self: start; }

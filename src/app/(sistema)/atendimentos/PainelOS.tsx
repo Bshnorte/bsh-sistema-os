@@ -1,6 +1,6 @@
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { dataHora } from "@/lib/formatos";
-import { SITUACOES } from "@/lib/atendimento";
+import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormAtendimento, { type DadosOS } from "./FormAtendimento";
 import Fotos, { type FotoTela } from "./Fotos";
@@ -104,7 +104,7 @@ export default async function PainelOS({ id }: { id: string }) {
     <>
       <p className="pequeno situacao-os" data-teste="situacao-os">
         <strong>{os.codigo}</strong>{" "}
-        <span className={`etiqueta ${os.situacao === "desistiu_na_entrada" ? "nao" : os.situacao === "aguardando_bling" ? "sim" : ""}`}>
+        <span className={`sit ${classeSituacao(os.situacao)}`}>
           {SITUACOES[os.situacao] ?? os.situacao}
         </span>{" "}
         <span className="suave">Começou em {dataHora(os.criado_em)} por {nomePor.get(os.criado_por) ?? "usuário"}. O número oficial da OS vem do Bling (pedaço 5).</span>
