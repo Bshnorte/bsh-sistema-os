@@ -31,3 +31,6 @@ comment on table public.credenciais_integracao is
 
 alter table public.credenciais_integracao enable row level security;
 revoke all on public.credenciais_integracao from anon, authenticated, public;
+-- Só o servidor (service_role). No Supabase hospedado novas tabelas não
+-- ganham esse acesso sozinhas: sem esta linha a conexão falha (erro-banco).
+grant select, insert, update, delete on public.credenciais_integracao to service_role;
