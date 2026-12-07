@@ -89,7 +89,6 @@ export default function FormAtendimento({
   const [linha, setLinha] = useState(d.garantia_linha);
   const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
   const [extensao, setExtensao] = useState(d.garantia_extensao);
-  const [ciencia, setCiencia] = useState(false);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
 
@@ -106,7 +105,7 @@ export default function FormAtendimento({
   const taxa = isento ? 0 : calcularTaxa(Number.isNaN(valor) ? null : valor);
   const cienciaRegistrada = d.ciencia_em !== null && d.ciencia_valor === taxa;
   const precisaCiencia = taxa !== null && taxa > 0 && !d.taxa_dispensada;
-  const podeAbrir = taxa !== null && (!precisaCiencia || cienciaRegistrada || ciencia);
+  const podeAbrir = taxa !== null;
 
   const fim = tipo === "garantia_fabricante" ? fimGarantia(fabricante, linha, dataCompra) : null;
   const vencida = fim !== null && fim.toISOString().slice(0, 10) < hojeManaus();
@@ -306,25 +305,22 @@ export default function FormAtendimento({
               <p className="suave pequeno">Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).</p>
 
               {d.taxa_dispensada ? (
-                <p className="mensagem ok">Taxa dispensada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
+                <p className="mensagem ok">Taxa retirada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
               ) : precisaCiencia ? (
                 cienciaRegistrada ? (
-                  <p className="mensagem ok">Cliente informado e de acordo com {reais(d.ciencia_valor)} ({d.ciencia_em}, {d.ciencia_por}).</p>
+                  <p className="pequeno suave">Cliente informado da taxa de {reais(d.ciencia_valor)} ({d.ciencia_em}, {d.ciencia_por}).</p>
                 ) : (
-                  <label className="ciencia">
-                    <input type="checkbox" name="ciencia" checked={ciencia} onChange={(e) => setCiencia(e.target.checked)} />{" "}
-                    <strong>Cliente informado e de acordo</strong> com a taxa de análise de {reais(taxa)}
-                  </label>
+                  <p className="pequeno suave" data-teste="taxa-padrao">A taxa já vem aplicada. Informe o cliente: ao abrir a OS, fica registrado que ele foi avisado.</p>
                 )
               ) : null}
 
               {rascunho && !d.taxa_dispensada && taxa !== null && taxa > 0 && (
-                <details>
-                  <summary>Dispensar a taxa</summary>
-                  <label htmlFor="motivo_dispensa">Motivo da dispensa *</label>
+                <details className="retirar-taxa">
+                  <summary>Retirar taxa</summary>
+                  <label htmlFor="motivo_dispensa">Motivo *</label>
                   <textarea id="motivo_dispensa" name="motivo_dispensa" maxLength={500} />
                   <div className="acoes">
-                    <button type="submit" name="acao" value="dispensar" className="secundario" disabled={enviando}>Dispensar taxa</button>
+                    <button type="submit" name="acao" value="dispensar" className="secundario pequeno" disabled={enviando}>Confirmar retirada da taxa</button>
                   </div>
                 </details>
               )}
@@ -339,7 +335,7 @@ export default function FormAtendimento({
                 </div>
                 {!podeAbrir && (
                   <p className="pequeno suave">
-                    {taxa === null ? "Informe o valor da mão de obra para calcular a taxa." : "Marque \"cliente informado e de acordo\" (ou dispense a taxa) para abrir a OS."}
+                    Informe o valor da mão de obra para calcular a taxa.
                   </p>
                 )}
                 <details>

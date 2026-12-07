@@ -46,10 +46,14 @@ const suf = String(Date.now()).slice(-7);
     ok(await p.isVisible('text=Rascunho'), 'cadastrar a máquina já abre a nova OS como rascunho');
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
-    // Taxa calculada na tela (CA-08) e botão bloqueado sem ciência (CA-09)
+    // Taxa calculada na tela (CA-08); o normal é ter taxa, sem caixa para marcar (gestor, 07/12)
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
     ok(await p.isVisible('.taxa >> text=R$ 70,00'), 'mão de obra R$ 95,00 mostra taxa R$ 70,00 (CA-08)');
-    ok(await p.isDisabled('button[value=abrir]'), 'sem marcar a ciência, "Abrir OS" fica bloqueado (CA-09)');
+    ok(await p.locator('input[name=ciencia]').count() === 0 && await p.isVisible('[data-teste=taxa-padrao]'), 'taxa já vem aplicada, sem caixa de ciência para marcar');
+    await p.click('button[value=abrir]');
+    await p.waitForSelector('text=Para abrir a OS falta:');
+    ok(await p.isVisible('text=defeito relatado') && await p.isVisible('text=Rascunho'), 'abrir com campos faltando diz o que falta (e a OS continua rascunho)');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
 
     // Preenche
     await p.check('input[name=defeitos_rapidos][value="Não liga"]');
@@ -65,13 +69,12 @@ const suf = String(Date.now()).slice(-7);
     await p.waitForSelector('.grade-fotos img');
     ok(true, 'foto enviada por arquivo aparece na tela (CA-13)');
 
-    await p.check('input[name=ciencia]');
-    ok(!(await p.isDisabled('button[value=abrir]')), 'marcando a ciência, "Abrir OS" libera (CA-09)');
+    ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa calculada, "Abrir OS" já está liberado (nenhum clique a mais)');
     await p.screenshot({ path: shots + '/a1-atendimento.png', fullPage: true });
     await p.click('button[value=abrir]');
     await p.waitForSelector('text=OS aberta.');
     ok(await p.isVisible('text=Aberta, aguardando Bling'), 'OS aberta fica aguardando o Bling');
-    ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ciência aparece no histórico do atendimento');
+    ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ao abrir, o aviso da taxa fica registrado no histórico (quem, quando e quanto)');
     ok(await p.isVisible('text=Bateria x2') || await p.isVisible('text=bateria x2'), 'acessórios com quantidade ficam registrados');
     await p.screenshot({ path: shots + '/a2-aberta.png', fullPage: true });
 
@@ -90,14 +93,14 @@ const suf = String(Date.now()).slice(-7);
     await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
-    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.click('summary:has-text("Retirar taxa")');
     await p.click('button[value=dispensar]');
-    await p.waitForSelector('text=Para dispensar a taxa, escreva o motivo.');
+    await p.waitForSelector('text=Para retirar a taxa, escreva o motivo.');
     ok(true, 'sem motivo não dispensa (CA-10)');
-    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.click('summary:has-text("Retirar taxa")');
     await p.fill('#motivo_dispensa', 'Cliente de muitos anos');
     await p.click('button[value=dispensar]');
-    await p.waitForSelector('text=Taxa dispensada. O motivo ficou registrado.');
+    await p.waitForSelector('text=Taxa retirada. O motivo ficou registrado.');
     ok(await p.isVisible('text=Motivo: Cliente de muitos anos'), 'dispensa mostra quem dispensou e o motivo (CA-10)');
     ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa dispensada, não precisa de ciência');
 

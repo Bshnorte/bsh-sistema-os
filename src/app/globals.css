@@ -280,3 +280,7 @@ fieldset.opcoes legend { font-size: 0.83rem; color: #374151; }
 .esqueleto-os { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-top: 10px; }
 .esqueleto-os span { border: 1px dashed var(--borda); border-radius: 9px; padding: 14px 12px; color: var(--suave); font-size: 13px; background: #fafbfc; }
 .cabecalho-ficha h1 { margin-bottom: 0.75rem; }
+/* "Retirar taxa": discreto de propósito (o normal é ter taxa) */
+details.retirar-taxa { margin-top: 0.5rem; }
+details.retirar-taxa > summary { color: var(--suave); font-weight: 400; font-size: 0.8rem; text-decoration: underline; list-style: none; }
+details.retirar-taxa > summary::-webkit-details-marker { display: none; }

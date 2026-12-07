@@ -123,11 +123,13 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   // CA-09: a ciência marcada vale para o valor que está na tela agora.
   const taxa = salvo.taxa_analise === null ? null : Number(salvo.taxa_analise);
   const cienciaValida = salvo.ciencia_em && Number(salvo.ciencia_valor) === taxa;
-  if (form.get("ciencia") === "on" && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
+  // Pedido do gestor (07/12): o normal é TER taxa. Sem caixa para marcar: ao abrir a OS,
+  // fica registrado que o cliente foi informado do valor (quem, quando e quanto).
+  if (acao === "abrir" && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
     const { error: e } = await supabase.rpc("registrar_ciencia", { p_ordem: id });
     if (e) {
       revalidatePath("/");
-      return { erro: "Rascunho salvo, mas a ciência não foi registrada." };
+      return { erro: "Rascunho salvo, mas não foi possível registrar o aviso da taxa." };
     }
   }
 
@@ -135,12 +137,12 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     const motivo = String(form.get("motivo_dispensa") ?? "").trim();
     if (motivo.length < 3) {
       revalidatePath("/");
-      return { erro: "Para dispensar a taxa, escreva o motivo." };
+      return { erro: "Para retirar a taxa, escreva o motivo." };
     }
     const { error: e } = await supabase.rpc("dispensar_taxa", { p_ordem: id, p_motivo: motivo });
     revalidatePath("/");
-    if (e) return { erro: "Não foi possível dispensar a taxa." };
-    redirect(`${caminho}&ok=${encodeURIComponent("Taxa dispensada. O motivo ficou registrado.")}`);
+    if (e) return { erro: "Não foi possível retirar a taxa." };
+    redirect(`${caminho}&ok=${encodeURIComponent("Taxa retirada. O motivo ficou registrado.")}`);
   }
 
   if (acao === "desistir") {
@@ -158,7 +160,8 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     revalidatePath(`/clientes/${atual.cliente_id}`);
     if (e) {
       const falta = e.message.startsWith("FALTA: ") ? e.message.slice(7) : null;
-      return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : "Não foi possível abrir a OS." };
+      if (!falta) console.error("abrir_os", id, e.code, e.message);
+      return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : `Não foi possível abrir a OS (${e.code ?? "erro"}). Avise o gestor.` };
     }
     redirect(`${caminho}&ok=${encodeURIComponent("OS aberta. Ela vai ao Bling quando o pedaço 5 estiver pronto.")}`);
   }
