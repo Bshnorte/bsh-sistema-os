@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CATEGORIAS_FOTO } from "@/lib/atendimento";
+import { CATEGORIAS_FOTO, CATEGORIAS_FOTO_ESCOLHA } from "@/lib/atendimento";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { registrarFoto } from "./acoes";
 
@@ -70,7 +70,7 @@ export async function enviarFotosPendentes(ordemId: string): Promise<string | nu
 export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | null; fotos: FotoTela[]; aberta: boolean }) {
   const [esperando, setEsperando] = useState<Pendente[]>(() => (ordemId ? [] : pendentes));
   const router = useRouter();
-  const [categoria, setCategoria] = useState("acessorios");
+  const [categoria, setCategoria] = useState("maquina");
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [cameraLigada, setCameraLigada] = useState(false);
@@ -159,15 +159,15 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | nu
     <div className="cartao">
       <h2>Fotos ({fotos.length + esperando.length})</h2>
       <p className="suave pequeno">
-        Sem mínimo. Sugestão: uma foto da máquina com todos os acessórios juntos e, se houver avaria, uma de perto.
+        Sem mínimo. Sugestão: fotos da máquina (com os acessórios, avarias e série) e, se for garantia, da nota fiscal.
         Fotos enviadas não podem ser apagadas nem trocadas.
       </p>
       {aberta && <p className="mensagem aviso pequeno">Atendimento encerrado: fotos novas ficam marcadas como &quot;adicionadas depois&quot;.</p>}
 
       <span className="rotulo">Tipo da próxima foto</span>
       <div className="opcoes" data-teste="categoria-foto">
-        {Object.entries(CATEGORIAS_FOTO).map(([v, r]) => (
-          <label key={v}><input type="radio" name="categoria_foto" value={v} checked={categoria === v} onChange={() => setCategoria(v)} /> {r}</label>
+        {CATEGORIAS_FOTO_ESCOLHA.map((v) => (
+          <label key={v}><input type="radio" name="categoria_foto" value={v} checked={categoria === v} onChange={() => setCategoria(v)} /> {CATEGORIAS_FOTO[v]}</label>
         ))}
       </div>
 

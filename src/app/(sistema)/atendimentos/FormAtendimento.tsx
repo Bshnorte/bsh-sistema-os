@@ -18,6 +18,7 @@ import {
 import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
 import { enviarFotosPendentes, limparFotosPendentes } from "./Fotos";
 import { EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 export type DadosOS = {
@@ -41,6 +42,7 @@ export type DadosOS = {
   acessorios_obs: string;
   pedidos_cliente: string;
   prazo_cliente: string;
+  nota_fiscal: string;
   servico_descricao: string;
   valor_servico: number | null;
   taxa_analise: number | null;
@@ -199,6 +201,8 @@ export default function FormAtendimento({
       <fieldset disabled={!rascunho} className="sem-borda">
             <div className="cartao">
               <h2><span className="n">★</span>Tipo de atendimento</h2>
+              {/* Na entrada nova o Nº da NF / remessa fica ao lado do Modelo; no atendimento aberto, aqui. */}
+              {!novo && <div className="linha-modelo so-nf"><CampoNotaFiscal valor={d.nota_fiscal} /></div>}
               {/* Quatro botões grandes, como no protótipo aprovado: garantia já diz o fabricante. */}
               <div className="botoes-tipo" role="radiogroup" aria-label="Tipo de atendimento">
                 {BOTOES_TIPO.map((b) => {

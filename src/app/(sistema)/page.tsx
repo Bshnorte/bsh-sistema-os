@@ -138,7 +138,7 @@ export default async function TelaAtendimento({
 
   // Entrada nova (decisão do gestor 07/12): cliente, máquina e OS preenchidos
   // juntos e gravados de uma vez no botão final.
-  const nadaAchado = Boolean(resultado && resultado.os.length === 0 && resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && resultado.maquinas.length === 0);
+  const nadaAchado = Boolean(resultado && resultado.remessa.length === 0 && resultado.os.length === 0 && resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && resultado.maquinas.length === 0);
   // A tela completa aparece desde o começo (gestor, 07/12): a busca só serve
   // para escolher um cliente que já existe; senão é cliente novo.
   const novoSemCliente = !cliente && !osAtual;
@@ -258,7 +258,7 @@ export default async function TelaAtendimento({
             </>
           ) : (
             <>
-              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ, série da máquina ou nº da OS" />
+              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ, série, nº da OS ou nota fiscal" />
               {resultado && (
                 <>
                   {resultado.os.length > 0 && (
@@ -287,6 +287,23 @@ export default async function TelaAtendimento({
                         ))}
                       </ul>
                     </>
+                  )}
+                  {resultado.remessa.length > 0 && (
+                    <div className="bloco-remessa" data-teste="remessa-achada">
+                      <h3>NF / remessa {resultado.remessa[0].notaFiscal}: {resultado.remessa.length} {resultado.remessa.length === 1 ? "máquina" : "máquinas"}</h3>
+                      <ul className="lista-simples">
+                        {resultado.remessa.map((o) => (
+                          <li key={o.ordemId} className="linha-maquina">
+                            <span>
+                              <strong>{o.maquina}</strong>{" "}
+                              <span className={`sit ${classeSituacao(SITUACOES[o.situacao] ?? o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span>
+                              <span className="suave pequeno"> · {o.codigo}{o.clienteNome && <> · {o.clienteNome}</>}</span>
+                            </span>
+                            <Link className="botao" href={`/?os=${o.ordemId}`}>Abrir OS</Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                   {resultado.clientes.length > 0 && (
                     <ul className="lista-simples" data-teste="clientes-achados">

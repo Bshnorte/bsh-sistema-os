@@ -63,7 +63,7 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=acc_maleta]');
 
     // CA-13: foto por arquivo
-    await p.check('input[name=categoria_foto][value=acessorios]');
+    await p.check('input[name=categoria_foto][value=maquina]');
     await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
     await p.waitForSelector('text=Foto anexada.');
     await p.waitForSelector('.grade-fotos img');
@@ -84,7 +84,7 @@ const suf = String(Date.now()).slice(-7);
     p = await entrar(ctx);
     await p.goto(urlOs);
     await p.waitForSelector('.grade-fotos img');
-    ok(await p.isVisible('text=Máquina com todos os acessórios'), 'foto continua ligada à OS depois de fechar o navegador (CA-13)');
+    ok(await p.locator('.grade-fotos img').count() > 0, 'foto continua ligada à OS depois de fechar o navegador (CA-13)');
     ok(await p.isDisabled('#defeito_relatado'), 'OS aberta fica só para leitura');
 
     // CA-10: dispensa com motivo

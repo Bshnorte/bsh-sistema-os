@@ -115,6 +115,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     acessorios_obs: texto(form, "acessorios_obs", 500),
     pedidos_cliente: texto(form, "pedidos_cliente", 1000),
     prazo_cliente: data(form, "prazo_cliente"),
+    nota_fiscal: texto(form, "nota_fiscal", 60),
     // Serviço da tabela do Bling: o banco põe a descrição e o valor do Bling.
     servico_bling_id: /^\d{1,18}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
     servico_descricao: texto(form, "servico_descricao", 200),

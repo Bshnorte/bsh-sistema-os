@@ -50,12 +50,16 @@ const shots = process.argv[2];
   ok(await p.isVisible('[data-teste=servico-da-os]') && await p.locator('select#servico_bling_id').count() === 0 && await p.isVisible('.taxa >> text=R$ 30,00'),
     'serviço da máquina aparece pronto (sem escolher) e a taxa já sai dele');
   ok(await p.locator('input[name=tensao][type=radio]').count() === 5, 'tensão com as opções à vista (1 clique)');
+  ok(await p.locator('text=Modelo a conferir').count() === 0, 'sem caixa "Modelo a conferir"');
+  await p.fill('#nota_fiscal', 'NF 4567-A');
   await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou de repente');
   await p.check('input[name=condicao][value="Sem avarias aparentes"]');
   await p.check('input[name=acc_maleta]');
-  await p.check('input[name=categoria_foto][value=acessorios]');
+  ok((await p.locator('input[name=categoria_foto]').count()) === 2 && await p.isVisible('[data-teste=categoria-foto] >> text=Nota fiscal'),
+    'tipo da foto só "Máquina" ou "Nota fiscal"');
+  await p.check('input[name=categoria_foto][value=maquina]');
   await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
   await p.waitForSelector('[data-teste=fotos-esperando] img');
   ok(await p.isVisible('text=sobe ao salvar'), 'foto tirada antes de salvar fica esperando e sobe junto');
@@ -69,6 +73,14 @@ const shots = process.argv[2];
   ok(await p.isVisible('[data-teste=ligar-bling] >> text=não está ligado ao Bling'), 'cliente sem ligação com o Bling: a tela avisa por que não há histórico');
   if (shots) await p.screenshot({ path: shots + '/tela-unica-aberta.png', fullPage: true });
   const codigoAtd = (await p.locator('[data-teste=situacao-os] strong').first().textContent()).trim();
+
+  ok((await p.inputValue('#nota_fiscal')) === 'NF 4567-A', 'Nº da NF / remessa gravado na OS');
+  // Busca pela nota fiscal / remessa: lista as máquinas daquela nota
+  await p.goto(B + '/');
+  await p.fill('input[name=termo]', 'nf4567a'); await p.waitForURL(/termo=/);
+  await p.waitForSelector('[data-teste=remessa-achada]');
+  ok(await p.isVisible('[data-teste=remessa-achada] >> text=1 máquina') && await p.isVisible('[data-teste=remessa-achada] >> text=GSB 13 RE'),
+    'busca pela NF / remessa mostra quantas e quais máquinas vieram nela');
 
   // Busca pelo número da OS (gestor, 07/12): código do sistema e nº do Bling
   await p.goto(B + '/');
@@ -92,7 +104,7 @@ const shots = process.argv[2];
   await p.waitForSelector('[role=alert]');
   ok((await p.inputValue('#defeito_relatado')) === 'Não pode sumir' && new URL(p.url()).searchParams.get('os') === null,
     'faltando a máquina: avisa e nada do que foi digitado se perde');
-  await p.check('input[name=categoria_foto][value=acessorios]');
+  await p.check('input[name=categoria_foto][value=maquina]');
   await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
   await p.waitForSelector('[data-teste=fotos-esperando] img');
   await p.click('[data-teste=cancelar-atendimento] summary');

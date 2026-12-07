@@ -60,6 +60,7 @@ export const ACESSORIOS = [
 
 export type Acessorio = { item: string; qtd?: number; texto?: string };
 
+/** Rótulos de todas as categorias (fotos antigas continuam com o nome delas). */
 export const CATEGORIAS_FOTO: Record<string, string> = {
   acessorios: "Máquina com todos os acessórios",
   maquina: "Máquina",
@@ -68,6 +69,9 @@ export const CATEGORIAS_FOTO: Record<string, string> = {
   nota_fiscal: "Nota fiscal",
   outra: "Outra",
 };
+
+/** Só estas aparecem para escolher (gestor, 07/12: simplificar para máquina e nota fiscal). */
+export const CATEGORIAS_FOTO_ESCOLHA = ["maquina", "nota_fiscal"] as const;
 
 /** REC-01: 70% do serviço, para cima em múltiplos de R$ 5,00. */
 export function calcularTaxa(valor: number | null | undefined): number | null {

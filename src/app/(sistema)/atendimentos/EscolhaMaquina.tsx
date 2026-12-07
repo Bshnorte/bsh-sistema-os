@@ -1,5 +1,6 @@
 "use client";
 import { tipoVisivel } from "@/lib/formatos";
+import CampoNotaFiscal from "./CampoNotaFiscal";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -40,6 +41,8 @@ export default function EscolhaMaquina({
   estado?: EstadoMaquina;
 }) {
   const [escolha, setEscolha] = useState(maquinas.length === 0 || estado ? "nova" : "");
+  const [nf, setNf] = useState("");
+  const campoNf = <CampoNotaFiscal valor={nf} aoMudar={setNf} />;
   const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
 
   const router = useRouter();
@@ -77,8 +80,9 @@ export default function EscolhaMaquina({
       {maquinas.length === 0 && <input type="hidden" name="maquina_id" value="nova" />}
       {escolha === "nova" && (
         <FormMaquina modo="nova" clienteId={clienteId} clienteNome={clienteNome} catalogo={catalogo}
-          avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} />
+          avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} aoLadoDoModelo={campoNf} />
       )}
+      {escolha !== "nova" && <div className="linha-modelo so-nf">{campoNf}</div>}
     </section>
   );
 }

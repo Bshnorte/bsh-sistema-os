@@ -22,12 +22,14 @@ type Props = {
   /** Só os campos, dentro do formulário único da tela de atendimento (sem botão próprio). */
   soCampos?: boolean;
   estadoExterno?: EstadoMaquina;
+  /** Campo mostrado ao lado do Modelo (na entrada: Nº da NF / remessa). */
+  aoLadoDoModelo?: React.ReactNode;
 };
 
 /** Avisa o formulário do atendimento qual serviço do Bling a máquina escolhida usa. */
 export const EVENTO_SERVICO = "bsh:servico-da-maquina";
 
-export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar, soCampos, estadoExterno }: Props) {
+export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar, soCampos, estadoExterno, aoLadoDoModelo }: Props) {
   const [estadoProprio, acao, enviando] = useActionState<EstadoMaquina, FormData>(
     modo === "nova" ? criarMaquina : editarMaquina,
     {},
@@ -111,7 +113,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
             {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); avisarServico(null); }}>Não é esta: escolher outra</button>
           </span>
         </div>
-      ) : (
+      ) : null}
+      {escolhido && aoLadoDoModelo && <div className="linha-modelo so-nf">{aoLadoDoModelo}</div>}
+      {escolhido ? null : (
+        <div className="linha-modelo">
         <div className="modelo-com-lista" data-teste="catalogo-maquinas">
           <label htmlFor="modelo">Modelo *</label>
           <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)}
@@ -137,7 +142,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
                     {" "}Ou siga com o modelo digitado: escolha a marca abaixo.</>}
             </p>
           )}
-          <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
+        </div>
+          {aoLadoDoModelo}
         </div>
       )}
       {avisoLista && <p className="pequeno suave">{avisoLista}</p>}
@@ -173,7 +179,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <div>
             <label htmlFor="modelo">Modelo *</label>
             <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
-            <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
           </div>
         ) : (
           <input type="hidden" name="modelo" value={modelo} />

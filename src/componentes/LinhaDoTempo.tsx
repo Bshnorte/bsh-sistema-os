@@ -45,6 +45,7 @@ const NOMES_CAMPOS: Record<string, string> = {
   bairro: "bairro",
   cidade: "cidade",
   uf: "UF",
+  nota_fiscal: "NF / remessa",
   telefone: "telefone",
   ativo: "ativo",
   entrega_maquina: "entrega a máquina",
@@ -133,6 +134,7 @@ function Detalhe({ evento }: { evento: Evento }) {
     return (
       <span>
         {Object.entries(campos)
+          .filter(([k]) => !k.endsWith("_normalizada"))
           .map(([k, v]) => `${NOMES_CAMPOS[k] ?? k}: ${valorTexto(v.antes)} → ${valorTexto(v.depois)}`)
           .join("; ")}
       </span>
