@@ -95,7 +95,8 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(textoAchado.includes('Makita HR2470') && textoAchado.includes('R$ 60,00'),
     'procura a máquina na tabela de serviços do Bling (com e sem espaço no modelo) e mostra o preço');
   await achado.click();
-  ok(await p.isChecked('input[name=marca][value=Makita]') && (await p.inputValue('#modelo')) === 'HR2470' && (await p.inputValue('#tipo')) === 'Martelete',
+  ok((await p.inputValue('input[name=marca]')) === 'Makita' && (await p.inputValue('input[name=modelo]')) === 'HR2470' && (await p.inputValue('input[name=tipo]')) === 'Martelete'
+    && await p.locator('#modelo').count() === 0 && await p.locator('#tipo').count() === 0,
     'escolher na lista preenche marca, modelo e tipo');
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=R$ 60,00'), 'mostra o serviço e o preço de orçamento escolhidos');
   await p.fill('#numero_serie', 'CAT-0001'); await p.selectOption('#tensao', '220V');

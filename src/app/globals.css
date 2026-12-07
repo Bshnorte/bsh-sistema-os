@@ -202,3 +202,4 @@ main:has(.tela-atendimento) { max-width: 1320px; }
 .tabela-historico { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .tabela-historico th, .tabela-historico td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
 .tabela-historico th { font-weight: 600; color: var(--suave, #666); }
+.maquina-escolhida { margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid var(--marca); border-radius: 6px; background: #f3f8ff; }

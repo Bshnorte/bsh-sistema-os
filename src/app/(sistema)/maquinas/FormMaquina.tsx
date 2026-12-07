@@ -36,10 +36,12 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     catalogo.find((c) => c.servicoId === v.servico_bling_id) ?? null,
   );
   const [busca, setBusca] = useState("");
+  const [corrigir, setCorrigir] = useState(false);
   const achados = busca.trim().length >= 2 ? procurarNoCatalogo(catalogo, busca) : [];
 
   function escolher(c: MaquinaDoCatalogo) {
     setEscolhido(c);
+    setCorrigir(false);
     setBusca("");
     if (c.marca) {
       if (MARCAS_PRINCIPAIS.includes(c.marca)) setMarca(c.marca);
@@ -48,6 +50,12 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     setModelo(c.modelo);
     if (c.tipo) setTipo(c.tipo);
   }
+
+  const marcaFinal = marca === "outra" ? marcaOutra : marca;
+  const doCatalogo = Boolean(escolhido) && !corrigir;
+  const pedirMarca = !doCatalogo || !marcaFinal;
+  const pedirModelo = !doCatalogo || !modelo.trim();
+  const pedirTipo = !doCatalogo || tipo.trim().length < 2;
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
@@ -78,44 +86,66 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
             <p className="pequeno suave">Nada na tabela do Bling. Preencha marca e modelo abaixo.</p>
           )}
           {escolhido && (
-            <p className="pequeno escolhido-catalogo" data-teste="servico-da-maquina">
-              Serviço do Bling: <strong>{escolhido.nomeServico}</strong> · preço de orçamento <strong>{reais(escolhido.preco)}</strong>.{" "}
-              <button type="button" className="link" onClick={() => setEscolhido(null)}>Não é esta</button>
-            </p>
+            <div className="maquina-escolhida" data-teste="servico-da-maquina">
+              <strong>{marcaFinal || "Marca a escolher"} {modelo}</strong>{tipo ? ` · ${tipo}` : ""} · orçamento <strong>{reais(escolhido.preco)}</strong>
+              <span className="pequeno suave"> ({escolhido.nomeServico})</span>
+              <span className="pequeno">
+                {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
+                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); }}>Não é esta</button>
+              </span>
+            </div>
           )}
         </div>
       )}
       {avisoCatalogo && <p className="pequeno suave">{avisoCatalogo}</p>}
 
+      {/* Máquina escolhida na tabela do Bling: marca, modelo e tipo já vêm dela. Só pede o que faltar. */}
+      {pedirMarca ? (
+        <>
       <label>Marca *</label>
-      <div className="opcoes">
-        {MARCAS_PRINCIPAIS.map((m) => (
-          <label key={m}>
-            <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => setMarca(m)} /> {m}
+        <div className="opcoes">
+          {MARCAS_PRINCIPAIS.map((m) => (
+            <label key={m}>
+              <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => setMarca(m)} /> {m}
+            </label>
+          ))}
+          <label>
+            <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => setMarca("outra")} /> Outra
           </label>
-        ))}
-        <label>
-          <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => setMarca("outra")} /> Outra
-        </label>
-      </div>
-      {marca === "outra" && (
-        <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca" required minLength={2} maxLength={60}
-          value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
+        </div>
+        {marca === "outra" && (
+          <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca" required minLength={2} maxLength={60}
+            value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
+        )}
+        </>
+      ) : (
+        <>
+          <input type="hidden" name="marca" value={marca} />
+          {marca === "outra" && <input type="hidden" name="marca_outra" value={marcaOutra} />}
+        </>
       )}
 
       <div className="campos-2">
-        <div>
-          <label htmlFor="modelo">Modelo *</label>
-          <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
-          <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
-        </div>
-        <div>
-          <label htmlFor="tipo">Tipo de equipamento *</label>
-          <input id="tipo" name="tipo" required minLength={2} maxLength={80} list="tipos-equipamento" value={tipo} onChange={(e) => setTipo(e.target.value)} autoComplete="off" />
-          <datalist id="tipos-equipamento">
-            {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
-          </datalist>
-        </div>
+        {pedirModelo ? (
+          <div>
+            <label htmlFor="modelo">Modelo *</label>
+            <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
+            <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
+          </div>
+        ) : (
+          <input type="hidden" name="modelo" value={modelo} />
+        )}
+        {pedirTipo ? (
+          <div>
+            <label htmlFor="tipo">Tipo de equipamento *</label>
+            <input id="tipo" name="tipo" required minLength={2} maxLength={80} list="tipos-equipamento" value={tipo} onChange={(e) => setTipo(e.target.value)} autoComplete="off" />
+            <datalist id="tipos-equipamento">
+              {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
+            </datalist>
+          </div>
+        ) : (
+          <input type="hidden" name="tipo" value={tipo} />
+        )}
         <div>
           <label htmlFor="numero_serie">Número de série *</label>
           <input id="numero_serie" name="numero_serie" maxLength={80} required={!semSerie} disabled={semSerie}

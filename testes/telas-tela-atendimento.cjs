@@ -31,7 +31,11 @@ const shots = process.argv[2];
   ok(await p.isVisible('[data-teste=maquina-nova][open]'), 'cliente sem máquina: o cadastro da máquina já aparece aberto');
   await p.fill('#busca_catalogo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
-  ok(await p.isChecked('input[name=marca][value=Bosch]') && (await p.inputValue('#modelo')) === 'GSB 13 RE', 'catálogo do Bling preenche a máquina');
+  ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0
+    && await p.locator('input[name=marca][type=radio]').count() === 0, 'máquina achada no Bling: marca, modelo e tipo não são pedidos de novo, só série e tensão');
+  await p.click('[data-teste=servico-da-maquina] >> text=Corrigir dados');
+  ok((await p.inputValue('#modelo')) === 'GSB 13 RE' && await p.isChecked('input[name=marca][value=Bosch]'), '"Corrigir dados" mostra os campos já preenchidos');
+  await p.click('[data-teste=servico-da-maquina] >> text=Pronto');
   await p.fill('#numero_serie', 'TELA-0001'); await p.selectOption('#tensao', '127V');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
