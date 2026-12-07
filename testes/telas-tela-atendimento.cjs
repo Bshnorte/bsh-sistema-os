@@ -39,7 +39,8 @@ const shots = process.argv[2];
   ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
     'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
-  await p.fill('#busca_catalogo', 'gsb 13');
+  ok(await p.locator('#busca_catalogo').count() === 0, 'sem campo separado de procurar na tabela: digita no próprio Modelo');
+  await p.fill('#modelo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
     'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');

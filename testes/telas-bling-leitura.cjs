@@ -92,7 +92,16 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   // Catálogo de máquinas pelos serviços do Bling (preço de orçamento)
   await p.goto(B + `/clientes/${local.id}`);
-  await p.fill('#busca_catalogo', 'martelete hr 2470');
+  // Modelo novo cadastrado agora no Bling aparece nas opções sem esperar (gestor, 07/12)
+  await fetch('http://127.0.0.1:3999/__teste/servico', { method: 'POST', body: JSON.stringify({ id: 7006, codigo: '1400', nome: 'SERVIÇO DE MANUTENÇÃO ESMERILHADEIRA GA9020 MAKITA', preco: 80 }) });
+  await p.waitForTimeout(16000);
+  await p.fill('#modelo', 'ga9020');
+  await p.waitForSelector('[data-teste=achados-catalogo] >> text=GA9020', { timeout: 15000 });
+  ok(true, 'modelo que não estava na lista é buscado de novo no Bling sozinho e aparece nas opções');
+  await p.fill('#modelo', 'zz9999');
+  await p.waitForSelector('[data-teste=modelo-fora-da-lista] >> text=buscar de novo no Bling');
+  ok(await p.isVisible('[data-teste=atualizar-catalogo]'), 'modelo fora da tabela: avisa e oferece buscar de novo no Bling (ou seguir digitado)');
+  await p.fill('#modelo', 'martelete hr 2470');
   const achado = p.locator('[data-teste=achados-catalogo] button').first();
   const textoAchado = (await achado.textContent()).replace(/\s+/g, ' ');
   ok(textoAchado.includes('Makita HR2470') && textoAchado.includes('R$ 60,00'),

@@ -43,6 +43,12 @@ const servidor = http.createServer((req, res) => {
   req.on("data", (c) => (corpo += c));
   req.on("end", () => {
     if (u.pathname === "/__pedidos") return json(res, 200, { pedidos });
+    // Só no simulador: o teste "cadastra" um serviço novo, como o gestor faria no Bling.
+    if (req.method === "POST" && u.pathname === "/__teste/servico") {
+      const novo = JSON.parse(corpo);
+      if (!SERVICOS.some((s) => s.id === novo.id)) SERVICOS.push({ tipo: "S", situacao: "A", formato: "S", ...novo });
+      return json(res, 201, { ok: true });
+    }
     if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
     if (req.method === "POST" && u.pathname === "/oauth/token") {
       if (req.headers.authorization !== BASIC) return json(res, 401, { error: "invalid_client" });

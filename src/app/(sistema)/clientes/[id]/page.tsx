@@ -111,6 +111,11 @@ export default async function FichaCliente({
               email: cliente.email ?? "",
               cep: cliente.cep ?? "",
               endereco: cliente.endereco ?? "",
+              endereco_numero: cliente.endereco_numero ?? "",
+              complemento: cliente.complemento ?? "",
+              bairro: cliente.bairro ?? "",
+              cidade: cliente.cidade ?? "",
+              uf: cliente.uf ?? "",
             }}
           />
         ) : (
@@ -120,7 +125,13 @@ export default async function FichaCliente({
             <p><span className="suave pequeno">E-mail</span><br />{cliente.email ?? "—"}</p>
             <p>
               <span className="suave pequeno">Endereço</span><br />
-              {[cliente.endereco, cliente.cep && `CEP ${formatarCep(cliente.cep)}`].filter(Boolean).join(" · ") || "—"}
+              {[
+                [cliente.endereco, cliente.endereco_numero].filter(Boolean).join(", "),
+                cliente.complemento,
+                cliente.bairro,
+                [cliente.cidade, cliente.uf].filter(Boolean).join("/"),
+                cliente.cep && `CEP ${formatarCep(cliente.cep)}`,
+              ].filter(Boolean).join(" · ") || "—"}
             </p>
             <p data-teste="bling-cliente">
               <span className="suave pequeno">Contato no Bling</span><br />

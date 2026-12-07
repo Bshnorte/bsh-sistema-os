@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { criarCliente, editarCliente, type DadosCliente, type EstadoCliente } from "./acoes";
 import { formatarCelular, formatarDocumento } from "@/lib/formatos";
+import CamposEndereco from "./CamposEndereco";
 
 type Props = {
   modo: "novo" | "editar";
@@ -46,7 +47,7 @@ export default function FormCliente({ modo, id, inicial, voltar, soCampos, estad
         </div>
       </div>
 
-      <details open={modo === "editar" || Boolean(v.documento || v.email || v.cep || v.endereco)}>
+      <details open={modo === "editar" || Boolean(v.documento || v.email || v.cep || v.endereco || v.bairro || v.cidade)}>
         <summary>Mais dados (opcionais)</summary>
         <div className="campos-2">
           <div>
@@ -65,13 +66,8 @@ export default function FormCliente({ modo, id, inicial, voltar, soCampos, estad
             <label htmlFor="email">E-mail</label>
             <input id="email" name="email" type="email" defaultValue={v.email} autoComplete="off" />
           </div>
-          <div>
-            <label htmlFor="cep">CEP</label>
-            <input id="cep" name="cep" inputMode="numeric" defaultValue={v.cep} autoComplete="off" />
-          </div>
         </div>
-        <label htmlFor="endereco">Endereço</label>
-        <input id="endereco" name="endereco" maxLength={300} defaultValue={v.endereco} autoComplete="off" />
+        <CamposEndereco v={v} />
       </details>
 
       {estado.erro && (

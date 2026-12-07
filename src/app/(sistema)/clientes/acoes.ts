@@ -23,6 +23,11 @@ export type DadosCliente = {
   email: string;
   cep: string;
   endereco: string;
+  endereco_numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
 };
 
 export type EstadoCliente = {
@@ -41,6 +46,11 @@ function lerCliente(form: FormData): DadosCliente {
     email: String(form.get("email") ?? "").trim().toLowerCase(),
     cep: soDigitos(form.get("cep")),
     endereco: String(form.get("endereco") ?? "").trim(),
+    endereco_numero: String(form.get("endereco_numero") ?? "").trim(),
+    complemento: String(form.get("complemento") ?? "").trim(),
+    bairro: String(form.get("bairro") ?? "").trim(),
+    cidade: String(form.get("cidade") ?? "").trim(),
+    uf: String(form.get("uf") ?? "").trim().toUpperCase(),
   };
 }
 
@@ -53,6 +63,9 @@ function validarCliente(v: DadosCliente): string | null {
   if (v.email && !emailValido(v.email)) return "E-mail inválido.";
   if (v.cep && v.cep.length !== 8) return "CEP precisa ter 8 dígitos.";
   if (v.endereco.length > 300) return "Endereço muito longo.";
+  if (v.endereco_numero.length > 20) return "Número do endereço muito longo.";
+  if (v.complemento.length > 100 || v.bairro.length > 100 || v.cidade.length > 100) return "Complemento, bairro ou cidade muito longo.";
+  if (v.uf && !/^[A-Z]{2}$/.test(v.uf)) return "UF tem 2 letras (ex.: AM).";
   return null;
 }
 
@@ -140,6 +153,11 @@ export async function editarCliente(_a: EstadoCliente, form: FormData): Promise<
       email: valores.email || null,
       cep: valores.cep || null,
       endereco: valores.endereco || null,
+      endereco_numero: valores.endereco_numero || null,
+      complemento: valores.complemento || null,
+      bairro: valores.bairro || null,
+      cidade: valores.cidade || null,
+      uf: valores.uf || null,
       atualizado_por: eu.id,
     })
     .eq("id", id);

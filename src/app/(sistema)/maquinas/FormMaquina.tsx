@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
+import { atualizarCatalogo } from "./acoes-catalogo";
 import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO } from "@/lib/formatos";
 import { procurarNoCatalogo, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
@@ -41,9 +42,34 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const [escolhido, setEscolhido] = useState<MaquinaDoCatalogo | null>(
     catalogo.find((c) => c.servicoId === v.servico_bling_id) ?? null,
   );
-  const [busca, setBusca] = useState("");
   const [corrigir, setCorrigir] = useState(false);
-  const achados = busca.trim().length >= 2 ? procurarNoCatalogo(catalogo, busca) : [];
+  // O atendente digita o modelo e a lista mostra o que já está na tabela de serviços do Bling.
+  const [lista, setLista] = useState(catalogo);
+  const [avisoLista, setAvisoLista] = useState(avisoCatalogo ?? "");
+  const [atualizando, iniciarAtualizacao] = useTransition();
+  const [atualizadoAgora, setAtualizadoAgora] = useState(false);
+  const ultimaAtualizacao = useRef(0);
+  const termo = modelo.trim();
+  const achados = !escolhido && termo.length >= 2 ? procurarNoCatalogo(lista, termo) : [];
+  const semAchados = !escolhido && lista.length > 0 && termo.length >= 3 && achados.length === 0;
+
+  function atualizarLista() {
+    ultimaAtualizacao.current = Date.now();
+    iniciarAtualizacao(async () => {
+      const r = await atualizarCatalogo();
+      if (r.catalogo.length) setLista(r.catalogo);
+      setAvisoLista(r.aviso ?? "");
+      setAtualizadoAgora(true);
+    });
+  }
+
+  // Modelo que não está na lista: busca de novo no Bling sozinho (pode ter
+  // acabado de ser cadastrado lá), no máximo uma vez a cada 30 segundos.
+  useEffect(() => {
+    if (!semAchados || Date.now() - ultimaAtualizacao.current < 30000) return;
+    const t = setTimeout(atualizarLista, 1200);
+    return () => clearTimeout(t);
+  }, [semAchados, termo]);
 
   function avisarServico(servicoId: number | null) {
     if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servicoId }));
@@ -53,7 +79,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     setEscolhido(c);
     avisarServico(c.servicoId);
     setCorrigir(false);
-    setBusca("");
     if (c.marca) {
       if (MARCAS_PRINCIPAIS.includes(c.marca)) setMarca(c.marca);
       else { setMarca("outra"); setMarcaOutra(c.marca); }
@@ -78,17 +103,23 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
       {voltar && <input type="hidden" name="voltar" value={voltar} />}
       <input type="hidden" name={soCampos ? "maquina_servico_bling_id" : "servico_bling_id"} value={escolhido?.servicoId ?? ""} />
 
-      {catalogo.length > 0 && (
-        <div className="catalogo" data-teste="catalogo-maquinas">
-          {!escolhido && (
-            <>
-              <label htmlFor="busca_catalogo">Procurar a máquina na tabela de serviços do Bling</label>
-              <input id="busca_catalogo" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off"
-                placeholder="Ex.: GSB 13, martelete, HR2470, serra mármore" />
-            </>
-          )}
-          {!escolhido && achados.length > 0 && (
-            <ul className="lista-catalogo" data-teste="achados-catalogo">
+      {escolhido ? (
+        <div className="maquina-escolhida" data-teste="servico-da-maquina">
+          <strong>{marcaFinal || "Marca a escolher"} {modelo}</strong>{tipo ? ` · ${tipo}` : ""} · orçamento <strong>{reais(escolhido.preco)}</strong>
+          <span className="pequeno suave"> ({escolhido.nomeServico})</span>
+          <span className="pequeno">
+            {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
+            {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); avisarServico(null); }}>Não é esta: escolher outra</button>
+          </span>
+        </div>
+      ) : (
+        <div className="modelo-com-lista" data-teste="catalogo-maquinas">
+          <label htmlFor="modelo">Modelo *</label>
+          <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)}
+            placeholder="Digite o modelo. Ex.: HR2470, GSB 13" autoComplete="off" role="combobox"
+            aria-expanded={achados.length > 0} aria-controls="achados-catalogo" />
+          {achados.length > 0 && (
+            <ul className="lista-catalogo" id="achados-catalogo" data-teste="achados-catalogo">
               {achados.map((c) => (
                 <li key={c.servicoId}>
                   <button type="button" className="secundario" onClick={() => escolher(c)}>
@@ -98,22 +129,19 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
               ))}
             </ul>
           )}
-          {!escolhido && busca.trim().length >= 2 && achados.length === 0 && (
-            <p className="pequeno suave">Nada na tabela do Bling. Preencha marca e modelo abaixo.</p>
+          {semAchados && (
+            <p className="pequeno suave" data-teste="modelo-fora-da-lista">
+              {atualizando
+                ? "Procurando no Bling…"
+                : <>Não está na tabela de serviços do Bling{atualizadoAgora ? " (lista atualizada agora)" : ""}. Se acabou de cadastrar lá,{" "}
+                    <button type="button" className="link" onClick={atualizarLista} data-teste="atualizar-catalogo">buscar de novo no Bling</button>.
+                    {" "}Ou siga com o modelo digitado: escolha a marca e o tipo abaixo.</>}
+            </p>
           )}
-          {escolhido && (
-            <div className="maquina-escolhida" data-teste="servico-da-maquina">
-              <strong>{marcaFinal || "Marca a escolher"} {modelo}</strong>{tipo ? ` · ${tipo}` : ""} · orçamento <strong>{reais(escolhido.preco)}</strong>
-              <span className="pequeno suave"> ({escolhido.nomeServico})</span>
-              <span className="pequeno">
-                {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
-                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); avisarServico(null); }}>Não é esta: procurar outra</button>
-              </span>
-            </div>
-          )}
+          <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
         </div>
       )}
-      {avisoCatalogo && <p className="pequeno suave">{avisoCatalogo}</p>}
+      {avisoLista && <p className="pequeno suave">{avisoLista}</p>}
 
       {/* Máquina escolhida na tabela do Bling: marca, modelo e tipo já vêm dela. Só pede o que faltar. */}
       {pedirMarca ? (
@@ -142,7 +170,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
       )}
 
       <div className="campos-2">
-        {pedirModelo ? (
+        {!escolhido ? null : pedirModelo ? (
           <div>
             <label htmlFor="modelo">Modelo *</label>
             <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />

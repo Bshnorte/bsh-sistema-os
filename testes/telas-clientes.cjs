@@ -27,10 +27,20 @@ const serie = `TST-${suf}`;
   await p.click('text=Cadastrar cliente novo'); await p.waitForURL(/clientes\/novo/);
   ok((await p.inputValue('#celular')).replace(/\D/g, '') === cel, 'celular buscado já vem preenchido no cadastro');
   await p.fill('#nome', 'João Teste da Silva');
+  // Endereço em partes; o CEP preenche rua, bairro, cidade e UF (ViaCEP simulado aqui)
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69000-000', logradouro: 'Rua Teste Fictícia', complemento: 'lado ímpar', bairro: 'Bairro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.click('summary:has-text("Mais dados")');
+  await p.fill('#cep', '69000000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Bairro Teste');
+  ok((await p.inputValue('#endereco')) === 'Rua Teste Fictícia' && (await p.inputValue('#cidade')) === 'Manaus' && (await p.inputValue('#uf')) === 'AM'
+    && (await p.inputValue('#complemento')) === '', 'CEP preenche rua, bairro, cidade e UF (complemento fica para o atendente)');
+  await p.fill('#endereco_numero', '123'); await p.fill('#complemento', 'Apto 4');
   await p.screenshot({ path: shots + '/c1-cadastro.png' });
   await p.click('button:has-text("Cadastrar cliente")');
   await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
   ok(await p.isVisible('text=Cliente cadastrado.'), 'cliente cadastrado só com nome e celular (CA-05 base nova)');
+  ok(await p.isVisible('text=Rua Teste Fictícia, 123 · Apto 4 · Bairro Teste · Manaus/AM · CEP 69000-000'), 'ficha mostra o endereço completo em partes');
   const urlJoao = p.url().split('?')[0];
 
   // CA-02: busca pelo celular acha
