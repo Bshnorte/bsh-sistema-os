@@ -68,10 +68,14 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
 
       {catalogo.length > 0 && (
         <div className="catalogo" data-teste="catalogo-maquinas">
-          <label htmlFor="busca_catalogo">Procurar a máquina na tabela de serviços do Bling</label>
-          <input id="busca_catalogo" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off"
-            placeholder="Ex.: GSB 13, martelete, HR2470, serra mármore" />
-          {achados.length > 0 && (
+          {!escolhido && (
+            <>
+              <label htmlFor="busca_catalogo">Procurar a máquina na tabela de serviços do Bling</label>
+              <input id="busca_catalogo" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off"
+                placeholder="Ex.: GSB 13, martelete, HR2470, serra mármore" />
+            </>
+          )}
+          {!escolhido && achados.length > 0 && (
             <ul className="lista-catalogo" data-teste="achados-catalogo">
               {achados.map((c) => (
                 <li key={c.servicoId}>
@@ -82,7 +86,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
               ))}
             </ul>
           )}
-          {busca.trim().length >= 2 && achados.length === 0 && (
+          {!escolhido && busca.trim().length >= 2 && achados.length === 0 && (
             <p className="pequeno suave">Nada na tabela do Bling. Preencha marca e modelo abaixo.</p>
           )}
           {escolhido && (
@@ -91,7 +95,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
               <span className="pequeno suave"> ({escolhido.nomeServico})</span>
               <span className="pequeno">
                 {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
-                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); }}>Não é esta</button>
+                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); }}>Não é esta: procurar outra</button>
               </span>
             </div>
           )}
