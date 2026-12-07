@@ -13,6 +13,7 @@ type Evento = {
 
 const ROTULOS: Record<string, string> = {
   cliente_cadastrado: "Cliente cadastrado",
+  cliente_trazido_do_bling: "Cliente trazido do Bling",
   cliente_alterado: "Dados do cliente alterados",
   contato_cadastrado: "Pessoa de contato adicionada",
   contato_alterado: "Pessoa de contato alterada",
@@ -54,6 +55,11 @@ const NOMES_CAMPOS: Record<string, string> = {
   tipo_atendimento: "tipo de atendimento",
   entregue_por_contato_id: "quem entregou",
   os_anterior_numero: "OS anterior",
+  os_anterior_bling_id: "OS anterior (ID no Bling)",
+  os_anterior_conclusao: "conclusão da OS anterior",
+  retorno_prazo_fonte: "prazo conferido por",
+  servico_bling_id: "serviço (ID no Bling)",
+  bling_contato_id: "contato no Bling (ID)",
   retorno_dentro_prazo: "dentro de 90 dias",
   mau_uso: "mau uso",
   garantia_fabricante: "fabricante",
@@ -85,6 +91,8 @@ function valorTexto(v: unknown): string {
   }
   if (v === true) return "sim";
   if (v === false) return "não";
+  if (v === "bling_conclusao") return "data de conclusão no Bling";
+  if (v === "atendente") return "atendente";
   return String(v);
 }
 

@@ -7,6 +7,8 @@ import { SITUACOES } from "@/lib/atendimento";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormAtendimento, { type DadosOS } from "../FormAtendimento";
 import Fotos, { type FotoTela } from "../Fotos";
+import { lerOsDoContato, mensagemErroBling, servicosEmDia } from "@/lib/bling-leitura";
+import type { OsAnterior, ServicoBling } from "../OsAnteriores";
 
 export default async function Atendimento({
   params,
@@ -25,7 +27,7 @@ export default async function Atendimento({
   if (!os) notFound();
 
   const [{ data: cliente }, { data: maquina }, { data: contatos }, { data: fotos }, { data: nomes }] = await Promise.all([
-    supabase.from("clientes").select("id, codigo, nome, celular").eq("id", os.cliente_id).single(),
+    supabase.from("clientes").select("id, codigo, nome, celular, bling_contato_id").eq("id", os.cliente_id).single(),
     supabase.from("maquinas").select("*").eq("id", os.maquina_id).single(),
     supabase.from("contatos_cliente").select("id, nome, entrega_maquina").eq("cliente_id", os.cliente_id).eq("ativo", true).order("nome"),
     supabase.from("fotos").select("*").eq("ordem_id", id).order("criado_em"),
@@ -82,7 +84,56 @@ export default async function Atendimento({
     ciencia_por: os.ciencia_por ? nomePor.get(os.ciencia_por) ?? "usuário" : null,
     ciencia_em: os.ciencia_em ? dataHora(os.ciencia_em) : null,
     temNotaFiscal: listaFotos.some((f) => f.categoria === "nota_fiscal"),
+    servico_bling_id: os.servico_bling_id === null ? null : Number(os.servico_bling_id),
+    os_anterior_bling_id: os.os_anterior_bling_id === null ? null : Number(os.os_anterior_bling_id),
+    os_anterior_conclusao: os.os_anterior_conclusao ?? null,
+    retorno_prazo_fonte: os.retorno_prazo_fonte ?? null,
   };
+
+  // Pedaço 4: serviços e OS anteriores lidos do Bling (só leitura).
+  const avisosBling: string[] = [];
+  const contatoBling = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
+  if (os.situacao === "rascunho") {
+    try {
+      await servicosEmDia();
+    } catch (e) {
+      avisosBling.push(`Serviços: ${mensagemErroBling(e)}`);
+    }
+    if (contatoBling) {
+      try {
+        await lerOsDoContato(contatoBling);
+      } catch (e) {
+        avisosBling.push(`OS anteriores: ${mensagemErroBling(e)}`);
+      }
+    }
+  }
+  const [{ data: servicos }, { data: anteriores }] = await Promise.all([
+    supabase.from("servicos_bling").select("bling_id, codigo, nome, preco, ativo").order("nome"),
+    contatoBling
+      ? supabase.from("os_bling").select("*").eq("contato_bling_id", contatoBling).order("data", { ascending: false }).limit(10)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const listaServicos: ServicoBling[] = ((servicos ?? []) as { bling_id: number; codigo: string | null; nome: string; preco: number; ativo: boolean }[])
+    .filter((x) => x.ativo || Number(x.bling_id) === Number(os.servico_bling_id))
+    .map((x) => ({ id: Number(x.bling_id), codigo: x.codigo ?? "", nome: x.nome, preco: Number(x.preco) }));
+  const serie = (maquina?.numero_serie ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const listaAnteriores: OsAnterior[] = ((anteriores ?? []) as Record<string, unknown>[]).map((o) => ({
+    id: Number(o.bling_id),
+    numero: String(o.numero),
+    data: (o.data as string | null) ?? null,
+    conclusao: (o.data_conclusao as string | null) ?? null,
+    situacao: (o.situacao_nome as string | null) ?? "",
+    equipamento: (o.equipamento as string | null) ?? "",
+    serie: (o.numero_serie as string | null) ?? "",
+    problema: (o.problema as string | null) ?? "",
+    obsServico: (o.observacoes_servico as string | null) ?? "",
+    servicos: (o.servicos as OsAnterior["servicos"]) ?? [],
+    pecas: (o.pecas as OsAnterior["pecas"]) ?? [],
+    total: o.total === null ? null : Number(o.total),
+    mesmaMaquina:
+      (serie.length >= 4 && String(o.numero_serie ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().includes(serie)) ||
+      (Boolean(maquina?.modelo) && String(o.equipamento ?? "").toUpperCase().includes(String(maquina?.modelo).toUpperCase())),
+  }));
 
   const tensao = TENSOES.find((t) => t.valor === maquina?.tensao)?.rotulo ?? maquina?.tensao;
 
@@ -121,6 +172,10 @@ export default async function Atendimento({
         contatos={(contatos ?? []) as { id: string; nome: string }[]}
         fotos={<Fotos ordemId={id} fotos={fotosTela} aberta={os.situacao !== "rascunho"} />}
         historico={<LinhaDoTempo ordemId={id} />}
+        servicos={listaServicos}
+        osAnteriores={listaAnteriores}
+        clienteNoBling={Boolean(contatoBling)}
+        avisosBling={avisosBling}
       />
     </div>
   );

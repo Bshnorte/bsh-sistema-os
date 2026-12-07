@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
 import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO } from "@/lib/formatos";
+import { procurarNoCatalogo, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
+import { reais } from "@/lib/atendimento";
 
 type Props = {
   modo: "nova" | "editar";
@@ -11,9 +13,12 @@ type Props = {
   clienteNome: string;
   id?: string;
   inicial?: Partial<DadosMaquina>;
+  /** Máquinas da tabela de serviços do Bling (cada uma com o preço de orçamento). */
+  catalogo?: MaquinaDoCatalogo[];
+  avisoCatalogo?: string;
 };
 
-export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial }: Props) {
+export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo }: Props) {
   const [estado, acao, enviando] = useActionState<EstadoMaquina, FormData>(
     modo === "nova" ? criarMaquina : editarMaquina,
     {},
@@ -22,6 +27,25 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
   const marcaInicial = v.marca ? (MARCAS_PRINCIPAIS.includes(v.marca) ? v.marca : "outra") : "";
   const [marca, setMarca] = useState(marcaInicial);
   const [semSerie, setSemSerie] = useState(Boolean(v.sem_serie));
+  const [marcaOutra, setMarcaOutra] = useState(marcaInicial === "outra" ? (v.marca ?? "") : "");
+  const [modelo, setModelo] = useState(v.modelo ?? "");
+  const [tipo, setTipo] = useState(v.tipo ?? "");
+  const [escolhido, setEscolhido] = useState<MaquinaDoCatalogo | null>(
+    catalogo.find((c) => c.servicoId === v.servico_bling_id) ?? null,
+  );
+  const [busca, setBusca] = useState("");
+  const achados = busca.trim().length >= 2 ? procurarNoCatalogo(catalogo, busca) : [];
+
+  function escolher(c: MaquinaDoCatalogo) {
+    setEscolhido(c);
+    setBusca("");
+    if (c.marca) {
+      if (MARCAS_PRINCIPAIS.includes(c.marca)) setMarca(c.marca);
+      else { setMarca("outra"); setMarcaOutra(c.marca); }
+    }
+    setModelo(c.modelo);
+    if (c.tipo) setTipo(c.tipo);
+  }
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
@@ -29,6 +53,36 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
     <form action={acao} key={JSON.stringify(estado)}>
       <input type="hidden" name="cliente_id" value={clienteId} />
       {id && <input type="hidden" name="id" value={id} />}
+      <input type="hidden" name="servico_bling_id" value={escolhido?.servicoId ?? ""} />
+
+      {catalogo.length > 0 && (
+        <div className="catalogo" data-teste="catalogo-maquinas">
+          <label htmlFor="busca_catalogo">Procurar a máquina na tabela de serviços do Bling</label>
+          <input id="busca_catalogo" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off"
+            placeholder="Ex.: GSB 13, martelete, HR2470, serra mármore" />
+          {achados.length > 0 && (
+            <ul className="lista-catalogo" data-teste="achados-catalogo">
+              {achados.map((c) => (
+                <li key={c.servicoId}>
+                  <button type="button" className="secundario" onClick={() => escolher(c)}>
+                    <strong>{c.marca ?? "Marca a escolher"} {c.modelo}</strong>{c.tipo ? ` · ${c.tipo}` : ""} · {reais(c.preco)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {busca.trim().length >= 2 && achados.length === 0 && (
+            <p className="pequeno suave">Nada na tabela do Bling. Preencha marca e modelo abaixo.</p>
+          )}
+          {escolhido && (
+            <p className="pequeno escolhido-catalogo" data-teste="servico-da-maquina">
+              Serviço do Bling: <strong>{escolhido.nomeServico}</strong> · preço de orçamento <strong>{reais(escolhido.preco)}</strong>.{" "}
+              <button type="button" className="link" onClick={() => setEscolhido(null)}>Não é esta</button>
+            </p>
+          )}
+        </div>
+      )}
+      {avisoCatalogo && <p className="pequeno suave">{avisoCatalogo}</p>}
 
       <label>Marca *</label>
       <div className="opcoes">
@@ -43,18 +97,18 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
       </div>
       {marca === "outra" && (
         <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca" required minLength={2} maxLength={60}
-          defaultValue={marcaInicial === "outra" ? v.marca : ""} style={{ marginTop: "0.4rem" }} />
+          value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
       )}
 
       <div className="campos-2">
         <div>
           <label htmlFor="modelo">Modelo *</label>
-          <input id="modelo" name="modelo" required maxLength={120} defaultValue={v.modelo} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
+          <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
           <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
         </div>
         <div>
           <label htmlFor="tipo">Tipo de equipamento *</label>
-          <input id="tipo" name="tipo" required minLength={2} maxLength={80} list="tipos-equipamento" defaultValue={v.tipo} autoComplete="off" />
+          <input id="tipo" name="tipo" required minLength={2} maxLength={80} list="tipos-equipamento" value={tipo} onChange={(e) => setTipo(e.target.value)} autoComplete="off" />
           <datalist id="tipos-equipamento">
             {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
           </datalist>
@@ -106,7 +160,12 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
       )}
 
       <div className="acoes">
-        <button type="submit" disabled={enviando}>
+        {modo === "nova" && (
+          <button type="submit" name="depois" value="atendimento" disabled={enviando} data-teste="cadastrar-e-abrir">
+            {enviando ? "Salvando…" : estado.outroDono ? "Confirmar troca e abrir atendimento" : "Cadastrar e abrir atendimento (nova OS)"}
+          </button>
+        )}
+        <button type="submit" className={modo === "nova" ? "secundario" : undefined} disabled={enviando}>
           {enviando
             ? "Salvando…"
             : estado.outroDono
@@ -114,7 +173,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
               : estado.possivelMesma
                 ? "É outra máquina: cadastrar"
                 : modo === "nova"
-                  ? "Cadastrar máquina"
+                  ? "Só cadastrar a máquina"
                   : "Salvar"}
         </button>
         <Link className="botao secundario" href={id ? `/maquinas/${id}` : `/clientes/${clienteId}`}>Cancelar</Link>

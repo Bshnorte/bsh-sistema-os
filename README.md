@@ -38,7 +38,7 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 - Taxa = 70% da mão de obra, para cima em múltiplos de R$ 5 (REC-01). Retorno no prazo e sem mau uso não paga (REC-05).
 - "Abrir OS" só libera com a ciência do cliente (ou taxa dispensada). Aberta, a OS fica **aguardando Bling**: o envio ao Bling é o pedaço 5. O código `ATD-nnnnnn` é interno; o número oficial será o do Bling.
 - Fotos ficam no armazenamento privado `fotos-os` do Supabase. Ninguém apaga nem troca (nem pela chave secreta, no registro); foto depois da abertura aparece como "adicionada depois".
-- Provisório até o pedaço 4: o atendente escreve o serviço e o valor da mão de obra, e confere sozinho se o retorno está nos 90 dias.
+- Desde o pedaço 4, o serviço e o valor vêm da tabela do Bling e o retorno é conferido pela OS anterior do Bling (ver abaixo).
 
 ### Pedaço 4 (parte 1): conexão com o Bling, somente leitura
 
@@ -51,12 +51,26 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 - O acesso (~6 h) se renova sozinho; a renovação (~30 dias) também se renova a cada uso. Se cair, o Diagnóstico mostra o erro e pede reconexão.
 - Só GET na API (`src/lib/bling.ts`). Em 429 (limite de 3 pedidos/s dividido com o Make) espera e tenta de novo.
 
+### Pedaço 4 (parte 2): o que o sistema lê do Bling
+
+| Tela | O que faz |
+| --- | --- |
+| `/clientes` | A busca também procura no Bling (nome pelo parâmetro `pesquisa`; celular/telefone pelo parâmetro `telefone`). Cliente que só existe no Bling aparece em "Só no Bling" com **Trazer do Bling**: vem para a base nova com o mesmo ID do contato (CA-04). Nada é criado no Bling. |
+| `/clientes/[id]` | "Contato no Bling": ligado (ID) ou **Procurar no Bling**, que lista contatos parecidos (celular e nome) para ligar. |
+| `/atendimentos/[id]` | **Serviço** escolhido da tabela do Bling (valor e descrição vêm do Bling; "Outro" deixa digitar). No **retorno**, lista as 10 OS mais recentes do cliente no Bling, com dias desde a conclusão, serviços e peças trocadas (lado a lado com o atendimento). "É retorno desta OS" liga; o banco conta os 90 dias pela data de conclusão do Bling (CA-12). Sem data de conclusão, o atendente decide. |
+| `/diagnostico` | **Atualizar serviços do Bling** (a tabela também se atualiza sozinha a cada 12 h quando alguém abre um atendimento). |
+
+- Cópias do Bling: `servicos_bling` (todos leem), `os_bling` (todos leem), `contatos_bling` (ninguém lê direto). Só o servidor grava.
+- O Bling devolve `0000-00-00` para data vazia; o sistema trata como "sem data".
+- As OS de um cliente são relidas no máximo a cada 10 minutos (cada OS, a cada 1 hora), para respeitar o limite de pedidos dividido com o Make.
+
 Tudo que se cadastra ou altera vira **evento** (quem, quando, antes e depois) na tabela `eventos`, que ninguém altera nem apaga.
 
 Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e ação confere de novo, no servidor, se a pessoa está ativa e qual o perfil (`src/lib/usuario.ts`).
 
 ## Banco de dados
 
+- Migração 0005 (`20261207020000_bling_leitura.sql`): cópias `servicos_bling`, `contatos_bling`, `os_bling`; colunas `servico_bling_id`, `os_anterior_bling_id`, `os_anterior_conclusao`, `retorno_prazo_fonte` em `ordens_servico`; funções `importar_cliente_bling`, `ligar_cliente_bling`, `vincular_os_anterior`, `desvincular_os_anterior`; `preparar_os` passa a pôr o valor do serviço do Bling e a contar os 90 dias.
 - Migração 0004 (`20261207010000_credenciais_bling.sql`): `credenciais_integracao` com RLS e sem nenhuma política nem privilégio para logins.
 - Migração 0003 (`20261207000000_atendimento_taxa_fotos.sql`): `ordens_servico`, `fotos`, coluna `ordem_id` em `eventos`, armazenamento `fotos-os` e funções de ciência, dispensa, desistência, abertura e foto. RLS em tudo; armazenamento sem regra de troca ou exclusão.
 - Migração 0002 (`20261206230000_clientes_maquinas_eventos.sql`): `clientes`, `contatos_cliente`, `maquinas` e `eventos`, com RLS; só usuário ativo lê e grava; nada se apaga.
@@ -100,4 +114,6 @@ npm run dev
 - `node testes/telas-atendimento.cjs <pasta-prints>`: nova OS, taxa na tela, ciência, foto por arquivo que continua depois de fechar o navegador, dispensa e desistência (17 verificações).
 - `node --env-file=.env.local testes/seguranca-bling.mjs`: nenhum login lê ou grava as credenciais do Bling (14 verificações).
 - `node testes/telas-bling.cjs <pasta-prints>`: conexão, estado errado, código recusado, teste de leitura e renovação automática contra o **Bling simulado** (`node testes/bling-simulado.mjs`, dados fictícios). Rode o `next start` com `BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 BLING_CLIENT_ID=id-teste BLING_CLIENT_SECRET=segredo-teste` (11 verificações).
+- `node --env-file=.env.local testes/seguranca-bling-leitura.mjs`: cópias do Bling, trazer/ligar cliente, serviço do Bling e retorno de 60/120 dias (24 verificações).
+- `node --env-file=.env.local testes/telas-bling-leitura.cjs <pasta-prints>`: busca no Bling, Trazer do Bling, serviço, OS anterior e ligar cliente, contra o Bling simulado (18 verificações; rodar depois de `telas-bling.cjs`).
 - Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).

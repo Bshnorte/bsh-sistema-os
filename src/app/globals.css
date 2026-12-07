@@ -167,3 +167,22 @@ video.camera { width: 100%; max-height: 360px; background: #000; border-radius: 
 .grade-fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; border: 1px solid var(--borda); }
 .foto-vazia { aspect-ratio: 4 / 3; display: grid; place-items: center; background: #eee; border-radius: 6px; }
 label.ciencia input[type="checkbox"] { width: auto; display: inline; margin-right: 0.4rem; transform: scale(1.3); }
+
+/* Pedaço 4: leitura do Bling */
+form.linha-acao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+form.linha-acao button { padding: 0.35rem 0.8rem; }
+.os-anteriores { display: grid; gap: 0.5rem; margin: 0.5rem 0; }
+.os-anterior { border: 1px solid var(--borda, #d9dee5); border-radius: 8px; padding: 0.6rem 0.8rem; background: #fff; }
+.os-anterior.escolhida { border: 2px solid var(--marca); }
+.os-anterior.mesma-maquina { border-left: 4px solid #e0a800; }
+.os-anterior ul { margin: 0.25rem 0 0 1rem; padding: 0; }
+.prazo-ok { color: var(--ok); font-weight: 600; }
+.prazo-fora { color: var(--perigo); font-weight: 600; }
+.linha-maquina { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+
+/* Catálogo de máquinas (serviços do Bling) */
+.catalogo { margin-bottom: 0.8rem; }
+.lista-catalogo { list-style: none; padding: 0; margin: 0.3rem 0 0; display: grid; gap: 0.25rem; }
+.lista-catalogo button { width: 100%; text-align: left; font-weight: normal; }
+.escolhido-catalogo { margin-top: 0.4rem; }
+button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

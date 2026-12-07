@@ -12,4 +12,5 @@ delete from public.fotos;
 alter table public.eventos enable trigger eventos_sem_alteracao;
 alter table public.fotos enable trigger fotos_sem_alteracao;
 delete from public.ordens_servico;
-delete from public.contatos_cliente; delete from public.maquinas; delete from public.clientes;"
+delete from public.contatos_cliente; delete from public.maquinas; delete from public.clientes;
+delete from public.os_bling; delete from public.contatos_bling; delete from public.servicos_bling;"

@@ -16,6 +16,7 @@ import {
   type Acessorio,
 } from "@/lib/atendimento";
 import { salvarAtendimento, type EstadoAtendimento } from "./acoes";
+import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 export type DadosOS = {
   id: string;
@@ -49,6 +50,10 @@ export type DadosOS = {
   ciencia_por: string | null;
   ciencia_em: string | null;
   temNotaFiscal: boolean;
+  servico_bling_id: number | null;
+  os_anterior_bling_id: number | null;
+  os_anterior_conclusao: string | null;
+  retorno_prazo_fonte: string | null;
 };
 
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
@@ -58,11 +63,19 @@ export default function FormAtendimento({
   contatos,
   fotos,
   historico,
+  servicos,
+  osAnteriores,
+  clienteNoBling,
+  avisosBling,
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
   fotos: ReactNode;
   historico: ReactNode;
+  servicos: ServicoBling[];
+  osAnteriores: OsAnterior[];
+  clienteNoBling: boolean;
+  avisosBling: string[];
 }) {
   const [estado, acao, enviando] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
   const rascunho = d.situacao === "rascunho";
@@ -80,8 +93,16 @@ export default function FormAtendimento({
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
 
-  const valor = lerValor(valorTexto);
-  const isento = tipo === "retorno" && dentroPrazo === "sim" && mauUso === "nao";
+  const [servicoId, setServicoId] = useState(
+    d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
+  );
+  const servico = servicos.find((x) => String(x.id) === servicoId) ?? null;
+  // Prazo do retorno calculado pelo banco com a data de conclusão do Bling.
+  const prazoDoBling = d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
+  const prazoEfetivo = prazoDoBling ? valorSimNao(d.retorno_dentro_prazo) : dentroPrazo;
+
+  const valor = servico ? servico.preco : lerValor(valorTexto);
+  const isento = tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao";
   const taxa = isento ? 0 : calcularTaxa(Number.isNaN(valor) ? null : valor);
   const cienciaRegistrada = d.ciencia_em !== null && d.ciencia_valor === taxa;
   const precisaCiencia = taxa !== null && taxa > 0 && !d.taxa_dispensada;
@@ -113,14 +134,31 @@ export default function FormAtendimento({
 
               {tipo === "retorno" && (
                 <div className="bloco-destaque">
-                  <label htmlFor="os_anterior_numero">Número da OS anterior *</label>
-                  <input id="os_anterior_numero" name="os_anterior_numero" defaultValue={d.os_anterior_numero} maxLength={30} />
-                  <p className="suave pequeno">No pedaço 4 o sistema busca a OS anterior no Bling e conta os 90 dias sozinho. Por enquanto, o atendente confere.</p>
-                  <fieldset className="opcoes">
-                    <legend>Dentro de 90 dias da conclusão do serviço? *</legend>
-                    <label><input type="radio" name="retorno_dentro_prazo" value="sim" checked={dentroPrazo === "sim"} onChange={() => setDentroPrazo("sim")} /> Sim</label>
-                    <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
-                  </fieldset>
+                  <strong>OS anterior (retorno de serviço)</strong>
+                  {clienteNoBling ? (
+                    <OsAnteriores ordemId={d.id} lista={osAnteriores} vinculada={d.os_anterior_bling_id} editavel={rascunho} />
+                  ) : (
+                    <p className="suave pequeno">Este cliente não está ligado a um contato do Bling, então o sistema não lista as OS dele. Ligue o cliente ao Bling na ficha dele, ou digite o número abaixo.</p>
+                  )}
+                  {clienteNoBling && osAnteriores.length === 0 && <p className="suave pequeno">Nenhuma OS deste cliente no Bling.</p>}
+                  {d.os_anterior_bling_id === null ? (
+                    <>
+                      <label htmlFor="os_anterior_numero">Número da OS anterior *</label>
+                      <input id="os_anterior_numero" name="os_anterior_numero" defaultValue={d.os_anterior_numero} maxLength={30} />
+                    </>
+                  ) : (
+                    <input type="hidden" name="os_anterior_numero" value={d.os_anterior_numero} />
+                  )}
+                  {prazoDoBling ? (
+                    <input type="hidden" name="retorno_dentro_prazo" value={valorSimNao(d.retorno_dentro_prazo)} />
+                  ) : (
+                    <fieldset className="opcoes">
+                      <legend>Dentro de 90 dias da conclusão do serviço? *</legend>
+                      {d.os_anterior_bling_id !== null && <p className="suave pequeno">A OS no Bling não tem data de conclusão: o atendente confere.</p>}
+                      <label><input type="radio" name="retorno_dentro_prazo" value="sim" checked={dentroPrazo === "sim"} onChange={() => setDentroPrazo("sim")} /> Sim</label>
+                      <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
+                    </fieldset>
+                  )}
                   <fieldset className="opcoes">
                     <legend>Mau uso constatado? *</legend>
                     <label><input type="radio" name="mau_uso" value="sim" checked={mauUso === "sim"} onChange={() => setMauUso("sim")} /> Sim</label>
@@ -235,17 +273,29 @@ export default function FormAtendimento({
           <fieldset disabled={!rascunho} className="sem-borda">
             <div className="cartao">
               <h2>Serviço e taxa de análise</h2>
-              <p className="suave pequeno">No pedaço 4 o serviço vem da tabela do Bling. Por enquanto, escreva o serviço e o valor da mão de obra.</p>
-              <div className="campos-2">
-                <div>
-                  <label htmlFor="servico_descricao">Serviço de manutenção</label>
-                  <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_descricao} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
+              {avisosBling.map((a) => <p key={a} className="mensagem aviso pequeno">{a}</p>)}
+              <label htmlFor="servico_bling_id">Serviço (tabela do Bling) *</label>
+              <select id="servico_bling_id" name="servico_bling_id" value={servicoId} onChange={(e) => setServicoId(e.target.value)}>
+                <option value="">{servicos.length ? "Escolha o serviço…" : "Tabela do Bling indisponível"}</option>
+                {servicos.map((x) => (
+                  <option key={x.id} value={x.id}>{x.nome}{x.codigo && ` (${x.codigo})`} · {reais(x.preco)}</option>
+                ))}
+                <option value="outro">Outro, não está no Bling (digitar)</option>
+              </select>
+              {servicoId === "" ? null : servico ? (
+                <p className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></p>
+              ) : (
+                <div className="campos-2">
+                  <div>
+                    <label htmlFor="servico_descricao">Serviço não cadastrado no Bling</label>
+                    <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_bling_id === null ? d.servico_descricao : ""} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
+                  </div>
+                  <div>
+                    <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
+                    <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
-                  <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
-                </div>
-              </div>
+              )}
               <p className="taxa">
                 Taxa de análise: <strong>{taxa === null ? "—" : reais(taxa)}</strong>
                 {isento && <span className="pequeno suave"> (retorno dentro do prazo, sem mau uso)</span>}

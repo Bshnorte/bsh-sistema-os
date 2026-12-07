@@ -14,6 +14,8 @@ export type DadosMaquina = {
   sem_serie: boolean;
   numero_serie: string;
   tensao: string;
+  /** Serviço do Bling escolhido no catálogo (preço de orçamento da máquina). */
+  servico_bling_id: number | null;
 };
 
 export type MaquinaResumo = {
@@ -51,6 +53,7 @@ function lerMaquina(form: FormData): DadosMaquina {
     sem_serie: semSerie,
     numero_serie: semSerie ? "" : String(form.get("numero_serie") ?? "").trim(),
     tensao: String(form.get("tensao") ?? ""),
+    servico_bling_id: /^\d{1,15}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
   };
 }
 
@@ -62,6 +65,16 @@ function validarMaquina(v: DadosMaquina): string | null {
   if (v.numero_serie.length > 80) return "Número de série muito longo.";
   if (!TENSOES.some((t) => t.valor === v.tensao)) return "Escolha a tensão.";
   return null;
+}
+
+/** Depois de cadastrar: abre o atendimento (botão principal) ou volta à ficha. */
+async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: string): Promise<never> {
+  if (form.get("depois") === "atendimento") {
+    const supabase = await clienteDaSessao();
+    const { data } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId });
+    if (data) redirect(`/atendimentos/${data}`);
+  }
+  redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);
 }
 
 export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
@@ -85,7 +98,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     if (existente) {
       if (existente.cliente_id === clienteId) {
         // CA-06: máquina conhecida, sem criar outra.
-        redirect(`/clientes/${clienteId}?maquina=${existente.id}&ok=${encodeURIComponent("Esta máquina já está registrada para este cliente. Veja abaixo.")}#maquinas`);
+        await seguir(form, clienteId, existente.id, "Esta máquina já está registrada para este cliente. Veja abaixo.");
       }
       const dono = existente.clientes as unknown as { nome: string } | null;
       const motivo = String(form.get("motivo_troca") ?? "").trim();
@@ -107,7 +120,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
       });
       if (error) return { erro: "Não foi possível registrar a troca de dono.", valores, outroDono: existente };
       revalidatePath(`/clientes/${clienteId}`);
-      redirect(`/clientes/${clienteId}?maquina=${existente.id}&ok=${encodeURIComponent("Troca de dono registrada.")}#maquinas`);
+      await seguir(form, clienteId, existente.id, "Troca de dono registrada.");
     }
   } else if (form.get("confirmou_outra") !== "sim") {
     // DAD-004: sem série, pergunta se é a mesma máquina já cadastrada.
@@ -134,6 +147,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
       sem_serie: valores.sem_serie,
       numero_serie: valores.sem_serie ? null : valores.numero_serie,
       tensao: valores.tensao,
+      servico_bling_id: valores.servico_bling_id,
     })
     .select("id")
     .single();
@@ -142,7 +156,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     return { erro: "Não foi possível cadastrar a máquina.", valores };
   }
   revalidatePath(`/clientes/${clienteId}`);
-  redirect(`/clientes/${clienteId}?maquina=${data.id}&ok=${encodeURIComponent("Máquina cadastrada.")}#maquinas`);
+  return seguir(form, clienteId, data.id, "Máquina cadastrada.");
 }
 
 export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
@@ -163,6 +177,7 @@ export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<
       sem_serie: valores.sem_serie,
       numero_serie: valores.sem_serie ? null : valores.numero_serie,
       tensao: valores.tensao,
+      servico_bling_id: valores.servico_bling_id,
       atualizado_por: eu.id,
     })
     .eq("id", id);

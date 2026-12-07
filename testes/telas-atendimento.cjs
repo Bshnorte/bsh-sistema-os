@@ -39,18 +39,15 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=marca][value=Makita]');
     await p.fill('#modelo', 'HR2470'); await p.fill('#tipo', 'Martelete'); await p.fill('#numero_serie', 'TELA-' + suf);
     await p.selectOption('#tensao', '220V');
-    await p.click('button:has-text("Cadastrar máquina")');
-    await p.waitForSelector('text=Máquina cadastrada.');
-
-    // Nova OS direto da ficha
-    await p.click('button:has-text("Nova OS para esta máquina")');
+    // Cadastrar a máquina e já abrir o atendimento (um clique)
+    await p.click('[data-teste=cadastrar-e-abrir]');
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
     const urlOs = p.url().split('?')[0];
-    ok(await p.isVisible('text=Rascunho'), 'nova OS começa como rascunho, direto da ficha do cliente');
+    ok(await p.isVisible('text=Rascunho'), 'cadastrar a máquina já abre a nova OS como rascunho');
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
     // Taxa calculada na tela (CA-08) e botão bloqueado sem ciência (CA-09)
-    await p.fill('#valor_servico', '95,00');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
     ok(await p.isVisible('.taxa >> text=R$ 70,00'), 'mão de obra R$ 95,00 mostra taxa R$ 70,00 (CA-08)');
     ok(await p.isDisabled('button[value=abrir]'), 'sem marcar a ciência, "Abrir OS" fica bloqueado (CA-09)');
 
@@ -89,10 +86,9 @@ const suf = String(Date.now()).slice(-7);
 
     // CA-10: dispensa com motivo
     await p.goto(urlCliente + '?maquina=x');
-    await p.click('summary:has-text("HR2470")');
-    await p.click('button:has-text("Nova OS para esta máquina")');
+    await p.click('.maquina-item:has-text("HR2470") [data-teste=nova-os]');
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    await p.fill('#valor_servico', '150');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
     await p.click('summary:has-text("Dispensar a taxa")');
     await p.click('button[value=dispensar]');
@@ -107,10 +103,9 @@ const suf = String(Date.now()).slice(-7);
 
     // CA-11: desistência
     await p.goto(urlCliente);
-    await p.click('summary:has-text("HR2470")');
-    await p.click('button:has-text("Nova OS para esta máquina")');
+    await p.click('.maquina-item:has-text("HR2470") >> text=Continuar atendimento'); // um rascunho por máquina
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    await p.fill('#valor_servico', '100');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');
     await p.fill('#motivo_desistencia', 'Achou caro');
     await p.click('button[value=desistir]');
@@ -120,8 +115,8 @@ const suf = String(Date.now()).slice(-7);
 
     // Ficha do cliente lista os atendimentos
     await p.goto(urlCliente);
-    await p.click('summary:has-text("HR2470")');
-    ok((await p.locator('a[href^="/atendimentos/"]').count()) === 3, 'ficha do cliente lista os 3 atendimentos da máquina');
+    await p.click('.maquina-item:has-text("HR2470") summary');
+    ok((await p.locator('a[href^="/atendimentos/"]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
     await p.screenshot({ path: shots + '/a4-ficha.png', fullPage: true });
   } catch (e) {
     console.error(e);
