@@ -84,7 +84,7 @@ try {
 
   // CA-09: ciência
   const c1 = await vend.c.rpc("abrir_os", { p_ordem: os });
-  conferir(c1.error?.message?.includes("ciência"), "sem ciência não abre OS (CA-09)");
+  conferir(c1.error?.message?.includes("aviso da taxa"), "sem o aviso da taxa registrado, o banco não abre a OS (CA-09)");
   const c2 = await vend.c.rpc("registrar_ciencia", { p_ordem: os });
   const ev = await vend.c.from("eventos").select("dados, usuario_id, criado_em").eq("ordem_id", os).eq("tipo", "ciencia_taxa").single();
   conferir(!c2.error && Number(ev.data?.dados?.valor) === 105 && ev.data?.usuario_id === vend.id && Boolean(ev.data?.criado_em),
