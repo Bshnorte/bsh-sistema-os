@@ -2,6 +2,22 @@ import { exigirGestor } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { supabaseChavePublica, supabaseUrl, VERSAO_SISTEMA } from "@/lib/config";
+import { blingConfigurado, situacaoConexao, type SituacaoConexao } from "@/lib/bling";
+import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
+
+const AVISOS_BLING: Record<string, string> = {
+  conectado: "Bling conectado. O sistema já pode LER do Bling.",
+  "sem-app": "Faltam o Client ID e o Client Secret do Bling na Vercel.",
+  "estado-invalido": "A volta do Bling não conferiu (link vencido ou aberto em outra aba). Clique de novo em Conectar.",
+  recusado: "A autorização foi recusada na tela do Bling.",
+  "sem-codigo": "O Bling voltou sem o código de autorização. Tente de novo.",
+  "erro-reconectar": "O Bling recusou o código. Clique de novo em Conectar.",
+};
+
+function dataHora(iso?: string | null) {
+  if (!iso) return "-";
+  return new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", dateStyle: "short", timeStyle: "short" });
+}
 
 // Mostra só SIM/NÃO para cada chave. Nunca mostra o valor.
 function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: string }) {
@@ -14,8 +30,24 @@ function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: stri
   );
 }
 
-export default async function Diagnostico() {
+export default async function Diagnostico({
+  searchParams,
+}: {
+  searchParams: Promise<{ bling?: string; teste?: string }>;
+}) {
   await exigirGestor();
+  const { bling: avisoBling, teste } = await searchParams;
+  let conexao: SituacaoConexao = { conectado: false };
+  let erroConexao = "";
+  if (chaveSecretaPresente()) {
+    try {
+      conexao = await situacaoConexao();
+    } catch {
+      erroConexao = "Não consegui ler a conexão (rode a migração 0004 no Supabase).";
+    }
+  }
+  let verificacoes: Verificacao[] | null = null;
+  if (teste === "bling" && conexao.conectado) verificacoes = await testeLeituraBling();
 
   const supabase = await clienteDaSessao();
   const { count, error } = await supabase.from("usuarios").select("id", { count: "exact", head: true });
@@ -54,10 +86,55 @@ export default async function Diagnostico() {
             <Item nome="Chave pública do Supabase" ok={Boolean(supabaseChavePublica())} />
             <Item nome="Chave secreta do Supabase (só servidor)" ok={chaveSecretaPresente()} detalhe="necessária para criar e alterar acessos" />
             <Item nome="Tabela de usuários com RLS" ok={bancoOk} detalhe={bancoOk ? `${count ?? 0} usuário(s)` : "rode a migração 0001 no Supabase"} />
-            <Item nome="Bling (Client ID e Secret)" ok={Boolean(process.env.BLING_CLIENT_ID && process.env.BLING_CLIENT_SECRET)} detalhe="usado a partir do pedaço 4" />
+            <Item nome="Bling (Client ID e Secret)" ok={blingConfigurado()} detalhe="app próprio BSH Painel OS" />
+            <Item nome="Bling conectado (somente leitura)" ok={conexao.conectado} detalhe={erroConexao || (conexao.conectado ? `renovação válida até ${dataHora(conexao.renovacaoExpiraEm)}` : "clique em Conectar ao Bling abaixo")} />
             <Item nome="PrintNode" ok={Boolean(process.env.PRINTNODE_API_KEY)} detalhe="usado no pedaço 8" />
           </tbody>
         </table>
+      </div>
+
+      <div className="cartao" id="bling">
+        <h2>Bling</h2>
+        {avisoBling && (
+          <p className={`mensagem ${avisoBling === "conectado" ? "ok" : "erro"}`}>
+            {AVISOS_BLING[avisoBling] ?? `Não deu certo (${avisoBling}). Tente de novo.`}
+          </p>
+        )}
+        {conexao.conectado ? (
+          <p className="pequeno">
+            Conectado em {dataHora(conexao.conectadoEm)}. Acesso atual vale até {dataHora(conexao.expiraEm)} e se renova sozinho.
+            {conexao.renovadoEm && <> Última renovação: {dataHora(conexao.renovadoEm)}.</>}
+            {conexao.ultimoErro && <> <strong>Último erro:</strong> {conexao.ultimoErro}</>}
+          </p>
+        ) : (
+          <p className="pequeno">O sistema ainda não está conectado ao Bling. A conexão é só para LER (contatos, serviços e OS). Nada é escrito no Bling.</p>
+        )}
+        <p className="acoes">
+          <a className="botao" href="/api/bling/conectar">{conexao.conectado ? "Reconectar ao Bling" : "Conectar ao Bling"}</a>
+          {conexao.conectado && <a className="botao secundario" href="/diagnostico?teste=bling#bling">Testar leitura do Bling</a>}
+        </p>
+        {verificacoes && (
+          <div className="tabela-rolagem">
+            <p className="suave pequeno">Mostra a estrutura das respostas (nomes de campos), não os dados dos clientes.</p>
+            {verificacoes.map((c, i) => (
+              <details key={i} open={!c.ok} data-teste="verificacao-bling">
+                <summary>
+                  <span className={`etiqueta ${c.ok ? "sim" : "nao"}`}>{c.ok ? "OK" : "Atenção"}</span> {c.nome}: {c.detalhe}
+                </summary>
+                {c.lista && <ul className="pequeno">{c.lista.map((l) => <li key={l}>{l}</li>)}</ul>}
+                {c.estrutura && (
+                  <table className="pequeno">
+                    <tbody>
+                      {c.estrutura.map((l) => (
+                        <tr key={l.campo}><td><code>{l.campo}</code></td><td>{l.tipo}</td><td>{l.exemplo}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </details>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );
