@@ -149,12 +149,14 @@ export default function FormAtendimento({
   const [servicoId, setServicoId] = useState(
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
   );
+  const [digitar, setDigitar] = useState(false);
   // Entrada nova: a máquina escolhida (catálogo do Bling) já traz o serviço e o preço.
   useEffect(() => {
     if (!novo) return;
     const ouvir = (ev: Event) => {
       const id = (ev as CustomEvent<number | null>).detail;
       setServicoId(id === null ? "" : String(id));
+      if (id !== null) setDigitar(false);
     };
     window.addEventListener(EVENTO_SERVICO, ouvir);
     return () => window.removeEventListener(EVENTO_SERVICO, ouvir);
@@ -356,27 +358,42 @@ export default function FormAtendimento({
             <div className="cartao">
               <h2>Serviço e taxa de análise</h2>
               {avisosBling.map((a) => <p key={a} className="mensagem aviso pequeno">{a}</p>)}
-              <label htmlFor="servico_bling_id">Serviço (tabela do Bling) *</label>
-              <select id="servico_bling_id" name="servico_bling_id" value={servicoId} onChange={(e) => setServicoId(e.target.value)}>
-                <option value="">{servicos.length ? "Escolha o serviço…" : "Tabela do Bling indisponível"}</option>
-                {servicos.map((x) => (
-                  <option key={x.id} value={x.id}>{x.nome}{x.codigo && ` (${x.codigo})`} · {reais(x.preco)}</option>
-                ))}
-                <option value="outro">Outro, não está no Bling (digitar)</option>
-              </select>
-              {servicoId === "" ? null : servico ? (
-                <p className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></p>
-              ) : (
-                <div className="campos-2">
-                  <div>
-                    <label htmlFor="servico_descricao">Serviço não cadastrado no Bling</label>
-                    <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_bling_id === null ? d.servico_descricao : ""} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
-                  </div>
-                  <div>
-                    <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
-                    <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
-                  </div>
+              {servico ? (
+                <div className="servico-da-os" data-teste="servico-da-os">
+                  <input type="hidden" id="servico_bling_id" name="servico_bling_id" value={servicoId} />
+                  <span className="suave pequeno">Serviço da máquina (Bling)</span>
+                  <strong>{servico.nome}</strong>
+                  <span className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></span>
                 </div>
+              ) : novo && servicoId === "" && !digitar ? (
+                <p className="suave pequeno" data-teste="servico-pela-maquina">
+                  O serviço e a mão de obra vêm da máquina escolhida no passo 2 (tabela do Bling).{" "}
+                  <button type="button" className="link" onClick={() => { setDigitar(true); setServicoId("outro"); }}>Máquina fora da tabela do Bling? Digitar a mão de obra</button>
+                </p>
+              ) : (
+                <>
+                  <p className="mensagem aviso pequeno">Esta máquina não está ligada a um serviço da tabela do Bling. Escolha o serviço ou digite a mão de obra.</p>
+                  <label htmlFor="servico_bling_id">Serviço (tabela do Bling) *</label>
+                  <select id="servico_bling_id" name="servico_bling_id" value={servicoId} onChange={(e) => setServicoId(e.target.value)}>
+                    <option value="">{servicos.length ? "Escolha o serviço…" : "Tabela do Bling indisponível"}</option>
+                    {servicos.map((x) => (
+                      <option key={x.id} value={x.id}>{x.nome}{x.codigo && ` (${x.codigo})`} · {reais(x.preco)}</option>
+                    ))}
+                    <option value="outro">Outro, não está no Bling (digitar)</option>
+                  </select>
+                  {servicoId !== "" && (
+                    <div className="campos-2">
+                      <div>
+                        <label htmlFor="servico_descricao">Serviço não cadastrado no Bling</label>
+                        <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_bling_id === null ? d.servico_descricao : ""} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
+                      </div>
+                      <div>
+                        <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
+                        <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
               <div className="caixa-taxa">
                 <p className="taxa">

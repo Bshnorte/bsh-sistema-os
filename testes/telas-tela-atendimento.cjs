@@ -34,12 +34,18 @@ const shots = process.argv[2];
     'cliente, máquina, defeito e fotos aparecem juntos, sem salvar nada antes');
   ok(await p.locator('text=Máquina nova').count() === 0 && await p.locator('[data-teste=cadastrar-e-abrir]').count() === 0
     && await p.locator('button:has-text("Cadastrar cliente")').count() === 0, 'sem "+ Máquina nova" e sem botões intermediários de cadastrar');
+  ok(await p.isVisible('[data-teste=servico-pela-maquina]') && await p.locator('select#servico_bling_id').count() === 0,
+    'sem lista de serviços: o serviço vem da máquina');
+  ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
+    'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
   await p.fill('#busca_catalogo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
     'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');
   ok((await p.inputValue('#servico_bling_id')) !== '' && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'a máquina escolhida já põe o serviço e o preço do Bling na OS');
+  ok(await p.isVisible('[data-teste=servico-da-os]') && await p.locator('select#servico_bling_id').count() === 0 && await p.isVisible('.taxa >> text=R$ 30,00'),
+    'serviço da máquina aparece pronto (sem escolher) e a taxa já sai dele');
   ok(await p.locator('input[name=tensao][type=radio]').count() === 5, 'tensão com as opções à vista (1 clique)');
   await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');

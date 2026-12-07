@@ -200,6 +200,11 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
   .tela-atendimento .em-andamento { position: sticky; top: 1rem; }
 }
 main:has(.tela-atendimento) { max-width: 1320px; }
+/* Sem rascunhos, a lateral some e o atendimento ocupa o espaço */
+@media (min-width: 1000px) {
+  .tela-atendimento.sem-lateral { grid-template-columns: minmax(0, 1fr); }
+  .tela-atendimento.com-historico.sem-lateral { grid-template-columns: 320px minmax(0, 1fr); }
+}
 .historico-cliente { margin-top: 0.8rem; border-top: 1px solid var(--borda); padding-top: 0.5rem; }
 .tabela-historico { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .tabela-historico th, .tabela-historico td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
@@ -349,3 +354,8 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .topo .marca img { height: 34px; width: auto; display: block; border-radius: 6px; background: #013b6b; padding: 3px 8px; box-sizing: border-box; }
 .logo-login { background: #013b6b; border-radius: 12px; padding: 18px 20px; margin: -0.25rem 0 1rem; text-align: center; }
 .logo-login img { width: 100%; max-width: 260px; height: auto; display: inline-block; }
+
+/* Serviço da OS: vem da máquina (tabela de serviços do Bling), sem escolher de novo */
+.servico-da-os { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #c9dbf3; background: #f3f8ff; border-radius: 10px; margin-bottom: 10px; }
+.servico-da-os strong { font-size: 14px; }
+[data-teste="servico-pela-maquina"] button.link { color: var(--marca); }

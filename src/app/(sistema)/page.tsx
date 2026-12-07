@@ -85,6 +85,8 @@ export default async function TelaAtendimento({
       .limit(15),
   ]);
   const emAndamento = (andamento ?? []) as unknown as EmAndamento[];
+  // Rascunho quase não existe no balcão: a lateral só aparece quando há algum.
+  const lateral = !osAtual && emAndamento.length > 0;
 
   // Passo 1: busca (só enquanto não há cliente escolhido).
   let resultado: ResultadoBusca | null = null;
@@ -169,7 +171,7 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
+    <div className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}${lateral ? "" : " sem-lateral"}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (
@@ -397,22 +399,18 @@ export default async function TelaAtendimento({
         ) : null}
       </div>
 
-      {!osAtual && (
+      {lateral && (
       <aside className="cartao em-andamento" data-teste="em-andamento">
-        <h2>Em andamento ({emAndamento.length})</h2>
-        {emAndamento.length === 0 ? (
-          <p className="suave pequeno">Nenhum atendimento aberto.</p>
-        ) : (
-          <ul className="lista-simples pequeno">
-            {emAndamento.map((r) => (
-              <li key={r.id}>
-                <Link href={`/?os=${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
-                <span className="suave">{r.maquinas ? `${r.maquinas.marca} ${r.maquinas.modelo}` : ""} · {r.codigo} · {dataHora(r.criado_em)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="pequeno" style={{ marginTop: "1rem" }}><Link href="/clientes">Consultar clientes e máquinas</Link></p>
+        <h2>Rascunhos ({emAndamento.length})</h2>
+        <p className="suave pequeno">Entradas salvas que ainda não viraram OS. Toque para terminar e abrir a OS, ou descartar.</p>
+        <ul className="lista-simples pequeno">
+          {emAndamento.map((r) => (
+            <li key={r.id}>
+              <Link href={`/?os=${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
+              <span className="suave">{r.maquinas ? `${r.maquinas.marca} ${r.maquinas.modelo}` : ""} · {r.codigo} · {dataHora(r.criado_em)}</span>
+            </li>
+          ))}
+        </ul>
       </aside>
       )}
     </div>
