@@ -84,6 +84,7 @@ export default function OsAnteriores({
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
   const [erro, setErro] = useState("");
+  const [verTudo, setVerTudo] = useState(false);
 
   const agir = (f: () => Promise<string | null>) =>
     iniciar(async () => {
@@ -93,7 +94,10 @@ export default function OsAnteriores({
     });
 
   const escolhida = lista.find((o) => o.id === vinculada);
-  const outras = escolhida ? [] : lista;
+  // Retorno é da MESMA máquina: mostra só as OS do mesmo modelo/série (pedido do gestor).
+  const daMaquina = lista.filter((o) => o.mesmaMaquina);
+  const outras = escolhida ? [] : verTudo ? lista : daMaquina;
+  const escondidas = lista.length - daMaquina.length;
 
   return (
     <div data-teste="os-anteriores">
@@ -112,14 +116,27 @@ export default function OsAnteriores({
           )}
         </div>
       )}
+      {!escolhida && (
+        <p className="pequeno suave" data-teste="filtro-os">
+          {verTudo
+            ? `Todas as OS deste cliente no Bling (${lista.length}). `
+            : daMaquina.length > 0
+              ? `OS desta máquina (mesmo modelo ou série) no Bling: ${daMaquina.length}. `
+              : "Nenhuma OS anterior deste modelo ou série no Bling. "}
+          {escondidas > 0 && (
+            <button type="button" className="link" data-teste="ver-tudo-os" onClick={() => setVerTudo(!verTudo)}>
+              {verTudo ? "Mostrar só esta máquina" : `Ver tudo o que o cliente já trouxe (${lista.length})`}
+            </button>
+          )}
+        </p>
+      )}
       {outras.length > 0 && (
         <>
-          <p className="pequeno suave">OS deste cliente no Bling (mais recentes primeiro). Escolha a do serviço que voltou:</p>
           <div className="os-anteriores">
             {outras.map((o) => (
               <details key={o.id} className={`os-anterior${o.mesmaMaquina ? " mesma-maquina" : ""}`} open={o.mesmaMaquina}>
                 <summary>
-                  <strong>OS nº {o.numero}</strong> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"} · {o.situacao}</span>
+                  <strong>OS nº {o.numero}</strong> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"} · {o.situacao}{o.equipamento ? ` · ${o.equipamento}` : ""}</span>
                   {o.mesmaMaquina && <span className="etiqueta sim">mesma máquina?</span>}
                   <br />
                   <PrazoRetorno conclusao={o.conclusao} />

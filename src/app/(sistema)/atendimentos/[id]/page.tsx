@@ -116,7 +116,10 @@ export default async function Atendimento({
   const listaServicos: ServicoBling[] = ((servicos ?? []) as { bling_id: number; codigo: string | null; nome: string; preco: number; ativo: boolean }[])
     .filter((x) => x.ativo || Number(x.bling_id) === Number(os.servico_bling_id))
     .map((x) => ({ id: Number(x.bling_id), codigo: x.codigo ?? "", nome: x.nome, preco: Number(x.preco) }));
-  const serie = (maquina?.numero_serie ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  // Mesma máquina: série ou modelo, sem espaço/traço ("HR 2470" = "HR2470").
+  const compacto = (t: string) => t.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const serie = compacto(maquina?.numero_serie ?? "");
+  const modeloCompacto = compacto(maquina?.modelo ?? "");
   const listaAnteriores: OsAnterior[] = ((anteriores ?? []) as Record<string, unknown>[]).map((o) => ({
     id: Number(o.bling_id),
     numero: String(o.numero),
@@ -131,8 +134,8 @@ export default async function Atendimento({
     pecas: (o.pecas as OsAnterior["pecas"]) ?? [],
     total: o.total === null ? null : Number(o.total),
     mesmaMaquina:
-      (serie.length >= 4 && String(o.numero_serie ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().includes(serie)) ||
-      (Boolean(maquina?.modelo) && String(o.equipamento ?? "").toUpperCase().includes(String(maquina?.modelo).toUpperCase())),
+      (serie.length >= 4 && compacto(String(o.numero_serie ?? "")).includes(serie)) ||
+      (modeloCompacto.length >= 3 && compacto(`${o.equipamento ?? ""} ${((o.servicos as { nome?: string }[] | null) ?? []).map((x) => x.nome ?? "").join(" ")}`).includes(modeloCompacto)),
   }));
 
   const tensao = TENSOES.find((t) => t.valor === maquina?.tensao)?.rotulo ?? maquina?.tensao;

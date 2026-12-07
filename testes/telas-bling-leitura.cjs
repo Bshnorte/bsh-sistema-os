@@ -55,8 +55,11 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   await p.check('input[name=tipo_atendimento][value=retorno]');
   const lista = p.locator('[data-teste=os-anteriores]');
-  ok(await lista.locator('text=OS nº 1201').isVisible() && await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
-    'retorno lista só as OS deste cliente no Bling');
+  ok(await lista.locator('text=OS nº 1201').isVisible() && !(await lista.locator('text=OS nº 1100').count()) && !(await lista.locator('text=OS nº 1250').count()),
+    'retorno mostra só as OS da mesma máquina (modelo GSB 13 RE), não as outras do cliente');
+  await p.click('[data-teste=ver-tudo-os]');
+  ok(await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
+    '"Ver tudo o que o cliente já trouxe" mostra as demais OS deste cliente (e só dele)');
   ok(await lista.locator('details:has-text("OS nº 1201") >> text=dentro dos 90 dias').isVisible(), 'mostra dias desde a conclusão (60 dias: dentro)');
   ok(await lista.locator('details:has-text("OS nº 1100") >> text=fora dos 90 dias').count() === 1, 'OS de 190 dias aparece fora do prazo');
   ok(await lista.locator('details:has-text("OS nº 1201") >> text=Interruptor GSB').isVisible(), 'mostra peças trocadas da OS anterior (mesma máquina aberta)');
