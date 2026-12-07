@@ -80,7 +80,7 @@ async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: 
       .limit(1)
       .maybeSingle();
     const ordem = aberto?.id ?? (await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId })).data;
-    if (ordem) redirect(`/atendimentos/${ordem}?ok=${encodeURIComponent(ok)}`);
+    if (ordem) redirect(`/?os=${ordem}&ok=${encodeURIComponent(ok)}`);
   }
   if (form.get("voltar") === "atendimento") redirect(`/?cliente=${clienteId}&ok=${encodeURIComponent(ok)}`);
   redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);

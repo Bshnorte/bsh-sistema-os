@@ -12,6 +12,8 @@ import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
 import { SITUACOES } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
+import PainelOS from "./atendimentos/PainelOS";
+import { TENSOES } from "@/lib/formatos";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -56,14 +58,21 @@ type EmAndamento = {
 export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ termo?: string; cliente?: string; ok?: string; erro?: string; aviso?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string }>;
 }) {
   await usuarioAtual();
-  const { termo = "", cliente: clienteParam, ok, erro, aviso } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
-  const clienteId = clienteParam && UUID.test(clienteParam) ? clienteParam : null;
+  // Atendimento aberto nesta tela (tudo numa tela só: cliente, máquina e OS).
+  const { data: osAtual } = osParam && UUID.test(osParam)
+    ? await supabase.from("ordens_servico").select("id, cliente_id, maquina_id").eq("id", osParam).maybeSingle()
+    : { data: null };
+  const { data: maquinaAtual } = osAtual
+    ? await supabase.from("maquinas").select("tipo, marca, modelo, numero_serie, sem_serie, tensao").eq("id", osAtual.maquina_id).maybeSingle()
+    : { data: null };
+  const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   const [{ data: cliente }, { data: andamento }] = await Promise.all([
     clienteId
       ? supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
@@ -129,7 +138,7 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div className={`tela-atendimento${cliente ? " com-historico" : ""}`}>
+    <div className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (
@@ -181,7 +190,7 @@ export default async function TelaAtendimento({
         <p className="pequeno">
           <span className="suave">No sistema novo: </span>
           {historicoLocal.map((o, i) => (
-            <span key={o.id}>{i > 0 && " · "}<Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
+            <span key={o.id}>{i > 0 && " · "}<Link href={`/?os=${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
               <span className="suave">({SITUACOES[o.situacao] ?? o.situacao})</span></span>
           ))}
         </p>
@@ -189,7 +198,10 @@ export default async function TelaAtendimento({
     </aside>
       )}
       <div className="coluna-principal">
-        <h1>Atendimento</h1>
+        <div className="cabecalho-ficha">
+          <h1>Atendimento</h1>
+          {(cliente || osAtual) && <Link className="botao secundario" href="/">+ Novo atendimento</Link>}
+        </div>
         {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
         {ok && <p className="mensagem ok" role="status">{ok}</p>}
         {erro && <p className="mensagem erro" role="alert">{erro}</p>}
@@ -295,7 +307,20 @@ export default async function TelaAtendimento({
         </section>
 
         {/* 2. Máquina */}
-        {cliente && (
+        {cliente && osAtual && (
+          <section className="cartao passo" data-teste="passo-maquina">
+            <h2><span className="n">2</span>Máquina</h2>
+            <div className="linha-maquina">
+              <span>
+                <strong>{maquinaAtual?.tipo} {maquinaAtual?.marca} {maquinaAtual?.modelo}</strong>
+                <span className="suave pequeno"> · {maquinaAtual?.sem_serie ? "sem série" : `série ${maquinaAtual?.numero_serie}`}
+                  {" · "}{TENSOES.find((t) => t.valor === maquinaAtual?.tensao)?.rotulo ?? maquinaAtual?.tensao}</span>
+              </span>
+              <span className="pequeno"><Link href={`/?cliente=${cliente.id}`}>Outra máquina deste cliente</Link></span>
+            </div>
+          </section>
+        )}
+        {cliente && !osAtual && (
           <section className="cartao passo" data-teste="passo-maquina">
             <h2><span className="n">2</span>Máquina</h2>
             {maquinas.length > 0 ? (
@@ -311,7 +336,7 @@ export default async function TelaAtendimento({
                         {doCatalogo && <span className="pequeno"> · orçamento {reais(doCatalogo.preco)}</span>}
                       </span>
                       {rascunho ? (
-                        <Link className="botao" href={`/atendimentos/${rascunho}`}>Continuar atendimento</Link>
+                        <Link className="botao" href={`/?os=${rascunho}`}>Continuar atendimento</Link>
                       ) : (
                         <form action={iniciarAtendimento}>
                           <input type="hidden" name="maquina_id" value={m.id} />
@@ -335,15 +360,26 @@ export default async function TelaAtendimento({
           </section>
         )}
 
-        {/* 3. Atendimento */}
-        <section className="cartao passo futuro">
-          <h2><span className="n">3</span>Atendimento</h2>
-          <p className="suave pequeno">
-            {cliente ? "Escolha ou cadastre a máquina: o atendimento abre aqui embaixo." : "Primeiro escolha o cliente."}
-          </p>
-        </section>
+        {/* 3. Atendimento: abre aqui mesmo, sem sair da tela */}
+        {osAtual ? (
+          <section className="passo-os" data-teste="passo-os">
+            <PainelOS id={osAtual.id as string} />
+          </section>
+        ) : (
+          <section className="cartao passo futuro" data-teste="passo-os-vazio">
+            <h2><span className="n">3</span>Atendimento</h2>
+            <p className="suave pequeno">
+              {cliente ? "Escolha ou cadastre a máquina: o atendimento abre aqui mesmo." : "Primeiro escolha o cliente."}
+            </p>
+            <div className="esqueleto-os" aria-hidden="true">
+              <span>Tipo de atendimento</span><span>Defeito relatado</span><span>Condição e acessórios</span>
+              <span>Fotos</span><span>Serviço e taxa</span><span>Abrir OS</span>
+            </div>
+          </section>
+        )}
       </div>
 
+      {!osAtual && (
       <aside className="cartao em-andamento" data-teste="em-andamento">
         <h2>Em andamento ({emAndamento.length})</h2>
         {emAndamento.length === 0 ? (
@@ -352,7 +388,7 @@ export default async function TelaAtendimento({
           <ul className="lista-simples pequeno">
             {emAndamento.map((r) => (
               <li key={r.id}>
-                <Link href={`/atendimentos/${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
+                <Link href={`/?os=${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
                 <span className="suave">{r.maquinas ? `${r.maquinas.marca} ${r.maquinas.modelo}` : ""} · {r.codigo} · {dataHora(r.criado_em)}</span>
               </li>
             ))}
@@ -360,6 +396,7 @@ export default async function TelaAtendimento({
         )}
         <p className="pequeno" style={{ marginTop: "1rem" }}><Link href="/clientes">Consultar clientes e máquinas</Link></p>
       </aside>
+      )}
     </div>
   );
 }

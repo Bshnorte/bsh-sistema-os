@@ -61,9 +61,9 @@ const serie = `TST-${suf}`;
   await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
   ok(await p.locator('button:has-text("Só cadastrar")').count() === 0, 'máquina sempre entra para atendimento: um botão só');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/);
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
   ok(await p.isVisible('text=Máquina cadastrada.'), 'máquina cadastrada com série, já no atendimento');
-  const osId = p.url().match(/atendimentos\/([0-9a-f-]{36})/)[1];
+  const osId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
 
   // CA-06: mesma série no mesmo cliente abre a máquina existente
   await p.goto(urlJoao + '/maquinas/nova');
@@ -71,7 +71,7 @@ const serie = `TST-${suf}`;
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/);
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
   ok(p.url().includes(osId) && await p.isVisible('text=já está registrada'), 'mesma série usa a máquina existente e o mesmo atendimento, sem criar outra (CA-06)');
 
   // CA-07: mesma série em outro cliente pede troca de dono com motivo
@@ -88,7 +88,7 @@ const serie = `TST-${suf}`;
   await p.screenshot({ path: shots + '/c4-troca.png', fullPage: true });
   await p.fill('#motivo_troca', 'comprou do pai');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/);
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
   ok(await p.isVisible('text=Troca de dono registrada.'), 'troca de dono confirmada e o atendimento abre para o novo dono');
   await p.goto(urlFilho);
   ok((await p.textContent('body')).includes('Motivo: comprou do pai'), 'troca de dono gravada com motivo no histórico (CA-07)');

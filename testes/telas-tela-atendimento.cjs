@@ -47,8 +47,11 @@ const shots = process.argv[2];
   await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-  ok(await p.isVisible('h1:has-text("3. Atendimento")') && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'atendimento abre com cliente, máquina e preço do Bling');
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  ok(await p.isVisible('[data-teste=passo-os]') && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'atendimento abre com cliente, máquina e preço do Bling');
+  ok(new URL(p.url()).pathname === '/' && await p.isVisible('[data-teste=passo-cliente]') && await p.isVisible('[data-teste=passo-maquina]')
+    && await p.isVisible('text=Defeito relatado pelo cliente') && await p.isVisible('text=Tipo da próxima foto'),
+    'tela única: cliente, máquina, defeito e fotos na mesma tela de trabalho');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-os.png', fullPage: true });
 
   // Volta: aparece em andamento; cliente existente é achado e atendido

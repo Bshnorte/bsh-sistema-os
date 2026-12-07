@@ -45,9 +45,9 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', 'SIM123456');
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
   ok(true, '"Cadastrar e abrir atendimento" leva direto à nova OS');
-  const ordemId = p.url().match(/atendimentos\/([0-9a-f-]{36})/)[1];
+  const ordemId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
   const opcoes = await p.locator('#servico_bling_id option').allTextContents();
   ok(opcoes.some((o) => o.includes('Mão de obra furadeira')) && !opcoes.some((o) => o.includes('inativo')), 'lista os serviços ativos do Bling com preço');
   await p.selectOption('#servico_bling_id', '7001');
@@ -105,7 +105,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.fill('#numero_serie', 'CAT-0001'); await p.check('input[name=tensao][value="220V"]');
   if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
   ok((await p.inputValue('#servico_bling_id')) === '7005' && await p.isVisible('text=Mão de obra pelo Bling: R$ 60,00'),
     'a OS da máquina do catálogo já nasce com o serviço e o preço do Bling');
   await p.goto(B + `/clientes/${local.id}`);

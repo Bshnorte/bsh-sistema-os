@@ -21,7 +21,7 @@ export async function iniciarAtendimento(form: FormData) {
   const supabase = await clienteDaSessao();
   const { data, error } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquina });
   if (error || !data) redirect(`${volta}erro=${encodeURIComponent("Não foi possível começar o atendimento.")}`);
-  redirect(`/atendimentos/${data}`);
+  redirect(`/?os=${data}`);
 }
 
 function texto(form: FormData, campo: string, max: number): string | null {
@@ -50,7 +50,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   if (!UUID.test(id)) return { erro: "Atendimento inválido." };
   const acao = String(form.get("acao") ?? "salvar");
   const supabase = await clienteDaSessao();
-  const caminho = `/atendimentos/${id}`;
+  const caminho = `/?os=${id}`;
 
   const { data: atual } = await supabase
     .from("ordens_servico")
@@ -126,7 +126,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   if (form.get("ciencia") === "on" && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
     const { error: e } = await supabase.rpc("registrar_ciencia", { p_ordem: id });
     if (e) {
-      revalidatePath(caminho);
+      revalidatePath("/");
       return { erro: "Rascunho salvo, mas a ciência não foi registrada." };
     }
   }
@@ -134,37 +134,37 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   if (acao === "dispensar") {
     const motivo = String(form.get("motivo_dispensa") ?? "").trim();
     if (motivo.length < 3) {
-      revalidatePath(caminho);
+      revalidatePath("/");
       return { erro: "Para dispensar a taxa, escreva o motivo." };
     }
     const { error: e } = await supabase.rpc("dispensar_taxa", { p_ordem: id, p_motivo: motivo });
-    revalidatePath(caminho);
+    revalidatePath("/");
     if (e) return { erro: "Não foi possível dispensar a taxa." };
-    redirect(`${caminho}?ok=${encodeURIComponent("Taxa dispensada. O motivo ficou registrado.")}`);
+    redirect(`${caminho}&ok=${encodeURIComponent("Taxa dispensada. O motivo ficou registrado.")}`);
   }
 
   if (acao === "desistir") {
     const motivo = String(form.get("motivo_desistencia") ?? "").trim();
     const { error: e } = await supabase.rpc("registrar_desistencia", { p_ordem: id, p_motivo: motivo });
-    revalidatePath(caminho);
+    revalidatePath("/");
     revalidatePath(`/clientes/${atual.cliente_id}`);
     if (e) return { erro: "Não foi possível registrar a desistência." };
-    redirect(`${caminho}?ok=${encodeURIComponent("Registrado como \"desistiu na entrada\". Nenhuma OS vai ao Bling.")}`);
+    redirect(`${caminho}&ok=${encodeURIComponent("Registrado como \"desistiu na entrada\". Nenhuma OS vai ao Bling.")}`);
   }
 
   if (acao === "abrir") {
     const { error: e } = await supabase.rpc("abrir_os", { p_ordem: id });
-    revalidatePath(caminho);
+    revalidatePath("/");
     revalidatePath(`/clientes/${atual.cliente_id}`);
     if (e) {
       const falta = e.message.startsWith("FALTA: ") ? e.message.slice(7) : null;
       return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : "Não foi possível abrir a OS." };
     }
-    redirect(`${caminho}?ok=${encodeURIComponent("OS aberta. Ela vai ao Bling quando o pedaço 5 estiver pronto.")}`);
+    redirect(`${caminho}&ok=${encodeURIComponent("OS aberta. Ela vai ao Bling quando o pedaço 5 estiver pronto.")}`);
   }
 
-  revalidatePath(caminho);
-  redirect(`${caminho}?ok=${encodeURIComponent("Rascunho salvo.")}`);
+  revalidatePath("/");
+  redirect(`${caminho}&ok=${encodeURIComponent("Rascunho salvo.")}`);
 }
 
 /** Registra uma foto que o navegador já enviou ao armazenamento. */
@@ -180,7 +180,7 @@ export async function registrarFoto(ordemId: string, caminho: string, origem: st
     p_categoria: categoria,
   });
   if (error) return { erro: "A foto foi enviada, mas não foi registrada. Tente de novo." };
-  revalidatePath(`/atendimentos/${ordemId}`);
+  revalidatePath("/");
   return { ok: true };
 }
 
@@ -192,7 +192,7 @@ export async function vincularOsAnterior(ordemId: string, osBlingId: number): Pr
   const { error } = await supabase.rpc("vincular_os_anterior", { p_ordem: ordemId, p_os_bling: osBlingId });
   if (error?.message.includes("OS_DE_OUTRO_CLIENTE")) return "Essa OS do Bling é de outro cliente.";
   if (error) return "Não foi possível ligar a OS anterior.";
-  revalidatePath(`/atendimentos/${ordemId}`);
+  revalidatePath("/");
   return null;
 }
 
@@ -202,6 +202,6 @@ export async function desvincularOsAnterior(ordemId: string): Promise<string | n
   const supabase = await clienteDaSessao();
   const { error } = await supabase.rpc("desvincular_os_anterior", { p_ordem: ordemId });
   if (error) return "Não foi possível desfazer.";
-  revalidatePath(`/atendimentos/${ordemId}`);
+  revalidatePath("/");
   return null;
 }

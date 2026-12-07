@@ -41,8 +41,8 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=tensao][value="220V"]');
     // Cadastrar a máquina e já abrir o atendimento (um clique)
     await p.click('[data-teste=cadastrar-e-abrir]');
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    const urlOs = p.url().split('?')[0];
+    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    const urlOs = B + '/?os=' + p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
     ok(await p.isVisible('text=Rascunho'), 'cadastrar a máquina já abre a nova OS como rascunho');
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
@@ -87,7 +87,7 @@ const suf = String(Date.now()).slice(-7);
     // CA-10: dispensa com motivo
     await p.goto(urlCliente + '?maquina=x');
     await p.click('.maquina-item:has-text("HR2470") [data-teste=nova-os]');
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
     await p.click('summary:has-text("Dispensar a taxa")');
@@ -104,7 +104,7 @@ const suf = String(Date.now()).slice(-7);
     // CA-11: desistência
     await p.goto(urlCliente);
     await p.click('.maquina-item:has-text("HR2470") >> text=Continuar atendimento'); // um rascunho por máquina
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');
     await p.fill('#motivo_desistencia', 'Achou caro');
@@ -116,7 +116,7 @@ const suf = String(Date.now()).slice(-7);
     // Ficha do cliente lista os atendimentos
     await p.goto(urlCliente);
     await p.click('.maquina-item:has-text("HR2470") summary');
-    ok((await p.locator('a[href^="/atendimentos/"]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
+    ok((await p.locator('a[href^="/?os="]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
     await p.screenshot({ path: shots + '/a4-ficha.png', fullPage: true });
   } catch (e) {
     console.error(e);

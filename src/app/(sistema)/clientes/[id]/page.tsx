@@ -243,7 +243,7 @@ export default async function FichaCliente({
                   })()}
                 </span>
                 {rascunho ? (
-                  <Link className="botao" href={`/atendimentos/${rascunho.id}`}>Continuar atendimento</Link>
+                  <Link className="botao" href={`/?os=${rascunho.id}`}>Continuar atendimento</Link>
                 ) : (
                   <form action={iniciarAtendimento}>
                     <input type="hidden" name="maquina_id" value={m.id} />
@@ -262,7 +262,7 @@ export default async function FichaCliente({
                   <ul className="lista-simples">
                     {ordensDela.map((o) => (
                       <li key={o.id}>
-                        <Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
+                        <Link href={`/?os=${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
                         <span className="suave pequeno"> · {dataHora(o.criado_em)} · {SITUACOES[o.situacao] ?? o.situacao}</span>
                       </li>
                     ))}

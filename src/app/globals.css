@@ -271,3 +271,12 @@ fieldset.opcoes legend { font-size: 0.83rem; color: #374151; }
 .opcoes label input.qtd, .opcoes label input.curto { position: relative; z-index: 1; padding: 4px 8px; font-size: 13px; }
 .opcoes label:has(input.qtd, input.curto) > input[type="checkbox"] { position: static; opacity: 1; width: auto; height: auto; margin-right: 4px; accent-color: var(--marca); }
 .opcoes label:has(input.qtd, input.curto):has(input[type="checkbox"]:checked)::before { content: none; }
+
+/* Tela de trabalho única: com a OS aberta, histórico à esquerda e o atendimento ocupando o resto */
+@media (min-width: 1000px) {
+  .tela-atendimento.com-historico.com-os { grid-template-columns: 300px minmax(0, 1fr); }
+}
+.passo-os .situacao-os { margin: 0 0 12px; }
+.esqueleto-os { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-top: 10px; }
+.esqueleto-os span { border: 1px dashed var(--borda); border-radius: 9px; padding: 14px 12px; color: var(--suave); font-size: 13px; background: #fafbfc; }
+.cabecalho-ficha h1 { margin-bottom: 0.75rem; }
