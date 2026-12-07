@@ -14,6 +14,7 @@ export type MaquinaDoCliente = {
   marca: string;
   modelo: string;
   tipo: string;
+  tensao?: string;
   numero_serie: string | null;
   sem_serie: boolean;
   servico_bling_id: number | null;
@@ -63,7 +64,7 @@ export default function EscolhaMaquina({
         <div className="opcoes lista-maquinas" role="radiogroup" aria-label="Máquina">
           {maquinas.map((m) => (
             <label key={m.id}>
-              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id}
+              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tensao={m.tensao ?? ""}
                 onChange={() => escolher(m.id, m.servico_bling_id, m.rascunho)} />{" "}
               {m.marca} {m.modelo}
               <span className="suave">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}

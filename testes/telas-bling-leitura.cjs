@@ -57,6 +57,20 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   const lista = p.locator('[data-teste=os-anteriores]');
   ok(await lista.locator('text=OS nº 1201').isVisible() && !(await lista.locator('text=OS nº 1100').count()) && !(await lista.locator('text=OS nº 1250').count()),
     'retorno mostra só as OS da mesma máquina (modelo GSB 13 RE), não as outras do cliente');
+  // Histórico do cliente (gestor, 07/12): resumo, cores da garantia e OS inteira com dois cliques
+  const resumo = (await p.textContent('[data-teste=resumo-cliente]')).replace(/\s+/g, ' ');
+  ok(resumo.includes('2 aprovadas') && resumo.includes('0 recusadas') && resumo.includes('0 em processo') && resumo.includes('R$ 245,00'),
+    'resumo do cliente: aprovadas, recusadas, em processo e valor gasto');
+  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
+    && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,
+    'garantia: mesma máquina no prazo fica verde; máquina diferente sem cor');
+  await p.locator('li.os-historico:has-text("OS 1201")').dblclick();
+  await p.waitForSelector('[data-teste=os-aberta-bling]');
+  ok(await p.isVisible('[data-teste=os-aberta-bling] >> text=Interruptor GSB') && await p.isVisible('[data-teste=os-aberta-bling] >> text=trocado interruptor'),
+    'dois cliques mostram a OS do Bling inteira (peças, observações)');
+  await p.click('[data-teste=voltar-atendimento]');
+  ok(await p.locator('[data-teste=os-aberta-bling]').count() === 0 && await p.isChecked('input[name=tipo_atendimento][value=retorno]'),
+    '"Voltar ao atendimento" volta sem perder o que estava na tela');
   await p.click('[data-teste=ver-tudo-os]');
   ok(await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
     '"Ver tudo o que o cliente já trouxe" mostra as demais OS deste cliente (e só dele)');

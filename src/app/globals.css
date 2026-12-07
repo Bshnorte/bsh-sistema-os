@@ -390,3 +390,16 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .os-salva .icone { width: 38px; height: 38px; border-radius: 50%; background: #12a150; color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 800; flex: none; }
 .os-salva div { display: flex; flex-direction: column; gap: 2px; }
 .os-salva strong { font-size: 17px; }
+
+/* Histórico do cliente: resumo, cores da garantia e OS do Bling aberta por cima */
+.resumo-cliente { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; padding: 8px 10px; margin: 6px 0 8px; border: 1px solid var(--borda); border-radius: 10px; background: #fafbfc; font-size: 12.5px; }
+.resumo-cliente b { font-size: 15px; }
+.resumo-cliente .gasto { grid-column: 1 / -1; border-top: 1px solid var(--borda); padding-top: 4px; }
+.lista-historico li.os-historico { cursor: pointer; user-select: none; }
+.lista-historico li.na-garantia, .legenda-garantia .na-garantia { background: #e8f8ee; border-color: #86d5a8; }
+.lista-historico li.fora-garantia, .legenda-garantia .fora-garantia { background: #fff1e3; border-color: #f5b77a; }
+.legenda-garantia span { display: inline-block; padding: 1px 8px; border: 1px solid; border-radius: 99px; margin: 2px 2px 0 0; }
+.os-sobreposta { position: fixed; inset: 0; z-index: 50; background: rgba(16, 24, 40, 0.45); overflow: auto; padding: 24px 16px; }
+.os-sobreposta > .cartao { max-width: 860px; margin: 0 auto; }
+.os-sobreposta .voltar { margin-bottom: 10px; }
+.os-sobreposta .total-os { text-align: right; font-size: 16px; margin-top: 10px; }

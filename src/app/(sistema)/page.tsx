@@ -1,8 +1,9 @@
 import Link from "next/link";
+import HistoricoBling from "./atendimentos/HistoricoBling";
+import type { OsHistorico } from "@/lib/historico-cliente";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { dataHora, formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/lib/formatos";
-import { reais } from "@/lib/atendimento";
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
@@ -20,32 +21,18 @@ import { TENSOES } from "@/lib/formatos";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
-function dataCurta(d: string | null): string {
-  if (!d) return "";
-  const [a, m, dia] = d.slice(0, 10).split("-");
-  return `${dia}/${m}/${a}`;
-}
 
 type Maquina = {
   id: string;
   marca: string;
   modelo: string;
   tipo: string;
+  tensao: string;
   numero_serie: string | null;
   sem_serie: boolean;
   servico_bling_id: number | null;
 };
-type OsDoBling = {
-  bling_id: number;
-  numero: string;
-  data: string | null;
-  data_conclusao: string | null;
-  situacao_nome: string | null;
-  equipamento: string | null;
-  numero_serie: string | null;
-  problema: string | null;
-  total: number | null;
-};
+type OsDoBling = OsHistorico;
 type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
 type EmAndamento = {
   id: string;
@@ -127,7 +114,7 @@ export default async function TelaAtendimento({
     }
     const [{ data: hb }, { data: hl }] = await Promise.all([
       contato
-        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, total")
+        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
             .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
         : Promise.resolve({ data: [] }),
       supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
@@ -136,7 +123,7 @@ export default async function TelaAtendimento({
     historicoBling = (hb ?? []) as OsDoBling[];
     historicoLocal = (hl ?? []) as OsLocal[];
     const [{ data: lista }, { data: rascunhos }, cat] = await Promise.all([
-      supabase.from("maquinas").select("id, marca, modelo, tipo, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
+      supabase.from("maquinas").select("id, marca, modelo, tipo, tensao, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
       supabase.from("ordens_servico").select("id, maquina_id").eq("cliente_id", cliente.id).eq("situacao", "rascunho"),
       carregarCatalogo(),
     ]);
@@ -189,17 +176,7 @@ export default async function TelaAtendimento({
           {historicoBling.length === 0 ? (
             <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
           ) : (
-            <ul className="lista-historico">
-              {historicoBling.map((o) => (
-                <li key={o.bling_id}>
-                  <strong>OS {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao_nome)}`}>{o.situacao_nome ?? ""}</span>{o.total === null ? "" : <span className="suave"> · {reais(Number(o.total))}</span>}<br />
-                  <span className="suave">Entrada {dataCurta(o.data) || "?"}{o.data_conclusao ? ` · concluída ${dataCurta(o.data_conclusao)}` : ""}</span><br />
-                  {o.equipamento ?? ""}
-                  {o.numero_serie && o.numero_serie !== o.equipamento ? <span className="suave"> · série {o.numero_serie}</span> : null}
-                  {o.problema && <><br /><span className="suave">Defeito:</span> {o.problema}</>}
-                </li>
-              ))}
-            </ul>
+            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? "") } : null} />
           )}
           {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
         </>
