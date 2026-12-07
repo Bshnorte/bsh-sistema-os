@@ -40,12 +40,24 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 - Fotos ficam no armazenamento privado `fotos-os` do Supabase. Ninguém apaga nem troca (nem pela chave secreta, no registro); foto depois da abertura aparece como "adicionada depois".
 - Provisório até o pedaço 4: o atendente escreve o serviço e o valor da mão de obra, e confere sozinho se o retorno está nos 90 dias.
 
+### Pedaço 4 (parte 1): conexão com o Bling, somente leitura
+
+| Tela | O que faz |
+| --- | --- |
+| `/diagnostico` (bloco Bling) | Gestor clica **Conectar ao Bling**, entra no Bling e autoriza o app próprio "BSH Painel OS". **Testar leitura do Bling** mostra a estrutura das respostas (situações de OS, OS, contato, busca, serviços), sem dados de clientes. |
+| `/api/bling/conectar`, `/api/bling/retorno` | Ida e volta da autorização (só gestor; estado anti-falsificação em cookie). O endereço de retorno cadastrado no app do Bling é `https://<domínio de produção>/api/bling/retorno`. |
+
+- Os tokens ficam na tabela `credenciais_integracao`, **cifrados** (AES-256-GCM, chave derivada do `BLING_CLIENT_SECRET`). Nenhum login lê a tabela; só o servidor. Se o Client Secret mudar, é só reconectar.
+- O acesso (~6 h) se renova sozinho; a renovação (~30 dias) também se renova a cada uso. Se cair, o Diagnóstico mostra o erro e pede reconexão.
+- Só GET na API (`src/lib/bling.ts`). Em 429 (limite de 3 pedidos/s dividido com o Make) espera e tenta de novo.
+
 Tudo que se cadastra ou altera vira **evento** (quem, quando, antes e depois) na tabela `eventos`, que ninguém altera nem apaga.
 
 Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e ação confere de novo, no servidor, se a pessoa está ativa e qual o perfil (`src/lib/usuario.ts`).
 
 ## Banco de dados
 
+- Migração 0004 (`20261207010000_credenciais_bling.sql`): `credenciais_integracao` com RLS e sem nenhuma política nem privilégio para logins.
 - Migração 0003 (`20261207000000_atendimento_taxa_fotos.sql`): `ordens_servico`, `fotos`, coluna `ordem_id` em `eventos`, armazenamento `fotos-os` e funções de ciência, dispensa, desistência, abertura e foto. RLS em tudo; armazenamento sem regra de troca ou exclusão.
 - Migração 0002 (`20261206230000_clientes_maquinas_eventos.sql`): `clientes`, `contatos_cliente`, `maquinas` e `eventos`, com RLS; só usuário ativo lê e grava; nada se apaga.
 - Migrações versionadas em `supabase/migrations/`. A primeira (`20261206210000_usuarios_e_perfis.sql`) cria `public.usuarios` com **RLS ligado**:
@@ -67,7 +79,8 @@ Supabase → projeto `bsh-os-dev` → **SQL Editor** → New query → colar o c
 | `NEXT_PUBLIC_SUPABASE_URL` | não | Endereço do projeto Supabase |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | não (pública, protegida pelo RLS) | Login e leitura com RLS. Aceita também `NEXT_PUBLIC_SUPABASE_ANON_KEY`. |
 | `SUPABASE_SECRET_KEY` | **sim, só servidor** | Criar e alterar acessos. Aceita também `SUPABASE_SERVICE_ROLE_KEY`. |
-| `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET`, `PRINTNODE_API_KEY` | sim | Ainda não usados (pedaços 4 e 8); o diagnóstico só mostra se existem. |
+| `BLING_CLIENT_ID`, `BLING_CLIENT_SECRET` | sim | App próprio "BSH Painel OS" no Bling (pedaço 4). O Secret também cifra os tokens guardados. |
+| `PRINTNODE_API_KEY` | sim | Ainda não usado (pedaço 8). |
 
 ## Rodar localmente
 
@@ -85,4 +98,6 @@ npm run dev
 - `node testes/telas.cjs <pasta-prints>`: percorre as telas com Playwright (login, gestor, vendedor, desativação).
 - `node testes/telas-clientes.cjs <pasta-prints>`: busca, cadastro, possível duplicado, máquina conhecida, troca de dono, notas e contatos (18 verificações; rodar depois de `testes/limpar-clientes-local.sh`).
 - `node testes/telas-atendimento.cjs <pasta-prints>`: nova OS, taxa na tela, ciência, foto por arquivo que continua depois de fechar o navegador, dispensa e desistência (17 verificações).
+- `node --env-file=.env.local testes/seguranca-bling.mjs`: nenhum login lê ou grava as credenciais do Bling (14 verificações).
+- `node testes/telas-bling.cjs <pasta-prints>`: conexão, estado errado, código recusado, teste de leitura e renovação automática contra o **Bling simulado** (`node testes/bling-simulado.mjs`, dados fictícios). Rode o `next start` com `BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 BLING_CLIENT_ID=id-teste BLING_CLIENT_SECRET=segredo-teste` (11 verificações).
 - Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).

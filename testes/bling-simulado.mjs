@@ -1,0 +1,84 @@
+// Bling SIMULADO para testes locais (dados fictícios). Só responde em
+// 127.0.0.1. Rode com BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 no
+// next start e BLING_CLIENT_ID=id-teste / BLING_CLIENT_SECRET=segredo-teste.
+//
+// Uso: node testes/bling-simulado.mjs [porta]
+import http from "node:http";
+
+const porta = Number(process.argv[2] || 3999);
+const BASIC = "Basic " + Buffer.from("id-teste:segredo-teste").toString("base64");
+let tokens = { access: "acesso-1", refresh: "renova-1", n: 1 };
+let pedidos = 0;
+
+const hoje = new Date();
+const diasAtras = (d) => new Date(hoje.getTime() - d * 86400e3).toISOString().slice(0, 10);
+
+export const CONTATOS = [
+  { id: 9001, nome: "Fulano Teste da Silva", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "(92) 99111-0001", situacao: "A" },
+  { id: 9002, nome: "Oficina Teste Ltda", fantasia: "Oficina Teste", tipo: "J", numeroDocumento: "", telefone: "(92) 3222-0002", celular: "", situacao: "A" },
+  { id: 9003, nome: "Beltrana Teste Souza", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "(92) 99333-0003", situacao: "A" },
+];
+const SERVICOS = [
+  { id: 7001, codigo: "MO-FUR", nome: "Mão de obra furadeira", preco: 95, tipo: "S", situacao: "A", formato: "S" },
+  { id: 7002, codigo: "MO-ESM", nome: "Mão de obra esmerilhadeira", preco: 150, tipo: "S", situacao: "A", formato: "S" },
+  { id: 7003, codigo: "MO-OLD", nome: "Serviço inativo antigo", preco: 50, tipo: "S", situacao: "I", formato: "S" },
+];
+const OS = [
+  { id: 5001, numero: 1201, data: diasAtras(70), dataPrevista: diasAtras(66), dataConclusao: diasAtras(60), situacao: { id: 41403 }, contato: { id: 9001 }, equipamento: "Furadeira Bosch GSB 13 RE", descricaoProblema: "não liga", observacoesServico: "trocado interruptor", total: 95, totalServicos: 95, totalPecas: 0, servicos: [{ produto: { id: 7001, nome: "Mão de obra furadeira" }, valor: 95, quantidade: 1 }], pecas: [{ produto: { id: 8001, nome: "Interruptor GSB" }, valor: 40, quantidade: 1 }] },
+  { id: 5002, numero: 1100, data: diasAtras(200), dataPrevista: diasAtras(196), dataConclusao: diasAtras(190), situacao: { id: 41403 }, contato: { id: 9001 }, equipamento: "Esmerilhadeira Makita GA4530", descricaoProblema: "faísca", total: 150, totalServicos: 150, totalPecas: 0, servicos: [], pecas: [] },
+  { id: 5003, numero: 1250, data: diasAtras(5), dataPrevista: diasAtras(1), situacao: { id: 632 }, contato: { id: 9003 }, equipamento: "Serra Makita", descricaoProblema: "trava", total: 0, servicos: [], pecas: [] },
+];
+
+function json(res, status, corpo) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(corpo));
+}
+
+const servidor = http.createServer((req, res) => {
+  pedidos++;
+  const u = new URL(req.url, `http://127.0.0.1:${porta}`);
+  let corpo = "";
+  req.on("data", (c) => (corpo += c));
+  req.on("end", () => {
+    if (u.pathname === "/__pedidos") return json(res, 200, { pedidos });
+    if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
+    if (req.method === "POST" && u.pathname === "/oauth/token") {
+      if (req.headers.authorization !== BASIC) return json(res, 401, { error: "invalid_client" });
+      const p = new URLSearchParams(corpo);
+      const okCodigo = p.get("grant_type") === "authorization_code" && p.get("code") === "codigo-ok";
+      const okRenova = p.get("grant_type") === "refresh_token" && p.get("refresh_token") === tokens.refresh;
+      if (!okCodigo && !okRenova) return json(res, 400, { error: "invalid_grant" });
+      tokens = { n: tokens.n + 1, access: `acesso-${tokens.n + 1}`, refresh: `renova-${tokens.n + 1}` };
+      return json(res, 200, { access_token: tokens.access, refresh_token: tokens.refresh, expires_in: 21600, token_type: "Bearer" });
+    }
+    if (req.method !== "GET") return json(res, 405, {});
+    if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
+    const q = u.searchParams;
+    const pagina = Number(q.get("pagina") || 1);
+    const limite = Number(q.get("limite") || 100);
+    const paginar = (l) => l.slice((pagina - 1) * limite, pagina * limite);
+    if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 2, nome: "Ordens de Serviço" }] });
+    if (u.pathname === "/situacoes/modulos/2") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }] });
+    if (u.pathname === "/contatos") {
+      const t = (q.get("pesquisa") || "").toLowerCase();
+      const dig = t.replace(/\D/g, "");
+      const l = CONTATOS.filter((c) => !t || c.nome.toLowerCase().includes(t) || c.fantasia.toLowerCase().includes(t) || (dig.length >= 4 && (c.celular + c.telefone).replace(/\D/g, "").includes(dig)));
+      return json(res, 200, { data: paginar(l) });
+    }
+    let m = u.pathname.match(/^\/contatos\/(\d+)$/);
+    if (m) { const c = CONTATOS.find((x) => x.id === Number(m[1])); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }
+    if (u.pathname === "/produtos") {
+      const l = SERVICOS.filter((s) => !q.get("tipo") || s.tipo === q.get("tipo"));
+      return json(res, 200, { data: paginar(l) });
+    }
+    if (u.pathname === "/ordens/servico") {
+      const id = Number(q.get("idContato") || 0);
+      const l = OS.filter((o) => !id || o.contato.id === id).map(({ id, numero, data, dataPrevista, situacao, contato, total }) => ({ id, numero, data, dataPrevista, situacao, contato, total }));
+      return json(res, 200, { data: paginar(l) });
+    }
+    m = u.pathname.match(/^\/ordens\/servico\/(\d+)$/);
+    if (m) { const o = OS.find((x) => x.id === Number(m[1])); return o ? json(res, 200, { data: o }) : json(res, 404, {}); }
+    return json(res, 404, { error: "rota simulada inexistente" });
+  });
+});
+servidor.listen(porta, "127.0.0.1", () => console.log(`Bling simulado em http://127.0.0.1:${porta}`));
