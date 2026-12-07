@@ -22,6 +22,8 @@ const SERVICOS = [
   { id: 7001, codigo: "MO-FUR", nome: "Mão de obra furadeira", preco: 95, tipo: "S", situacao: "A", formato: "S" },
   { id: 7002, codigo: "MO-ESM", nome: "Mão de obra esmerilhadeira", preco: 150, tipo: "S", situacao: "A", formato: "S" },
   { id: 7003, codigo: "MO-OLD", nome: "Serviço inativo antigo", preco: 50, tipo: "S", situacao: "I", formato: "S" },
+  { id: 7004, codigo: "1187", nome: "SERVIÇO DE MANUTENÇÃO FURADEIRA DE IMPACTO GSB 13 RE BOSCH", preco: 40, tipo: "S", situacao: "A", formato: "S" },
+  { id: 7005, codigo: "1300", nome: "SERVIÇO DE MANUTENÇÃO MARTELETE HR2470 MAKITA", preco: 60, tipo: "S", situacao: "A", formato: "S" },
 ];
 const OS = [
   { id: 5001, numero: "1201", data: diasAtras(70), dataPrevista: diasAtras(66), dataConclusao: diasAtras(60), situacao: { id: 41403, valor: 1, nome: "Entregue" }, contato: { id: 9001 }, equipamento: "Furadeira Bosch GSB 13 RE", descricaoProblema: "não liga", observacoesServico: "trocado interruptor", total: 95, totalServicos: 95, totalPecas: 0, servicos: [{ produto: { id: 7001, nome: "Mão de obra furadeira", codigo: "MO-FUR" }, horas: 1, valorUnitario: 95, valorTotal: 95 }], pecas: [{ produto: { id: 8001, nome: "Interruptor GSB", codigo: "INT-GSB" }, quantidade: 1, valorUnitario: 40 }] },

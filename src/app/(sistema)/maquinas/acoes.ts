@@ -14,6 +14,8 @@ export type DadosMaquina = {
   sem_serie: boolean;
   numero_serie: string;
   tensao: string;
+  /** Serviço do Bling escolhido no catálogo (preço de orçamento da máquina). */
+  servico_bling_id: number | null;
 };
 
 export type MaquinaResumo = {
@@ -51,6 +53,7 @@ function lerMaquina(form: FormData): DadosMaquina {
     sem_serie: semSerie,
     numero_serie: semSerie ? "" : String(form.get("numero_serie") ?? "").trim(),
     tensao: String(form.get("tensao") ?? ""),
+    servico_bling_id: /^\d{1,15}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
   };
 }
 
@@ -144,6 +147,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
       sem_serie: valores.sem_serie,
       numero_serie: valores.sem_serie ? null : valores.numero_serie,
       tensao: valores.tensao,
+      servico_bling_id: valores.servico_bling_id,
     })
     .select("id")
     .single();
@@ -173,6 +177,7 @@ export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<
       sem_serie: valores.sem_serie,
       numero_serie: valores.sem_serie ? null : valores.numero_serie,
       tensao: valores.tensao,
+      servico_bling_id: valores.servico_bling_id,
       atualizado_por: eu.id,
     })
     .eq("id", id);

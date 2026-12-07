@@ -179,3 +179,10 @@ form.linha-acao button { padding: 0.35rem 0.8rem; }
 .prazo-ok { color: var(--ok); font-weight: 600; }
 .prazo-fora { color: var(--perigo); font-weight: 600; }
 .linha-maquina { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+
+/* Catálogo de máquinas (serviços do Bling) */
+.catalogo { margin-bottom: 0.8rem; }
+.lista-catalogo { list-style: none; padding: 0; margin: 0.3rem 0 0; display: grid; gap: 0.25rem; }
+.lista-catalogo button { width: 100%; text-align: left; font-weight: normal; }
+.escolhido-catalogo { margin-top: 0.4rem; }
+button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

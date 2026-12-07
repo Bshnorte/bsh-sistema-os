@@ -5,6 +5,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { formatarCelular, TENSOES } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormMaquina from "../FormMaquina";
+import { carregarCatalogo } from "@/lib/catalogo-servidor";
 
 export default async function FichaMaquina({
   params,
@@ -26,6 +27,7 @@ export default async function FichaMaquina({
     .maybeSingle();
   if (!m) notFound();
   const dono = m.clientes as { id: string; nome: string; celular: string };
+  const { catalogo, aviso: avisoCatalogo } = editar ? await carregarCatalogo() : { catalogo: [], aviso: undefined };
 
   return (
     <>
@@ -53,7 +55,10 @@ export default async function FichaMaquina({
               sem_serie: m.sem_serie,
               numero_serie: m.numero_serie ?? "",
               tensao: m.tensao,
+              servico_bling_id: m.servico_bling_id,
             }}
+            catalogo={catalogo}
+            avisoCatalogo={avisoCatalogo}
           />
         ) : (
           <div className="campos-2">

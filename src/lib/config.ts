@@ -19,4 +19,4 @@ export function supabaseConfigurado(): boolean {
   return Boolean(supabaseUrl() && supabaseChavePublica());
 }
 
-export const VERSAO_SISTEMA = "0.4.0";
+export const VERSAO_SISTEMA = "0.4.1";

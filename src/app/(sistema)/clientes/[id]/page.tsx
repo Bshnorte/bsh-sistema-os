@@ -10,7 +10,8 @@ import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
 import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
 import { iniciarAtendimento } from "@/app/(sistema)/atendimentos/acoes";
-import { SITUACOES } from "@/lib/atendimento";
+import { reais, SITUACOES } from "@/lib/atendimento";
+import { carregarCatalogo } from "@/lib/catalogo-servidor";
 
 type Contato = {
   id: string;
@@ -31,6 +32,7 @@ type Maquina = {
   numero_serie: string | null;
   sem_serie: boolean;
   tensao: string;
+  servico_bling_id: number | null;
 };
 
 export default async function FichaCliente({
@@ -46,11 +48,12 @@ export default async function FichaCliente({
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const supabase = await clienteDaSessao();
-  const [{ data: cliente }, { data: contatos }, { data: maquinas }, { data: ordens }] = await Promise.all([
+  const [{ data: cliente }, { data: contatos }, { data: maquinas }, { data: ordens }, { catalogo, aviso: avisoCatalogo }] = await Promise.all([
     supabase.from("clientes").select("*").eq("id", id).maybeSingle(),
     supabase.from("contatos_cliente").select("*").eq("cliente_id", id).order("ativo", { ascending: false }).order("criado_em"),
     supabase.from("maquinas").select("*").eq("cliente_id", id).order("criado_em"),
     supabase.from("ordens_servico").select("id, codigo, maquina_id, situacao, criado_em, bling_numero").eq("cliente_id", id).order("criado_em", { ascending: false }),
+    carregarCatalogo(),
   ]);
   const listaOrdens = (ordens ?? []) as { id: string; codigo: string; maquina_id: string; situacao: string; criado_em: string; bling_numero: string | null }[];
   if (!cliente) notFound();
@@ -234,6 +237,10 @@ export default async function FichaCliente({
                   <strong>{m.marca} {m.modelo}</strong>
                   {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
                   <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+                  {(() => {
+                    const doCatalogo = catalogo.find((c) => c.servicoId === m.servico_bling_id);
+                    return doCatalogo ? <span className="pequeno" data-teste="preco-maquina"> · orçamento {reais(doCatalogo.preco)}</span> : null;
+                  })()}
                 </span>
                 {rascunho ? (
                   <Link className="botao" href={`/atendimentos/${rascunho.id}`}>Continuar atendimento</Link>
@@ -269,7 +276,7 @@ export default async function FichaCliente({
         <details className="maquina-item" open={Boolean(nova) || listaMaquinas.length === 0}>
           <summary><strong>+ Adicionar máquina</strong></summary>
           <p className="suave pequeno">Marca + número de série identificam a máquina. Se ela já estiver registrada, o sistema mostra a que existe em vez de criar outra.</p>
-          <FormMaquina modo="nova" clienteId={id} clienteNome={cliente.nome} />
+          <FormMaquina modo="nova" clienteId={id} clienteNome={cliente.nome} catalogo={catalogo} avisoCatalogo={avisoCatalogo} />
         </details>
       </div>
 

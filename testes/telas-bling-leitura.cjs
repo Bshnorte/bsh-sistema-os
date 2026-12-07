@@ -21,7 +21,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   // Serviços
   await p.goto(B + '/diagnostico?servicos=atualizar');
-  ok((await p.textContent('[data-teste=resultado-servicos]')).includes('3 serviço(s)'), 'gestor atualiza a tabela de serviços do Bling');
+  ok((await p.textContent('[data-teste=resultado-servicos]')).includes('5 serviço(s)'), 'gestor atualiza a tabela de serviços do Bling');
 
   // CA-04: busca e traz do Bling (nome + sobrenome, fora de ordem no meio)
   await p.goto(B + '/clientes?termo=' + encodeURIComponent('fulano silva'));
@@ -86,6 +86,26 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.click('[data-teste=candidatos-bling] >> text=É este: ligar');
   await p.waitForSelector('text=Ligado (ID 9003)');
   ok(true, 'cliente existente fica ligado ao contato do Bling');
+
+  // Catálogo de máquinas pelos serviços do Bling (preço de orçamento)
+  await p.goto(B + `/clientes/${local.id}`);
+  await p.fill('#busca_catalogo', 'martelete hr 2470');
+  const achado = p.locator('[data-teste=achados-catalogo] button').first();
+  const textoAchado = (await achado.textContent()).replace(/\s+/g, ' ');
+  ok(textoAchado.includes('Makita HR2470') && textoAchado.includes('R$ 60,00'),
+    'procura a máquina na tabela de serviços do Bling (com e sem espaço no modelo) e mostra o preço');
+  await achado.click();
+  ok(await p.isChecked('input[name=marca][value=Makita]') && (await p.inputValue('#modelo')) === 'HR2470' && (await p.inputValue('#tipo')) === 'Martelete',
+    'escolher na lista preenche marca, modelo e tipo');
+  ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=R$ 60,00'), 'mostra o serviço e o preço de orçamento escolhidos');
+  await p.fill('#numero_serie', 'CAT-0001'); await p.selectOption('#tensao', '220V');
+  if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  ok((await p.inputValue('#servico_bling_id')) === '7005' && await p.isVisible('text=Mão de obra pelo Bling: R$ 60,00'),
+    'a OS da máquina do catálogo já nasce com o serviço e o preço do Bling');
+  await p.goto(B + `/clientes/${local.id}`);
+  ok(await p.isVisible('[data-teste=preco-maquina] >> text=R$ 60,00'), 'a ficha mostra o preço de orçamento da máquina');
 
   await browser.close();
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');
