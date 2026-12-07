@@ -16,9 +16,11 @@ type Props = {
   /** Máquinas da tabela de serviços do Bling (cada uma com o preço de orçamento). */
   catalogo?: MaquinaDoCatalogo[];
   avisoCatalogo?: string;
+  /** "atendimento": o formulário está na tela de atendimento. */
+  voltar?: string;
 };
 
-export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo }: Props) {
+export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar }: Props) {
   const [estado, acao, enviando] = useActionState<EstadoMaquina, FormData>(
     modo === "nova" ? criarMaquina : editarMaquina,
     {},
@@ -53,6 +55,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     <form action={acao} key={JSON.stringify(estado)}>
       <input type="hidden" name="cliente_id" value={clienteId} />
       {id && <input type="hidden" name="id" value={id} />}
+      {voltar && <input type="hidden" name="voltar" value={voltar} />}
       <input type="hidden" name="servico_bling_id" value={escolhido?.servicoId ?? ""} />
 
       {catalogo.length > 0 && (
@@ -176,7 +179,9 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
                   ? "Só cadastrar a máquina"
                   : "Salvar"}
         </button>
-        <Link className="botao secundario" href={id ? `/maquinas/${id}` : `/clientes/${clienteId}`}>Cancelar</Link>
+        {voltar !== "atendimento" && (
+          <Link className="botao secundario" href={id ? `/maquinas/${id}` : `/clientes/${clienteId}`}>Cancelar</Link>
+        )}
       </div>
     </form>
   );

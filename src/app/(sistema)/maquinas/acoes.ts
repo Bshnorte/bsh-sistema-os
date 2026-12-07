@@ -74,6 +74,7 @@ async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: 
     const { data } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId });
     if (data) redirect(`/atendimentos/${data}`);
   }
+  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${clienteId}&ok=${encodeURIComponent(ok)}`);
   redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);
 }
 

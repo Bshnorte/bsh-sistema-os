@@ -139,10 +139,10 @@ export default async function Atendimento({
 
   return (
     <div className="ficha-2col-pagina">
-      <p className="pequeno"><Link href={`/clientes/${os.cliente_id}`}>← {cliente?.nome}</Link></p>
+      <p className="pequeno"><Link href="/">← Novo atendimento</Link> · <Link href={`/?cliente=${os.cliente_id}`}>Outra máquina deste cliente</Link></p>
       <div className="cabecalho-ficha">
         <div>
-          <h1>Atendimento {os.codigo}</h1>
+          <h1>3. Atendimento {os.codigo}</h1>
           <p className="pequeno">
             <span className={`etiqueta ${os.situacao === "desistiu_na_entrada" ? "nao" : os.situacao === "aguardando_bling" ? "sim" : ""}`}>
               {SITUACOES[os.situacao] ?? os.situacao}
@@ -156,12 +156,12 @@ export default async function Atendimento({
 
       <div className="faixa-resumo cartao">
         <div>
-          <span className="suave pequeno">Cliente</span><br />
+          <span className="suave pequeno">1. Cliente</span><br />
           <Link href={`/clientes/${os.cliente_id}`}><strong>{cliente?.nome}</strong></Link>
           <span className="pequeno"> · {formatarCelular(cliente?.celular)}</span>
         </div>
         <div>
-          <span className="suave pequeno">Máquina</span><br />
+          <span className="suave pequeno">2. Máquina</span><br />
           <strong>{maquina?.tipo} {maquina?.marca} {maquina?.modelo}</strong>
           <span className="pequeno"> · {maquina?.sem_serie ? "sem série" : `série ${maquina?.numero_serie}`} · {tensao}</span>
         </div>

@@ -109,6 +109,8 @@ export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<E
 
   const novo = data as { id: string };
   revalidatePath("/clientes");
+  // Na tela de atendimento, segue para a máquina do cliente recém-cadastrado.
+  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${novo.id}`);
   redirect(`/clientes/${novo.id}?ok=${encodeURIComponent("Cliente cadastrado.")}`);
 }
 

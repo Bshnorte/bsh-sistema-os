@@ -1,75 +1,258 @@
 import Link from "next/link";
-import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
+import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { dataHora } from "@/lib/formatos";
+import { dataHora, formatarCelular, formatarDocumento, soDigitos } from "@/lib/formatos";
+import { reais } from "@/lib/atendimento";
+import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
+import { carregarCatalogo } from "@/lib/catalogo-servidor";
+import FormCliente from "./clientes/FormCliente";
+import FormMaquina from "./maquinas/FormMaquina";
+import { trazerDoBling } from "./clientes/acoes-bling";
+import { iniciarAtendimento } from "./atendimentos/acoes";
 
-export default async function Inicio({
+// Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
+// Cliente, máquina e atendimento na mesma tela, de cima para baixo.
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+type Maquina = {
+  id: string;
+  marca: string;
+  modelo: string;
+  tipo: string;
+  numero_serie: string | null;
+  sem_serie: boolean;
+  servico_bling_id: number | null;
+};
+type EmAndamento = {
+  id: string;
+  codigo: string;
+  criado_em: string;
+  clientes: { nome: string } | null;
+  maquinas: { marca: string; modelo: string } | null;
+};
+
+export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ aviso?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; ok?: string; erro?: string; aviso?: string }>;
 }) {
-  const usuario = await usuarioAtual();
-  const { aviso } = await searchParams;
-  const gestor = usuario.perfil === "gestor";
+  await usuarioAtual();
+  const { termo = "", cliente: clienteParam, ok, erro, aviso } = await searchParams;
+  const busca = termo.trim();
   const supabase = await clienteDaSessao();
-  const { data: abertos } = await supabase
-    .from("ordens_servico")
-    .select("id, codigo, criado_em")
-    .eq("situacao", "rascunho")
-    .order("criado_em", { ascending: false })
-    .limit(10);
-  const rascunhos = (abertos ?? []) as { id: string; codigo: string; criado_em: string }[];
+
+  const clienteId = clienteParam && UUID.test(clienteParam) ? clienteParam : null;
+  const [{ data: cliente }, { data: andamento }] = await Promise.all([
+    clienteId
+      ? supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase
+      .from("ordens_servico")
+      .select("id, codigo, criado_em, clientes(nome), maquinas(marca, modelo)")
+      .eq("situacao", "rascunho")
+      .order("criado_em", { ascending: false })
+      .limit(15),
+  ]);
+  const emAndamento = (andamento ?? []) as unknown as EmAndamento[];
+
+  // Passo 1: busca (só enquanto não há cliente escolhido).
+  let resultado: ResultadoBusca | null = null;
+  if (!cliente && busca.length >= 2) resultado = await buscarClientesEMaquinas(busca);
+
+  // Passo 2: máquinas do cliente e catálogo do Bling.
+  let maquinas: Maquina[] = [];
+  let rascunhoDaMaquina = new Map<string, string>();
+  let catalogo: Awaited<ReturnType<typeof carregarCatalogo>> = { catalogo: [] };
+  if (cliente) {
+    const [{ data: lista }, { data: rascunhos }, cat] = await Promise.all([
+      supabase.from("maquinas").select("id, marca, modelo, tipo, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
+      supabase.from("ordens_servico").select("id, maquina_id").eq("cliente_id", cliente.id).eq("situacao", "rascunho"),
+      carregarCatalogo(),
+    ]);
+    maquinas = (lista ?? []) as Maquina[];
+    rascunhoDaMaquina = new Map((rascunhos ?? []).map((r) => [r.maquina_id as string, r.id as string]));
+    catalogo = cat;
+  }
+
+  const digitos = soDigitos(busca);
+  const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <>
-      <h1>Olá, {usuario.nome.split(" ")[0]}</h1>
-      <p className="suave">Você entrou como <strong>{NOME_PERFIL[usuario.perfil]}</strong>.</p>
-      {aviso === "so-gestor" && (
-        <p className="mensagem aviso">Essa tela é só do gestor.</p>
-      )}
+    <div className="tela-atendimento">
+      <div className="coluna-principal">
+        <h1>Atendimento</h1>
+        {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
+        {ok && <p className="mensagem ok" role="status">{ok}</p>}
+        {erro && <p className="mensagem erro" role="alert">{erro}</p>}
 
-      <div className="grade" style={{ marginTop: "1rem" }}>
-        <div className="cartao">
-          <h2>Clientes e máquinas</h2>
-          <p className="suave pequeno">Buscar, cadastrar e ver o histórico de clientes e máquinas.</p>
-          <Link href="/clientes">Abrir</Link>
-        </div>
-        <div className="cartao">
-          <h2>Recepção de OS</h2>
-          <p className="suave pequeno">Busque o cliente, abra a ficha e clique em &quot;Nova OS para esta máquina&quot;.</p>
-          {rascunhos.length > 0 && (
-            <ul className="lista-simples pequeno">
-              {rascunhos.map((r) => (
-                <li key={r.id}><Link href={`/atendimentos/${r.id}`}>{r.codigo}</Link> <span className="suave">· rascunho · {dataHora(r.criado_em)}</span></li>
-              ))}
-            </ul>
+        {/* 1. Cliente */}
+        <section className="cartao passo" data-teste="passo-cliente">
+          <h2>1. Cliente</h2>
+          {cliente ? (
+            <div className="linha-maquina">
+              <span>
+                <strong>{cliente.nome}</strong>
+                <span className="suave pequeno"> · {formatarCelular(cliente.celular)}
+                  {cliente.documento && <> · {formatarDocumento(cliente.documento)}</>} · {cliente.codigo}
+                  {cliente.bling_contato_id ? " · ligado ao Bling" : ""}</span>
+              </span>
+              <span className="pequeno">
+                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
+              </span>
+            </div>
+          ) : (
+            <>
+              <form className="busca" action="/" role="search">
+                <input name="termo" defaultValue={busca} placeholder="Celular, nome, CPF/CNPJ ou série da máquina" aria-label="Buscar cliente" autoFocus />
+                <button type="submit">Buscar</button>
+              </form>
+              {resultado && (
+                <>
+                  {resultado.clientes.length > 0 && (
+                    <ul className="lista-simples" data-teste="clientes-achados">
+                      {resultado.clientes.map((c) => (
+                        <li key={c.id} className="linha-maquina">
+                          <span>
+                            <strong>{c.nome}</strong>
+                            <span className="suave pequeno"> · {formatarCelular(c.celular)}
+                              {c.documento && <> · {formatarDocumento(c.documento)}</>} · {c.codigo}</span>
+                          </span>
+                          <Link className="botao" href={`/?cliente=${c.id}`}>Atender</Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {resultado.maquinas.length > 0 && (
+                    <>
+                      <h3>Máquinas com essa série</h3>
+                      <ul className="lista-simples">
+                        {resultado.maquinas.map((m) => (
+                          <li key={m.id}>
+                            <form action={iniciarAtendimento} className="linha-acao">
+                              <input type="hidden" name="maquina_id" value={m.id} />
+                              <input type="hidden" name="cliente_id" value={m.clientes?.id ?? ""} />
+                              <input type="hidden" name="voltar" value="atendimento" />
+                              <span><strong>{m.marca} {m.modelo}</strong>
+                                <span className="suave pequeno"> · série {m.numero_serie} · dono: {m.clientes?.nome ?? "?"}</span></span>
+                              <button type="submit" className="secundario">Atender esta máquina</button>
+                            </form>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {busca.length >= 3 && (
+                    <div data-teste="resultado-bling">
+                      {resultado.erroBling ? (
+                        <p className="suave pequeno">Bling: {resultado.erroBling}</p>
+                      ) : resultado.soNoBling.length > 0 ? (
+                        <>
+                          <h3>Só no Bling ({resultado.soNoBling.length})</h3>
+                          <ul className="lista-simples">
+                            {resultado.soNoBling.map((c) => (
+                              <li key={c.bling_id}>
+                                <form action={trazerDoBling} className="linha-acao">
+                                  <input type="hidden" name="bling_id" value={c.bling_id} />
+                                  <input type="hidden" name="termo" value={busca} />
+                                  <input type="hidden" name="voltar" value="atendimento" />
+                                  <span>
+                                    <strong>{c.nome}</strong>
+                                    <span className="suave pequeno">
+                                      {c.fantasia && c.fantasia !== c.nome && <> · {c.fantasia}</>}
+                                      {(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>}
+                                      {c.documento && <> · {formatarDocumento(c.documento)}</>} · Bling {c.bling_id}
+                                    </span>
+                                  </span>
+                                  <button type="submit" className="secundario">Trazer do Bling e atender</button>
+                                </form>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                  {resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && (
+                    <p className="suave">Nenhum cliente com essa busca. Cadastre abaixo.</p>
+                  )}
+                  <details className="maquina-item" open={resultado.clientes.length === 0 && resultado.soNoBling.length === 0} data-teste="cliente-novo">
+                    <summary><strong>+ Cliente novo</strong> <span className="suave pequeno">(só nome e celular são obrigatórios)</span></summary>
+                    <FormCliente modo="novo" inicial={inicialCliente} voltar="atendimento" />
+                  </details>
+                </>
+              )}
+              {!resultado && <p className="suave pequeno">Busque antes de cadastrar, para não duplicar. A busca olha o sistema e o Bling.</p>}
+            </>
           )}
-          <Link href="/clientes">Começar pela busca</Link>
-        </div>
-        <div className="cartao futuro">
-          <h2>Lista do dia</h2>
-          <p className="suave pequeno">Em construção (pedaço 6).</p>
-        </div>
-        {gestor && (
-          <div className="cartao">
-            <h2>Usuários</h2>
-            <p className="suave pequeno">Criar acessos, mudar perfil, desativar e dar senha nova.</p>
-            <Link href="/usuarios">Abrir</Link>
-          </div>
+        </section>
+
+        {/* 2. Máquina */}
+        {cliente && (
+          <section className="cartao passo" data-teste="passo-maquina">
+            <h2>2. Máquina</h2>
+            {maquinas.length > 0 ? (
+              <ul className="lista-simples">
+                {maquinas.map((m) => {
+                  const rascunho = rascunhoDaMaquina.get(m.id);
+                  const doCatalogo = catalogo.catalogo.find((c) => c.servicoId === m.servico_bling_id);
+                  return (
+                    <li key={m.id} className="linha-maquina">
+                      <span>
+                        <strong>{m.marca} {m.modelo}</strong>
+                        <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+                        {doCatalogo && <span className="pequeno"> · orçamento {reais(doCatalogo.preco)}</span>}
+                      </span>
+                      {rascunho ? (
+                        <Link className="botao" href={`/atendimentos/${rascunho}`}>Continuar atendimento</Link>
+                      ) : (
+                        <form action={iniciarAtendimento}>
+                          <input type="hidden" name="maquina_id" value={m.id} />
+                          <input type="hidden" name="cliente_id" value={cliente.id} />
+                          <input type="hidden" name="voltar" value="atendimento" />
+                          <button type="submit" data-teste="nova-os">Atender esta máquina</button>
+                        </form>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="suave">Este cliente ainda não tem máquina. Cadastre abaixo.</p>
+            )}
+            <details className="maquina-item" open={maquinas.length === 0} data-teste="maquina-nova">
+              <summary><strong>+ Máquina nova</strong> <span className="suave pequeno">(procure na tabela de serviços do Bling)</span></summary>
+              <FormMaquina modo="nova" clienteId={cliente.id} clienteNome={cliente.nome} catalogo={catalogo.catalogo}
+                avisoCatalogo={catalogo.aviso} voltar="atendimento" />
+            </details>
+          </section>
         )}
-        {gestor && (
-          <div className="cartao">
-            <h2>Diagnóstico</h2>
-            <p className="suave pequeno">Confere se o sistema está ligado ao banco e às chaves.</p>
-            <Link href="/diagnostico">Abrir</Link>
-          </div>
-        )}
-        <div className="cartao">
-          <h2>Minha conta</h2>
-          <p className="suave pequeno">Trocar a sua senha.</p>
-          <Link href="/conta">Abrir</Link>
-        </div>
+
+        {/* 3. Atendimento */}
+        <section className="cartao passo futuro">
+          <h2>3. Atendimento</h2>
+          <p className="suave pequeno">
+            {cliente ? "Escolha ou cadastre a máquina: o atendimento abre aqui embaixo." : "Primeiro escolha o cliente."}
+          </p>
+        </section>
       </div>
-    </>
+
+      <aside className="cartao em-andamento" data-teste="em-andamento">
+        <h2>Em andamento ({emAndamento.length})</h2>
+        {emAndamento.length === 0 ? (
+          <p className="suave pequeno">Nenhum atendimento aberto.</p>
+        ) : (
+          <ul className="lista-simples pequeno">
+            {emAndamento.map((r) => (
+              <li key={r.id}>
+                <Link href={`/atendimentos/${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
+                <span className="suave">{r.maquinas ? `${r.maquinas.marca} ${r.maquinas.modelo}` : ""} · {r.codigo} · {dataHora(r.criado_em)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="pequeno" style={{ marginTop: "1rem" }}><Link href="/clientes">Consultar clientes e máquinas</Link></p>
+      </aside>
+    </div>
   );
 }

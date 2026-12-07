@@ -1,0 +1,60 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { chromium } = require('playwright');
+// Tela principal = Atendimento (decisão do gestor em 07/12/2026): cliente,
+// máquina e atendimento na mesma tela, sem passar pela ficha.
+// Pré-requisitos: Bling simulado conectado (telas-bling.cjs) e testes/limpar-clientes-local.sh.
+// Uso: node --env-file=.env.local testes/telas-tela-atendimento.cjs /pasta/para/prints
+const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
+const shots = process.argv[2];
+(async () => {
+  const browser = await chromium.launch();
+  let falhas = 0;
+  const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falhas++; };
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, deviceScaleFactor: 1 });
+  const p = await ctx.newPage();
+  await p.goto(B + '/login');
+  await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
+  await p.click('button[type=submit]'); await p.waitForURL(B + '/');
+  ok(await p.isVisible('h1:has-text("Atendimento")') && await p.isVisible('[data-teste=passo-cliente]'), 'ao entrar, a tela principal é o Atendimento');
+
+  // Cliente que não existe: cadastra na própria tela
+  await p.fill('input[name=termo]', 'Cicrano Novo Teste'); await p.click('form.busca button');
+  await p.waitForSelector('[data-teste=cliente-novo][open]');
+  ok((await p.inputValue('#nome')) === 'Cicrano Novo Teste', 'sem resultado: o cadastro aparece aberto, com o nome digitado');
+  await p.fill('#celular', '92988776655');
+  await p.click('[data-teste=cliente-novo] button[type=submit]');
+  await p.waitForSelector('[data-teste=passo-maquina]');
+  ok(new URL(p.url()).pathname === '/' && await p.isVisible('[data-teste=passo-cliente] >> text=Cicrano Novo Teste'), 'cliente cadastrado sem sair da tela de atendimento');
+
+  // Máquina nova pelo catálogo, na mesma tela
+  ok(await p.isVisible('[data-teste=maquina-nova][open]'), 'cliente sem máquina: o cadastro da máquina já aparece aberto');
+  await p.fill('#busca_catalogo', 'gsb 13');
+  await p.locator('[data-teste=achados-catalogo] button').first().click();
+  ok(await p.isChecked('input[name=marca][value=Bosch]') && (await p.inputValue('#modelo')) === 'GSB 13 RE', 'catálogo do Bling preenche a máquina');
+  await p.fill('#numero_serie', 'TELA-0001'); await p.selectOption('#tensao', '127V');
+  if (shots) await p.screenshot({ path: shots + '/tela-atendimento-maquina.png', fullPage: true });
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  ok(await p.isVisible('h1:has-text("3. Atendimento")') && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'atendimento abre com cliente, máquina e preço do Bling');
+  if (shots) await p.screenshot({ path: shots + '/tela-atendimento-os.png', fullPage: true });
+
+  // Volta: aparece em andamento; cliente existente é achado e atendido
+  await p.goto(B + '/');
+  ok(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste'), 'atendimento aparece em "Em andamento"');
+  await p.fill('input[name=termo]', 'cicrano teste'); await p.click('form.busca button');
+  await p.click('[data-teste=clientes-achados] >> text=Atender');
+  await p.waitForSelector('[data-teste=passo-maquina]');
+  ok(await p.isVisible('[data-teste=passo-maquina] >> text=Continuar atendimento'), 'máquina com atendimento aberto mostra "Continuar atendimento"');
+
+  // Cliente só no Bling: traz e segue para a máquina
+  await p.goto(B + '/');
+  await p.fill('input[name=termo]', 'beltrana souza'); await p.click('form.busca button');
+  await p.click('[data-teste=resultado-bling] >> text=Trazer do Bling e atender');
+  await p.waitForSelector('[data-teste=passo-maquina]');
+  ok(await p.isVisible('text=Cliente trazido do Bling.') && await p.isVisible('[data-teste=passo-cliente] >> text=ligado ao Bling'), 'cliente do Bling é trazido e o atendimento segue na mesma tela');
+  if (shots) await p.screenshot({ path: shots + '/tela-atendimento-inicio.png', fullPage: true });
+
+  await browser.close();
+  console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');
+  process.exit(falhas ? 1 : 0);
+})();

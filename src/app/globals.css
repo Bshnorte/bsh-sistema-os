@@ -186,3 +186,15 @@ form.linha-acao button { padding: 0.35rem 0.8rem; }
 .lista-catalogo button { width: 100%; text-align: left; font-weight: normal; }
 .escolhido-catalogo { margin-top: 0.4rem; }
 button.link { background: none; border: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* Tela principal: atendimento (cliente → máquina → atendimento) */
+.tela-atendimento { display: grid; grid-template-columns: 1fr; gap: 1rem; align-items: start; }
+.tela-atendimento .coluna-principal { min-width: 0; }
+.tela-atendimento .passo h2 { margin-top: 0; }
+.tela-atendimento .passo h3 { margin: 1rem 0 0.3rem; font-size: 1rem; }
+.tela-atendimento .em-andamento { margin: 0; }
+@media (min-width: 1000px) {
+  .tela-atendimento { grid-template-columns: minmax(0, 1fr) 300px; }
+  .tela-atendimento .em-andamento { position: sticky; top: 1rem; }
+}
+main:has(.tela-atendimento) { max-width: 1320px; }

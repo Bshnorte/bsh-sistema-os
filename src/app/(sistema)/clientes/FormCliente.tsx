@@ -9,21 +9,25 @@ type Props = {
   modo: "novo" | "editar";
   id?: string;
   inicial?: Partial<DadosCliente>;
+  /** "atendimento": depois de cadastrar, volta à tela de atendimento. */
+  voltar?: string;
 };
 
-export default function FormCliente({ modo, id, inicial }: Props) {
+export default function FormCliente({ modo, id, inicial, voltar }: Props) {
   const [estado, acao, enviando] = useActionState<EstadoCliente, FormData>(
     modo === "novo" ? criarCliente : editarCliente,
     {},
   );
   const v = { ...inicial, ...estado.valores };
   const temSemelhantes = Boolean(estado.semelhantes && estado.semelhantes.length > 0);
+  const linkCliente = (cid: string) => (voltar === "atendimento" ? `/?cliente=${cid}` : `/clientes/${cid}`);
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
   return (
     <form action={acao} key={JSON.stringify(estado)}>
       {id && <input type="hidden" name="id" value={id} />}
+      {voltar && <input type="hidden" name="voltar" value={voltar} />}
 
       <div className="campos-2">
         <div>
@@ -68,7 +72,7 @@ export default function FormCliente({ modo, id, inicial }: Props) {
       {estado.erro && (
         <p className="mensagem erro" role="alert">
           {estado.erro}{" "}
-          {estado.existente && <Link href={`/clientes/${estado.existente.id}`}>Abrir {estado.existente.nome}</Link>}
+          {estado.existente && <Link href={linkCliente(estado.existente.id)}>{voltar === "atendimento" ? "Atender" : "Abrir"} {estado.existente.nome}</Link>}
         </p>
       )}
 
@@ -81,7 +85,7 @@ export default function FormCliente({ modo, id, inicial }: Props) {
                 <strong>{s.nome}</strong> · {formatarCelular(s.celular)}
                 {s.documento && <> · {formatarDocumento(s.documento)}</>}{" "}
                 <span className="etiqueta">{s.motivo}</span>{" "}
-                <Link href={`/clientes/${s.id}`}>Usar este cliente</Link>
+                <Link href={linkCliente(s.id)}>Usar este cliente</Link>
               </li>
             ))}
           </ul>

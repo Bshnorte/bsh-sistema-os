@@ -16,10 +16,11 @@ export async function iniciarAtendimento(form: FormData) {
   await usuarioAtual();
   const maquina = String(form.get("maquina_id") ?? "");
   const cliente = String(form.get("cliente_id") ?? "");
-  if (!UUID.test(maquina)) redirect(`/clientes/${cliente}?erro=${encodeURIComponent("Máquina inválida.")}`);
+  const volta = form.get("voltar") === "atendimento" ? `/?cliente=${cliente}&` : `/clientes/${cliente}?`;
+  if (!UUID.test(maquina)) redirect(`${volta}erro=${encodeURIComponent("Máquina inválida.")}`);
   const supabase = await clienteDaSessao();
   const { data, error } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquina });
-  if (error || !data) redirect(`/clientes/${cliente}?erro=${encodeURIComponent("Não foi possível começar o atendimento.")}`);
+  if (error || !data) redirect(`${volta}erro=${encodeURIComponent("Não foi possível começar o atendimento.")}`);
   redirect(`/atendimentos/${data}`);
 }
 

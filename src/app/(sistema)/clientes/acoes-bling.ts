@@ -24,12 +24,15 @@ export async function trazerDoBling(form: FormData) {
   await usuarioAtual();
   const blingId = Number(form.get("bling_id"));
   const termo = String(form.get("termo") ?? "");
+  const naTelaDeAtendimento = form.get("voltar") === "atendimento";
   const supabase = await clienteDaSessao();
   const { data, error } = await supabase.rpc("importar_cliente_bling", { p_bling_id: blingId });
   if (error || !data) {
-    redirect(`/clientes?termo=${encodeURIComponent(termo)}&erro=${encodeURIComponent(erro(error?.message))}`);
+    redirect(`${naTelaDeAtendimento ? "/" : "/clientes"}?termo=${encodeURIComponent(termo)}&erro=${encodeURIComponent(erro(error?.message))}`);
   }
-  redirect(`/clientes/${(data as { id: string }).id}?ok=${encodeURIComponent("Cliente trazido do Bling.")}`);
+  const id = (data as { id: string }).id;
+  if (naTelaDeAtendimento) redirect(`/?cliente=${id}&ok=${encodeURIComponent("Cliente trazido do Bling.")}`);
+  redirect(`/clientes/${id}?ok=${encodeURIComponent("Cliente trazido do Bling.")}`);
 }
 
 export async function ligarAoBling(form: FormData) {
