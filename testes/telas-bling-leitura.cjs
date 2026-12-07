@@ -68,7 +68,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.check('input[name=mau_uso][value=nao]');
   ok(await p.isVisible('.taxa >> text=R$ 0,00'), 'retorno no prazo, sem mau uso: taxa R$ 0,00 na tela');
   await p.click('button[name=acao][value=salvar]');
-  await p.waitForSelector('.mensagem.ok');
+  await p.waitForSelector('.mensagem.ok >> text=Rascunho salvo');
   const { data: salvo } = await admin.from('ordens_servico').select('*').eq('id', ordemId).single();
   ok(salvo.os_anterior_numero === '1201' && salvo.retorno_prazo_fonte === 'bling_conclusao' && Number(salvo.taxa_analise) === 0 &&
     Number(salvo.valor_servico) === 95 && salvo.defeito_relatado === 'voltou a falhar', 'salvo: OS 1201, prazo pela conclusão no Bling, taxa 0, serviço R$ 95');

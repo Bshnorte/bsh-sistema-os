@@ -25,6 +25,7 @@ const shots = process.argv[2];
   await p.click('[data-teste=cliente-novo] button[type=submit]');
   await p.waitForSelector('[data-teste=passo-maquina]');
   ok(new URL(p.url()).pathname === '/' && await p.isVisible('[data-teste=passo-cliente] >> text=Cicrano Novo Teste'), 'cliente cadastrado sem sair da tela de atendimento');
+  ok(await p.isVisible('[data-teste=ligar-bling] >> text=não está ligado ao Bling'), 'cliente sem ligação com o Bling: a tela avisa por que não há histórico');
 
   // Máquina nova pelo catálogo, na mesma tela
   ok(await p.isVisible('[data-teste=maquina-nova][open]'), 'cliente sem máquina: o cadastro da máquina já aparece aberto');
@@ -52,6 +53,10 @@ const shots = process.argv[2];
   await p.click('[data-teste=resultado-bling] >> text=Trazer do Bling e atender');
   await p.waitForSelector('[data-teste=passo-maquina]');
   ok(await p.isVisible('text=Cliente trazido do Bling.') && await p.isVisible('[data-teste=passo-cliente] >> text=ligado ao Bling'), 'cliente do Bling é trazido e o atendimento segue na mesma tela');
+  const hist = p.locator('[data-teste=historico-cliente]');
+  ok(await hist.locator('text=Atendimentos anteriores no Bling (1)').isVisible() && await hist.locator('td >> text=1250').isVisible() && await hist.locator('text=Serra Makita').isVisible(),
+    'histórico de OS do Bling aparece logo ao escolher o cliente, antes da máquina');
+  ok(await p.locator('button:has-text("Só cadastrar")').count() === 0 && await p.locator('[data-teste=cadastrar-e-abrir]').count() === 1, 'um só botão para cadastrar a máquina e abrir o atendimento');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-inicio.png', fullPage: true });
 
   await browser.close();

@@ -198,3 +198,7 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
   .tela-atendimento .em-andamento { position: sticky; top: 1rem; }
 }
 main:has(.tela-atendimento) { max-width: 1320px; }
+.historico-cliente { margin-top: 0.8rem; border-top: 1px solid var(--borda); padding-top: 0.5rem; }
+.tabela-historico { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.tabela-historico th, .tabela-historico td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
+.tabela-historico th { font-weight: 600; color: var(--suave, #666); }

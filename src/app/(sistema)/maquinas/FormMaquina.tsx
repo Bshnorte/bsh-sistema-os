@@ -163,24 +163,25 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
       )}
 
       <div className="acoes">
-        {modo === "nova" && (
-          <button type="submit" name="depois" value="atendimento" disabled={enviando} data-teste="cadastrar-e-abrir">
-            {enviando ? "Salvando…" : estado.outroDono ? "Confirmar troca e abrir atendimento" : "Cadastrar e abrir atendimento (nova OS)"}
-          </button>
-        )}
-        <button type="submit" className={modo === "nova" ? "secundario" : undefined} disabled={enviando}>
-          {enviando
-            ? "Salvando…"
-            : estado.outroDono
-              ? "Confirmar troca de dono"
-              : estado.possivelMesma
-                ? "É outra máquina: cadastrar"
-                : modo === "nova"
-                  ? "Só cadastrar a máquina"
-                  : "Salvar"}
-        </button>
-        {voltar !== "atendimento" && (
-          <Link className="botao secundario" href={id ? `/maquinas/${id}` : `/clientes/${clienteId}`}>Cancelar</Link>
+        {modo === "nova" ? (
+          <>
+            {/* A máquina é sempre de um cliente e entra para ser atendida: um botão só. */}
+            <input type="hidden" name="depois" value="atendimento" />
+            <button type="submit" disabled={enviando} data-teste="cadastrar-e-abrir">
+              {enviando
+                ? "Salvando…"
+                : estado.outroDono
+                  ? "Confirmar troca de dono e abrir atendimento"
+                  : estado.possivelMesma
+                    ? "É outra máquina: cadastrar e abrir atendimento"
+                    : "Cadastrar máquina e abrir atendimento"}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="submit" disabled={enviando}>{enviando ? "Salvando…" : "Salvar"}</button>
+            <Link className="botao secundario" href={`/maquinas/${id}`}>Cancelar</Link>
+          </>
         )}
       </div>
     </form>

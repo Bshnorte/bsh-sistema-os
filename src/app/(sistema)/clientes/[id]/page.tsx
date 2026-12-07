@@ -87,7 +87,7 @@ export default async function FichaCliente({
           <h1>{cliente.nome}</h1>
           <p className="suave pequeno">{cliente.codigo} · {cliente.tipo_pessoa === "juridica" ? "Empresa" : "Pessoa física"}</p>
         </div>
-        <a className="botao" href={`/clientes/${id}?nova=1#maquinas`}>Adicionar máquina</a>
+        <Link className="botao" href={`/?cliente=${id}`}>Atender este cliente</Link>
       </div>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}

@@ -42,5 +42,6 @@ export async function ligarAoBling(form: FormData) {
   const supabase = await clienteDaSessao();
   const { error } = await supabase.rpc("ligar_cliente_bling", { p_cliente: clienteId, p_bling_id: blingId });
   const q = error ? `erro=${encodeURIComponent(erro(error.message))}` : `ok=${encodeURIComponent("Cliente ligado ao contato do Bling.")}`;
+  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${clienteId}&${q}`);
   redirect(`/clientes/${clienteId}?${q}`);
 }

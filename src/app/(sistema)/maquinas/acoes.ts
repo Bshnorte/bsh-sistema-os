@@ -67,12 +67,19 @@ function validarMaquina(v: DadosMaquina): string | null {
   return null;
 }
 
-/** Depois de cadastrar: abre o atendimento (botão principal) ou volta à ficha. */
+/** Depois de cadastrar: abre o atendimento da máquina (ou o que já está aberto). */
 async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: string): Promise<never> {
   if (form.get("depois") === "atendimento") {
     const supabase = await clienteDaSessao();
-    const { data } = await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId });
-    if (data) redirect(`/atendimentos/${data}`);
+    const { data: aberto } = await supabase
+      .from("ordens_servico")
+      .select("id")
+      .eq("maquina_id", maquinaId)
+      .eq("situacao", "rascunho")
+      .limit(1)
+      .maybeSingle();
+    const ordem = aberto?.id ?? (await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId })).data;
+    if (ordem) redirect(`/atendimentos/${ordem}?ok=${encodeURIComponent(ok)}`);
   }
   if (form.get("voltar") === "atendimento") redirect(`/?cliente=${clienteId}&ok=${encodeURIComponent(ok)}`);
   redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);
@@ -99,7 +106,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     if (existente) {
       if (existente.cliente_id === clienteId) {
         // CA-06: máquina conhecida, sem criar outra.
-        await seguir(form, clienteId, existente.id, "Esta máquina já está registrada para este cliente. Veja abaixo.");
+        await seguir(form, clienteId, existente.id, "Esta máquina já está registrada para este cliente: o atendimento usa a mesma.");
       }
       const dono = existente.clientes as unknown as { nome: string } | null;
       const motivo = String(form.get("motivo_troca") ?? "").trim();

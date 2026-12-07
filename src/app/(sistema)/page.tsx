@@ -7,13 +7,21 @@ import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-client
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import FormCliente from "./clientes/FormCliente";
 import FormMaquina from "./maquinas/FormMaquina";
-import { trazerDoBling } from "./clientes/acoes-bling";
+import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
+import { buscarContatosBling, lerOsDoContato, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
+import { SITUACOES } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
 
 const UUID = /^[0-9a-f-]{36}$/i;
+
+function dataCurta(d: string | null): string {
+  if (!d) return "";
+  const [a, m, dia] = d.slice(0, 10).split("-");
+  return `${dia}/${m}/${a}`;
+}
 
 type Maquina = {
   id: string;
@@ -24,6 +32,18 @@ type Maquina = {
   sem_serie: boolean;
   servico_bling_id: number | null;
 };
+type OsDoBling = {
+  bling_id: number;
+  numero: string;
+  data: string | null;
+  data_conclusao: string | null;
+  situacao_nome: string | null;
+  equipamento: string | null;
+  numero_serie: string | null;
+  problema: string | null;
+  total: number | null;
+};
+type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
 type EmAndamento = {
   id: string;
   codigo: string;
@@ -64,7 +84,36 @@ export default async function TelaAtendimento({
   let maquinas: Maquina[] = [];
   let rascunhoDaMaquina = new Map<string, string>();
   let catalogo: Awaited<ReturnType<typeof carregarCatalogo>> = { catalogo: [] };
+  // Histórico do cliente: OS do Bling (só leitura) e atendimentos do sistema.
+  let historicoBling: OsDoBling[] = [];
+  let historicoLocal: OsLocal[] = [];
+  let candidatosBling: ContatoBling[] = [];
+  let avisoBling = "";
   if (cliente) {
+    const contato = cliente.bling_contato_id ? Number(cliente.bling_contato_id) : null;
+    if (contato) {
+      try {
+        await lerOsDoContato(contato);
+      } catch (e) {
+        avisoBling = `Histórico do Bling não foi lido agora: ${mensagemErroBling(e)}`;
+      }
+    } else {
+      try {
+        candidatosBling = (await buscarContatosBling(cliente.celular)).slice(0, 5);
+      } catch (e) {
+        avisoBling = mensagemErroBling(e);
+      }
+    }
+    const [{ data: hb }, { data: hl }] = await Promise.all([
+      contato
+        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, total")
+            .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
+        : Promise.resolve({ data: [] }),
+      supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
+        .order("criado_em", { ascending: false }).limit(10),
+    ]);
+    historicoBling = (hb ?? []) as OsDoBling[];
+    historicoLocal = (hl ?? []) as OsLocal[];
     const [{ data: lista }, { data: rascunhos }, cat] = await Promise.all([
       supabase.from("maquinas").select("id, marca, modelo, tipo, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
       supabase.from("ordens_servico").select("id, maquina_id").eq("cliente_id", cliente.id).eq("situacao", "rascunho"),
@@ -90,6 +139,7 @@ export default async function TelaAtendimento({
         <section className="cartao passo" data-teste="passo-cliente">
           <h2>1. Cliente</h2>
           {cliente ? (
+            <>
             <div className="linha-maquina">
               <span>
                 <strong>{cliente.nome}</strong>
@@ -101,6 +151,68 @@ export default async function TelaAtendimento({
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>
             </div>
+            <div className="historico-cliente" data-teste="historico-cliente">
+              {cliente.bling_contato_id ? (
+                <>
+                  <h3>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h3>
+                  {historicoBling.length === 0 ? (
+                    <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
+                  ) : (
+                    <table className="tabela-historico">
+                      <thead><tr><th>OS</th><th>Entrada</th><th>Conclusão</th><th>Equipamento</th><th>Defeito</th><th>Situação</th><th>Total</th></tr></thead>
+                      <tbody>
+                        {historicoBling.map((o) => (
+                          <tr key={o.bling_id}>
+                            <td><strong>{o.numero}</strong></td>
+                            <td>{dataCurta(o.data)}</td>
+                            <td>{dataCurta(o.data_conclusao)}</td>
+                            <td>{o.equipamento ?? ""}{o.numero_serie ? ` · série ${o.numero_serie}` : ""}</td>
+                            <td>{o.problema ?? ""}</td>
+                            <td>{o.situacao_nome ?? ""}</td>
+                            <td>{o.total === null ? "" : reais(Number(o.total))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
+                </>
+              ) : (
+                <div className="bloco-destaque" data-teste="ligar-bling">
+                  <strong>Este cliente não está ligado ao Bling</strong>, por isso o histórico de OS não aparece.
+                  {avisoBling ? (
+                    <p className="suave pequeno">{avisoBling}</p>
+                  ) : candidatosBling.length === 0 ? (
+                    <p className="suave pequeno">Nenhum contato do Bling com este celular. <Link href={`/clientes/${cliente.id}?bling=1`}>Procurar pelo nome</Link></p>
+                  ) : (
+                    <ul className="lista-simples">
+                      {candidatosBling.map((c) => (
+                        <li key={c.bling_id}>
+                          <form action={ligarAoBling} className="linha-acao">
+                            <input type="hidden" name="cliente_id" value={cliente.id} />
+                            <input type="hidden" name="bling_id" value={c.bling_id} />
+                            <input type="hidden" name="voltar" value="atendimento" />
+                            <span><strong>{c.nome}</strong>
+                              <span className="suave pequeno">{(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>} · Bling {c.bling_id}</span></span>
+                            <button type="submit" className="secundario">É este: ligar</button>
+                          </form>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {historicoLocal.length > 0 && (
+                <p className="pequeno">
+                  <span className="suave">No sistema novo: </span>
+                  {historicoLocal.map((o, i) => (
+                    <span key={o.id}>{i > 0 && " · "}<Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
+                      <span className="suave">({SITUACOES[o.situacao] ?? o.situacao})</span></span>
+                  ))}
+                </p>
+              )}
+            </div>
+            </>
           ) : (
             <>
               <form className="busca" action="/" role="search">
