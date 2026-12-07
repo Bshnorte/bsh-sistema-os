@@ -125,10 +125,12 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
       </p>
       {aberta && <p className="mensagem aviso pequeno">Atendimento encerrado: fotos novas ficam marcadas como &quot;adicionadas depois&quot;.</p>}
 
-      <label htmlFor="categoria_foto">Tipo da próxima foto</label>
-      <select id="categoria_foto" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
-        {Object.entries(CATEGORIAS_FOTO).map(([v, r]) => <option key={v} value={v}>{r}</option>)}
-      </select>
+      <span className="rotulo">Tipo da próxima foto</span>
+      <div className="opcoes" data-teste="categoria-foto">
+        {Object.entries(CATEGORIAS_FOTO).map(([v, r]) => (
+          <label key={v}><input type="radio" name="categoria_foto" value={v} checked={categoria === v} onChange={() => setCategoria(v)} /> {r}</label>
+        ))}
+      </div>
 
       <div className="acoes">
         {!cameraLigada ? (

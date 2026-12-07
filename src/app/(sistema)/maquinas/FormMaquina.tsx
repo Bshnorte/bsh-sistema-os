@@ -28,7 +28,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const v = { ...inicial, ...estado.valores };
   const marcaInicial = v.marca ? (MARCAS_PRINCIPAIS.includes(v.marca) ? v.marca : "outra") : "";
   const [marca, setMarca] = useState(marcaInicial);
-  const [semSerie, setSemSerie] = useState(Boolean(v.sem_serie));
   const [marcaOutra, setMarcaOutra] = useState(marcaInicial === "outra" ? (v.marca ?? "") : "");
   const [modelo, setModelo] = useState(v.modelo ?? "");
   const [tipo, setTipo] = useState(v.tipo ?? "");
@@ -151,19 +150,19 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <input type="hidden" name="tipo" value={tipo} />
         )}
         <div>
-          <label htmlFor="numero_serie">Número de série *</label>
-          <input id="numero_serie" name="numero_serie" maxLength={80} required={!semSerie} disabled={semSerie}
-            defaultValue={v.numero_serie} autoComplete="off" />
-          <label className="inline">
-            <input type="checkbox" name="sem_serie" checked={semSerie} onChange={(e) => setSemSerie(e.target.checked)} /> Sem série legível
-          </label>
+          <span className="rotulo">Tensão *</span>
+          <div className="opcoes" role="radiogroup" aria-label="Tensão">
+            {TENSOES.map((t) => (
+              <label key={t.valor}>
+                <input type="radio" name="tensao" value={t.valor} required defaultChecked={v.tensao === t.valor} /> {t.rotulo}
+              </label>
+            ))}
+          </div>
         </div>
         <div>
-          <label htmlFor="tensao">Tensão *</label>
-          <select id="tensao" name="tensao" required defaultValue={v.tensao ?? ""}>
-            <option value="" disabled>Escolha</option>
-            {TENSOES.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}
-          </select>
+          <label htmlFor="numero_serie">Número de série ou identificação</label>
+          <input id="numero_serie" name="numero_serie" maxLength={80} defaultValue={v.numero_serie}
+            placeholder="Se não der para ler, deixe em branco" autoComplete="off" />
         </div>
       </div>
 

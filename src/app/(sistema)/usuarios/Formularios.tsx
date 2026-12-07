@@ -11,11 +11,11 @@ export function FormNovoUsuario() {
       <input id="nome" name="nome" required minLength={2} maxLength={120} autoComplete="off" />
       <label htmlFor="email-novo">E-mail</label>
       <input id="email-novo" name="email" type="email" required autoComplete="off" />
-      <label htmlFor="perfil">Perfil</label>
-      <select id="perfil" name="perfil" defaultValue="vendedor">
-        <option value="vendedor">Vendedor</option>
-        <option value="gestor">Gestor</option>
-      </select>
+      <span className="rotulo">Perfil</span>
+      <div className="opcoes">
+        <label><input type="radio" name="perfil" value="vendedor" defaultChecked /> Vendedor</label>
+        <label><input type="radio" name="perfil" value="gestor" /> Gestor</label>
+      </div>
       <label htmlFor="senha-nova">Senha provisória (mínimo 8)</label>
       <input id="senha-nova" name="senha" type="text" required minLength={8} autoComplete="new-password" />
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}

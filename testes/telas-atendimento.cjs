@@ -38,7 +38,7 @@ const suf = String(Date.now()).slice(-7);
     await p.goto(urlCliente + '?nova=1#maquinas', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
     await p.fill('#modelo', 'HR2470'); await p.fill('#tipo', 'Martelete'); await p.fill('#numero_serie', 'TELA-' + suf);
-    await p.selectOption('#tensao', '220V');
+    await p.check('input[name=tensao][value="220V"]');
     // Cadastrar a máquina e já abrir o atendimento (um clique)
     await p.click('[data-teste=cadastrar-e-abrir]');
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
@@ -59,7 +59,7 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=acc_maleta]');
 
     // CA-13: foto por arquivo
-    await p.selectOption('#categoria_foto', 'acessorios');
+    await p.check('input[name=categoria_foto][value=acessorios]');
     await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
     await p.waitForSelector('text=Foto anexada.');
     await p.waitForSelector('.grade-fotos img');

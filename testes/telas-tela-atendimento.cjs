@@ -18,7 +18,9 @@ const shots = process.argv[2];
   ok(await p.isVisible('h1:has-text("Atendimento")') && await p.isVisible('[data-teste=passo-cliente]'), 'ao entrar, a tela principal é o Atendimento');
 
   // Cliente que não existe: cadastra na própria tela
-  await p.fill('input[name=termo]', 'Cicrano Novo Teste'); await p.click('form.busca button');
+  ok(await p.locator('form.busca button').count() === 0, 'busca sem botão "Buscar"');
+  await p.fill('input[name=termo]', 'Cicrano Novo Teste'); await p.waitForURL(/termo=/);
+  ok(true, 'a busca roda sozinha enquanto digita');
   await p.waitForSelector('[data-teste=cliente-novo][open]');
   ok((await p.inputValue('#nome')) === 'Cicrano Novo Teste', 'sem resultado: o cadastro aparece aberto, com o nome digitado');
   await p.fill('#celular', '92988776655');
@@ -40,7 +42,9 @@ const shots = process.argv[2];
   ok(await p.isVisible('#busca_catalogo'), '"Não é esta" volta a mostrar a busca');
   await p.fill('#busca_catalogo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
-  await p.fill('#numero_serie', 'TELA-0001'); await p.selectOption('#tensao', '127V');
+  ok(await p.locator('select#tensao').count() === 0 && await p.locator('input[name=tensao][type=radio]').count() === 5 && await p.locator('input[name=sem_serie]').count() === 0,
+    'tensão com as opções à vista (1 clique) e série sem botão de "sem série"');
+  await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
@@ -50,19 +54,19 @@ const shots = process.argv[2];
   // Volta: aparece em andamento; cliente existente é achado e atendido
   await p.goto(B + '/');
   ok(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste'), 'atendimento aparece em "Em andamento"');
-  await p.fill('input[name=termo]', 'cicrano teste'); await p.click('form.busca button');
+  await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
   await p.waitForSelector('[data-teste=passo-maquina]');
   ok(await p.isVisible('[data-teste=passo-maquina] >> text=Continuar atendimento'), 'máquina com atendimento aberto mostra "Continuar atendimento"');
 
   // Cliente só no Bling: traz e segue para a máquina
   await p.goto(B + '/');
-  await p.fill('input[name=termo]', 'beltrana souza'); await p.click('form.busca button');
+  await p.fill('input[name=termo]', 'beltrana souza'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=resultado-bling] >> text=Trazer do Bling e atender');
   await p.waitForSelector('[data-teste=passo-maquina]');
   ok(await p.isVisible('text=Cliente trazido do Bling.') && await p.isVisible('[data-teste=passo-cliente] >> text=ligado ao Bling'), 'cliente do Bling é trazido e o atendimento segue na mesma tela');
   const hist = p.locator('[data-teste=historico-cliente]');
-  ok(await hist.locator('text=Atendimentos anteriores no Bling (1)').isVisible() && await hist.locator('td >> text=1250').isVisible() && await hist.locator('text=Serra Makita').isVisible(),
+  ok(await hist.locator('text=Atendimentos anteriores no Bling (1)').isVisible() && await hist.locator('text=OS 1250').isVisible() && await hist.locator('text=Serra Makita').isVisible(),
     'histórico de OS do Bling aparece logo ao escolher o cliente, antes da máquina');
   ok(await p.locator('button:has-text("Só cadastrar")').count() === 0 && await p.locator('[data-teste=cadastrar-e-abrir]').count() === 1, 'um só botão para cadastrar a máquina e abrir o atendimento');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-inicio.png', fullPage: true });

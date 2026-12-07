@@ -45,11 +45,11 @@ export default function FormCliente({ modo, id, inicial, voltar }: Props) {
         <summary>Mais dados (opcionais)</summary>
         <div className="campos-2">
           <div>
-            <label htmlFor="tipo_pessoa">Tipo</label>
-            <select id="tipo_pessoa" name="tipo_pessoa" defaultValue={v.tipo_pessoa ?? "fisica"}>
-              <option value="fisica">Pessoa física</option>
-              <option value="juridica">Empresa (pessoa jurídica)</option>
-            </select>
+            <span className="rotulo">Tipo</span>
+            <div className="opcoes">
+              <label><input type="radio" name="tipo_pessoa" value="fisica" defaultChecked={(v.tipo_pessoa ?? "fisica") === "fisica"} /> Pessoa física</label>
+              <label><input type="radio" name="tipo_pessoa" value="juridica" defaultChecked={v.tipo_pessoa === "juridica"} /> Empresa</label>
+            </div>
           </div>
           <div>
             <label htmlFor="documento">CPF ou CNPJ</label>

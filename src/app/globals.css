@@ -203,3 +203,14 @@ main:has(.tela-atendimento) { max-width: 1320px; }
 .tabela-historico th, .tabela-historico td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--borda); vertical-align: top; }
 .tabela-historico th { font-weight: 600; color: var(--suave, #666); }
 .maquina-escolhida { margin-top: 0.5rem; padding: 0.6rem 0.8rem; border: 1px solid var(--marca); border-radius: 6px; background: #f3f8ff; }
+.rotulo { display: block; font-weight: 600; margin: 0.75rem 0 0.25rem; }
+.busca .buscando { min-width: 5.5rem; align-self: center; }
+/* Histórico do cliente na coluna da esquerda (pedido do gestor) */
+.tela-atendimento .historico-cliente { margin: 0; }
+.lista-historico { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
+.lista-historico li { padding: 0.45rem 0; border-bottom: 1px solid var(--borda); }
+@media (min-width: 1000px) {
+  .tela-atendimento.com-historico { grid-template-columns: 320px minmax(0, 1fr) 260px; }
+  .tela-atendimento .historico-cliente { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+}
+main:has(.tela-atendimento.com-historico) { max-width: 1500px; }

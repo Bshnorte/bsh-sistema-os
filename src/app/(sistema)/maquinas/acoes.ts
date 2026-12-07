@@ -44,14 +44,16 @@ function normalizarSerie(s: string): string {
 function lerMaquina(form: FormData): DadosMaquina {
   const marcaEscolhida = String(form.get("marca") ?? "");
   const marca = marcaEscolhida === "outra" ? String(form.get("marca_outra") ?? "") : marcaEscolhida;
-  const semSerie = form.get("sem_serie") === "on";
+  // Série é opcional: em branco = sem série legível (sem botão a marcar).
+  const serieDigitada = String(form.get("numero_serie") ?? "").trim();
+  const semSerie = normalizarSerie(serieDigitada) === "";
   return {
     marca: marca.trim().replace(/\s+/g, " "),
     modelo: String(form.get("modelo") ?? "").trim().replace(/\s+/g, " "),
     modelo_a_conferir: form.get("modelo_a_conferir") === "on",
     tipo: String(form.get("tipo") ?? "").trim().replace(/\s+/g, " "),
     sem_serie: semSerie,
-    numero_serie: semSerie ? "" : String(form.get("numero_serie") ?? "").trim(),
+    numero_serie: semSerie ? "" : serieDigitada,
     tensao: String(form.get("tensao") ?? ""),
     servico_bling_id: /^\d{1,15}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
   };
@@ -61,7 +63,6 @@ function validarMaquina(v: DadosMaquina): string | null {
   if (v.marca.length < 2) return "Informe a marca.";
   if (v.modelo.length < 1) return "Informe o modelo (se não souber, escreva o que estiver na máquina e marque \"a conferir\").";
   if (v.tipo.length < 2) return "Informe o tipo de equipamento.";
-  if (!v.sem_serie && !normalizarSerie(v.numero_serie)) return "Informe o número de série ou marque \"sem série\".";
   if (v.numero_serie.length > 80) return "Número de série muito longo.";
   if (!TENSOES.some((t) => t.valor === v.tensao)) return "Escolha a tensão.";
   return null;

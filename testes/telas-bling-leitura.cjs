@@ -43,7 +43,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(await p.isVisible('text=Para abrir a OS, cadastre a máquina abaixo.'), 'cliente sem máquina: a tela pede a máquina para abrir a OS');
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', 'SIM123456');
-  await p.selectOption('#tensao', '127V');
+  await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
   ok(true, '"Cadastrar e abrir atendimento" leva direto à nova OS');
@@ -102,7 +102,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
     && await p.locator('#modelo').count() === 0 && await p.locator('#tipo').count() === 0,
     'escolher na lista preenche marca, modelo e tipo');
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=R$ 60,00'), 'mostra o serviço e o preço de orçamento escolhidos');
-  await p.fill('#numero_serie', 'CAT-0001'); await p.selectOption('#tensao', '220V');
+  await p.fill('#numero_serie', 'CAT-0001'); await p.check('input[name=tensao][value="220V"]');
   if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });

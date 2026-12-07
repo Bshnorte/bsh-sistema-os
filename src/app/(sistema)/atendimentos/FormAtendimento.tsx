@@ -207,11 +207,13 @@ export default function FormAtendimento({
 
               {contatos.length > 0 && (
                 <>
-                  <label htmlFor="entregue_por_contato_id">Quem entregou a máquina</label>
-                  <select id="entregue_por_contato_id" name="entregue_por_contato_id" defaultValue={d.entregue_por_contato_id}>
-                    <option value="">O próprio cliente</option>
-                    {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
+                  <span className="rotulo">Quem entregou a máquina</span>
+                  <div className="opcoes">
+                    <label><input type="radio" name="entregue_por_contato_id" value="" defaultChecked={!d.entregue_por_contato_id} /> O próprio cliente</label>
+                    {contatos.map((c) => (
+                      <label key={c.id}><input type="radio" name="entregue_por_contato_id" value={c.id} defaultChecked={d.entregue_por_contato_id === c.id} /> {c.nome}</label>
+                    ))}
+                  </div>
                 </>
               )}
             </div>

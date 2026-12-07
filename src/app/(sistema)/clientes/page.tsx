@@ -2,6 +2,7 @@ import Link from "next/link";
 import { usuarioAtual } from "@/lib/usuario";
 import { formatarCelular, formatarDocumento } from "@/lib/formatos";
 import { buscarClientesEMaquinas } from "@/lib/busca-clientes";
+import BuscaAutomatica from "@/componentes/BuscaAutomatica";
 import { trazerDoBling } from "./acoes-bling";
 
 export default async function Clientes({ searchParams }: { searchParams: Promise<{ termo?: string; erro?: string }> }) {
@@ -16,10 +17,9 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
       <h1>Clientes e máquinas</h1>
       <p className="suave">Busque pelo celular, nome, CPF/CNPJ ou número de série antes de cadastrar, para não duplicar.</p>
 
-      <form className="busca cartao" action="/clientes" role="search">
-        <input name="termo" defaultValue={busca} placeholder="Celular, nome, CPF/CNPJ ou série" aria-label="Buscar" autoFocus />
-        <button type="submit">Buscar</button>
-      </form>
+      <div className="cartao">
+        <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ ou série" />
+      </div>
 
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
 

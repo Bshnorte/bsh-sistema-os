@@ -6,6 +6,7 @@ import { reais } from "@/lib/atendimento";
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import FormCliente from "./clientes/FormCliente";
+import BuscaAutomatica from "@/componentes/BuscaAutomatica";
 import FormMaquina from "./maquinas/FormMaquina";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
@@ -128,7 +129,65 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div className="tela-atendimento">
+    <div className={`tela-atendimento${cliente ? " com-historico" : ""}`}>
+      {cliente && (
+    <aside className="cartao historico-cliente" data-teste="historico-cliente">
+      {cliente.bling_contato_id ? (
+        <>
+          <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
+          {historicoBling.length === 0 ? (
+            <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
+          ) : (
+            <ul className="lista-historico">
+              {historicoBling.map((o) => (
+                <li key={o.bling_id}>
+                  <strong>OS {o.numero}</strong> <span className="suave">· {o.situacao_nome ?? ""}{o.total === null ? "" : ` · ${reais(Number(o.total))}`}</span><br />
+                  <span className="suave">Entrada {dataCurta(o.data) || "?"}{o.data_conclusao ? ` · concluída ${dataCurta(o.data_conclusao)}` : ""}</span><br />
+                  {o.equipamento ?? ""}
+                  {o.numero_serie && o.numero_serie !== o.equipamento ? <span className="suave"> · série {o.numero_serie}</span> : null}
+                  {o.problema && <><br /><span className="suave">Defeito:</span> {o.problema}</>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
+        </>
+      ) : (
+        <div className="bloco-destaque" data-teste="ligar-bling">
+          <strong>Este cliente não está ligado ao Bling</strong>, por isso o histórico de OS não aparece.
+          {avisoBling ? (
+            <p className="suave pequeno">{avisoBling}</p>
+          ) : candidatosBling.length === 0 ? (
+            <p className="suave pequeno">Nenhum contato do Bling com este celular. <Link href={`/clientes/${cliente.id}?bling=1`}>Procurar pelo nome</Link></p>
+          ) : (
+            <ul className="lista-simples">
+              {candidatosBling.map((c) => (
+                <li key={c.bling_id}>
+                  <form action={ligarAoBling} className="linha-acao">
+                    <input type="hidden" name="cliente_id" value={cliente.id} />
+                    <input type="hidden" name="bling_id" value={c.bling_id} />
+                    <input type="hidden" name="voltar" value="atendimento" />
+                    <span><strong>{c.nome}</strong>
+                      <span className="suave pequeno">{(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>} · Bling {c.bling_id}</span></span>
+                    <button type="submit" className="secundario">É este: ligar</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {historicoLocal.length > 0 && (
+        <p className="pequeno">
+          <span className="suave">No sistema novo: </span>
+          {historicoLocal.map((o, i) => (
+            <span key={o.id}>{i > 0 && " · "}<Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
+              <span className="suave">({SITUACOES[o.situacao] ?? o.situacao})</span></span>
+          ))}
+        </p>
+      )}
+    </aside>
+      )}
       <div className="coluna-principal">
         <h1>Atendimento</h1>
         {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
@@ -151,74 +210,10 @@ export default async function TelaAtendimento({
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>
             </div>
-            <div className="historico-cliente" data-teste="historico-cliente">
-              {cliente.bling_contato_id ? (
-                <>
-                  <h3>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h3>
-                  {historicoBling.length === 0 ? (
-                    <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
-                  ) : (
-                    <table className="tabela-historico">
-                      <thead><tr><th>OS</th><th>Entrada</th><th>Conclusão</th><th>Equipamento</th><th>Defeito</th><th>Situação</th><th>Total</th></tr></thead>
-                      <tbody>
-                        {historicoBling.map((o) => (
-                          <tr key={o.bling_id}>
-                            <td><strong>{o.numero}</strong></td>
-                            <td>{dataCurta(o.data)}</td>
-                            <td>{dataCurta(o.data_conclusao)}</td>
-                            <td>{o.equipamento ?? ""}{o.numero_serie ? ` · série ${o.numero_serie}` : ""}</td>
-                            <td>{o.problema ?? ""}</td>
-                            <td>{o.situacao_nome ?? ""}</td>
-                            <td>{o.total === null ? "" : reais(Number(o.total))}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
-                </>
-              ) : (
-                <div className="bloco-destaque" data-teste="ligar-bling">
-                  <strong>Este cliente não está ligado ao Bling</strong>, por isso o histórico de OS não aparece.
-                  {avisoBling ? (
-                    <p className="suave pequeno">{avisoBling}</p>
-                  ) : candidatosBling.length === 0 ? (
-                    <p className="suave pequeno">Nenhum contato do Bling com este celular. <Link href={`/clientes/${cliente.id}?bling=1`}>Procurar pelo nome</Link></p>
-                  ) : (
-                    <ul className="lista-simples">
-                      {candidatosBling.map((c) => (
-                        <li key={c.bling_id}>
-                          <form action={ligarAoBling} className="linha-acao">
-                            <input type="hidden" name="cliente_id" value={cliente.id} />
-                            <input type="hidden" name="bling_id" value={c.bling_id} />
-                            <input type="hidden" name="voltar" value="atendimento" />
-                            <span><strong>{c.nome}</strong>
-                              <span className="suave pequeno">{(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>} · Bling {c.bling_id}</span></span>
-                            <button type="submit" className="secundario">É este: ligar</button>
-                          </form>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              {historicoLocal.length > 0 && (
-                <p className="pequeno">
-                  <span className="suave">No sistema novo: </span>
-                  {historicoLocal.map((o, i) => (
-                    <span key={o.id}>{i > 0 && " · "}<Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
-                      <span className="suave">({SITUACOES[o.situacao] ?? o.situacao})</span></span>
-                  ))}
-                </p>
-              )}
-            </div>
             </>
           ) : (
             <>
-              <form className="busca" action="/" role="search">
-                <input name="termo" defaultValue={busca} placeholder="Celular, nome, CPF/CNPJ ou série da máquina" aria-label="Buscar cliente" autoFocus />
-                <button type="submit">Buscar</button>
-              </form>
+              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ ou série da máquina" />
               {resultado && (
                 <>
                   {resultado.clientes.length > 0 && (

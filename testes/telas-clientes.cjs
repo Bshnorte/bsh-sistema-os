@@ -21,7 +21,7 @@ const serie = `TST-${suf}`;
 
   // Busca sem resultado leva ao cadastro com o celular preenchido
   await p.click('nav >> text=Clientes'); await p.waitForURL(/clientes/);
-  await p.fill('input[name=termo]', cel); await p.click('button:has-text("Buscar")');
+  await p.fill('input[name=termo]', cel); await p.waitForURL(/termo=/);
   await p.waitForSelector('text=Nenhum cliente encontrado');
   ok(true, 'busca sem resultado avisa');
   await p.click('text=Cadastrar cliente novo'); await p.waitForURL(/clientes\/novo/);
@@ -57,7 +57,7 @@ const serie = `TST-${suf}`;
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
-  await p.selectOption('#tensao', '127V');
+  await p.check('input[name=tensao][value="127V"]');
   await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
   ok(await p.locator('button:has-text("Só cadastrar")').count() === 0, 'máquina sempre entra para atendimento: um botão só');
   await p.click('[data-teste=cadastrar-e-abrir]');
@@ -69,7 +69,7 @@ const serie = `TST-${suf}`;
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
-  await p.selectOption('#tensao', '127V');
+  await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/);
   ok(p.url().includes(osId) && await p.isVisible('text=já está registrada'), 'mesma série usa a máquina existente e o mesmo atendimento, sem criar outra (CA-06)');
@@ -78,7 +78,7 @@ const serie = `TST-${suf}`;
   await p.goto(urlFilho + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
-  await p.selectOption('#tensao', '127V');
+  await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForSelector('text=Máquina registrada para outro cliente');
   ok(true, 'série de outro cliente mostra o alerta de troca de dono');
@@ -102,8 +102,8 @@ const serie = `TST-${suf}`;
   for (let i = 0; i < 2; i++) {
     await p.goto(urlJoao + '/maquinas/nova', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
-    await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); await p.check('input[name=sem_serie]');
-    await p.selectOption('#tensao', '220V');
+    await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); 
+    await p.check('input[name=tensao][value="220V"]');
     await p.click('[data-teste=cadastrar-e-abrir]');
     if (i === 0) await p.waitForSelector('text=Máquina cadastrada.');
   }
