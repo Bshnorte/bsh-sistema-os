@@ -39,12 +39,13 @@ const shots = process.argv[2];
   ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
     'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
-  ok(await p.locator('#tipo').count() === 0 && await p.locator('text=Tipo de equipamento').count() === 0, 'sem campo "Tipo de equipamento"');
+  ok(await p.locator('text=Tipo de equipamento').count() === 0 && !(await p.locator('#tipo').evaluate((e) => e.required)), 'sem "Tipo de equipamento" obrigatório: "Função da máquina" é opcional');
   ok(await p.locator('#busca_catalogo').count() === 0, 'sem campo separado de procurar na tabela: digita no próprio Modelo');
   await p.fill('#modelo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
     'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');
+  ok(await p.isVisible('[data-teste=funcao-maquina] >> text=Furadeira') && await p.locator('#tipo').count() === 0, 'função da máquina vem sozinha do serviço do Bling');
   ok((await p.inputValue('#servico_bling_id')) !== '' && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'a máquina escolhida já põe o serviço e o preço do Bling na OS');
   ok(await p.isVisible('[data-teste=servico-da-os]') && await p.locator('select#servico_bling_id').count() === 0 && await p.isVisible('.taxa >> text=R$ 30,00'),
     'serviço da máquina aparece pronto (sem escolher) e a taxa já sai dele');

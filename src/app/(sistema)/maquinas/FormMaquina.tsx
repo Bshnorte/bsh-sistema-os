@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
 import { atualizarCatalogo } from "./acoes-catalogo";
-import { MARCAS_PRINCIPAIS, TENSOES } from "@/lib/formatos";
+import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO, tipoVisivel } from "@/lib/formatos";
 import { procurarNoCatalogo, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
 
@@ -178,8 +178,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         ) : (
           <input type="hidden" name="modelo" value={modelo} />
         )}
-        {/* Tipo de equipamento não é pedido (gestor, 07/12): vem da tabela do Bling quando houver. */}
-        <input type="hidden" name="tipo" value={tipo} />
         <div>
           <span className="rotulo">Tensão *</span>
           <div className="opcoes" role="radiogroup" aria-label="Tensão">
@@ -194,6 +192,24 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <label htmlFor="numero_serie">Número de série ou identificação</label>
           <input id="numero_serie" name="numero_serie" maxLength={80} defaultValue={v.numero_serie}
             placeholder="Se não der para ler, deixe em branco" autoComplete="off" />
+        </div>
+        {/* Função da máquina (gestor, 07/12): vem sozinha do serviço do Bling; só se digita, opcional, quando a máquina não está na tabela. */}
+        <div>
+          <span className="rotulo">Função da máquina</span>
+          {doCatalogo && tipo.trim().length >= 2 ? (
+            <>
+              <input type="hidden" name="tipo" value={tipo} />
+              <p className="funcao-auto" data-teste="funcao-maquina">{tipo} <span className="suave pequeno">(do cadastro no Bling)</span></p>
+            </>
+          ) : (
+            <>
+              <input id="tipo" name="tipo" aria-label="Função da máquina" maxLength={80} list="funcoes-maquina" value={tipoVisivel(tipo)}
+                onChange={(e) => setTipo(e.target.value)} placeholder="Ex.: martelete (opcional)" autoComplete="off" />
+              <datalist id="funcoes-maquina">
+                {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
+              </datalist>
+            </>
+          )}
         </div>
       </div>
 
