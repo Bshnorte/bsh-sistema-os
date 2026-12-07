@@ -36,7 +36,7 @@ export class ErroBling extends Error {
 // Cliente com a chave secreta só para a tabela de credenciais. Cada
 // leitura vai ao banco de verdade: sem o sinal próprio, o Next reaproveita
 // a mesma leitura dentro de uma tela e o token renovado não seria visto.
-function clienteAdmin() {
+export function clienteAdmin() {
   const url = supabaseUrl();
   const chave = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !chave) throw new ErroBling("BANCO", "Chave secreta do Supabase não configurada no servidor.");

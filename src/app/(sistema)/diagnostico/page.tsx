@@ -4,6 +4,7 @@ import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { supabaseChavePublica, supabaseUrl, VERSAO_SISTEMA } from "@/lib/config";
 import { blingConfigurado, situacaoConexao, type SituacaoConexao } from "@/lib/bling";
 import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
+import { mensagemErroBling, sincronizarServicos } from "@/lib/bling-leitura";
 
 const AVISOS_BLING: Record<string, string> = {
   conectado: "Bling conectado. O sistema já pode LER do Bling.",
@@ -33,10 +34,10 @@ function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: stri
 export default async function Diagnostico({
   searchParams,
 }: {
-  searchParams: Promise<{ bling?: string; teste?: string }>;
+  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string }>;
 }) {
   await exigirGestor();
-  const { bling: avisoBling, teste } = await searchParams;
+  const { bling: avisoBling, teste, servicos } = await searchParams;
   let conexao: SituacaoConexao = { conectado: false };
   let erroConexao = "";
   if (chaveSecretaPresente()) {
@@ -48,6 +49,14 @@ export default async function Diagnostico({
   }
   let verificacoes: Verificacao[] | null = null;
   if (teste === "bling" && conexao.conectado) verificacoes = await testeLeituraBling();
+  let resultadoServicos = "";
+  if (servicos === "atualizar" && conexao.conectado) {
+    try {
+      resultadoServicos = `${await sincronizarServicos()} serviço(s) copiados do Bling.`;
+    } catch (e) {
+      resultadoServicos = mensagemErroBling(e);
+    }
+  }
 
   const supabase = await clienteDaSessao();
   const { count, error } = await supabase.from("usuarios").select("id", { count: "exact", head: true });
@@ -112,7 +121,9 @@ export default async function Diagnostico({
         <p className="acoes">
           <a className="botao" href="/api/bling/conectar">{conexao.conectado ? "Reconectar ao Bling" : "Conectar ao Bling"}</a>
           {conexao.conectado && <a className="botao secundario" href="/diagnostico?teste=bling#bling">Testar leitura do Bling</a>}
+          {conexao.conectado && <a className="botao secundario" href="/diagnostico?servicos=atualizar#bling">Atualizar serviços do Bling</a>}
         </p>
+        {resultadoServicos && <p className="mensagem aviso" data-teste="resultado-servicos">{resultadoServicos} A tabela também se atualiza sozinha a cada 12 horas, quando alguém abre um atendimento.</p>}
         {verificacoes && (
           <div className="tabela-rolagem">
             <p className="suave pequeno">Mostra a estrutura das respostas (nomes de campos), não os dados dos clientes.</p>

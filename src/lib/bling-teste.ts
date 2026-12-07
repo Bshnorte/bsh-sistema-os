@@ -52,7 +52,7 @@ export async function testeLeituraBling(): Promise<Verificacao[]> {
 
   await passo(v, "Situações do módulo de Ordens de Serviço", async () => {
     const mods = await blingGet<Lista<{ id: number; nome: string }>>("/situacoes/modulos");
-    const mod = (mods.data ?? []).find((m) => /ordens?\s+de\s+servi/i.test(m.nome));
+    const mod = (mods.data ?? []).find((m) => /ordens?\s*de\s*servi|ordemservico/i.test(m.nome));
     if (!mod) return { ok: false, detalhe: "Módulo de OS não encontrado.", lista: (mods.data ?? []).map((m) => `${m.id} ${m.nome}`) };
     await pausa();
     const sit = await blingGet<Lista<{ id: number; nome: string }>>(`/situacoes/modulos/${mod.id}`);
@@ -98,11 +98,6 @@ export async function testeLeituraBling(): Promise<Verificacao[]> {
     }
     const fone = (c.celular || c.telefone || "").replace(/\D/g, "");
     if (fone.length >= 8) {
-      await passo(v, "Busca de contato por telefone (pesquisa)", async () => {
-        const r = await blingGet<Lista<Contato>>("/contatos", { pesquisa: fone.slice(-8), limite: 100, pagina: 1 });
-        const achou = (r.data ?? []).some((x) => x.id === c.id);
-        return { ok: achou, detalhe: `${r.data?.length ?? 0} resultado(s) com os 8 últimos dígitos; ${achou ? "achou" : "não achou"}` };
-      });
       await passo(v, "Busca de contato por telefone (telefone)", async () => {
         const r = await blingGet<Lista<Contato>>("/contatos", { telefone: fone, limite: 100, pagina: 1 });
         const achou = (r.data ?? []).some((x) => x.id === c.id);

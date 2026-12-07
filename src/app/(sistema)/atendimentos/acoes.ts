@@ -103,6 +103,8 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     acessorios_obs: texto(form, "acessorios_obs", 500),
     pedidos_cliente: texto(form, "pedidos_cliente", 1000),
     prazo_cliente: data(form, "prazo_cliente"),
+    // Serviço da tabela do Bling: o banco põe a descrição e o valor do Bling.
+    servico_bling_id: /^\d{1,18}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
     servico_descricao: texto(form, "servico_descricao", 200),
     valor_servico: valor,
     atualizado_por: eu.id,
@@ -114,6 +116,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     .eq("id", id)
     .select("taxa_analise, taxa_dispensada, ciencia_em, ciencia_valor")
     .maybeSingle();
+  if (error?.message.includes("SERVICO_DESCONHECIDO")) return { erro: "Esse serviço não está mais na tabela do Bling. Escolha outro." };
   if (error || !salvo) return { erro: "Não foi possível salvar o atendimento." };
 
   // CA-09: a ciência marcada vale para o valor que está na tela agora.
@@ -178,4 +181,26 @@ export async function registrarFoto(ordemId: string, caminho: string, origem: st
   if (error) return { erro: "A foto foi enviada, mas não foi registrada. Tente de novo." };
   revalidatePath(`/atendimentos/${ordemId}`);
   return { ok: true };
+}
+
+/** Liga o retorno a uma OS anterior lida do Bling (CA-12). */
+export async function vincularOsAnterior(ordemId: string, osBlingId: number): Promise<string | null> {
+  await usuarioAtual();
+  if (!UUID.test(ordemId) || !Number.isSafeInteger(osBlingId)) return "Dados inválidos.";
+  const supabase = await clienteDaSessao();
+  const { error } = await supabase.rpc("vincular_os_anterior", { p_ordem: ordemId, p_os_bling: osBlingId });
+  if (error?.message.includes("OS_DE_OUTRO_CLIENTE")) return "Essa OS do Bling é de outro cliente.";
+  if (error) return "Não foi possível ligar a OS anterior.";
+  revalidatePath(`/atendimentos/${ordemId}`);
+  return null;
+}
+
+export async function desvincularOsAnterior(ordemId: string): Promise<string | null> {
+  await usuarioAtual();
+  if (!UUID.test(ordemId)) return "Dados inválidos.";
+  const supabase = await clienteDaSessao();
+  const { error } = await supabase.rpc("desvincular_os_anterior", { p_ordem: ordemId });
+  if (error) return "Não foi possível desfazer.";
+  revalidatePath(`/atendimentos/${ordemId}`);
+  return null;
 }

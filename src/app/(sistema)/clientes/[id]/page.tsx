@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { buscarContatosBling, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
+import { ligarAoBling } from "../acoes-bling";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
@@ -36,11 +38,11 @@ export default async function FichaCliente({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ok?: string; erro?: string; editar?: string; maquina?: string; nova?: string }>;
+  searchParams: Promise<{ ok?: string; erro?: string; editar?: string; maquina?: string; nova?: string; bling?: string }>;
 }) {
   await usuarioAtual();
   const { id } = await params;
-  const { ok, erro, editar, maquina: maquinaAberta, nova } = await searchParams;
+  const { ok, erro, editar, maquina: maquinaAberta, nova, bling } = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const supabase = await clienteDaSessao();
@@ -52,6 +54,20 @@ export default async function FichaCliente({
   ]);
   const listaOrdens = (ordens ?? []) as { id: string; codigo: string; maquina_id: string; situacao: string; criado_em: string; bling_numero: string | null }[];
   if (!cliente) notFound();
+
+  // Procurar este cliente no Bling para ligar (só quando pedido).
+  let candidatosBling: ContatoBling[] = [];
+  let erroBling = "";
+  if (bling && !cliente.bling_contato_id) {
+    try {
+      const porCelular = await buscarContatosBling(cliente.celular);
+      const porNome = await buscarContatosBling(cliente.nome);
+      const vistos = new Set<number>();
+      candidatosBling = [...porCelular, ...porNome].filter((c) => !vistos.has(c.bling_id) && vistos.add(c.bling_id)).slice(0, 10);
+    } catch (e) {
+      erroBling = mensagemErroBling(e);
+    }
+  }
 
   const listaContatos = (contatos ?? []) as Contato[];
   const listaMaquinas = (maquinas ?? []) as Maquina[];
@@ -103,6 +119,39 @@ export default async function FichaCliente({
               <span className="suave pequeno">Endereço</span><br />
               {[cliente.endereco, cliente.cep && `CEP ${formatarCep(cliente.cep)}`].filter(Boolean).join(" · ") || "—"}
             </p>
+            <p data-teste="bling-cliente">
+              <span className="suave pequeno">Contato no Bling</span><br />
+              {cliente.bling_contato_id ? <>Ligado (ID {cliente.bling_contato_id})</> : <>Não ligado · <Link href={`/clientes/${id}?bling=1`}>Procurar no Bling</Link></>}
+            </p>
+          </div>
+        )}
+        {bling && !cliente.bling_contato_id && (
+          <div className="bloco-destaque" data-teste="candidatos-bling">
+            <strong>Contatos parecidos no Bling</strong>
+            {erroBling ? (
+              <p className="suave pequeno">{erroBling}</p>
+            ) : candidatosBling.length === 0 ? (
+              <p className="suave pequeno">Nenhum contato no Bling com este celular ou nome.</p>
+            ) : (
+              <ul className="lista-simples">
+                {candidatosBling.map((c) => (
+                  <li key={c.bling_id}>
+                    <form action={ligarAoBling} className="linha-acao">
+                      <input type="hidden" name="cliente_id" value={id} />
+                      <input type="hidden" name="bling_id" value={c.bling_id} />
+                      <span>
+                        <strong>{c.nome}</strong>
+                        <span className="suave pequeno">
+                          {(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>}
+                          {c.documento && <> · {formatarDocumento(c.documento)}</>} · Bling {c.bling_id}
+                        </span>
+                      </span>
+                      <button type="submit" className="secundario">É este: ligar</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </div>

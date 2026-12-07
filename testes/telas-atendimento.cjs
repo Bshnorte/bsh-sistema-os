@@ -50,7 +50,7 @@ const suf = String(Date.now()).slice(-7);
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
     // Taxa calculada na tela (CA-08) e botão bloqueado sem ciência (CA-09)
-    await p.fill('#valor_servico', '95,00');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
     ok(await p.isVisible('.taxa >> text=R$ 70,00'), 'mão de obra R$ 95,00 mostra taxa R$ 70,00 (CA-08)');
     ok(await p.isDisabled('button[value=abrir]'), 'sem marcar a ciência, "Abrir OS" fica bloqueado (CA-09)');
 
@@ -92,7 +92,7 @@ const suf = String(Date.now()).slice(-7);
     await p.click('summary:has-text("HR2470")');
     await p.click('button:has-text("Nova OS para esta máquina")');
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    await p.fill('#valor_servico', '150');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
     await p.click('summary:has-text("Dispensar a taxa")');
     await p.click('button[value=dispensar]');
@@ -110,7 +110,7 @@ const suf = String(Date.now()).slice(-7);
     await p.click('summary:has-text("HR2470")');
     await p.click('button:has-text("Nova OS para esta máquina")');
     await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    await p.fill('#valor_servico', '100');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');
     await p.fill('#motivo_desistencia', 'Achou caro');
     await p.click('button[value=desistir]');

@@ -24,9 +24,9 @@ const SERVICOS = [
   { id: 7003, codigo: "MO-OLD", nome: "Serviço inativo antigo", preco: 50, tipo: "S", situacao: "I", formato: "S" },
 ];
 const OS = [
-  { id: 5001, numero: 1201, data: diasAtras(70), dataPrevista: diasAtras(66), dataConclusao: diasAtras(60), situacao: { id: 41403 }, contato: { id: 9001 }, equipamento: "Furadeira Bosch GSB 13 RE", descricaoProblema: "não liga", observacoesServico: "trocado interruptor", total: 95, totalServicos: 95, totalPecas: 0, servicos: [{ produto: { id: 7001, nome: "Mão de obra furadeira" }, valor: 95, quantidade: 1 }], pecas: [{ produto: { id: 8001, nome: "Interruptor GSB" }, valor: 40, quantidade: 1 }] },
-  { id: 5002, numero: 1100, data: diasAtras(200), dataPrevista: diasAtras(196), dataConclusao: diasAtras(190), situacao: { id: 41403 }, contato: { id: 9001 }, equipamento: "Esmerilhadeira Makita GA4530", descricaoProblema: "faísca", total: 150, totalServicos: 150, totalPecas: 0, servicos: [], pecas: [] },
-  { id: 5003, numero: 1250, data: diasAtras(5), dataPrevista: diasAtras(1), situacao: { id: 632 }, contato: { id: 9003 }, equipamento: "Serra Makita", descricaoProblema: "trava", total: 0, servicos: [], pecas: [] },
+  { id: 5001, numero: "1201", data: diasAtras(70), dataPrevista: diasAtras(66), dataConclusao: diasAtras(60), situacao: { id: 41403, valor: 1, nome: "Entregue" }, contato: { id: 9001 }, equipamento: "Furadeira Bosch GSB 13 RE", descricaoProblema: "não liga", observacoesServico: "trocado interruptor", total: 95, totalServicos: 95, totalPecas: 0, servicos: [{ produto: { id: 7001, nome: "Mão de obra furadeira", codigo: "MO-FUR" }, horas: 1, valorUnitario: 95, valorTotal: 95 }], pecas: [{ produto: { id: 8001, nome: "Interruptor GSB", codigo: "INT-GSB" }, quantidade: 1, valorUnitario: 40 }] },
+  { id: 5002, numero: "1100", data: diasAtras(200), dataPrevista: diasAtras(196), dataConclusao: diasAtras(190), situacao: { id: 41403, valor: 1, nome: "Entregue" }, contato: { id: 9001 }, equipamento: "Esmerilhadeira Makita GA4530", descricaoProblema: "faísca", total: 150, totalServicos: 150, totalPecas: 0, servicos: [], pecas: [] },
+  { id: 5003, numero: "1250", data: diasAtras(5), dataPrevista: diasAtras(1), dataConclusao: "0000-00-00", situacao: { id: 632, valor: 0, nome: "Em aberto" }, contato: { id: 9003 }, equipamento: "Serra Makita", descricaoProblema: "trava", total: 0, servicos: [], pecas: [] },
 ];
 
 function json(res, status, corpo) {
@@ -57,12 +57,15 @@ const servidor = http.createServer((req, res) => {
     const pagina = Number(q.get("pagina") || 1);
     const limite = Number(q.get("limite") || 100);
     const paginar = (l) => l.slice((pagina - 1) * limite, pagina * limite);
-    if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 2, nome: "Ordens de Serviço" }] });
-    if (u.pathname === "/situacoes/modulos/2") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }] });
+    if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 8696976, nome: "OrdemServico" }] });
+    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }] });
     if (u.pathname === "/contatos") {
+      // Como o Bling real (conferido 07/12/2026): pesquisa só acha por nome;
+      // telefone só pelo parâmetro "telefone".
       const t = (q.get("pesquisa") || "").toLowerCase();
-      const dig = t.replace(/\D/g, "");
-      const l = CONTATOS.filter((c) => !t || c.nome.toLowerCase().includes(t) || c.fantasia.toLowerCase().includes(t) || (dig.length >= 4 && (c.celular + c.telefone).replace(/\D/g, "").includes(dig)));
+      const fone = (q.get("telefone") || "").replace(/\D/g, "");
+      const l = CONTATOS.filter((c) =>
+        fone ? [c.celular, c.telefone].some((x) => x.replace(/\D/g, "") === fone) : !t || c.nome.toLowerCase().includes(t) || c.fantasia.toLowerCase().includes(t));
       return json(res, 200, { data: paginar(l) });
     }
     let m = u.pathname.match(/^\/contatos\/(\d+)$/);

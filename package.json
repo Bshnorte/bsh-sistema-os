@@ -1,13 +1,13 @@
 {
   "name": "bsh-sistema-os",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs",
+    "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
     "verificar": "tsc --noEmit && eslint && next build"
   },
   "dependencies": {
