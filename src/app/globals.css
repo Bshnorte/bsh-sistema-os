@@ -343,3 +343,9 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 /* Marca no topo */
 .topo .marca b { font-size: 1.15rem; font-weight: 800; letter-spacing: 0.01em; }
 .tela-atendimento > aside { align-self: start; }
+
+/* Logo da BSH Norte (arquivo enviado por Marcus, fundo azul da marca) */
+.topo .marca { align-items: center; }
+.topo .marca img { height: 34px; width: auto; display: block; border-radius: 6px; background: #013b6b; padding: 3px 8px; box-sizing: border-box; }
+.logo-login { background: #013b6b; border-radius: 12px; padding: 18px 20px; margin: -0.25rem 0 1rem; text-align: center; }
+.logo-login img { width: 100%; max-width: 260px; height: auto; display: inline-block; }

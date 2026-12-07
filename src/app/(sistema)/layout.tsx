@@ -12,7 +12,11 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   return (
     <>
       <header className="topo">
-        <Link href="/" className="marca"><b>BSH Norte</b><span>Sistema de OS</span></Link>
+        <Link href="/" className="marca">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-bshnorte.png" alt="BSH Norte" width={355} height={79} />
+          <span>Sistema de OS</span>
+        </Link>
         <MenuPrincipal
           itens={[
             { href: "/", rotulo: "Atendimento" },

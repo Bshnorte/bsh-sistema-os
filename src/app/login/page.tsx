@@ -26,6 +26,10 @@ export default async function PaginaLogin({
   return (
     <div className="tela-login">
       <div className="cartao">
+        <div className="logo-login">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-bshnorte.png" alt="BSH Norte" width={355} height={79} />
+        </div>
         <h1>Sistema de OS</h1>
         <p className="suave">BSH Norte · acesso da equipe</p>
         {aviso && AVISOS[aviso] && <p className="mensagem aviso">{AVISOS[aviso]}</p>}
