@@ -65,8 +65,15 @@ const shots = process.argv[2];
   ok(await p.isVisible('text=sobe ao salvar'), 'foto tirada antes de salvar fica esperando e sobe junto');
   if (shots) await p.screenshot({ path: shots + '/tela-unica-preenchida.png', fullPage: true });
   await p.click('button[value=abrir]');
-  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); await p.screenshot({ path: '/tmp/prints/falha.png', fullPage: true }); throw e; });
-  await p.waitForSelector('text=OS aberta.');
+  await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); await p.screenshot({ path: '/tmp/prints/falha.png', fullPage: true }); throw e; });
+  ok(await p.isVisible('[data-teste=os-salva] >> text=OS salva') && await p.isVisible('[data-teste=os-salva] >> text=Cicrano Novo Teste')
+    && await p.isVisible('[data-teste=os-salva] >> text=GSB 13 RE'), 'ao abrir a OS, mostra que foi salva com número, cliente e máquina');
+  ok(await p.isVisible('[data-teste=cliente-novo]') && (await p.inputValue('#nome')) === '' && (await p.inputValue('input[name=termo]')) === ''
+    && (await p.inputValue('#nota_fiscal')) === '' && await p.locator('[data-teste=servico-da-maquina]').count() === 0 && (await p.inputValue('#modelo')) === '',
+    'a tela já vem limpa para o próximo atendimento (cliente, busca, máquina e NF)');
+  if (shots) await p.screenshot({ path: shots + '/os-salva.png' });
+  await p.click('[data-teste=os-salva] >> text=Ver esta OS');
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
   ok(await p.isVisible('text=Aberta, aguardando Bling') && await p.isVisible('[data-teste=passo-cliente] >> text=Cicrano Novo Teste')
     && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('.grade-fotos img'),
     'um clique em "Abrir OS" grava cliente, máquina, OS e foto de uma vez');

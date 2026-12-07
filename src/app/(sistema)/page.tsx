@@ -58,12 +58,21 @@ type EmAndamento = {
 export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string }>;
 }) {
   await usuarioAtual();
-  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
+
+  // OS acabou de ser salva (gestor, 07/12): confirmação com número, cliente e máquina; a tela já vem limpa.
+  const { data: salvaAgora } = salva && UUID.test(salva)
+    ? await supabase.from("ordens_servico").select("id, codigo, bling_numero, clientes(nome), maquinas(marca, modelo, numero_serie)").eq("id", salva).maybeSingle()
+    : { data: null };
+  const osSalva = salvaAgora as unknown as {
+    id: string; codigo: string; bling_numero: string | null; clientes: { nome: string } | null;
+    maquinas: { marca: string; modelo: string; numero_serie: string | null } | null;
+  } | null;
 
   // Atendimento aberto nesta tela (tudo numa tela só: cliente, máquina e OS).
   const { data: osAtual } = osParam && UUID.test(osParam)
@@ -171,7 +180,7 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}${lateral ? "" : " sem-lateral"}`}>
+    <div key={salva ?? "tela"} className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}${lateral ? "" : " sem-lateral"}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (
@@ -236,6 +245,16 @@ export default async function TelaAtendimento({
           {(cliente || osAtual) && <Link className="botao secundario" href="/">+ Novo atendimento</Link>}
         </div>
         {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
+        {osSalva && (
+          <div className="os-salva" role="status" data-teste="os-salva">
+            <span className="icone">✓</span>
+            <div>
+              <strong>OS salva: {osSalva.bling_numero ? `nº ${osSalva.bling_numero} · ` : ""}{osSalva.codigo}</strong>
+              <span>{osSalva.clientes?.nome}{osSalva.maquinas && <> · {osSalva.maquinas.marca} {osSalva.maquinas.modelo}{osSalva.maquinas.numero_serie ? ` · série ${osSalva.maquinas.numero_serie}` : ""}</>}</span>
+              <span className="pequeno">A tela abaixo já está pronta para o próximo atendimento. <Link href={`/?os=${osSalva.id}`}>Ver esta OS</Link></span>
+            </div>
+          </div>
+        )}
         {ok && <p className="mensagem ok" role="status">{ok}</p>}
         {erro && <p className="mensagem erro" role="alert">{erro}</p>}
 

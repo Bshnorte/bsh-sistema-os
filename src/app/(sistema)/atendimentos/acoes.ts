@@ -175,7 +175,8 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
       if (!falta) console.error("abrir_os", id, e.code, e.message);
       return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : `Não foi possível abrir a OS (${e.code ?? "erro"}). Avise o gestor.` };
     }
-    redirect(`${caminho}&ok=${encodeURIComponent("OS aberta. Ela vai ao Bling quando o pedaço 5 estiver pronto.")}`);
+    // Gestor (07/12): mostra que a OS foi salva (número, cliente, máquina) e já deixa a tela pronta para o próximo.
+    redirect(`/?salva=${id}`);
   }
 
   revalidatePath("/");

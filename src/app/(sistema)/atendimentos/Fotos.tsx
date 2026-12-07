@@ -35,10 +35,17 @@ async function subirFoto(ordemId: string, blob: Blob, origem: "camera" | "upload
   if (r && "erro" in r && r.erro) throw new Error(r.erro);
 }
 
-// Entrada nova (ainda sem atendimento gravado): as fotos esperam aqui, no
-// navegador, e sobem logo depois que o atendimento é gravado.
+// Antes de a OS ser aberta (entrada nova ou rascunho), as fotos esperam aqui,
+// no navegador, e só sobem quando o atendente salva (gestor, 07/12).
 type Pendente = { blob: Blob; origem: "camera" | "upload"; categoria: string; url: string };
 let pendentes: Pendente[] = [];
+/** De qual tela são as fotos esperando ("novo" ou o id do rascunho): não misturar atendimentos. */
+let donoPendentes = "novo";
+
+/** Há fotos esperando para subir? */
+export function temFotosPendentes(): boolean {
+  return pendentes.length > 0;
+}
 
 /** Sobe as fotos que esperavam a entrada ser gravada. Devolve um aviso se alguma falhou. */
 /** Cancelar a entrada nova: as fotos que ainda não subiram são jogadas fora. */
@@ -68,7 +75,13 @@ export async function enviarFotosPendentes(ordemId: string): Promise<string | nu
  * Fica dentro do formulário da tela, então todos os botões são type="button".
  */
 export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | null; fotos: FotoTela[]; aberta: boolean }) {
-  const [esperando, setEsperando] = useState<Pendente[]>(() => (ordemId ? [] : pendentes));
+  // OS já aberta: foto nova sobe na hora (fica marcada como "adicionada depois").
+  const sobeNaHora = Boolean(ordemId) && aberta;
+  const [esperando, setEsperando] = useState<Pendente[]>(() => {
+    const dono = ordemId ?? "novo";
+    if (donoPendentes !== dono) { limparFotosPendentes(); donoPendentes = dono; }
+    return sobeNaHora ? [] : pendentes;
+  });
   const router = useRouter();
   const [categoria, setCategoria] = useState("maquina");
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -81,7 +94,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | nu
   useEffect(() => () => fluxo.current?.getTracks().forEach((t) => t.stop()), []);
 
   async function enviar(blob: Blob, origem: "camera" | "upload") {
-    if (ordemId) return subirFoto(ordemId, blob, origem, categoria);
+    if (sobeNaHora && ordemId) return subirFoto(ordemId, blob, origem, categoria);
     conferir(blob);
     pendentes = [...pendentes, { blob, origem, categoria, url: URL.createObjectURL(blob) }];
     setEsperando(pendentes);
@@ -103,7 +116,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | nu
     } finally {
       setEnviando(false);
       if (arquivo.current) arquivo.current.value = "";
-      if (ordemId) router.refresh();
+      if (sobeNaHora) router.refresh();
     }
   }
 
@@ -148,7 +161,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | nu
       setMensagem({ tipo: "erro", texto: (e as Error).message });
     } finally {
       setEnviando(false);
-      if (ordemId) router.refresh();
+      if (sobeNaHora) router.refresh();
     }
   }
 

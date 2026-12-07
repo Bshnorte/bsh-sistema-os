@@ -65,14 +65,17 @@ const suf = String(Date.now()).slice(-7);
     // CA-13: foto por arquivo
     await p.check('input[name=categoria_foto][value=maquina]');
     await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
-    await p.waitForSelector('text=Foto anexada.');
-    await p.waitForSelector('.grade-fotos img');
-    ok(true, 'foto enviada por arquivo aparece na tela (CA-13)');
+    await p.waitForSelector('[data-teste=fotos-esperando] img');
+    ok(await p.locator('.grade-fotos:not([data-teste=fotos-esperando]) img').count() === 0, 'foto do rascunho só sobe ao salvar (gestor, 07/12)');
 
     ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa calculada, "Abrir OS" já está liberado (nenhum clique a mais)');
     await p.screenshot({ path: shots + '/a1-atendimento.png', fullPage: true });
     await p.click('button[value=abrir]');
-    await p.waitForSelector('text=OS aberta.');
+    await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    ok(await p.isVisible('[data-teste=os-salva] >> text=HR2470'), 'OS salva: confirmação com a máquina e tela limpa');
+    await p.goto(urlOs);
+    await p.waitForSelector('.grade-fotos img');
+    ok(true, 'foto escolhida no rascunho subiu ao salvar (CA-13)');
     ok(await p.isVisible('text=Aberta, aguardando Bling'), 'OS aberta fica aguardando o Bling');
     ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ao abrir, o aviso da taxa fica registrado no histórico (quem, quando e quanto)');
     ok(await p.isVisible('text=Bateria x2') || await p.isVisible('text=bateria x2'), 'acessórios com quantidade ficam registrados');

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   ACESSORIOS,
@@ -16,7 +16,7 @@ import {
   type Acessorio,
 } from "@/lib/atendimento";
 import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
-import { enviarFotosPendentes, limparFotosPendentes } from "./Fotos";
+import { enviarFotosPendentes, limparFotosPendentes, temFotosPendentes } from "./Fotos";
 import { EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
@@ -101,7 +101,8 @@ export default function FormAtendimento({
   const [estadoNovo, setEstadoNovo] = useState<EstadoAtendimento>({});
   const [ocupado, setOcupado] = useState(false);
   const estado = novo ? estadoNovo : estadoSalvo;
-  const enviando = novo ? ocupado : enviandoAcao;
+  const [subindoFotos, setSubindoFotos] = useState(false);
+  const enviando = novo ? ocupado : enviandoAcao || subindoFotos;
 
   async function enviarEntrada(fd: FormData) {
     setOcupado(true);
@@ -190,7 +191,22 @@ export default function FormAtendimento({
           void enviarEntrada(new FormData(ev.currentTarget, botao));
         },
       }
-    : { action: acao, key: JSON.stringify(estado) };
+    : {
+        action: acao,
+        key: JSON.stringify(estado),
+        // Rascunho: as fotos escolhidas sobem primeiro, só na hora de salvar.
+        onSubmit: (ev: React.FormEvent<HTMLFormElement>) => {
+          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+          if (!temFotosPendentes() || botao?.dataset.semFotos) return;
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget, botao);
+          setSubindoFotos(true);
+          void enviarFotosPendentes(d.id).then(() => {
+            startTransition(() => acao(fd));
+            setSubindoFotos(false);
+          });
+        },
+      };
 
   return (
     <form {...propsForm}>
@@ -466,7 +482,8 @@ export default function FormAtendimento({
                       <button type="button" className="perigo" disabled={enviando}
                         onClick={() => { limparFotosPendentes(); window.location.assign("/"); }}>Sim, cancelar e apagar tudo</button>
                     ) : (
-                      <button type="submit" formAction={descartarRascunho} formNoValidate className="perigo" disabled={enviando}>
+                      <button type="submit" formAction={descartarRascunho} formNoValidate className="perigo" disabled={enviando}
+                        data-sem-fotos="1" onClick={() => limparFotosPendentes()}>
                         Sim, cancelar e apagar tudo
                       </button>
                     )}

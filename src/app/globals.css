@@ -384,3 +384,9 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .linha-modelo.so-nf .campo-nf { grid-column: 1; }
 .bloco-remessa { margin: 10px 0; padding: 10px 12px; border: 1px solid #c9dbf3; background: #f3f8ff; border-radius: 10px; }
 .bloco-remessa h3 { margin: 0 0 6px; }
+
+/* Confirmação depois de salvar a OS (tela já limpa para o próximo) */
+.os-salva { display: flex; gap: 14px; align-items: center; padding: 14px 18px; margin-bottom: 14px; border: 1px solid #86d5a8; background: #ecfdf3; border-radius: 12px; }
+.os-salva .icone { width: 38px; height: 38px; border-radius: 50%; background: #12a150; color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 800; flex: none; }
+.os-salva div { display: flex; flex-direction: column; gap: 2px; }
+.os-salva strong { font-size: 17px; }
