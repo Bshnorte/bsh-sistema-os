@@ -56,7 +56,7 @@ export default function EntradaNova({
             ) : (
               <section className="cartao passo" data-teste="cliente-novo">
                 <h2>Cliente novo <span className="suave pequeno">(só nome e celular são obrigatórios)</span></h2>
-                <FormCliente modo="novo" inicial={inicialCliente} voltar="atendimento" soCampos estadoExterno={estado.cliente} />
+                <FormCliente key={JSON.stringify(inicialCliente)} modo="novo" inicial={inicialCliente} voltar="atendimento" soCampos estadoExterno={estado.cliente} />
               </section>
             )}
             {!cliente && gravado && (

@@ -176,6 +176,20 @@ try {
   const g1 = await vend.c.rpc("abrir_os", { p_ordem: os5 });
   conferir(g1.error?.message?.includes("nota fiscal"), "garantia de fabricante sem foto da nota fiscal não abre");
 
+  // Descartar rascunho (gestor, 07/12): nada é apagado
+  const x1 = await vend.c.rpc("descartar_rascunho", { p_ordem: os });
+  conferir(Boolean(x1.error), "OS já aberta não pode ser descartada");
+  const osDesc = (await vend.c.rpc("iniciar_atendimento", { p_maquina: maq.id })).data;
+  const x2 = await anonimo.rpc("descartar_rascunho", { p_ordem: osDesc });
+  conferir(Boolean(x2.error), "sem login não descarta rascunho");
+  const x3 = await vend.c.rpc("descartar_rascunho", { p_ordem: osDesc });
+  const desc = (await admin.from("ordens_servico").select("situacao, descartado_por").eq("id", osDesc).single()).data;
+  const evx = (await admin.from("eventos").select("usuario_id").eq("ordem_id", osDesc).eq("tipo", "rascunho_descartado").maybeSingle()).data;
+  conferir(!x3.error && desc?.situacao === "descartado" && desc?.descartado_por === vend.id && evx?.usuario_id === vend.id,
+    "rascunho descartado fica guardado como \"descartado\", com quem e quando");
+  const x4 = await vend.c.from("ordens_servico").update({ defeito_relatado: "mudou" }).eq("id", osDesc).select("id");
+  conferir(Boolean(x4.error) || (x4.data ?? []).length === 0, "rascunho descartado não se altera mais");
+
   // Usuário desativado perde acesso
   await admin.from("usuarios").update({ ativo: false }).eq("id", outro.id);
   const inat = await outro.c.from("ordens_servico").select("id");

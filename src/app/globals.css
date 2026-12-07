@@ -286,4 +286,7 @@ details.retirar-taxa > summary { color: var(--suave); font-weight: 400; font-siz
 details.retirar-taxa > summary::-webkit-details-marker { display: none; }
 
 /* Máquina com atendimento já começado (rascunho): selo na própria opção. */
-.selo-rascunho { margin-left: 0.4rem; background: #fff4e5; color: #9a5b00; border: 1px solid #f3c98b; font-size: 0.75rem; }
+.selo-rascunho { color: #9a5b00; font-size: 0.8rem; }
+details.descartar-rascunho { margin: -0.25rem 0 0.75rem; }
+details.descartar-rascunho summary { font-size: 0.8rem; color: #6b7280; cursor: pointer; text-decoration: underline; list-style: none; }
+details.descartar-rascunho form { margin-top: 0.4rem; }

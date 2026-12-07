@@ -11,6 +11,7 @@ export const SITUACOES: Record<string, string> = {
   rascunho: "Rascunho",
   aguardando_bling: "Aberta, aguardando Bling",
   desistiu_na_entrada: "Desistiu na entrada",
+  descartado: "Rascunho descartado",
 };
 
 export const DEFEITOS_RAPIDOS = [

@@ -279,3 +279,22 @@ export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Pr
   if (r.erro) redirect(`/?os=${ordem}&erro=${encodeURIComponent(r.erro)}`);
   return { criado: { id: ordem, acao } };
 }
+
+/**
+ * Descarta um rascunho esquecido (gestor, 07/12/2026): some da tela de trabalho,
+ * mas nada é apagado; fotos já enviadas continuam guardadas.
+ */
+export async function descartarRascunho(form: FormData) {
+  await usuarioAtual();
+  const id = String(form.get("id") ?? "");
+  if (!UUID.test(id)) redirect("/");
+  const supabase = await clienteDaSessao();
+  const { data: os } = await supabase.from("ordens_servico").select("cliente_id").eq("id", id).maybeSingle();
+  const { error } = await supabase.rpc("descartar_rascunho", { p_ordem: id });
+  if (error) {
+    console.error("descartar_rascunho", error.code, error.message);
+    redirect(`/?os=${id}&erro=${encodeURIComponent("Não foi possível descartar. Só rascunho pode ser descartado.")}`);
+  }
+  revalidatePath("/");
+  redirect(`/?cliente=${os?.cliente_id ?? ""}&ok=${encodeURIComponent("Rascunho descartado. Nada foi apagado: as fotos continuam guardadas.")}`);
+}

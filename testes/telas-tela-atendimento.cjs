@@ -16,6 +16,10 @@ const shots = process.argv[2];
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   ok(await p.isVisible('h1:has-text("Atendimento")') && await p.isVisible('[data-teste=passo-cliente]'), 'ao entrar, a tela principal é o Atendimento');
+  ok(await p.isVisible('[data-teste=cliente-novo]') && await p.isVisible('[data-teste=passo-maquina]') && await p.isVisible('text=Defeito relatado pelo cliente')
+    && await p.isVisible('text=Tipo da próxima foto') && await p.isVisible('button[value=abrir]') && await p.locator('[data-teste=passo-os-vazio]').count() === 0,
+    'ao entrar, a tela de atendimento já está completa (cliente, máquina, defeito, fotos, taxa e Abrir OS)');
+  if (shots) await p.screenshot({ path: shots + '/tela-inicial-completa.png', fullPage: true });
 
   // Cliente que não existe: cliente, máquina e OS na mesma tela, salvos uma vez só (gestor, 07/12)
   const fs = require('fs'); const path = require('path'); const os = require('os');
@@ -85,7 +89,7 @@ const shots = process.argv[2];
   ok(!(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste')), 'OS já aberta sai de "Em andamento"');
   await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
-  await p.waitForSelector('[data-teste=passo-maquina]');
+  await p.waitForURL(/[?&]cliente=/); await p.waitForSelector('[data-teste=passo-maquina]');
   ok(await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('[data-teste=passo-maquina] >> text=Outra máquina'),
     'cliente existente: as máquinas dele aparecem para escolher com um toque, ao lado de "Outra máquina"');
   const urlCliente = p.url();
@@ -100,12 +104,17 @@ const shots = process.argv[2];
   await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
   await p.waitForURL(new RegExp('os=' + rascunhoId));
   ok(await p.isVisible('[data-teste=passo-os]'), 'tocar na máquina com rascunho abre aquele atendimento na mesma tela, sem duplicar');
+  await p.click('[data-teste=descartar-rascunho] summary');
+  await p.click('[data-teste=descartar-rascunho] >> text=Sim, descartar');
+  await p.waitForSelector('text=Rascunho descartado.');
+  ok(await p.locator('[data-teste=selo-rascunho]').count() === 0 && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE'),
+    'descartar o rascunho tira o aviso da máquina e volta para a escolha (nada é apagado)');
 
   // Cliente só no Bling: traz e segue para a máquina
   await p.goto(B + '/');
   await p.fill('input[name=termo]', 'beltrana souza'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=resultado-bling] >> text=Trazer do Bling e atender');
-  await p.waitForSelector('[data-teste=passo-maquina]');
+  await p.waitForURL(/[?&]cliente=/); await p.waitForSelector('[data-teste=passo-maquina]');
   ok(await p.isVisible('text=Cliente trazido do Bling.') && await p.isVisible('[data-teste=passo-cliente] >> text=ligado ao Bling'), 'cliente do Bling é trazido e o atendimento segue na mesma tela');
   const hist = p.locator('[data-teste=historico-cliente]');
   ok(await hist.locator('text=Atendimentos anteriores no Bling (1)').isVisible() && await hist.locator('text=OS 1250').isVisible() && await hist.locator('text=Serra Makita').isVisible(),

@@ -61,7 +61,7 @@ export default async function TelaAtendimento({
   searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string }>;
 }) {
   await usuarioAtual();
-  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, novo } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -137,7 +137,9 @@ export default async function TelaAtendimento({
   // Entrada nova (decisão do gestor 07/12): cliente, máquina e OS preenchidos
   // juntos e gravados de uma vez no botão final.
   const nadaAchado = Boolean(resultado && resultado.os.length === 0 && resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && resultado.maquinas.length === 0);
-  const novoSemCliente = !cliente && !osAtual && (novo === "1" || nadaAchado);
+  // A tela completa aparece desde o começo (gestor, 07/12): a busca só serve
+  // para escolher um cliente que já existe; senão é cliente novo.
+  const novoSemCliente = !cliente && !osAtual;
   const entradaNova = Boolean((cliente && !osAtual) || novoSemCliente);
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
@@ -348,14 +350,12 @@ export default async function TelaAtendimento({
                       ) : null}
                     </div>
                   )}
-                  {nadaAchado ? (
-                    <p className="suave">Nenhum cliente com essa busca. Preencha o cliente novo abaixo.</p>
-                  ) : !novoSemCliente && (
-                    <p><Link className="botao secundario" data-teste="cliente-novo-link" href={`/?novo=1&termo=${encodeURIComponent(busca)}`}>+ Cliente novo</Link></p>
-                  )}
+                  <p className="suave pequeno">
+                    {nadaAchado ? "Nenhum cliente com essa busca: preencha o cliente novo abaixo." : "Se não for nenhum destes, preencha o cliente novo abaixo."}
+                  </p>
                 </>
               )}
-              {!resultado && !novoSemCliente && <p className="suave pequeno">Busque antes de cadastrar, para não duplicar. A busca olha o sistema e o Bling.</p>}
+              {!resultado && <p className="suave pequeno">Cliente que já veio antes: busque aqui (sistema e Bling). Cliente novo: preencha abaixo.</p>}
             </>
           )}
         </section>
@@ -394,18 +394,7 @@ export default async function TelaAtendimento({
           <section className="passo-os" data-teste="passo-os">
             <PainelOS id={osAtual.id as string} />
           </section>
-        ) : !entradaNova && (
-          <section className="cartao passo futuro" data-teste="passo-os-vazio">
-            <h2><span className="n">3</span>Atendimento</h2>
-            <p className="suave pequeno">
-              Busque o cliente: o atendimento abre aqui mesmo, com cliente, máquina e OS numa tela só.
-            </p>
-            <div className="esqueleto-os" aria-hidden="true">
-              <span>Tipo de atendimento</span><span>Defeito relatado</span><span>Condição e acessórios</span>
-              <span>Fotos</span><span>Serviço e taxa</span><span>Abrir OS</span>
-            </div>
-          </section>
-        )}
+        ) : null}
       </div>
 
       {!osAtual && (
