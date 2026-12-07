@@ -106,7 +106,12 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
       )}
 
       <div className="acoes">
-        <button type="submit" disabled={enviando}>
+        {modo === "nova" && (
+          <button type="submit" name="depois" value="atendimento" disabled={enviando} data-teste="cadastrar-e-abrir">
+            {enviando ? "Salvando…" : estado.outroDono ? "Confirmar troca e abrir atendimento" : "Cadastrar e abrir atendimento (nova OS)"}
+          </button>
+        )}
+        <button type="submit" className={modo === "nova" ? "secundario" : undefined} disabled={enviando}>
           {enviando
             ? "Salvando…"
             : estado.outroDono
@@ -114,7 +119,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial 
               : estado.possivelMesma
                 ? "É outra máquina: cadastrar"
                 : modo === "nova"
-                  ? "Cadastrar máquina"
+                  ? "Só cadastrar a máquina"
                   : "Salvar"}
         </button>
         <Link className="botao secundario" href={id ? `/maquinas/${id}` : `/clientes/${clienteId}`}>Cancelar</Link>

@@ -223,40 +223,50 @@ export default async function FichaCliente({
       <div className="coluna">
       <div className="cartao" id="maquinas">
         <h2>Máquinas ({listaMaquinas.length})</h2>
-        {listaMaquinas.length === 0 && <p className="suave">Nenhuma máquina registrada.</p>}
-        {listaMaquinas.map((m) => (
-          <details key={m.id} className="maquina-item" open={m.id === maquinaAberta}>
-            <summary>
-              <strong>{m.marca} {m.modelo}</strong>
-              {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
-              <span className="suave pequeno"> · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
-              {listaOrdens.some((o) => o.maquina_id === m.id && o.situacao === "rascunho") && <> <span className="etiqueta">atendimento em rascunho</span></>}
-            </summary>
-            <div className="campos-2">
-              <p><span className="suave pequeno">Tipo</span><br />{m.tipo}</p>
-              <p><span className="suave pequeno">Tensão</span><br />{TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao}</p>
-              <p><span className="suave pequeno">Série</span><br />{m.sem_serie ? "sem série" : m.numero_serie}</p>
-              <p><span className="suave pequeno">Código</span><br />{m.codigo}</p>
+        {listaMaquinas.length === 0 && <p className="suave">Nenhuma máquina registrada. Para abrir a OS, cadastre a máquina abaixo.</p>}
+        {listaMaquinas.map((m) => {
+          const ordensDela = listaOrdens.filter((o) => o.maquina_id === m.id);
+          const rascunho = ordensDela.find((o) => o.situacao === "rascunho");
+          return (
+            <div key={m.id} className="maquina-item">
+              <div className="linha-maquina">
+                <span>
+                  <strong>{m.marca} {m.modelo}</strong>
+                  {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
+                  <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+                </span>
+                {rascunho ? (
+                  <Link className="botao" href={`/atendimentos/${rascunho.id}`}>Continuar atendimento</Link>
+                ) : (
+                  <form action={iniciarAtendimento}>
+                    <input type="hidden" name="maquina_id" value={m.id} />
+                    <input type="hidden" name="cliente_id" value={id} />
+                    <button type="submit" data-teste="nova-os">Nova OS</button>
+                  </form>
+                )}
+              </div>
+              <details open={m.id === maquinaAberta}>
+                <summary className="pequeno">Detalhes e OS desta máquina ({ordensDela.length})</summary>
+                <div className="campos-2">
+                  <p><span className="suave pequeno">Tensão</span><br />{TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao}</p>
+                  <p><span className="suave pequeno">Código</span><br />{m.codigo}</p>
+                </div>
+                {ordensDela.length > 0 && (
+                  <ul className="lista-simples">
+                    {ordensDela.map((o) => (
+                      <li key={o.id}>
+                        <Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
+                        <span className="suave pequeno"> · {dataHora(o.criado_em)} · {SITUACOES[o.situacao] ?? o.situacao}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="pequeno"><Link href={`/maquinas/${m.id}`}>Editar máquina</Link></p>
+              </details>
             </div>
-            {listaOrdens.filter((o) => o.maquina_id === m.id).length > 0 && (
-              <ul className="lista-simples">
-                {listaOrdens.filter((o) => o.maquina_id === m.id).map((o) => (
-                  <li key={o.id}>
-                    <Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
-                    <span className="suave pequeno"> · {dataHora(o.criado_em)} · {SITUACOES[o.situacao] ?? o.situacao}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <form action={iniciarAtendimento} className="acoes">
-              <input type="hidden" name="maquina_id" value={m.id} />
-              <input type="hidden" name="cliente_id" value={id} />
-              <button type="submit">Nova OS para esta máquina</button>
-              <Link href={`/maquinas/${m.id}`} className="pequeno">Editar máquina</Link>
-            </form>
-          </details>
-        ))}
-        <details className="maquina-item" open={Boolean(nova)}>
+          );
+        })}
+        <details className="maquina-item" open={Boolean(nova) || listaMaquinas.length === 0}>
           <summary><strong>+ Adicionar máquina</strong></summary>
           <p className="suave pequeno">Marca + número de série identificam a máquina. Se ela já estiver registrada, o sistema mostra a que existe em vez de criar outra.</p>
           <FormMaquina modo="nova" clienteId={id} clienteNome={cliente.nome} />

@@ -45,19 +45,40 @@ function paraLinha(c: ContatoApi) {
   };
 }
 
+/** Minúsculo, sem acento e sem espaço sobrando (como normalizar_texto no banco). */
+export function normalizar(t: string): string {
+  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
 /**
- * Busca no Bling. Conferido em 07/12/2026: `pesquisa` acha por nome;
- * telefone só pelo parâmetro `telefone` (com os dígitos completos).
+ * Busca no Bling. Conferido em 07/12/2026: `pesquisa` acha pelo começo do
+ * nome (nome + sobrenome junto não acha); telefone só pelo parâmetro
+ * `telefone`, com os dígitos completos. Com mais de uma palavra, pede ao
+ * Bling pela primeira e filtra aqui por TODAS as palavras, em qualquer
+ * parte do nome, sem acento e sem maiúscula.
  */
 export async function buscarContatosBling(termo: string): Promise<ContatoBling[]> {
   const digitos = so(termo);
   const porTelefone = digitos.length >= 10 && digitos.length === termo.replace(/[\s().+-]/g, "").length;
-  const r = await blingGet<Lista<ContatoApi>>("/contatos", {
-    ...(porTelefone ? { telefone: digitos } : { pesquisa: termo.trim() }),
-    limite: 20,
-    pagina: 1,
-  });
-  const lista = (r.data ?? []).filter((c) => c.situacao !== "E"); // E = excluído
+  const palavras = normalizar(termo).split(" ").filter((w) => w.length >= 2);
+  let lista: ContatoApi[] = [];
+  if (porTelefone) {
+    lista = (await blingGet<Lista<ContatoApi>>("/contatos", { telefone: digitos, limite: 20, pagina: 1 })).data ?? [];
+  } else if (palavras.length > 1) {
+    for (let pagina = 1; pagina <= 3; pagina++) {
+      const parte = (await blingGet<Lista<ContatoApi>>("/contatos", { pesquisa: palavras[0], limite: 100, pagina })).data ?? [];
+      lista.push(...parte);
+      if (parte.length < 100) break;
+      await pausa();
+    }
+    lista = lista.filter((c) => {
+      const nome = normalizar(`${c.nome ?? ""} ${c.fantasia ?? ""}`);
+      return palavras.every((w) => nome.includes(w));
+    });
+  } else {
+    lista = (await blingGet<Lista<ContatoApi>>("/contatos", { pesquisa: termo.trim(), limite: 20, pagina: 1 })).data ?? [];
+  }
+  lista = lista.filter((c) => c.situacao !== "E").slice(0, 20); // E = excluído
   if (lista.length) {
     const { error } = await clienteAdmin().from("contatos_bling").upsert(lista.map(paraLinha));
     if (error) throw new ErroBling("BANCO", "Não consegui guardar a busca do Bling.");

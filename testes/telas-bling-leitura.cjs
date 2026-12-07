@@ -23,29 +23,31 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.goto(B + '/diagnostico?servicos=atualizar');
   ok((await p.textContent('[data-teste=resultado-servicos]')).includes('3 serviço(s)'), 'gestor atualiza a tabela de serviços do Bling');
 
-  // CA-04: busca e traz do Bling
-  await p.goto(B + '/clientes?termo=Fulano');
+  // CA-04: busca e traz do Bling (nome + sobrenome, fora de ordem no meio)
+  await p.goto(B + '/clientes?termo=' + encodeURIComponent('fulano silva'));
   const bling = p.locator('[data-teste=resultado-bling]');
-  ok(await bling.locator('text=Fulano Teste da Silva').isVisible(), 'busca mostra cliente que só existe no Bling');
+  ok(await bling.locator('text=Fulano Teste da Silva').isVisible(), 'busca por nome + sobrenome acha no Bling quem só existe lá');
   if (shots) await p.screenshot({ path: shots + '/bling-busca.png', fullPage: true });
   await bling.locator('li:has-text("Fulano Teste da Silva") button').click();
   await p.waitForURL(/\/clientes\/[0-9a-f-]{36}/);
   ok(await p.isVisible('text=Cliente trazido do Bling.') && await p.isVisible('text=Ligado (ID 9001)'), 'Trazer do Bling cria a ficha ligada ao mesmo ID (CA-04)');
   const clienteId = p.url().match(/clientes\/([0-9a-f-]{36})/)[1];
-  await p.goto(B + '/clientes?termo=Fulano');
-  ok(await p.isVisible('text=já estão na base nova'), 'depois de trazido, não aparece de novo como "só no Bling"');
+  await p.goto(B + '/clientes?termo=' + encodeURIComponent('FULANO da sílva'));
+  ok(await p.isVisible('text=já estão na base nova') && await p.locator('.lista-simples >> text=Fulano Teste da Silva').first().isVisible(),
+    'depois de trazido, a busca local acha por todas as palavras (sem acento e maiúscula) e não repete em "só no Bling"');
   await p.goto(B + '/clientes?termo=92991110001');
   ok(await p.locator('.lista-simples >> text=Fulano Teste da Silva').first().isVisible(), 'busca por celular acha o cliente trazido');
 
-  // Máquina (direto no banco, dado fictício) e atendimento
-  const { data: maq } = await admin.from('maquinas').insert({ cliente_id: clienteId, marca: 'Bosch', modelo: 'GSB 13 RE', tipo: 'Furadeira', numero_serie: 'SIM123456', tensao: '127V' }).select('id').single();
-  const { data: atd } = await admin.rpc('iniciar_atendimento', { p_maquina: maq.id });
-  let ordemId = atd;
-  if (!ordemId) {
-    const { data: os } = await admin.from('ordens_servico').insert({ cliente_id: clienteId, maquina_id: maq.id }).select('id').single();
-    ordemId = os.id;
-  }
-  await p.goto(B + `/atendimentos/${ordemId}`);
+  // Cliente sem máquina: o formulário de máquina já aparece; cadastrar e abrir a OS num clique
+  await p.goto(B + `/clientes/${clienteId}`);
+  ok(await p.isVisible('text=Para abrir a OS, cadastre a máquina abaixo.'), 'cliente sem máquina: a tela pede a máquina para abrir a OS');
+  await p.check('input[name=marca][value=Bosch]');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', 'SIM123456');
+  await p.selectOption('#tensao', '127V');
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  ok(true, '"Cadastrar e abrir atendimento" leva direto à nova OS');
+  const ordemId = p.url().match(/atendimentos\/([0-9a-f-]{36})/)[1];
   const opcoes = await p.locator('#servico_bling_id option').allTextContents();
   ok(opcoes.some((o) => o.includes('Mão de obra furadeira')) && !opcoes.some((o) => o.includes('inativo')), 'lista os serviços ativos do Bling com preço');
   await p.selectOption('#servico_bling_id', '7001');

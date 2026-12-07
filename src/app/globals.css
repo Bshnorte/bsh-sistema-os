@@ -178,3 +178,4 @@ form.linha-acao button { padding: 0.35rem 0.8rem; }
 .os-anterior ul { margin: 0.25rem 0 0 1rem; padding: 0; }
 .prazo-ok { color: var(--ok); font-weight: 600; }
 .prazo-fora { color: var(--perigo); font-weight: 600; }
+.linha-maquina { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }

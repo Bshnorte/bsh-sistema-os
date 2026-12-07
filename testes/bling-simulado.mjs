@@ -60,12 +60,12 @@ const servidor = http.createServer((req, res) => {
     if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 8696976, nome: "OrdemServico" }] });
     if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }] });
     if (u.pathname === "/contatos") {
-      // Como o Bling real (conferido 07/12/2026): pesquisa só acha por nome;
+      // Como o Bling real (conferido 07/12/2026): pesquisa acha pelo COMEÇO do nome;
       // telefone só pelo parâmetro "telefone".
       const t = (q.get("pesquisa") || "").toLowerCase();
       const fone = (q.get("telefone") || "").replace(/\D/g, "");
       const l = CONTATOS.filter((c) =>
-        fone ? [c.celular, c.telefone].some((x) => x.replace(/\D/g, "") === fone) : !t || c.nome.toLowerCase().includes(t) || c.fantasia.toLowerCase().includes(t));
+        fone ? [c.celular, c.telefone].some((x) => x.replace(/\D/g, "") === fone) : !t || c.nome.toLowerCase().startsWith(t) || c.fantasia.toLowerCase().startsWith(t));
       return json(res, 200, { data: paginar(l) });
     }
     let m = u.pathname.match(/^\/contatos\/(\d+)$/);

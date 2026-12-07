@@ -327,3 +327,41 @@ end;
 $$;
 revoke execute on function public.ligar_cliente_bling(uuid, bigint) from public, anon;
 grant execute on function public.ligar_cliente_bling(uuid, bigint) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Busca de clientes por TODAS as palavras (nome + sobrenome, em qualquer
+-- ordem, sem acento e sem maiúscula). Pedido do gestor em 07/12/2026.
+-- ---------------------------------------------------------------------
+create or replace function public.buscar_clientes(p_termo text)
+returns setof public.clientes
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_digitos text := public.so_digitos(p_termo);
+  v_texto text := public.normalizar_texto(p_termo);
+  v_palavras text[] := array(select w from unnest(string_to_array(public.normalizar_texto(p_termo), ' ')) w where w <> '');
+begin
+  if not public.eh_usuario_ativo() then
+    raise exception 'Acesso negado';
+  end if;
+  if char_length(coalesce(v_texto, '')) < 2 then
+    return;
+  end if;
+  return query
+    select c.* from public.clientes c
+    where (v_digitos is not null and char_length(v_digitos) >= 4 and (
+            c.celular like '%' || v_digitos || '%'
+            or c.documento like v_digitos || '%'
+            or (char_length(v_digitos) >= 8 and c.celular_final8 = right(v_digitos, 8))))
+       or upper(c.codigo) = upper(btrim(p_termo))
+       or public.normalizar_texto(c.nome) like '%' || v_texto || '%'
+       or (cardinality(v_palavras) > 1 and not exists (
+             select 1 from unnest(v_palavras) w
+             where public.normalizar_texto(c.nome) not like '%' || w || '%'))
+       or extensions.similarity(public.normalizar_texto(c.nome), v_texto) > 0.45
+    order by c.nome
+    limit 30;
+end;
+$$;
