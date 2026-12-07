@@ -66,7 +66,7 @@ const serie = `TST-${suf}`;
   // Máquina com série no João
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie);
   await p.check('input[name=tensao][value="127V"]');
   await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
   ok(await p.locator('button:has-text("Só cadastrar")').count() === 0, 'máquina sempre entra para atendimento: um botão só');
@@ -78,7 +78,7 @@ const serie = `TST-${suf}`;
   // CA-06: mesma série no mesmo cliente abre a máquina existente
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie.toLowerCase());
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
@@ -87,7 +87,7 @@ const serie = `TST-${suf}`;
   // CA-07: mesma série em outro cliente pede troca de dono com motivo
   await p.goto(urlFilho + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie);
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForSelector('text=Máquina registrada para outro cliente');
@@ -112,7 +112,7 @@ const serie = `TST-${suf}`;
   for (let i = 0; i < 2; i++) {
     await p.goto(urlJoao + '/maquinas/nova', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
-    await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); 
+    await p.fill('#modelo', 'GA4530'); 
     await p.check('input[name=tensao][value="220V"]');
     await p.click('[data-teste=cadastrar-e-abrir]');
     if (i === 0) await p.waitForSelector('text=Máquina cadastrada.');

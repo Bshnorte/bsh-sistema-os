@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
 import { atualizarCatalogo } from "./acoes-catalogo";
-import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO } from "@/lib/formatos";
+import { MARCAS_PRINCIPAIS, TENSOES } from "@/lib/formatos";
 import { procurarNoCatalogo, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
 
@@ -91,7 +91,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const doCatalogo = Boolean(escolhido) && !corrigir;
   const pedirMarca = !doCatalogo || !marcaFinal;
   const pedirModelo = !doCatalogo || !modelo.trim();
-  const pedirTipo = !doCatalogo || tipo.trim().length < 2;
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
@@ -135,7 +134,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
                 ? "Procurando no Bling…"
                 : <>Não está na tabela de serviços do Bling{atualizadoAgora ? " (lista atualizada agora)" : ""}. Se acabou de cadastrar lá,{" "}
                     <button type="button" className="link" onClick={atualizarLista} data-teste="atualizar-catalogo">buscar de novo no Bling</button>.
-                    {" "}Ou siga com o modelo digitado: escolha a marca e o tipo abaixo.</>}
+                    {" "}Ou siga com o modelo digitado: escolha a marca abaixo.</>}
             </p>
           )}
           <label className="inline"><input type="checkbox" name="modelo_a_conferir" defaultChecked={v.modelo_a_conferir} /> Modelo a conferir</label>
@@ -179,17 +178,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         ) : (
           <input type="hidden" name="modelo" value={modelo} />
         )}
-        {pedirTipo ? (
-          <div>
-            <label htmlFor="tipo">Tipo de equipamento *</label>
-            <input id="tipo" name="tipo" required minLength={2} maxLength={80} list="tipos-equipamento" value={tipo} onChange={(e) => setTipo(e.target.value)} autoComplete="off" />
-            <datalist id="tipos-equipamento">
-              {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
-            </datalist>
-          </div>
-        ) : (
-          <input type="hidden" name="tipo" value={tipo} />
-        )}
+        {/* Tipo de equipamento não é pedido (gestor, 07/12): vem da tabela do Bling quando houver. */}
+        <input type="hidden" name="tipo" value={tipo} />
         <div>
           <span className="rotulo">Tensão *</span>
           <div className="opcoes" role="radiogroup" aria-label="Tensão">

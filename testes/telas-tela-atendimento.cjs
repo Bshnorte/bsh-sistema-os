@@ -39,6 +39,7 @@ const shots = process.argv[2];
   ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
     'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
+  ok(await p.locator('#tipo').count() === 0 && await p.locator('text=Tipo de equipamento').count() === 0, 'sem campo "Tipo de equipamento"');
   ok(await p.locator('#busca_catalogo').count() === 0, 'sem campo separado de procurar na tabela: digita no próprio Modelo');
   await p.fill('#modelo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();

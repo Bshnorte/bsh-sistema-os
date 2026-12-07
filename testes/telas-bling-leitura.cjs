@@ -42,7 +42,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.goto(B + `/clientes/${clienteId}`);
   ok(await p.isVisible('text=Para abrir a OS, cadastre a máquina abaixo.'), 'cliente sem máquina: a tela pede a máquina para abrir a OS');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', 'SIM123456');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', 'SIM123456');
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });

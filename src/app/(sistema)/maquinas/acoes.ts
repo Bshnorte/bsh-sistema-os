@@ -51,7 +51,8 @@ function lerMaquina(form: FormData): DadosMaquina {
     marca: marca.trim().replace(/\s+/g, " "),
     modelo: String(form.get("modelo") ?? "").trim().replace(/\s+/g, " "),
     modelo_a_conferir: form.get("modelo_a_conferir") === "on",
-    tipo: String(form.get("tipo") ?? "").trim().replace(/\s+/g, " "),
+    // Não é pedido na tela (gestor, 07/12): vem da tabela do Bling ou fica "Não informado".
+    tipo: String(form.get("tipo") ?? "").trim().replace(/\s+/g, " ").slice(0, 80) || "Não informado",
     sem_serie: semSerie,
     numero_serie: semSerie ? "" : serieDigitada,
     tensao: String(form.get("tensao") ?? ""),
@@ -66,7 +67,6 @@ function lerMaquina(form: FormData): DadosMaquina {
 function validarMaquina(v: DadosMaquina): string | null {
   if (v.marca.length < 2) return "Informe a marca.";
   if (v.modelo.length < 1) return "Informe o modelo (se não souber, escreva o que estiver na máquina e marque \"a conferir\").";
-  if (v.tipo.length < 2) return "Informe o tipo de equipamento.";
   if (v.numero_serie.length > 80) return "Número de série muito longo.";
   if (!TENSOES.some((t) => t.valor === v.tensao)) return "Escolha a tensão.";
   return null;

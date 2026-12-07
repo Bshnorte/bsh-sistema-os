@@ -1,4 +1,5 @@
 "use client";
+import { tipoVisivel } from "@/lib/formatos";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -62,7 +63,7 @@ export default function EscolhaMaquina({
               <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id}
                 onChange={() => escolher(m.id, m.servico_bling_id, m.rascunho)} />{" "}
               {m.marca} {m.modelo}
-              <span className="suave"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
+              <span className="suave">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
                 {preco(m.servico_bling_id) !== undefined && <> · {reais(preco(m.servico_bling_id)!)}</>}</span>
               {m.rascunho && <span className="selo-rascunho" data-teste="selo-rascunho"> · tem rascunho</span>}
             </label>

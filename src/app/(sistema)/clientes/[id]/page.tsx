@@ -4,7 +4,7 @@ import { ligarAoBling } from "../acoes-bling";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
@@ -247,7 +247,7 @@ export default async function FichaCliente({
                 <span>
                   <strong>{m.marca} {m.modelo}</strong>
                   {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
-                  <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+                  <span className="suave pequeno">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
                   {(() => {
                     const doCatalogo = catalogo.find((c) => c.servicoId === m.servico_bling_id);
                     return doCatalogo ? <span className="pequeno" data-teste="preco-maquina"> · orçamento {reais(doCatalogo.preco)}</span> : null;

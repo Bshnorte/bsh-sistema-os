@@ -101,3 +101,9 @@ export function dataHora(iso: string): string {
     minute: "2-digit",
   });
 }
+
+/** Tipo de equipamento para mostrar: "Não informado" (tipo não pedido na tela) não aparece. */
+export const TIPO_NAO_INFORMADO = "Não informado";
+export function tipoVisivel(tipo: string | null | undefined): string {
+  return tipo && tipo !== TIPO_NAO_INFORMADO ? tipo : "";
+}

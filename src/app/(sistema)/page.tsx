@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { dataHora, formatarCelular, formatarDocumento, soDigitos } from "@/lib/formatos";
+import { dataHora, formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/lib/formatos";
 import { reais } from "@/lib/atendimento";
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
@@ -368,7 +368,7 @@ export default async function TelaAtendimento({
             <h2><span className="n">2</span>Máquina</h2>
             <div className="linha-maquina">
               <span>
-                <strong>{maquinaAtual?.tipo} {maquinaAtual?.marca} {maquinaAtual?.modelo}</strong>
+                <strong>{tipoVisivel(maquinaAtual?.tipo)} {maquinaAtual?.marca} {maquinaAtual?.modelo}</strong>
                 <span className="suave pequeno"> · {maquinaAtual?.sem_serie ? "sem série" : `série ${maquinaAtual?.numero_serie}`}
                   {" · "}{TENSOES.find((t) => t.valor === maquinaAtual?.tensao)?.rotulo ?? maquinaAtual?.tensao}</span>
               </span>
