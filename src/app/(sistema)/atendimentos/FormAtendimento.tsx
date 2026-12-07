@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   ACESSORIOS,
   CONDICOES,
@@ -15,7 +16,9 @@ import {
   somarDiasUteis,
   type Acessorio,
 } from "@/lib/atendimento";
-import { salvarAtendimento, type EstadoAtendimento } from "./acoes";
+import { registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
+import { enviarFotosPendentes } from "./Fotos";
+import { EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 export type DadosOS = {
@@ -67,6 +70,8 @@ export default function FormAtendimento({
   osAnteriores,
   clienteNoBling,
   avisosBling,
+  novo,
+  antes,
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
@@ -76,8 +81,51 @@ export default function FormAtendimento({
   osAnteriores: OsAnterior[];
   clienteNoBling: boolean;
   avisosBling: string[];
+  /** Entrada nova: cliente e máquina vão no mesmo formulário e tudo é gravado num envio só. */
+  novo?: boolean;
+  /** Blocos de cliente e máquina (só na entrada nova), dentro do mesmo formulário. */
+  antes?: (estado: EstadoAtendimento) => ReactNode;
 }) {
-  const [estado, acao, enviando] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
+  const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
+  const router = useRouter();
+  // Entrada nova: cliente, máquina e OS gravados juntos; depois sobem as fotos
+  // e o botão apertado (abrir, desistir) é repetido na OS já gravada.
+  const [estadoNovo, setEstadoNovo] = useState<EstadoAtendimento>({});
+  const [ocupado, setOcupado] = useState(false);
+  const estado = novo ? estadoNovo : estadoSalvo;
+  const enviando = novo ? ocupado : enviandoAcao;
+
+  async function enviarEntrada(fd: FormData) {
+    setOcupado(true);
+    // A tela continua no modo "entrada nova" mesmo depois que o cliente existir.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("cliente") && url.searchParams.get("novo") !== "1") {
+      url.searchParams.set("novo", "1");
+      window.history.replaceState(null, "", url.toString());
+    }
+    try {
+      const r = await registrarEntrada({}, fd);
+      if (!r.criado) {
+        setEstadoNovo(r);
+        setOcupado(false);
+        return;
+      }
+      const { id, acao: botao } = r.criado;
+      const aviso = await enviarFotosPendentes(id);
+      if (botao === "salvar") {
+        router.replace(`/?os=${id}&ok=${encodeURIComponent(aviso ?? "Rascunho salvo.")}`);
+        return;
+      }
+      fd.set("id", id);
+      fd.set("acao", botao);
+      await registrarEntrada({}, fd);
+    } catch (e) {
+      // redirect() do servidor chega aqui como navegação: não é erro.
+      if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw e;
+      setEstadoNovo({ erro: "Não foi possível salvar agora. Confira a internet e tente de novo." });
+      setOcupado(false);
+    }
+  }
   const rascunho = d.situacao === "rascunho";
 
   // Estado da tela (só o que muda o que aparece; o resto é formulário comum).
@@ -95,6 +143,16 @@ export default function FormAtendimento({
   const [servicoId, setServicoId] = useState(
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
   );
+  // Entrada nova: a máquina escolhida (catálogo do Bling) já traz o serviço e o preço.
+  useEffect(() => {
+    if (!novo) return;
+    const ouvir = (ev: Event) => {
+      const id = (ev as CustomEvent<number | null>).detail;
+      setServicoId(id === null ? "" : String(id));
+    };
+    window.addEventListener(EVENTO_SERVICO, ouvir);
+    return () => window.removeEventListener(EVENTO_SERVICO, ouvir);
+  }, [novo]);
   const servico = servicos.find((x) => String(x.id) === servicoId) ?? null;
   // Prazo do retorno calculado pelo banco com a data de conclusão do Bling.
   const prazoDoBling = d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
@@ -112,9 +170,22 @@ export default function FormAtendimento({
   const padrao = somarDiasUteis(hojeManaus(), 4);
   const tem = (a: string) => d.acessorios.find((x) => x.item === a);
 
+  // Entrada nova: envio sem reiniciar o formulário (nada do que foi preenchido se perde num erro).
+  const propsForm = novo
+    ? {
+        onSubmit: (ev: React.FormEvent<HTMLFormElement>) => {
+          ev.preventDefault();
+          if (ocupado) return;
+          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+          void enviarEntrada(new FormData(ev.currentTarget, botao));
+        },
+      }
+    : { action: acao, key: JSON.stringify(estado) };
+
   return (
-    <form action={acao} key={JSON.stringify(estado)}>
+    <form {...propsForm}>
       <input type="hidden" name="id" value={d.id} />
+      {antes?.(estado)}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
 
       <div className="ficha-2col">
@@ -351,10 +422,12 @@ export default function FormAtendimento({
             )}
           </fieldset>
 
-          <div className="cartao">
-            <h2>Histórico deste atendimento</h2>
-            {historico}
-          </div>
+          {!novo && (
+            <div className="cartao">
+              <h2>Histórico deste atendimento</h2>
+              {historico}
+            </div>
+          )}
         </div>
       </div>
     </form>

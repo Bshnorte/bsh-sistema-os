@@ -1,0 +1,83 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import FormMaquina, { EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import type { EstadoMaquina } from "../maquinas/acoes";
+import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
+import { reais } from "@/lib/atendimento";
+
+export type MaquinaDoCliente = {
+  id: string;
+  marca: string;
+  modelo: string;
+  tipo: string;
+  numero_serie: string | null;
+  sem_serie: boolean;
+  servico_bling_id: number | null;
+  rascunho: string | null;
+};
+
+/**
+ * Passo 2 da tela de trabalho: escolhe uma máquina do cliente com um toque
+ * ou preenche a máquina nova ali mesmo. Nada é gravado aqui: tudo vai junto
+ * no botão final do atendimento.
+ */
+export default function EscolhaMaquina({
+  maquinas,
+  clienteId,
+  clienteNome,
+  catalogo,
+  avisoCatalogo,
+  estado,
+}: {
+  maquinas: MaquinaDoCliente[];
+  clienteId: string;
+  clienteNome: string;
+  catalogo: MaquinaDoCatalogo[];
+  avisoCatalogo?: string;
+  estado?: EstadoMaquina;
+}) {
+  const [escolha, setEscolha] = useState(maquinas.length === 0 || estado ? "nova" : "");
+  const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
+
+  const router = useRouter();
+  function escolher(valor: string, servico: number | null, rascunho: string | null = null) {
+    setEscolha(valor);
+    // Máquina com atendimento já começado: abre aquele atendimento aqui mesmo (sem duplicar).
+    if (rascunho) {
+      router.push(`/?os=${rascunho}`);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servico }));
+  }
+
+  return (
+    <section className="cartao passo" data-teste="passo-maquina">
+      <h2><span className="n">2</span>Máquina</h2>
+      {maquinas.length > 0 && (
+        <div className="opcoes lista-maquinas" role="radiogroup" aria-label="Máquina">
+          {maquinas.map((m) => (
+            <label key={m.id}>
+              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id}
+                onChange={() => escolher(m.id, m.servico_bling_id, m.rascunho)} />{" "}
+              {m.marca} {m.modelo}
+              <span className="suave"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
+                {preco(m.servico_bling_id) !== undefined && <> · {reais(preco(m.servico_bling_id)!)}</>}</span>
+              {m.rascunho && <span className="etiqueta selo-rascunho" data-teste="selo-rascunho">rascunho</span>}
+            </label>
+          ))}
+          <label>
+            <input type="radio" name="maquina_id" value="nova" required checked={escolha === "nova"} onChange={() => escolher("nova", null)} />{" "}
+            Outra máquina
+          </label>
+        </div>
+      )}
+      {maquinas.length === 0 && <input type="hidden" name="maquina_id" value="nova" />}
+      {escolha === "nova" && (
+        <FormMaquina modo="nova" clienteId={clienteId} clienteNome={clienteNome} catalogo={catalogo}
+          avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} />
+      )}
+    </section>
+  );
+}

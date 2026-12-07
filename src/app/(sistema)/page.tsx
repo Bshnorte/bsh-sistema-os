@@ -5,11 +5,11 @@ import { dataHora, formatarCelular, formatarDocumento, soDigitos } from "@/lib/f
 import { reais } from "@/lib/atendimento";
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
-import FormCliente from "./clientes/FormCliente";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
-import FormMaquina from "./maquinas/FormMaquina";
+import EntradaNova from "./atendimentos/EntradaNova";
+import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
-import { buscarContatosBling, lerOsDoContato, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
+import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
 import { SITUACOES } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
@@ -58,10 +58,10 @@ type EmAndamento = {
 export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string }>;
 }) {
   await usuarioAtual();
-  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, novo } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -132,6 +132,35 @@ export default async function TelaAtendimento({
     maquinas = (lista ?? []) as Maquina[];
     rascunhoDaMaquina = new Map((rascunhos ?? []).map((r) => [r.maquina_id as string, r.id as string]));
     catalogo = cat;
+  }
+
+  // Entrada nova (decisão do gestor 07/12): cliente, máquina e OS preenchidos
+  // juntos e gravados de uma vez no botão final.
+  const nadaAchado = Boolean(resultado && resultado.os.length === 0 && resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && resultado.maquinas.length === 0);
+  const novoSemCliente = !cliente && !osAtual && (novo === "1" || nadaAchado);
+  const entradaNova = Boolean((cliente && !osAtual) || novoSemCliente);
+  let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
+  let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
+  let contatos: { id: string; nome: string }[] = [];
+  const avisosBling: string[] = [];
+  if (entradaNova) {
+    try {
+      await servicosEmDia();
+    } catch (e) {
+      avisosBling.push(`Serviços: ${mensagemErroBling(e)}`);
+    }
+    if (novoSemCliente) catalogo = await carregarCatalogo();
+    const contato = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
+    const [ls, la, { data: lc }] = await Promise.all([
+      listarServicos(supabase),
+      listarOsAnteriores(supabase, contato, null),
+      cliente
+        ? supabase.from("contatos_cliente").select("id, nome").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
+        : Promise.resolve({ data: [] }),
+    ]);
+    servicos = ls;
+    osAnteriores = la;
+    contatos = (lc ?? []) as { id: string; nome: string }[];
   }
 
   const digitos = soDigitos(busca);
@@ -225,9 +254,36 @@ export default async function TelaAtendimento({
             </>
           ) : (
             <>
-              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ ou série da máquina" />
+              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ, série da máquina ou nº da OS" />
               {resultado && (
                 <>
+                  {resultado.os.length > 0 && (
+                    <>
+                      <h3>OS com esse número</h3>
+                      <ul className="lista-simples" data-teste="os-achadas">
+                        {resultado.os.map((o) => (
+                          <li key={o.chave} className="linha-maquina">
+                            <span>
+                              <strong>{o.rotulo}</strong>
+                              <span className="suave pequeno"> · {SITUACOES[o.situacao] ?? o.situacao}{o.clienteNome && <> · {o.clienteNome}</>}</span>
+                            </span>
+                            {o.ordemId ? (
+                              <Link className="botao" href={`/?os=${o.ordemId}`}>Abrir OS</Link>
+                            ) : o.clienteId ? (
+                              <Link className="botao" href={`/?cliente=${o.clienteId}`}>Atender</Link>
+                            ) : o.contatoBlingId ? (
+                              <form action={trazerDoBling}>
+                                <input type="hidden" name="bling_id" value={o.contatoBlingId} />
+                                <input type="hidden" name="termo" value={busca} />
+                                <input type="hidden" name="voltar" value="atendimento" />
+                                <button type="submit" className="secundario">Trazer cliente do Bling e atender</button>
+                              </form>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                   {resultado.clientes.length > 0 && (
                     <ul className="lista-simples" data-teste="clientes-achados">
                       {resultado.clientes.map((c) => (
@@ -292,16 +348,14 @@ export default async function TelaAtendimento({
                       ) : null}
                     </div>
                   )}
-                  {resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && (
-                    <p className="suave">Nenhum cliente com essa busca. Cadastre abaixo.</p>
+                  {nadaAchado ? (
+                    <p className="suave">Nenhum cliente com essa busca. Preencha o cliente novo abaixo.</p>
+                  ) : !novoSemCliente && (
+                    <p><Link className="botao secundario" data-teste="cliente-novo-link" href={`/?novo=1&termo=${encodeURIComponent(busca)}`}>+ Cliente novo</Link></p>
                   )}
-                  <details className="maquina-item" open={resultado.clientes.length === 0 && resultado.soNoBling.length === 0} data-teste="cliente-novo">
-                    <summary><strong>+ Cliente novo</strong> <span className="suave pequeno">(só nome e celular são obrigatórios)</span></summary>
-                    <FormCliente modo="novo" inicial={inicialCliente} voltar="atendimento" />
-                  </details>
                 </>
               )}
-              {!resultado && <p className="suave pequeno">Busque antes de cadastrar, para não duplicar. A busca olha o sistema e o Bling.</p>}
+              {!resultado && !novoSemCliente && <p className="suave pequeno">Busque antes de cadastrar, para não duplicar. A busca olha o sistema e o Bling.</p>}
             </>
           )}
         </section>
@@ -320,44 +374,19 @@ export default async function TelaAtendimento({
             </div>
           </section>
         )}
-        {cliente && !osAtual && (
-          <section className="cartao passo" data-teste="passo-maquina">
-            <h2><span className="n">2</span>Máquina</h2>
-            {maquinas.length > 0 ? (
-              <ul className="lista-simples">
-                {maquinas.map((m) => {
-                  const rascunho = rascunhoDaMaquina.get(m.id);
-                  const doCatalogo = catalogo.catalogo.find((c) => c.servicoId === m.servico_bling_id);
-                  return (
-                    <li key={m.id} className="linha-maquina">
-                      <span>
-                        <strong>{m.marca} {m.modelo}</strong>
-                        <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
-                        {doCatalogo && <span className="pequeno"> · orçamento {reais(doCatalogo.preco)}</span>}
-                      </span>
-                      {rascunho ? (
-                        <Link className="botao" href={`/?os=${rascunho}`}>Continuar atendimento</Link>
-                      ) : (
-                        <form action={iniciarAtendimento}>
-                          <input type="hidden" name="maquina_id" value={m.id} />
-                          <input type="hidden" name="cliente_id" value={cliente.id} />
-                          <input type="hidden" name="voltar" value="atendimento" />
-                          <button type="submit" data-teste="nova-os">Atender esta máquina</button>
-                        </form>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="suave">Este cliente ainda não tem máquina. Cadastre abaixo.</p>
-            )}
-            <details className="maquina-item" open={maquinas.length === 0} data-teste="maquina-nova">
-              <summary><strong>+ Máquina nova</strong> <span className="suave pequeno">(procure na tabela de serviços do Bling)</span></summary>
-              <FormMaquina modo="nova" clienteId={cliente.id} clienteNome={cliente.nome} catalogo={catalogo.catalogo}
-                avisoCatalogo={catalogo.aviso} voltar="atendimento" />
-            </details>
-          </section>
+        {entradaNova && (
+          <EntradaNova
+            cliente={cliente ? { id: cliente.id as string, nome: cliente.nome as string } : null}
+            inicialCliente={inicialCliente}
+            maquinas={maquinas.map((m) => ({ ...m, rascunho: rascunhoDaMaquina.get(m.id) ?? null }))}
+            catalogo={catalogo.catalogo}
+            avisoCatalogo={catalogo.aviso}
+            servicos={servicos}
+            osAnteriores={osAnteriores}
+            clienteNoBling={Boolean(cliente?.bling_contato_id)}
+            avisosBling={avisosBling}
+            contatos={contatos}
+          />
         )}
 
         {/* 3. Atendimento: abre aqui mesmo, sem sair da tela */}
@@ -365,11 +394,11 @@ export default async function TelaAtendimento({
           <section className="passo-os" data-teste="passo-os">
             <PainelOS id={osAtual.id as string} />
           </section>
-        ) : (
+        ) : !entradaNova && (
           <section className="cartao passo futuro" data-teste="passo-os-vazio">
             <h2><span className="n">3</span>Atendimento</h2>
             <p className="suave pequeno">
-              {cliente ? "Escolha ou cadastre a máquina: o atendimento abre aqui mesmo." : "Primeiro escolha o cliente."}
+              Busque o cliente: o atendimento abre aqui mesmo, com cliente, máquina e OS numa tela só.
             </p>
             <div className="esqueleto-os" aria-hidden="true">
               <span>Tipo de atendimento</span><span>Defeito relatado</span><span>Condição e acessórios</span>

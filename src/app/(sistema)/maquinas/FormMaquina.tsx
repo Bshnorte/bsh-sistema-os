@@ -18,13 +18,20 @@ type Props = {
   avisoCatalogo?: string;
   /** "atendimento": o formulário está na tela de atendimento. */
   voltar?: string;
+  /** Só os campos, dentro do formulário único da tela de atendimento (sem botão próprio). */
+  soCampos?: boolean;
+  estadoExterno?: EstadoMaquina;
 };
 
-export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar }: Props) {
-  const [estado, acao, enviando] = useActionState<EstadoMaquina, FormData>(
+/** Avisa o formulário do atendimento qual serviço do Bling a máquina escolhida usa. */
+export const EVENTO_SERVICO = "bsh:servico-da-maquina";
+
+export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar, soCampos, estadoExterno }: Props) {
+  const [estadoProprio, acao, enviando] = useActionState<EstadoMaquina, FormData>(
     modo === "nova" ? criarMaquina : editarMaquina,
     {},
   );
+  const estado = soCampos ? (estadoExterno ?? {}) : estadoProprio;
   const v = { ...inicial, ...estado.valores };
   const marcaInicial = v.marca ? (MARCAS_PRINCIPAIS.includes(v.marca) ? v.marca : "outra") : "";
   const [marca, setMarca] = useState(marcaInicial);
@@ -38,8 +45,13 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const [corrigir, setCorrigir] = useState(false);
   const achados = busca.trim().length >= 2 ? procurarNoCatalogo(catalogo, busca) : [];
 
+  function avisarServico(servicoId: number | null) {
+    if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servicoId }));
+  }
+
   function escolher(c: MaquinaDoCatalogo) {
     setEscolhido(c);
+    avisarServico(c.servicoId);
     setCorrigir(false);
     setBusca("");
     if (c.marca) {
@@ -58,12 +70,13 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
+  const Caixa = soCampos ? "div" : "form";
   return (
-    <form action={acao} key={JSON.stringify(estado)}>
-      <input type="hidden" name="cliente_id" value={clienteId} />
+    <Caixa {...(soCampos ? { "data-teste": "campos-maquina" } : { action: acao })} key={JSON.stringify(estado)}>
+      {!soCampos && <input type="hidden" name="cliente_id" value={clienteId} />}
       {id && <input type="hidden" name="id" value={id} />}
       {voltar && <input type="hidden" name="voltar" value={voltar} />}
-      <input type="hidden" name="servico_bling_id" value={escolhido?.servicoId ?? ""} />
+      <input type="hidden" name={soCampos ? "maquina_servico_bling_id" : "servico_bling_id"} value={escolhido?.servicoId ?? ""} />
 
       {catalogo.length > 0 && (
         <div className="catalogo" data-teste="catalogo-maquinas">
@@ -94,7 +107,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
               <span className="pequeno suave"> ({escolhido.nomeServico})</span>
               <span className="pequeno">
                 {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
-                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); }}>Não é esta: procurar outra</button>
+                {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); avisarServico(null); }}>Não é esta: procurar outra</button>
               </span>
             </div>
           )}
@@ -191,11 +204,11 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
             ))}
           </ul>
           <input type="hidden" name="confirmou_outra" value="sim" />
-          <p className="pequeno">Se for outra máquina, clique em &quot;É outra máquina: cadastrar&quot;.</p>
+          <p className="pequeno">{soCampos ? "Se for outra máquina, é só salvar de novo." : <>Se for outra máquina, clique em &quot;É outra máquina: cadastrar&quot;.</>}</p>
         </div>
       )}
 
-      <div className="acoes">
+      {!soCampos && <div className="acoes">
         {modo === "nova" ? (
           <>
             {/* A máquina é sempre de um cliente e entra para ser atendida: um botão só. */}
@@ -216,7 +229,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
             <Link className="botao secundario" href={`/maquinas/${id}`}>Cancelar</Link>
           </>
         )}
-      </div>
-    </form>
+      </div>}
+    </Caixa>
   );
 }

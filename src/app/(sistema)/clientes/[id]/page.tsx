@@ -243,7 +243,7 @@ export default async function FichaCliente({
                   })()}
                 </span>
                 {rascunho ? (
-                  <Link className="botao" href={`/?os=${rascunho.id}`}>Continuar atendimento</Link>
+                  <Link className="botao" href={`/?os=${rascunho.id}`}>Abrir rascunho do atendimento</Link>
                 ) : (
                   <form action={iniciarAtendimento}>
                     <input type="hidden" name="maquina_id" value={m.id} />

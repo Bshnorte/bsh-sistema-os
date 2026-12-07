@@ -11,21 +11,26 @@ type Props = {
   inicial?: Partial<DadosCliente>;
   /** "atendimento": depois de cadastrar, volta à tela de atendimento. */
   voltar?: string;
+  /** Só os campos, dentro do formulário único da tela de atendimento (sem botão próprio). */
+  soCampos?: boolean;
+  estadoExterno?: EstadoCliente;
 };
 
-export default function FormCliente({ modo, id, inicial, voltar }: Props) {
-  const [estado, acao, enviando] = useActionState<EstadoCliente, FormData>(
+export default function FormCliente({ modo, id, inicial, voltar, soCampos, estadoExterno }: Props) {
+  const [estadoProprio, acao, enviando] = useActionState<EstadoCliente, FormData>(
     modo === "novo" ? criarCliente : editarCliente,
     {},
   );
+  const estado = soCampos ? (estadoExterno ?? {}) : estadoProprio;
   const v = { ...inicial, ...estado.valores };
   const temSemelhantes = Boolean(estado.semelhantes && estado.semelhantes.length > 0);
   const linkCliente = (cid: string) => (voltar === "atendimento" ? `/?cliente=${cid}` : `/clientes/${cid}`);
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
+  const Caixa = soCampos ? "div" : "form";
   return (
-    <form action={acao} key={JSON.stringify(estado)}>
+    <Caixa {...(soCampos ? { "data-teste": "campos-cliente" } : { action: acao })} key={JSON.stringify(estado)}>
       {id && <input type="hidden" name="id" value={id} />}
       {voltar && <input type="hidden" name="voltar" value={voltar} />}
 
@@ -96,12 +101,12 @@ export default function FormCliente({ modo, id, inicial, voltar }: Props) {
         </div>
       )}
 
-      <div className="acoes">
+      {!soCampos && <div className="acoes">
         <button type="submit" disabled={enviando}>
           {enviando ? "Salvando…" : temSemelhantes ? "É outro cliente: cadastrar" : modo === "novo" ? "Cadastrar cliente" : "Salvar"}
         </button>
         {modo === "editar" && id && <Link href={`/clientes/${id}`} className="botao secundario">Cancelar</Link>}
-      </div>
-    </form>
+      </div>}
+    </Caixa>
   );
 }

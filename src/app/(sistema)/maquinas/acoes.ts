@@ -55,7 +55,11 @@ function lerMaquina(form: FormData): DadosMaquina {
     sem_serie: semSerie,
     numero_serie: semSerie ? "" : serieDigitada,
     tensao: String(form.get("tensao") ?? ""),
-    servico_bling_id: /^\d{1,15}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
+    // Na tela de atendimento o campo da máquina tem outro nome (o do serviço da OS é "servico_bling_id").
+    servico_bling_id: (() => {
+      const t = String(form.get("maquina_servico_bling_id") ?? form.get("servico_bling_id") ?? "");
+      return /^\d{1,15}$/.test(t) ? Number(t) : null;
+    })(),
   };
 }
 
@@ -86,9 +90,13 @@ async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: 
   redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);
 }
 
-export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
+/**
+ * Grava uma máquina nova do cliente (ou reaproveita a mesma, ou troca o dono com
+ * motivo) e devolve o id. Sem redirecionar: serve ao cadastro avulso e à tela de
+ * atendimento (tudo num envio só).
+ */
+export async function gravarMaquinaNova(form: FormData, clienteId: string): Promise<{ id: string; ok: string } | EstadoMaquina> {
   await usuarioAtual();
-  const clienteId = String(form.get("cliente_id") ?? "");
   const valores = lerMaquina(form);
   const erro = validarMaquina(valores);
   if (erro) return { erro, valores };
@@ -107,7 +115,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     if (existente) {
       if (existente.cliente_id === clienteId) {
         // CA-06: máquina conhecida, sem criar outra.
-        await seguir(form, clienteId, existente.id, "Esta máquina já está registrada para este cliente: o atendimento usa a mesma.");
+        return { id: existente.id, ok: "Esta máquina já está registrada para este cliente: o atendimento usa a mesma." };
       }
       const dono = existente.clientes as unknown as { nome: string } | null;
       const motivo = String(form.get("motivo_troca") ?? "").trim();
@@ -129,7 +137,7 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
       });
       if (error) return { erro: "Não foi possível registrar a troca de dono.", valores, outroDono: existente };
       revalidatePath(`/clientes/${clienteId}`);
-      await seguir(form, clienteId, existente.id, "Troca de dono registrada.");
+      return { id: existente.id, ok: "Troca de dono registrada." };
     }
   } else if (form.get("confirmou_outra") !== "sim") {
     // DAD-004: sem série, pergunta se é a mesma máquina já cadastrada.
@@ -165,7 +173,14 @@ export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<E
     return { erro: "Não foi possível cadastrar a máquina.", valores };
   }
   revalidatePath(`/clientes/${clienteId}`);
-  return seguir(form, clienteId, data.id, "Máquina cadastrada.");
+  return { id: data.id, ok: "Máquina cadastrada." };
+}
+
+export async function criarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {
+  const clienteId = String(form.get("cliente_id") ?? "");
+  const r = await gravarMaquinaNova(form, clienteId);
+  if (!("id" in r)) return r;
+  return seguir(form, clienteId, r.id, r.ok);
 }
 
 export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<EstadoMaquina> {

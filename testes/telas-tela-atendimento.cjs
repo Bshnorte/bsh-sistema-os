@@ -17,50 +17,89 @@ const shots = process.argv[2];
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   ok(await p.isVisible('h1:has-text("Atendimento")') && await p.isVisible('[data-teste=passo-cliente]'), 'ao entrar, a tela principal é o Atendimento');
 
-  // Cliente que não existe: cadastra na própria tela
+  // Cliente que não existe: cliente, máquina e OS na mesma tela, salvos uma vez só (gestor, 07/12)
+  const fs = require('fs'); const path = require('path'); const os = require('os');
+  const foto = path.join(shots || os.tmpdir(), 'foto-unica.jpg');
+  fs.writeFileSync(foto, Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64'));
   ok(await p.locator('form.busca button').count() === 0, 'busca sem botão "Buscar"');
   await p.fill('input[name=termo]', 'Cicrano Novo Teste'); await p.waitForURL(/termo=/);
   ok(true, 'a busca roda sozinha enquanto digita');
-  await p.waitForSelector('[data-teste=cliente-novo][open]');
-  ok((await p.inputValue('#nome')) === 'Cicrano Novo Teste', 'sem resultado: o cadastro aparece aberto, com o nome digitado');
+  await p.waitForSelector('[data-teste=cliente-novo]');
+  ok((await p.inputValue('#nome')) === 'Cicrano Novo Teste', 'sem resultado: os campos do cliente novo aparecem, com o nome digitado');
+  ok(await p.isVisible('[data-teste=passo-maquina] [data-teste=campos-maquina]') && await p.isVisible('text=Defeito relatado pelo cliente') && await p.isVisible('text=Tipo da próxima foto'),
+    'cliente, máquina, defeito e fotos aparecem juntos, sem salvar nada antes');
+  ok(await p.locator('text=Máquina nova').count() === 0 && await p.locator('[data-teste=cadastrar-e-abrir]').count() === 0
+    && await p.locator('button:has-text("Cadastrar cliente")').count() === 0, 'sem "+ Máquina nova" e sem botões intermediários de cadastrar');
   await p.fill('#celular', '92988776655');
-  await p.click('[data-teste=cliente-novo] button[type=submit]');
-  await p.waitForSelector('[data-teste=passo-maquina]');
-  ok(new URL(p.url()).pathname === '/' && await p.isVisible('[data-teste=passo-cliente] >> text=Cicrano Novo Teste'), 'cliente cadastrado sem sair da tela de atendimento');
-  ok(await p.isVisible('[data-teste=ligar-bling] >> text=não está ligado ao Bling'), 'cliente sem ligação com o Bling: a tela avisa por que não há histórico');
-
-  // Máquina nova pelo catálogo, na mesma tela
-  ok(await p.isVisible('[data-teste=maquina-nova][open]'), 'cliente sem máquina: o cadastro da máquina já aparece aberto');
   await p.fill('#busca_catalogo', 'gsb 13');
   await p.locator('[data-teste=achados-catalogo] button').first().click();
-  ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0
-    && await p.locator('input[name=marca][type=radio]').count() === 0 && await p.locator('#busca_catalogo').count() === 0, 'máquina achada no Bling: marca, modelo e tipo não são pedidos de novo, só série e tensão');
-  await p.click('[data-teste=servico-da-maquina] >> text=Corrigir dados');
-  ok((await p.inputValue('#modelo')) === 'GSB 13 RE' && await p.isChecked('input[name=marca][value=Bosch]'), '"Corrigir dados" mostra os campos já preenchidos');
-  await p.click('[data-teste=servico-da-maquina] >> text=Pronto');
-  await p.click('[data-teste=servico-da-maquina] >> text=Não é esta');
-  ok(await p.isVisible('#busca_catalogo'), '"Não é esta" volta a mostrar a busca');
-  await p.fill('#busca_catalogo', 'gsb 13');
-  await p.locator('[data-teste=achados-catalogo] button').first().click();
-  ok(await p.locator('select#tensao').count() === 0 && await p.locator('input[name=tensao][type=radio]').count() === 5 && await p.locator('input[name=sem_serie]').count() === 0,
-    'tensão com as opções à vista (1 clique) e série sem botão de "sem série"');
+  ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
+    'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');
+  ok((await p.inputValue('#servico_bling_id')) !== '' && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'a máquina escolhida já põe o serviço e o preço do Bling na OS');
+  ok(await p.locator('input[name=tensao][type=radio]').count() === 5, 'tensão com as opções à vista (1 clique)');
   await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
-  if (shots) await p.screenshot({ path: shots + '/tela-atendimento-maquina.png', fullPage: true });
-  await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-  ok(await p.isVisible('[data-teste=passo-os]') && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'atendimento abre com cliente, máquina e preço do Bling');
-  ok(new URL(p.url()).pathname === '/' && await p.isVisible('[data-teste=passo-cliente]') && await p.isVisible('[data-teste=passo-maquina]')
-    && await p.isVisible('text=Defeito relatado pelo cliente') && await p.isVisible('text=Tipo da próxima foto'),
-    'tela única: cliente, máquina, defeito e fotos na mesma tela de trabalho');
-  if (shots) await p.screenshot({ path: shots + '/tela-atendimento-os.png', fullPage: true });
+  await p.check('input[name=defeitos_rapidos][value="Não liga"]');
+  await p.fill('#defeito_relatado', 'Parou de repente');
+  await p.check('input[name=condicao][value="Sem avarias aparentes"]');
+  await p.check('input[name=acc_maleta]');
+  await p.check('input[name=categoria_foto][value=acessorios]');
+  await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
+  await p.waitForSelector('[data-teste=fotos-esperando] img');
+  ok(await p.isVisible('text=sobe ao salvar'), 'foto tirada antes de salvar fica esperando e sobe junto');
+  if (shots) await p.screenshot({ path: shots + '/tela-unica-preenchida.png', fullPage: true });
+  await p.click('button[value=abrir]');
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); await p.screenshot({ path: '/tmp/prints/falha.png', fullPage: true }); throw e; });
+  await p.waitForSelector('text=OS aberta.');
+  ok(await p.isVisible('text=Aberta, aguardando Bling') && await p.isVisible('[data-teste=passo-cliente] >> text=Cicrano Novo Teste')
+    && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('.grade-fotos img'),
+    'um clique em "Abrir OS" grava cliente, máquina, OS e foto de uma vez');
+  ok(await p.isVisible('[data-teste=ligar-bling] >> text=não está ligado ao Bling'), 'cliente sem ligação com o Bling: a tela avisa por que não há histórico');
+  if (shots) await p.screenshot({ path: shots + '/tela-unica-aberta.png', fullPage: true });
+  const codigoAtd = (await p.locator('[data-teste=situacao-os] strong').first().textContent()).trim();
+
+  // Busca pelo número da OS (gestor, 07/12): código do sistema e nº do Bling
+  await p.goto(B + '/');
+  await p.fill('input[name=termo]', codigoAtd.toLowerCase()); await p.waitForURL(/termo=/);
+  await p.waitForSelector('[data-teste=os-achadas]');
+  await p.click('[data-teste=os-achadas] >> text=Abrir OS');
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
+  ok(await p.isVisible('[data-teste=situacao-os] >> text=' + codigoAtd), 'busca pelo código ' + codigoAtd + ' abre a OS e o cliente');
+  await p.goto(B + '/');
+  await p.fill('input[name=termo]', 'OS 1201'); await p.waitForURL(/termo=/);
+  await p.waitForSelector('[data-teste=os-achadas]');
+  ok(await p.isVisible('[data-teste=os-achadas] >> text=OS 1201 (Bling)') && await p.isVisible('[data-teste=os-achadas] >> text=Fulano Teste da Silva')
+    && await p.isVisible('[data-teste=os-achadas] >> text=Trazer cliente do Bling e atender'),
+    'busca pelo nº da OS do Bling acha a OS, mostra de quem é e oferece trazer o cliente');
+
+  // Erro de máquina não perde o que foi digitado
+  await p.goto(B + '/?novo=1&termo=Fulana%20Erro');
+  await p.fill('#celular', '92988770000');
+  await p.fill('#defeito_relatado', 'Não pode sumir');
+  await p.click('button[value=salvar]');
+  await p.waitForSelector('[role=alert]');
+  ok((await p.inputValue('#defeito_relatado')) === 'Não pode sumir' && new URL(p.url()).searchParams.get('os') === null,
+    'faltando a máquina: avisa e nada do que foi digitado se perde');
 
   // Volta: aparece em andamento; cliente existente é achado e atendido
   await p.goto(B + '/');
-  ok(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste'), 'atendimento aparece em "Em andamento"');
+  ok(!(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste')), 'OS já aberta sai de "Em andamento"');
   await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
   await p.waitForSelector('[data-teste=passo-maquina]');
-  ok(await p.isVisible('[data-teste=passo-maquina] >> text=Continuar atendimento'), 'máquina com atendimento aberto mostra "Continuar atendimento"');
+  ok(await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('[data-teste=passo-maquina] >> text=Outra máquina'),
+    'cliente existente: as máquinas dele aparecem para escolher com um toque, ao lado de "Outra máquina"');
+  const urlCliente = p.url();
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
+  ok(await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'escolher a máquina com um toque já traz o serviço do Bling');
+  await p.click('button[value=salvar]');
+  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
+  const rascunhoId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
+  await p.goto(urlCliente);
+  ok(await p.isVisible('[data-teste=passo-maquina] [data-teste=selo-rascunho]') && await p.locator('text=Continuar atendimento').count() === 0,
+    'máquina com atendimento começado mostra o selo "rascunho" (sem botão "Continuar atendimento")');
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
+  await p.waitForURL(new RegExp('os=' + rascunhoId));
+  ok(await p.isVisible('[data-teste=passo-os]'), 'tocar na máquina com rascunho abre aquele atendimento na mesma tela, sem duplicar');
 
   // Cliente só no Bling: traz e segue para a máquina
   await p.goto(B + '/');
@@ -71,8 +110,14 @@ const shots = process.argv[2];
   const hist = p.locator('[data-teste=historico-cliente]');
   ok(await hist.locator('text=Atendimentos anteriores no Bling (1)').isVisible() && await hist.locator('text=OS 1250').isVisible() && await hist.locator('text=Serra Makita').isVisible(),
     'histórico de OS do Bling aparece logo ao escolher o cliente, antes da máquina');
-  ok(await p.locator('button:has-text("Só cadastrar")').count() === 0 && await p.locator('[data-teste=cadastrar-e-abrir]').count() === 1, 'um só botão para cadastrar a máquina e abrir o atendimento');
+  ok(await p.locator('[data-teste=cadastrar-e-abrir]').count() === 0 && await p.isVisible('button[value=abrir]'), 'um só botão final (Abrir OS) para máquina e atendimento');
   if (shots) await p.screenshot({ path: shots + '/tela-atendimento-inicio.png', fullPage: true });
+  await p.goto(B + '/');
+  await p.fill('input[name=termo]', '1250'); await p.waitForURL(/termo=/);
+  await p.waitForSelector('[data-teste=os-achadas]');
+  await p.click('[data-teste=os-achadas] >> text=Atender');
+  await p.waitForSelector('[data-teste=historico-cliente] >> text=OS 1250');
+  ok(await p.isVisible('[data-teste=passo-cliente] >> text=Beltrana Teste Souza'), 'OS do Bling de cliente já ligado: "Atender" abre o cliente com a OS no histórico');
 
   await browser.close();
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');

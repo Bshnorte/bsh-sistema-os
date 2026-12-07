@@ -4,12 +4,23 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { gravarClienteNovo, type EstadoCliente } from "../clientes/acoes";
+import { gravarMaquinaNova, type EstadoMaquina } from "../maquinas/acoes";
 import { ACESSORIOS, CATEGORIAS_FOTO, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
-export type EstadoAtendimento = { erro?: string; ok?: string };
+export type EstadoAtendimento = {
+  erro?: string;
+  ok?: string;
+  /** Entrada nova gravada (cliente, máquina e rascunho): o navegador envia as fotos e segue. */
+  criado?: { id: string; acao: string };
+  cliente?: EstadoCliente;
+  maquina?: EstadoMaquina;
+  /** Cliente novo já gravado quando a máquina ainda tinha o que conferir. */
+  clienteGravado?: { id: string; nome: string };
+};
 
 /** Começa um atendimento (OS em rascunho) para uma máquina. */
 export async function iniciarAtendimento(form: FormData) {
@@ -167,6 +178,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   }
 
   revalidatePath("/");
+  if (acao === "so_salvar") return { ok: "Rascunho salvo.", criado: { id, acao: "salvar" } };
   redirect(`${caminho}&ok=${encodeURIComponent("Rascunho salvo.")}`);
 }
 
@@ -207,4 +219,63 @@ export async function desvincularOsAnterior(ordemId: string): Promise<string | n
   if (error) return "Não foi possível desfazer.";
   revalidatePath("/");
   return null;
+}
+
+/**
+ * Tela de trabalho única (pedido do gestor, 07/12): cliente, máquina e
+ * atendimento num envio só. Sem atendimento ainda, grava o cliente (se novo),
+ * a máquina (se nova) e o rascunho com tudo o que foi preenchido; o navegador
+ * então envia as fotos tiradas antes e repete o botão apertado (abrir OS etc.).
+ * Com atendimento, é o salvar de sempre.
+ */
+export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Promise<EstadoAtendimento> {
+  const idJa = String(form.get("id") ?? "");
+  if (UUID.test(idJa)) {
+    // 2ª passada (fotos já subiram): abre/desiste. Erro volta para a OS já gravada.
+    const r = await salvarAtendimento(e, form);
+    if (r.erro) redirect(`/?os=${idJa}&erro=${encodeURIComponent(r.erro)}`);
+    return r;
+  }
+  await usuarioAtual();
+  const acao = String(form.get("acao") ?? "salvar");
+  const supabase = await clienteDaSessao();
+
+  let clienteId = String(form.get("cliente_id") ?? "");
+  if (!UUID.test(clienteId)) {
+    const r = await gravarClienteNovo(form);
+    if (!("id" in r)) return { erro: r.erro ?? "Confira o cliente antes de seguir.", cliente: r };
+    clienteId = r.id;
+  }
+
+  let maquinaId = String(form.get("maquina_id") ?? "");
+  if (!UUID.test(maquinaId)) {
+    const r = await gravarMaquinaNova(form, clienteId);
+    if (!("id" in r)) {
+      return {
+        erro: r.erro ?? "Confira a máquina antes de seguir.",
+        maquina: r,
+        // Cliente novo já gravado: daqui em diante a tela trabalha com ele.
+        clienteGravado: { id: clienteId, nome: String(form.get("nome") ?? "") },
+      };
+    }
+    maquinaId = r.id;
+  }
+
+  const { data: aberto } = await supabase
+    .from("ordens_servico")
+    .select("id")
+    .eq("maquina_id", maquinaId)
+    .eq("situacao", "rascunho")
+    .limit(1)
+    .maybeSingle();
+  const ordem = (aberto?.id as string | undefined) ?? ((await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId })).data as string | null);
+  if (!ordem) return { erro: "Não foi possível começar o atendimento." };
+
+  const dados = new FormData();
+  for (const [k, v] of form.entries()) if (typeof v === "string") dados.append(k, v);
+  dados.set("id", ordem);
+  dados.set("acao", "so_salvar");
+  const r = await salvarAtendimento({}, dados);
+  if (r.erro) redirect(`/?os=${ordem}&erro=${encodeURIComponent(r.erro)}`);
+  return { criado: { id: ordem, acao } };
 }

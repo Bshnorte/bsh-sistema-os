@@ -56,7 +56,11 @@ function validarCliente(v: DadosCliente): string | null {
   return null;
 }
 
-export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
+/**
+ * Grava um cliente novo e devolve o id (ou o estado com o erro/semelhantes).
+ * Usado pelo cadastro avulso e pela tela de atendimento (tudo num envio só).
+ */
+export async function gravarClienteNovo(form: FormData): Promise<{ id: string } | EstadoCliente> {
   await usuarioAtual();
   const valores = lerCliente(form);
   const erro = validarCliente(valores);
@@ -106,12 +110,16 @@ export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<E
     }
     return { erro: "Não foi possível cadastrar. Confira os dados e tente de novo.", valores };
   }
-
-  const novo = data as { id: string };
   revalidatePath("/clientes");
+  return { id: (data as { id: string }).id };
+}
+
+export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
+  const r = await gravarClienteNovo(form);
+  if (!("id" in r)) return r;
   // Na tela de atendimento, segue para a máquina do cliente recém-cadastrado.
-  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${novo.id}`);
-  redirect(`/clientes/${novo.id}?ok=${encodeURIComponent("Cliente cadastrado.")}`);
+  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${r.id}`);
+  redirect(`/clientes/${r.id}?ok=${encodeURIComponent("Cliente cadastrado.")}`);
 }
 
 export async function editarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {

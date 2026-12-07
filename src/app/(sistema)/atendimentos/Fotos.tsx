@@ -19,12 +19,50 @@ export type FotoTela = {
 const TIPOS_ACEITOS = ["image/jpeg", "image/png", "image/webp"];
 const LIMITE = 10 * 1024 * 1024;
 
+function conferir(blob: Blob) {
+  if (!TIPOS_ACEITOS.includes(blob.type)) throw new Error("Formato não aceito. Use JPG, PNG ou WEBP.");
+  if (blob.size > LIMITE) throw new Error("Foto maior que 10 MB.");
+}
+
+async function subirFoto(ordemId: string, blob: Blob, origem: "camera" | "upload", categoria: string) {
+  conferir(blob);
+  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  const caminho = `os/${ordemId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const supabase = clienteNavegador();
+  const { error } = await supabase.storage.from("fotos-os").upload(caminho, blob, { contentType: blob.type, upsert: false });
+  if (error) throw new Error("Não foi possível enviar a foto.");
+  const r = await registrarFoto(ordemId, caminho, origem, categoria);
+  if (r && "erro" in r && r.erro) throw new Error(r.erro);
+}
+
+// Entrada nova (ainda sem atendimento gravado): as fotos esperam aqui, no
+// navegador, e sobem logo depois que o atendimento é gravado.
+type Pendente = { blob: Blob; origem: "camera" | "upload"; categoria: string; url: string };
+let pendentes: Pendente[] = [];
+
+/** Sobe as fotos que esperavam a entrada ser gravada. Devolve um aviso se alguma falhou. */
+export async function enviarFotosPendentes(ordemId: string): Promise<string | null> {
+  const fila = pendentes;
+  pendentes = [];
+  let falhas = 0;
+  for (const p of fila) {
+    try {
+      await subirFoto(ordemId, p.blob, p.origem, p.categoria);
+    } catch {
+      falhas++;
+    }
+    URL.revokeObjectURL(p.url);
+  }
+  return falhas > 0 ? `Atendimento gravado, mas ${falhas} foto(s) não subiram. Tire de novo.` : null;
+}
+
 /**
  * Fotos da entrada: câmera do balcão (ou do celular) e envio de arquivo.
  * Sem mínimo de fotos. Uma vez enviada, a foto não se apaga nem se troca.
  * Fica dentro do formulário da tela, então todos os botões são type="button".
  */
-export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fotos: FotoTela[]; aberta: boolean }) {
+export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | null; fotos: FotoTela[]; aberta: boolean }) {
+  const [esperando, setEsperando] = useState<Pendente[]>(() => (ordemId ? [] : pendentes));
   const router = useRouter();
   const [categoria, setCategoria] = useState("acessorios");
   const [mensagem, setMensagem] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -37,15 +75,10 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
   useEffect(() => () => fluxo.current?.getTracks().forEach((t) => t.stop()), []);
 
   async function enviar(blob: Blob, origem: "camera" | "upload") {
-    if (!TIPOS_ACEITOS.includes(blob.type)) throw new Error("Formato não aceito. Use JPG, PNG ou WEBP.");
-    if (blob.size > LIMITE) throw new Error("Foto maior que 10 MB.");
-    const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
-    const caminho = `os/${ordemId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const supabase = clienteNavegador();
-    const { error } = await supabase.storage.from("fotos-os").upload(caminho, blob, { contentType: blob.type, upsert: false });
-    if (error) throw new Error("Não foi possível enviar a foto.");
-    const r = await registrarFoto(ordemId, caminho, origem, categoria);
-    if (r && "erro" in r && r.erro) throw new Error(r.erro);
+    if (ordemId) return subirFoto(ordemId, blob, origem, categoria);
+    conferir(blob);
+    pendentes = [...pendentes, { blob, origem, categoria, url: URL.createObjectURL(blob) }];
+    setEsperando(pendentes);
   }
 
   async function aoEscolherArquivos(lista: FileList | null) {
@@ -64,7 +97,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
     } finally {
       setEnviando(false);
       if (arquivo.current) arquivo.current.value = "";
-      router.refresh();
+      if (ordemId) router.refresh();
     }
   }
 
@@ -109,7 +142,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
       setMensagem({ tipo: "erro", texto: (e as Error).message });
     } finally {
       setEnviando(false);
-      router.refresh();
+      if (ordemId) router.refresh();
     }
   }
 
@@ -118,7 +151,7 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
 
   return (
     <div className="cartao">
-      <h2>Fotos ({fotos.length})</h2>
+      <h2>Fotos ({fotos.length + esperando.length})</h2>
       <p className="suave pequeno">
         Sem mínimo. Sugestão: uma foto da máquina com todos os acessórios juntos e, se houver avaria, uma de perto.
         Fotos enviadas não podem ser apagadas nem trocadas.
@@ -156,6 +189,18 @@ export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string; fot
       {enviando && <p className="pequeno suave">Enviando…</p>}
       {mensagem && <p className={`mensagem ${mensagem.tipo}`} role={mensagem.tipo === "erro" ? "alert" : "status"}>{mensagem.texto}</p>}
 
+      {esperando.length > 0 && (
+        <ul className="grade-fotos" data-teste="fotos-esperando">
+          {esperando.map((f) => (
+            <li key={f.url}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.url} alt={CATEGORIAS_FOTO[f.categoria] ?? "Foto"} />
+              <div className="pequeno"><strong>{CATEGORIAS_FOTO[f.categoria] ?? f.categoria}</strong><br />
+                <span className="suave">sobe ao salvar</span></div>
+            </li>
+          ))}
+        </ul>
+      )}
       {daEntrada.length > 0 && <Grade fotos={daEntrada} />}
       {depois.length > 0 && (
         <>

@@ -78,7 +78,8 @@ const servidor = http.createServer((req, res) => {
     }
     if (u.pathname === "/ordens/servico") {
       const id = Number(q.get("idContato") || 0);
-      const l = OS.filter((o) => !id || o.contato.id === id).map(({ id, numero, data, dataPrevista, situacao, contato, total }) => ({ id, numero, data, dataPrevista, situacao, contato, total }));
+      const num = q.get("numero");
+      const l = OS.filter((o) => (!id || o.contato.id === id) && (!num || String(o.numero) === num)).map(({ id, numero, data, dataPrevista, situacao, contato, total }) => ({ id, numero, data, dataPrevista, situacao, contato, total }));
       return json(res, 200, { data: paginar(l) });
     }
     m = u.pathname.match(/^\/ordens\/servico\/(\d+)$/);

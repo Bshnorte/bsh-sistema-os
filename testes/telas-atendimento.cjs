@@ -106,7 +106,7 @@ const suf = String(Date.now()).slice(-7);
 
     // CA-11: desistência
     await p.goto(urlCliente);
-    await p.click('.maquina-item:has-text("HR2470") >> text=Continuar atendimento'); // um rascunho por máquina
+    await p.click('.maquina-item:has-text("HR2470") >> text=Abrir rascunho do atendimento'); // um rascunho por máquina
     await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');

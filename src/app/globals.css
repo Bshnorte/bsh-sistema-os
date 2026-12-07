@@ -284,3 +284,6 @@ fieldset.opcoes legend { font-size: 0.83rem; color: #374151; }
 details.retirar-taxa { margin-top: 0.5rem; }
 details.retirar-taxa > summary { color: var(--suave); font-weight: 400; font-size: 0.8rem; text-decoration: underline; list-style: none; }
 details.retirar-taxa > summary::-webkit-details-marker { display: none; }
+
+/* Máquina com atendimento já começado (rascunho): selo na própria opção. */
+.selo-rascunho { margin-left: 0.4rem; background: #fff4e5; color: #9a5b00; border: 1px solid #f3c98b; font-size: 0.75rem; }
