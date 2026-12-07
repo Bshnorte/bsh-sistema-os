@@ -16,8 +16,8 @@ import {
   somarDiasUteis,
   type Acessorio,
 } from "@/lib/atendimento";
-import { registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
-import { enviarFotosPendentes } from "./Fotos";
+import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
+import { enviarFotosPendentes, limparFotosPendentes } from "./Fotos";
 import { EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
@@ -416,6 +416,24 @@ export default function FormAtendimento({
                   <input id="motivo_desistencia" name="motivo_desistencia" maxLength={500} />
                   <div className="acoes">
                     <button type="submit" name="acao" value="desistir" className="perigo" disabled={enviando}>Registrar desistência</button>
+                  </div>
+                </details>
+                <details className="cancelar-atendimento" data-teste="cancelar-atendimento">
+                  <summary>Cancelar atendimento</summary>
+                  <p className="suave pequeno">
+                    {novo
+                      ? "Apaga tudo o que foi preenchido nesta tela e volta à tela vazia."
+                      : "Limpa a tela e volta ao começo. O rascunho sai da tela de trabalho; fotos já enviadas ficam guardadas (não podem ser apagadas)."}
+                  </p>
+                  <div className="acoes">
+                    {novo ? (
+                      <button type="button" className="perigo" disabled={enviando}
+                        onClick={() => { limparFotosPendentes(); window.location.assign("/"); }}>Sim, cancelar e apagar tudo</button>
+                    ) : (
+                      <button type="submit" formAction={descartarRascunho} formNoValidate className="perigo" disabled={enviando}>
+                        Sim, cancelar e apagar tudo
+                      </button>
+                    )}
                   </div>
                 </details>
               </div>

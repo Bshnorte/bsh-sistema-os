@@ -41,6 +41,12 @@ type Pendente = { blob: Blob; origem: "camera" | "upload"; categoria: string; ur
 let pendentes: Pendente[] = [];
 
 /** Sobe as fotos que esperavam a entrada ser gravada. Devolve um aviso se alguma falhou. */
+/** Cancelar a entrada nova: as fotos que ainda não subiram são jogadas fora. */
+export function limparFotosPendentes() {
+  pendentes.forEach((f) => URL.revokeObjectURL(f.url));
+  pendentes = [];
+}
+
 export async function enviarFotosPendentes(ordemId: string): Promise<string | null> {
   const fila = pendentes;
   pendentes = [];

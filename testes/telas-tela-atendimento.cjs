@@ -83,6 +83,14 @@ const shots = process.argv[2];
   await p.waitForSelector('[role=alert]');
   ok((await p.inputValue('#defeito_relatado')) === 'Não pode sumir' && new URL(p.url()).searchParams.get('os') === null,
     'faltando a máquina: avisa e nada do que foi digitado se perde');
+  await p.check('input[name=categoria_foto][value=acessorios]');
+  await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
+  await p.waitForSelector('[data-teste=fotos-esperando] img');
+  await p.click('[data-teste=cancelar-atendimento] summary');
+  await p.click('[data-teste=cancelar-atendimento] >> text=Sim, cancelar e apagar tudo');
+  await p.waitForURL(B + '/');
+  ok((await p.inputValue('#defeito_relatado')) === '' && (await p.inputValue('#nome')) === '' && await p.locator('[data-teste=fotos-esperando]').count() === 0,
+    'Cancelar atendimento apaga tudo o que foi preenchido (inclusive fotos que não subiram) e volta à tela vazia');
 
   // Volta: aparece em andamento; cliente existente é achado e atendido
   await p.goto(B + '/');
@@ -104,11 +112,13 @@ const shots = process.argv[2];
   await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
   await p.waitForURL(new RegExp('os=' + rascunhoId));
   ok(await p.isVisible('[data-teste=passo-os]'), 'tocar na máquina com rascunho abre aquele atendimento na mesma tela, sem duplicar');
-  await p.click('[data-teste=descartar-rascunho] summary');
-  await p.click('[data-teste=descartar-rascunho] >> text=Sim, descartar');
-  await p.waitForSelector('text=Rascunho descartado.');
+  await p.click('[data-teste=cancelar-atendimento] summary');
+  await p.click('[data-teste=cancelar-atendimento] >> text=Sim, cancelar e apagar tudo');
+  await p.waitForSelector('text=Atendimento cancelado.');
+  ok(new URL(p.url()).searchParams.get('os') === null && await p.isVisible('[data-teste=cliente-novo]'), 'cancelar um rascunho volta à tela vazia');
+  await p.goto(urlCliente);
   ok(await p.locator('[data-teste=selo-rascunho]').count() === 0 && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE'),
-    'descartar o rascunho tira o aviso da máquina e volta para a escolha (nada é apagado)');
+    'o rascunho cancelado sai da máquina (nada é apagado no banco)');
 
   // Cliente só no Bling: traz e segue para a máquina
   await p.goto(B + '/');

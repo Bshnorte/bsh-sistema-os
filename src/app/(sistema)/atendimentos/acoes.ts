@@ -289,12 +289,11 @@ export async function descartarRascunho(form: FormData) {
   const id = String(form.get("id") ?? "");
   if (!UUID.test(id)) redirect("/");
   const supabase = await clienteDaSessao();
-  const { data: os } = await supabase.from("ordens_servico").select("cliente_id").eq("id", id).maybeSingle();
   const { error } = await supabase.rpc("descartar_rascunho", { p_ordem: id });
   if (error) {
     console.error("descartar_rascunho", error.code, error.message);
     redirect(`/?os=${id}&erro=${encodeURIComponent("Não foi possível descartar. Só rascunho pode ser descartado.")}`);
   }
   revalidatePath("/");
-  redirect(`/?cliente=${os?.cliente_id ?? ""}&ok=${encodeURIComponent("Rascunho descartado. Nada foi apagado: as fotos continuam guardadas.")}`);
+  redirect(`/?ok=${encodeURIComponent("Atendimento cancelado. A tela está limpa para o próximo.")}`);
 }

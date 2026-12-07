@@ -6,7 +6,6 @@ import FormAtendimento, { type DadosOS } from "./FormAtendimento";
 import Fotos, { type FotoTela } from "./Fotos";
 import { lerOsDoContato, mensagemErroBling, servicosEmDia } from "@/lib/bling-leitura";
 import { listarOsAnteriores, listarServicos } from "./dados-entrada";
-import { descartarRascunho } from "./acoes";
 
 // O atendimento (OS) por dentro: tipo, defeito, acessórios, fotos, serviço e taxa.
 // Fica na tela de trabalho (/?os=<id>), abaixo do cliente e da máquina.
@@ -110,16 +109,6 @@ export default async function PainelOS({ id }: { id: string }) {
         </span>{" "}
         <span className="suave">Começou em {dataHora(os.criado_em)} por {nomePor.get(os.criado_por) ?? "usuário"}. O número oficial da OS vem do Bling (pedaço 5).</span>
       </p>
-      {os.situacao === "rascunho" && (
-        <details className="descartar-rascunho" data-teste="descartar-rascunho">
-          <summary>Descartar este rascunho</summary>
-          <form action={descartarRascunho} className="linha-acao">
-            <input type="hidden" name="id" value={id} />
-            <span className="pequeno suave">Some da tela de trabalho. Nada é apagado: fotos já enviadas ficam guardadas.</span>
-            <button type="submit" className="secundario">Sim, descartar</button>
-          </form>
-        </details>
-      )}
       <FormAtendimento
         dados={dados}
         contatos={(contatos ?? []) as { id: string; nome: string }[]}
