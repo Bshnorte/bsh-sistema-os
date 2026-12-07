@@ -1,9 +1,11 @@
 :root {
-  --fundo: #f4f6f8;
+  --fundo: #f4f5f7;
   --cartao: #ffffff;
-  --texto: #1d2733;
-  --suave: #5b6878;
-  --borda: #d9dee5;
+  --texto: #16181d;
+  --suave: #6b7280;
+  --borda: #e3e5ea;
+  --marca-clara: #e8f0fb;
+  --topo: #101828;
   --marca: #0b5cad;
   --marca-escura: #084a8c;
   --perigo: #b42318;
@@ -11,7 +13,7 @@
   --ok: #157f3b;
   --ok-fundo: #e7f6ec;
   --aviso-fundo: #fff6e0;
-  --raio: 10px;
+  --raio: 12px;
 }
 
 * { box-sizing: border-box; }
@@ -21,8 +23,8 @@ html, body {
   padding: 0;
   background: var(--fundo);
   color: var(--texto);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  font-size: 16px;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 15px;
   line-height: 1.45;
 }
 
@@ -214,3 +216,58 @@ main:has(.tela-atendimento) { max-width: 1320px; }
   .tela-atendimento .historico-cliente { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
 }
 main:has(.tela-atendimento.com-historico) { max-width: 1500px; }
+
+/* ===== Visual do protótipo aprovado pelo gestor (v2) ===== */
+.topo { background: var(--topo); padding: 0.7rem 1.25rem; gap: 0.6rem 1rem; }
+.topo .marca { margin-right: 0.5rem; display: inline-flex; align-items: baseline; gap: 0.5rem; }
+.topo .marca b { font-size: 1.05rem; }
+.topo .marca span { font-weight: 400; opacity: 0.65; font-size: 0.85rem; }
+.topo .abas { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.topo .abas a { color: #cbd5e1; text-decoration: none; font-size: 0.85rem; padding: 0.4rem 0.7rem; border: 1px solid #344054; border-radius: 8px; opacity: 1; }
+.topo .abas a:hover { color: #fff; text-decoration: none; border-color: #475467; }
+.topo .abas a.ativa { background: var(--marca); border-color: var(--marca); color: #fff; }
+.topo .quem { font-size: 0.8rem; opacity: 0.75; }
+.topo button { border-color: #344054; font-size: 0.85rem; padding: 0.35rem 0.75rem; }
+.topo button:hover { background: #1f2a3d; }
+
+h1 { font-size: 1.35rem; }
+.cartao { padding: 18px 20px; margin-bottom: 16px; }
+.cartao > h2, .cartao h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--suave); margin: 0 0 12px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+h2 .n { background: var(--marca); color: #fff; width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; letter-spacing: 0; flex: none; }
+.cartao h3 { font-size: 0.85rem; color: #374151; }
+label, .rotulo { font-size: 0.83rem; color: #374151; }
+input, select, textarea { padding: 11px 12px; border-radius: 9px; font-size: 15px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--marca); outline-offset: 0; border-color: transparent; }
+button, a.botao { border-radius: 9px; padding: 11px 16px; font-size: 15px; }
+button.secundario, a.botao.secundario { background: #fff; color: var(--texto); border: 1px solid var(--borda); }
+button.secundario:hover, a.botao.secundario:hover { border-color: var(--marca); color: var(--marca); background: #fafcff; }
+.busca input { font-size: 17px; }
+.cartao.futuro { opacity: 0.6; }
+
+/* Opções visíveis como "chips" (um toque) */
+.opcoes { gap: 7px; }
+.opcoes label { position: relative; border: 1px solid var(--borda); background: #fff; padding: 7px 13px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--texto); cursor: pointer; user-select: none; }
+.opcoes label:hover { border-color: var(--marca); }
+.opcoes label:has(input[type="radio"]), .opcoes label:has(input[type="checkbox"]) { padding-left: 13px; }
+.opcoes label input[type="radio"], .opcoes label input[type="checkbox"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.opcoes label:has(input:checked) { background: var(--marca-clara); border-color: var(--marca); color: var(--marca); font-weight: 600; }
+.opcoes label:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 1px; }
+.opcoes label:has(input:disabled) { opacity: 0.55; cursor: default; }
+.opcoes label:has(input[type="checkbox"]:checked)::before { content: "✓ "; }
+fieldset.opcoes legend { font-size: 0.83rem; color: #374151; }
+
+/* Listas de histórico e "em andamento" como cartõezinhos */
+.lista-historico li, .em-andamento .lista-simples li { border: 1px solid var(--borda); border-radius: 9px; padding: 9px 11px; margin-bottom: 7px; font-size: 13px; background: #fff; }
+.lista-historico li:hover, .em-andamento .lista-simples li:hover { border-color: var(--marca); background: #fafcff; }
+.em-andamento .lista-simples li:last-child { border-bottom: 1px solid var(--borda); }
+.lista-historico li strong { font-size: 13.5px; }
+.os-anterior { border-radius: 9px; }
+.maquina-escolhida { border-radius: 9px; background: var(--marca-clara); }
+.mensagem { border-radius: 10px; font-size: 14px; }
+.etiqueta { font-size: 11px; padding: 2px 9px; }
+.lista-catalogo button { background: #fff; color: var(--texto); border: 1px solid var(--borda); border-radius: 9px; padding: 9px 12px; }
+.lista-catalogo button:hover { background: var(--marca-clara); border-color: var(--marca); color: var(--marca); }
+/* Chip com campo junto (quantidade de baterias, "Outro"): o campo fica clicável por cima */
+.opcoes label input.qtd, .opcoes label input.curto { position: relative; z-index: 1; padding: 4px 8px; font-size: 13px; }
+.opcoes label:has(input.qtd, input.curto) > input[type="checkbox"] { position: static; opacity: 1; width: auto; height: auto; margin-right: 4px; accent-color: var(--marca); }
+.opcoes label:has(input.qtd, input.curto):has(input[type="checkbox"]:checked)::before { content: none; }

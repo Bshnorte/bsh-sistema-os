@@ -196,7 +196,7 @@ export default async function TelaAtendimento({
 
         {/* 1. Cliente */}
         <section className="cartao passo" data-teste="passo-cliente">
-          <h2>1. Cliente</h2>
+          <h2><span className="n">1</span>Cliente</h2>
           {cliente ? (
             <>
             <div className="linha-maquina">
@@ -297,7 +297,7 @@ export default async function TelaAtendimento({
         {/* 2. Máquina */}
         {cliente && (
           <section className="cartao passo" data-teste="passo-maquina">
-            <h2>2. Máquina</h2>
+            <h2><span className="n">2</span>Máquina</h2>
             {maquinas.length > 0 ? (
               <ul className="lista-simples">
                 {maquinas.map((m) => {
@@ -337,7 +337,7 @@ export default async function TelaAtendimento({
 
         {/* 3. Atendimento */}
         <section className="cartao passo futuro">
-          <h2>3. Atendimento</h2>
+          <h2><span className="n">3</span>Atendimento</h2>
           <p className="suave pequeno">
             {cliente ? "Escolha ou cadastre a máquina: o atendimento abre aqui embaixo." : "Primeiro escolha o cliente."}
           </p>
