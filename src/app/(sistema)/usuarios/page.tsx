@@ -1,8 +1,16 @@
+import { randomInt } from "node:crypto";
 import { exigirGestor, NOME_PERFIL, type Perfil } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { alternarAtivo, mudarPerfil } from "./acoes";
 import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
+
+// Senha provisória fácil de ditar: Bsh- + 4 números + 2 letras (sem letras confusas).
+function senhaSugerida(): string {
+  const n = randomInt(1000, 10000);
+  const letras = "abcdefghjkmnpqrstuvwxyz";
+  return `Bsh-${n}${letras[randomInt(letras.length)]}${letras[randomInt(letras.length)]}`;
+}
 
 type Linha = { id: string; nome: string; email: string; perfil: Perfil; ativo: boolean; criado_em: string };
 
@@ -35,6 +43,13 @@ export default async function PaginaUsuarios({
         <p className="mensagem aviso">
           Falta a chave secreta do Supabase na Vercel (SUPABASE_SECRET_KEY). Sem ela, dá para ver a lista, mas não criar nem alterar acessos.
         </p>
+      )}
+
+      {podeAlterar && (
+        <div className="cartao">
+          <h2><span className="n">1</span>Novo acesso (vendedor ou gestor)</h2>
+          <FormNovoUsuario senhaSugerida={senhaSugerida()} />
+        </div>
       )}
 
       <div className="cartao">
@@ -86,12 +101,6 @@ export default async function PaginaUsuarios({
         </div>
       </div>
 
-      {podeAlterar && (
-        <div className="cartao">
-          <h2>Criar acesso</h2>
-          <FormNovoUsuario />
-        </div>
-      )}
     </>
   );
 }

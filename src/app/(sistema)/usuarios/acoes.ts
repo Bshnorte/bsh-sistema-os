@@ -5,7 +5,14 @@ import { redirect } from "next/navigation";
 import { exigirGestor, type Perfil } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
-export type EstadoForm = { erro?: string; ok?: string };
+export type EstadoForm = {
+  erro?: string;
+  ok?: string;
+  /** O que foi digitado, para não sumir num erro. */
+  valores?: { nome: string; email: string; perfil: string; senha: string };
+  /** Dados para passar ao novo usuário (só na tela do gestor). */
+  criado?: { nome: string; email: string; senha: string };
+};
 
 const SENHA_MINIMA = 8;
 const BLOQUEIO = "876000h"; // ~100 anos: desativado até o gestor reativar
@@ -31,10 +38,11 @@ export async function criarUsuario(_a: EstadoForm, form: FormData): Promise<Esta
   const perfil = form.get("perfil");
   const senha = String(form.get("senha") ?? "");
 
-  if (nome.length < 2 || nome.length > 120) return { erro: "Informe o nome (2 a 120 letras)." };
-  if (!emailValido(email)) return { erro: "E-mail inválido." };
-  if (!perfilValido(perfil)) return { erro: "Escolha o perfil." };
-  if (senha.length < SENHA_MINIMA) return { erro: `A senha provisória precisa de pelo menos ${SENHA_MINIMA} caracteres.` };
+  const valores = { nome, email, perfil: String(perfil ?? ""), senha };
+  if (nome.length < 2 || nome.length > 120) return { erro: "Escreva o nome da pessoa (pelo menos 2 letras).", valores };
+  if (!emailValido(email)) return { erro: "Confira o e-mail: precisa ser completo, por exemplo joao@bshnorte.com.", valores };
+  if (!perfilValido(perfil)) return { erro: "Toque em Vendedor ou Gestor.", valores };
+  if (senha.length < SENHA_MINIMA) return { erro: `A senha provisória precisa de pelo menos ${SENHA_MINIMA} letras ou números.`, valores };
 
   const admin = clienteAdmin();
   const { data, error } = await admin.auth.admin.createUser({
@@ -46,7 +54,12 @@ export async function criarUsuario(_a: EstadoForm, form: FormData): Promise<Esta
   });
   if (error || !data.user) {
     const jaExiste = /already|registered|exists/i.test(error?.message ?? "");
-    return { erro: jaExiste ? "Já existe um acesso com esse e-mail." : "Não foi possível criar o acesso. Tente de novo." };
+    return {
+      erro: jaExiste
+        ? "Esse e-mail já tem acesso (veja na lista abaixo). Use outro e-mail, ou na lista clique em \"Senha nova\" ou \"Reativar\"."
+        : "Não foi possível criar o acesso agora. Tente de novo em instantes.",
+      valores,
+    };
   }
 
   // O cadastro em public.usuarios nasce pelo gatilho do banco; aqui
@@ -56,11 +69,11 @@ export async function criarUsuario(_a: EstadoForm, form: FormData): Promise<Esta
     .update({ nome, perfil, criado_por: gestor.id, atualizado_por: gestor.id })
     .eq("id", data.user.id);
   if (erroCadastro) {
-    return { erro: "O login foi criado, mas o cadastro não foi completado. Confira a lista." };
+    return { erro: "O login foi criado, mas o cadastro não foi completado. Confira a lista abaixo." };
   }
 
   revalidatePath("/usuarios");
-  return { ok: `Acesso criado para ${nome}. Passe a senha provisória pessoalmente e peça para trocar em "Minha conta".` };
+  return { ok: `Acesso criado para ${nome}.`, criado: { nome, email, senha } };
 }
 
 export async function mudarPerfil(form: FormData) {
