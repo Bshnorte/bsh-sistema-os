@@ -22,6 +22,8 @@ export function classeSituacao(nome: string | null | undefined): string {
   if (/orcad|aguardando aprova/.test(t)) return "s-orcada";
   if (/liberad|negocia/.test(t)) return "s-lib";
   if (/aprovad|montar/.test(t)) return "s-aprov";
+  // "Finalizada sem conserto": a máquina não foi consertada, então não conta como aprovada.
+  if (/sem con[cs]erto/.test(t)) return "s-recus";
   if (/finaliz|entregue|conclu|pronto/.test(t)) return "s-final";
   if (/recus|desist|descart|cancel/.test(t)) return "s-recus";
   return "s-aberto";

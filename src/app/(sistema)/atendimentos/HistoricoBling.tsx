@@ -67,10 +67,10 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
   return (
     <>
       <div className="resumo-cliente" data-teste="resumo-cliente">
-        <span><b>{resumo.aprovadas}</b> aprovadas</span>
-        <span><b>{resumo.recusadas}</b> recusadas</span>
-        <span><b>{resumo.andamento}</b> em processo</span>
-        <span className="gasto">Gasto <b>{reais(resumo.gasto)}</b></span>
+        <div><span>Aprovadas</span><b>{resumo.aprovadas}</b></div>
+        <div><span>Recusadas</span><b>{resumo.recusadas}</b></div>
+        <div><span>Em processo</span><b>{resumo.andamento}</b></div>
+        <div className="gasto"><span>Gasto</span><b>{reais(resumo.gasto)}</b></div>
       </div>
       {caso && (
         <div className="legenda-garantia pequeno" data-teste="legenda-garantia">

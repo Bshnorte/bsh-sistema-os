@@ -126,10 +126,11 @@ const shots = process.argv[2];
   await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
   await p.waitForURL(/[?&]cliente=/); await p.waitForSelector('[data-teste=passo-maquina]');
-  ok(await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('[data-teste=passo-maquina] >> text=Outra máquina'),
-    'cliente existente: as máquinas dele aparecem para escolher com um toque, ao lado de "Outra máquina"');
+  ok(await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('[data-teste=passo-maquina] >> text=Máquina nova')
+    && await p.isChecked('input[name=maquina_id][value=nova]') && await p.inputValue('#modelo') === '',
+    'cliente existente: abre com a máquina nova em branco; as que ele já trouxe ficam como atalho, nenhuma marcada');
   const urlCliente = p.url();
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   ok(await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'escolher a máquina com um toque já traz o serviço do Bling');
   await p.click('button[value=salvar]');
   await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
@@ -137,7 +138,7 @@ const shots = process.argv[2];
   await p.goto(urlCliente);
   ok(await p.isVisible('[data-teste=passo-maquina] [data-teste=selo-rascunho]') && await p.locator('text=Continuar atendimento').count() === 0,
     'máquina com atendimento começado mostra o selo "rascunho" (sem botão "Continuar atendimento")');
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id] >> nth=0');
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   await p.waitForURL(new RegExp('os=' + rascunhoId));
   ok(await p.isVisible('[data-teste=passo-os]'), 'tocar na máquina com rascunho abre aquele atendimento na mesma tela, sem duplicar');
   await p.click('[data-teste=cancelar-atendimento] summary');

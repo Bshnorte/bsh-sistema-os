@@ -23,7 +23,7 @@ export type Grupo = "aprovada" | "recusada" | "andamento";
 /**
  * Como cada situação do Bling conta no resumo (para o gestor conferir):
  * - aprovada: Aprovada, Montar equipamento, Finalizada, Entregue, Concluída, Pronto
- * - recusada: Recusado, Desistiu, Cancelada, Rascunho descartado
+ * - recusada: Recusado, Desistiu, Cancelada, Rascunho descartado, Finalizada sem conserto
  * - em processo: o resto (Em aberto, Orçada, Aguardando aprovação, Liberado para negociação…)
  */
 export function grupoSituacao(nome: string | null | undefined): Grupo {

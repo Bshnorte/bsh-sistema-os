@@ -58,8 +58,8 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(await lista.locator('text=OS nº 1201').isVisible() && !(await lista.locator('text=OS nº 1100').count()) && !(await lista.locator('text=OS nº 1250').count()),
     'retorno mostra só as OS da mesma máquina (modelo GSB 13 RE), não as outras do cliente');
   // Histórico do cliente (gestor, 07/12): resumo, cores da garantia e OS inteira com dois cliques
-  const resumo = (await p.textContent('[data-teste=resumo-cliente]')).replace(/\s+/g, ' ');
-  ok(resumo.includes('2 aprovadas') && resumo.includes('0 recusadas') && resumo.includes('0 em processo') && resumo.includes('R$ 245,00'),
+  const resumo = (await p.locator('[data-teste=resumo-cliente] > div').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase());
+  ok(resumo.join('|') === 'aprovadas 2|recusadas 0|em processo 0|gasto r$ 245,00',
     'resumo do cliente: aprovadas, recusadas, em processo e valor gasto');
   ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
     && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,

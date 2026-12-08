@@ -41,7 +41,9 @@ export default function EscolhaMaquina({
   avisoCatalogo?: string;
   estado?: EstadoMaquina;
 }) {
-  const [escolha, setEscolha] = useState(maquinas.length === 0 || estado ? "nova" : "");
+  // Abre sempre com a máquina NOVA em branco (gestor, 08/12): as máquinas que o
+  // cliente já trouxe ficam só como atalho, nenhuma vem marcada.
+  const [escolha, setEscolha] = useState("nova");
   const [nf, setNf] = useState("");
   const campoNf = <CampoNotaFiscal valor={nf} aoMudar={setNf} />;
   const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
@@ -62,6 +64,11 @@ export default function EscolhaMaquina({
       <h2><span className="n">2</span>Máquina</h2>
       {maquinas.length > 0 && (
         <div className="opcoes lista-maquinas" role="radiogroup" aria-label="Máquina">
+          <label>
+            <input type="radio" name="maquina_id" value="nova" required checked={escolha === "nova"} onChange={() => escolher("nova", null)} />{" "}
+            Máquina nova
+          </label>
+          <span className="rotulo-atalho suave pequeno">Já trouxe antes (toque para usar):</span>
           {maquinas.map((m) => (
             <label key={m.id}>
               <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""}
@@ -72,10 +79,6 @@ export default function EscolhaMaquina({
               {m.rascunho && <span className="selo-rascunho" data-teste="selo-rascunho"> · tem rascunho</span>}
             </label>
           ))}
-          <label>
-            <input type="radio" name="maquina_id" value="nova" required checked={escolha === "nova"} onChange={() => escolher("nova", null)} />{" "}
-            Outra máquina
-          </label>
         </div>
       )}
       {maquinas.length === 0 && <input type="hidden" name="maquina_id" value="nova" />}
