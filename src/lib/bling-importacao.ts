@@ -117,16 +117,11 @@ export async function importarOsDoBling(quantidade: number, usuarioId: string): 
       const d = (await blingGet<{ data?: OsDetalhe }>(`/ordens/servico/${o.id}`)).data;
       if (!d) continue;
       const contato = d.contato?.id ?? null;
-      const { data: cli } = contato
-        ? await admin.from("clientes").select("id").eq("bling_contato_id", contato).limit(1).maybeSingle()
-        : { data: null };
-      if (cli) ligadas++;
       const agora = new Date().toISOString();
       const { error } = await admin.from("os_bling").upsert({
         bling_id: d.id,
         numero: String(d.numero ?? o.numero ?? d.id),
         contato_bling_id: contato,
-        cliente_id: cli?.id ?? null,
         data: data(d.data),
         data_conclusao: data(d.dataConclusao),
         data_prevista: data(d.dataPrevista),
@@ -149,6 +144,11 @@ export async function importarOsDoBling(quantidade: number, usuarioId: string): 
       if (error) throw new ErroBling("BANCO", "Não consegui guardar a OS do Bling.");
       ids.push(d.id);
       msPorOs.push(Date.now() - t0);
+    }
+    // Liga ao cliente da base nova (ID interno) pelo ID do contato no Bling.
+    if (ids.length) {
+      const { data: n } = await admin.rpc("ligar_os_bling_clientes", { p_ids: ids });
+      ligadas = Number(n ?? 0);
     }
     contagem = await contarOsNoBling();
   } catch (e) {
