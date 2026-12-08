@@ -145,8 +145,11 @@ export async function importarOsDoBling(quantidade: number, usuarioId: string): 
       ids.push(d.id);
       msPorOs.push(Date.now() - t0);
     }
-    // Liga ao cliente da base nova (ID interno) pelo ID do contato no Bling.
+    // Liga ao cliente da base nova (ID interno) pelo ID do contato no Bling
+    // e grava peças e serviços em linhas próprias (código pesquisável).
     if (ids.length) {
+      const { error: eItens } = await admin.rpc("gravar_itens_os_bling", { p_ids: ids });
+      if (eItens) throw new ErroBling("BANCO", "Não consegui guardar as peças das OS (rode a migração dos itens).");
       const { data: n } = await admin.rpc("ligar_os_bling_clientes", { p_ids: ids });
       ligadas = Number(n ?? 0);
     }

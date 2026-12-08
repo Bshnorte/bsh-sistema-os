@@ -25,6 +25,9 @@ const shots = process.argv[2];
   const { data: linhas } = await admin.from('os_bling').select('bling_id, origem, contato_bling_id, data, situacao_nome, servicos, bruto');
   ok(linhas.length === 3 && linhas.every((l) => l.origem === 'importacao' && l.bruto && l.contato_bling_id), 'importa as OS do Bling com origem "importação", contato e resposta completa (' + linhas.length + ')');
   ok(/OS importadas 3 de 10/.test(texto), 'mostra quantas OS foram importadas');
+  const { data: itens } = await admin.from('os_bling_itens').select('os_bling_id, tipo, codigo, quantidade, valor_unitario');
+  ok(itens.length > 0 && itens.some((i) => i.tipo === 'peca' && i.codigo) && itens.some((i) => i.tipo === 'servico'),
+    'peças e serviços ficam em linhas próprias, com o código da peça (' + itens.length + ' itens)');
   const { data: ligadas } = await admin.from('os_bling').select('bling_id, cliente_id').eq('contato_bling_id', 9001);
   ok(ligadas.length > 0 && ligadas.every((l) => l.cliente_id) && /\(\d+ ligadas a cliente/.test(texto) && !/\(0 ligadas/.test(texto),
     'OS do contato que já é cliente da base nova fica ligada pelo ID interno');
@@ -35,6 +38,8 @@ const shots = process.argv[2];
   await p.waitForURL(/importacao=/, { timeout: 90000 });
   const { count } = await admin.from('os_bling').select('bling_id', { count: 'exact', head: true });
   ok(count === 3, 'rodar de novo não duplica');
+  const { count: nItens } = await admin.from('os_bling_itens').select('os_bling_id', { count: 'exact', head: true });
+  ok(nItens === itens.length, 'rodar de novo não duplica as peças');
   const { data: rodadas, error: eR } = await admin.from('importacoes_bling').select('id'); if (eR) console.log(eR.message);
   ok(rodadas.length >= 2, 'cada rodada fica registrada');
   await browser.close();
