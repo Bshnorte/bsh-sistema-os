@@ -9,7 +9,7 @@ import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
 import { mensagemErroBling, sincronizarServicos } from "@/lib/bling-leitura";
 import { projetar } from "@/lib/bling-importacao";
 import { clienteAdmin } from "@/lib/bling";
-import { importarTesteOs, iniciarCargaCompleta, pausarCarga, continuarCarga } from "./acoes";
+import { importarTesteOs, iniciarCargaCompleta, iniciarCargaClientes, pausarCarga, continuarCarga } from "./acoes";
 import BotaoImportar from "./BotaoImportar";
 
 const AVISOS_BLING: Record<string, string> = {
@@ -81,16 +81,22 @@ export default async function Diagnostico({
     id: string; situacao: string; pagina_atual: number; total_estimado: number | null; importadas: number; ja_estavam: number;
     erros: number; lotes: number; chamadas: number; limites_429: number; ultimo_erro: string | null;
     em_execucao_desde: string | null; iniciado_em: string; atualizado_em: string; terminado_em: string | null;
+    sem_celular: number; documento_repetido: number; ligadas: number | null;
   };
   let carga: Carga | null = null;
+  let cargaCli: Carga | null = null;
   let osNaBase = 0;
+  let osLigadas = 0;
   if (chaveSecretaPresente()) {
-    const { data } = await clienteAdmin().from("carga_os_bling")
-      .select("id, situacao, pagina_atual, total_estimado, importadas, ja_estavam, erros, lotes, chamadas, limites_429, ultimo_erro, em_execucao_desde, iniciado_em, atualizado_em, terminado_em")
-      .order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
-    carga = (data as Carga | null) ?? null;
+    const campos = "id, situacao, pagina_atual, total_estimado, importadas, ja_estavam, erros, lotes, chamadas, limites_429, ultimo_erro, em_execucao_desde, iniciado_em, atualizado_em, terminado_em, sem_celular, documento_repetido, ligadas";
+    const ultima = async (tipo: string) => ((await clienteAdmin().from("carga_os_bling").select(campos).eq("tipo", tipo)
+      .order("iniciado_em", { ascending: false }).limit(1).maybeSingle()).data as Carga | null) ?? null;
+    carga = await ultima("os");
+    cargaCli = await ultima("clientes");
     const { count } = await clienteAdmin().from("os_bling").select("bling_id", { count: "exact", head: true });
     osNaBase = count ?? 0;
+    const { count: lig } = await clienteAdmin().from("os_bling").select("bling_id", { count: "exact", head: true }).not("cliente_id", "is", null);
+    osLigadas = lig ?? 0;
   }
   const NOME_SITUACAO: Record<string, string> = {
     rodando: "Rodando", pausada: "Pausada", concluida: "Concluída", erro: "Parada por erro",
@@ -217,7 +223,7 @@ export default async function Diagnostico({
       <div className="cartao" id="carga" data-teste="carga-completa">
         <h2>Carga completa das OS do Bling</h2>
         <p className="pequeno">Traz TODAS as OS do Bling para a base nova, só lendo (nada muda no Bling). Roda sozinha no servidor, em lotes de ~4 minutos, a cada minuto: pode fechar a aba e desligar o computador. Se cair, continua de onde parou. Não duplica.</p>
-        {avisoCarga === "iniciada" && <p className="mensagem ok">Carga iniciada. O 1º lote começa em até 1 minuto. Volte aqui quando quiser ver o andamento.</p>}
+        {avisoCarga === "iniciada" && carga?.situacao === "rodando" && <p className="mensagem ok">Carga iniciada. O 1º lote começa em até 1 minuto. Volte aqui quando quiser ver o andamento.</p>}
         {erroCarga && <p className="mensagem erro">{erroCarga}</p>}
         {carga && (() => {
           const feitas = carga.importadas + carga.ja_estavam;
@@ -250,14 +256,57 @@ export default async function Diagnostico({
               <form action={iniciarCargaCompleta}><button type="submit" data-teste="iniciar-carga">{carga ? "Rodar a carga completa de novo" : "Iniciar carga completa"}</button></form>
             )}
             {carga?.situacao === "rodando" && (
-              <form action={pausarCarga}><button type="submit" className="secundario" data-teste="pausar-carga">Pausar</button></form>
+              <form action={pausarCarga.bind(null, "os")}><button type="submit" className="secundario" data-teste="pausar-carga">Pausar</button></form>
             )}
             {(carga?.situacao === "pausada" || carga?.situacao === "erro") && (
-              <form action={continuarCarga}><button type="submit" data-teste="continuar-carga">Continuar de onde parou</button></form>
+              <form action={continuarCarga.bind(null, "os")}><button type="submit" data-teste="continuar-carga">Continuar de onde parou</button></form>
             )}
           </div>
         )}
         {!conexao.conectado && <p className="pequeno suave">Conecte o Bling primeiro.</p>}
+      </div>
+      <div className="cartao" id="carga-clientes" data-teste="carga-clientes">
+        <h2>Clientes das OS do Bling</h2>
+        <p className="pequeno">Cria na base nova um cliente para cada contato das OS importadas, lendo o contato no Bling (nada muda no Bling). Só o mínimo: nome, celular e CPF/CNPJ quando houver. Não duplica (a chave é o contato do Bling; CPF/CNPJ repetido não cria outro). Contato sem celular nem telefone não vira cliente (fica contado). Roda sozinha no servidor: pode desligar o computador.</p>
+        {avisoCarga === "iniciada" && cargaCli?.situacao === "rodando" && <p className="mensagem ok">Importação iniciada. O 1º lote começa em até 1 minuto.</p>}
+        {cargaCli && (() => {
+          const c = cargaCli;
+          const feitos = c.importadas + c.ja_estavam + c.sem_celular + c.documento_repetido + c.erros;
+          const pct = c.total_estimado ? Math.min(100, (feitos / c.total_estimado) * 100) : null;
+          return (
+            <div data-teste="andamento-clientes">
+              <p>
+                <span className={`etiqueta ${c.situacao === "concluida" ? "sim" : c.situacao === "erro" ? "nao" : ""}`} data-teste="situacao-clientes">{NOME_SITUACAO[c.situacao] ?? c.situacao}</span>
+                {c.situacao === "rodando" && c.em_execucao_desde && <span className="suave pequeno"> · lote em andamento agora</span>}
+              </p>
+              {pct !== null && <div className="barra-carga" aria-label="andamento"><div style={{ width: `${pct}%` }} /></div>}
+              <table className="pequeno">
+                <tbody>
+                  <tr><td>Contatos lidos</td><td><strong>{num(feitos)}</strong>{c.total_estimado ? ` de ${num(c.total_estimado)} (${num(pct ?? 0, 1)}%)` : ""}</td></tr>
+                  <tr><td>Clientes criados</td><td><strong data-teste="clientes-criados">{num(c.importadas)}</strong>{c.ja_estavam ? ` · ${num(c.ja_estavam)} já eram clientes` : ""}</td></tr>
+                  <tr><td>Não criados</td><td>{num(c.sem_celular)} sem celular/telefone · {num(c.documento_repetido)} com CPF/CNPJ de outro cliente · {num(c.erros)} erro(s)</td></tr>
+                  <tr><td>OS ligadas a cliente</td><td><strong data-teste="os-ligadas">{num(osLigadas)}</strong> de {num(osNaBase)}</td></tr>
+                  <tr><td>Pedidos ao Bling</td><td>{num(c.chamadas)} · limite atingido (HTTP 429): {num(c.limites_429)} · {num(c.lotes)} lote(s)</td></tr>
+                  {c.ultimo_erro && <tr><td>Último erro</td><td>{c.ultimo_erro}</td></tr>}
+                  <tr><td>Começou</td><td>{dataHora(c.iniciado_em)} · última atualização {dataHora(c.atualizado_em)}{c.terminado_em ? ` · terminou ${dataHora(c.terminado_em)}` : ""}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+        {conexao.conectado && (
+          <div className="linha-botoes">
+            {(!cargaCli || cargaCli.situacao === "concluida") && (
+              <form action={iniciarCargaClientes}><button type="submit" data-teste="iniciar-clientes">{cargaCli ? "Rodar de novo (só os que faltam)" : "Importar os clientes das OS"}</button></form>
+            )}
+            {cargaCli?.situacao === "rodando" && (
+              <form action={pausarCarga.bind(null, "clientes")}><button type="submit" className="secundario" data-teste="pausar-clientes">Pausar</button></form>
+            )}
+            {(cargaCli?.situacao === "pausada" || cargaCli?.situacao === "erro") && (
+              <form action={continuarCarga.bind(null, "clientes")}><button type="submit" data-teste="continuar-clientes">Continuar de onde parou</button></form>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

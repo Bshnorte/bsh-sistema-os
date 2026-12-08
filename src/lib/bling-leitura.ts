@@ -13,7 +13,7 @@ const data = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && !s.sta
 
 // ---------------- contatos ----------------
 
-type ContatoApi = {
+export type ContatoApi = {
   id: number;
   nome?: string;
   fantasia?: string;
@@ -33,7 +33,7 @@ export type ContatoBling = {
   telefone: string;
 };
 
-function paraLinha(c: ContatoApi) {
+export function paraLinha(c: ContatoApi) {
   return {
     bling_id: c.id,
     nome: (c.nome || c.fantasia || "(sem nome)").trim(),

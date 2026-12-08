@@ -1,5 +1,6 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling, medidorBling } from "@/lib/bling";
+import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 
 // Importação das OS do Bling para a base nova (gestor, 08/12/2026).
 // SOMENTE LEITURA no Bling (só GET). Copia para os_bling com origem
@@ -234,18 +235,9 @@ type Carga = {
  */
 export async function loteCarga(segredo: string): Promise<{ status: number; msg: string }> {
   const admin = clienteAdmin();
-  const { data: c } = await admin.from("carga_os_bling").select("*").eq("situacao", "rodando")
-    .order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
-  const carga = c as Carga | null;
-  if (!carga) return { status: 200, msg: "sem carga rodando" };
-  const a = Buffer.from(segredo);
-  const b = Buffer.from(carga.segredo);
-  if (a.length !== b.length || !(await import("node:crypto")).timingSafeEqual(a, b)) return { status: 403, msg: "negado" };
-  // Trava: um lote por vez.
-  const limite = new Date(Date.now() - 6 * 60_000).toISOString();
-  const { data: travou } = await admin.from("carga_os_bling").update({ em_execucao_desde: new Date().toISOString() })
-    .eq("id", carga.id).or(`em_execucao_desde.is.null,em_execucao_desde.lt.${limite}`).select("id");
-  if (!travou?.length) return { status: 202, msg: "lote em andamento" };
+  const entrada = await entrarNoLote(admin, "os", segredo);
+  if ("status" in entrada) return entrada;
+  const carga = entrada.carga;
 
   medidorBling.chamadas = 0;
   medidorBling.limites429 = 0;
@@ -316,4 +308,107 @@ export async function loteCarga(segredo: string): Promise<{ status: number; msg:
     ...(parouComErro && at.situacao === "rodando" ? { situacao: "erro" } : {}),
   }).eq("id", carga.id);
   return { status: 200, msg: `lote: ${importadas} OS, página ${pagina}${acabou ? ", carga concluída" : ""}` };
+}
+
+/** Confere o segredo da carga rodando do tipo pedido e pega a trava (um lote por vez). */
+async function entrarNoLote(admin: ReturnType<typeof clienteAdmin>, tipo: "os" | "clientes", segredo: string):
+  Promise<{ carga: Carga } | { status: number; msg: string }> {
+  const { data: c } = await admin.from("carga_os_bling").select("*").eq("situacao", "rodando").eq("tipo", tipo)
+    .order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
+  const carga = c as Carga | null;
+  if (!carga) return { status: 200, msg: "sem carga rodando" };
+  const a = Buffer.from(segredo);
+  const b = Buffer.from(carga.segredo);
+  if (a.length !== b.length || !(await import("node:crypto")).timingSafeEqual(a, b)) return { status: 403, msg: "negado" };
+  const limite = new Date(Date.now() - 6 * 60_000).toISOString();
+  const { data: travou } = await admin.from("carga_os_bling").update({ em_execucao_desde: new Date().toISOString() })
+    .eq("id", carga.id).or(`em_execucao_desde.is.null,em_execucao_desde.lt.${limite}`).select("id");
+  if (!travou?.length) return { status: 202, msg: "lote em andamento" };
+  return { carga };
+}
+
+// ---------------- clientes das OS (rotina no servidor) ----------------
+
+const FATAIS = ["DESCONECTADO", "RECONECTAR", "TOKEN", "BANCO"];
+
+/**
+ * Um lote da carga de clientes: para cada contato das OS que ainda não é
+ * cliente, lê o contato no Bling (só GET), guarda a cópia e cria o cliente
+ * no banco (importar_cliente_bling_servidor). No fim, liga as OS aos clientes.
+ */
+export async function loteClientes(segredo: string): Promise<{ status: number; msg: string }> {
+  const admin = clienteAdmin();
+  const entrada = await entrarNoLote(admin, "clientes", segredo);
+  if ("status" in entrada) return entrada;
+  const carga = entrada.carga;
+
+  medidorBling.chamadas = 0;
+  medidorBling.limites429 = 0;
+  const inicio = Date.now();
+  const conta = { criado: 0, ja_existia: 0, sem_celular: 0, documento_repetido: 0, nao_encontrado: 0, erro: 0 };
+  let ultimoErro: string | null = null;
+  let acabou = false;
+  let parouComErro = false;
+  try {
+    if (carga.total_estimado === null) {
+      const { data: t, error } = await admin.rpc("contar_contatos_sem_cliente");
+      if (error) throw new ErroBling("BANCO", "Não consegui contar os contatos.");
+      await admin.from("carga_os_bling").update({ total_estimado: Number(t) }).eq("id", carga.id);
+    }
+    while (Date.now() - inicio < LOTE_MS) {
+      const { data: ids, error } = await admin.rpc("proximos_contatos_sem_cliente", { p_carga: carga.id, p_limite: 50 });
+      if (error) throw new ErroBling("BANCO", "Não consegui ler os próximos contatos.");
+      const lista = ((ids ?? []) as (number | string)[]).map(Number);
+      if (!lista.length) { acabou = true; break; }
+      for (const id of lista) {
+        if (Date.now() - inicio > LOTE_MS + 40_000) break;
+        await pausa();
+        try {
+          // Sem o contato no Bling (apagado), a função do banco anota "nao_encontrado".
+          try {
+            const c = (await blingGet<{ data?: ContatoApi }>(`/contatos/${id}`)).data;
+            if (c) {
+              const { error: eUp } = await admin.from("contatos_bling").upsert([paraLinha(c)]);
+              if (eUp) throw new ErroBling("BANCO", "Não consegui guardar o contato.");
+            }
+          } catch (e) {
+            if (!(e instanceof ErroBling && e.codigo === "NAO_ENCONTRADO")) throw e;
+          }
+          const { data: r, error: eR } = await admin.rpc("importar_cliente_bling_servidor", { p_bling_id: id, p_carga: carga.id });
+          if (eR) throw new ErroBling("BANCO", "Não consegui criar o cliente: " + eR.message);
+          const k = String(r) as keyof typeof conta;
+          if (k in conta) conta[k]++;
+        } catch (e) {
+          conta.erro++;
+          ultimoErro = e instanceof Error ? e.message : "erro";
+          if (e instanceof ErroBling && FATAIS.includes(e.codigo)) throw e;
+          await admin.from("clientes_bling_tentativas").upsert([{ contato_bling_id: id, carga_id: carga.id, resultado: "erro" }]);
+        }
+      }
+    }
+  } catch (e) {
+    ultimoErro = e instanceof Error ? e.message : "erro";
+    parouComErro = e instanceof ErroBling && FATAIS.includes(e.codigo);
+  }
+  const { data: lig } = await admin.rpc("ligar_os_bling_clientes", { p_ids: null });
+  const { data: agora } = await admin.from("carga_os_bling")
+    .select("importadas, ja_estavam, erros, lotes, chamadas, limites_429, sem_celular, documento_repetido, situacao").eq("id", carga.id).single();
+  const at = agora as Record<string, number> & { situacao: string };
+  await admin.from("carga_os_bling").update({
+    importadas: at.importadas + conta.criado,
+    ja_estavam: at.ja_estavam + conta.ja_existia,
+    sem_celular: at.sem_celular + conta.sem_celular,
+    documento_repetido: at.documento_repetido + conta.documento_repetido,
+    erros: at.erros + conta.erro + conta.nao_encontrado,
+    lotes: at.lotes + 1,
+    chamadas: at.chamadas + medidorBling.chamadas,
+    limites_429: at.limites_429 + medidorBling.limites429,
+    ligadas: typeof lig === "number" ? lig : null,
+    ultimo_erro: ultimoErro,
+    em_execucao_desde: null,
+    atualizado_em: new Date().toISOString(),
+    ...(acabou && at.situacao === "rodando" ? { situacao: "concluida", terminado_em: new Date().toISOString() } : {}),
+    ...(parouComErro && at.situacao === "rodando" ? { situacao: "erro" } : {}),
+  }).eq("id", carga.id);
+  return { status: 200, msg: `lote: ${conta.criado} clientes criados${acabou ? ", carga concluída" : ""}` };
 }
