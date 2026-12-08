@@ -403,3 +403,5 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .os-sobreposta > .cartao { max-width: 860px; margin: 0 auto; }
 .os-sobreposta .voltar { margin-bottom: 10px; }
 .os-sobreposta .total-os { text-align: right; font-size: 16px; margin-top: 10px; }
+.lista-historico li.sem-dado, .legenda-garantia .sem-dado { border-style: dashed; }
+.motivo-garantia { font-size: 12px; font-weight: 600; color: #344054; }

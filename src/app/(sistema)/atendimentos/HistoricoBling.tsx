@@ -2,21 +2,25 @@
 
 import { useEffect, useState } from "react";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
-import { dentroDaGarantia, mesmaMaquina, resumoFinanceiro, type OsHistorico } from "@/lib/historico-cliente";
+import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
 
-type MaquinaAtual = { modelo: string; tensao: string };
+type MaquinaAtual = { modelo: string; tensao: string; serie?: string };
+type Tela = { tipo: string; maquina: MaquinaAtual | null; fabricante: string; linha: string; dataNota: string };
 
-/** Lê da tela o tipo de atendimento e a máquina da entrada (sem depender de outro componente). */
-function lerDaTela(fixa: MaquinaAtual | null): { tipo: string; maquina: MaquinaAtual | null } {
-  const tipo = (document.querySelector('input[name="tipo_atendimento"]:checked') as HTMLInputElement | null)?.value ?? "normal";
-  if (fixa) return { tipo, maquina: fixa };
+/** Lê da tela o tipo de atendimento, a garantia e a máquina da entrada (sem depender de outro componente). */
+function lerDaTela(fixa: MaquinaAtual | null): Tela {
+  const valor = (sel: string) => (document.querySelector(sel) as HTMLInputElement | null)?.value ?? "";
+  const tipo = valor('input[name="tipo_atendimento"]:checked') || "normal";
+  const garantia = { fabricante: valor('input[name="garantia_fabricante"]'), linha: valor('input[name="garantia_linha"]:checked'), dataNota: valor('input[name="garantia_data_compra"]') };
+  if (fixa) return { tipo, maquina: fixa, ...garantia };
   const escolhida = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
   if (escolhida && escolhida.value !== "nova") {
-    return { tipo, maquina: { modelo: escolhida.dataset.modelo ?? "", tensao: escolhida.dataset.tensao ?? "" } };
+    return { tipo, maquina: { modelo: escolhida.dataset.modelo ?? "", tensao: escolhida.dataset.tensao ?? "", serie: escolhida.dataset.serie ?? "" }, ...garantia };
   }
-  const modelo = (document.querySelector('input[name="modelo"]') as HTMLInputElement | null)?.value ?? "";
-  const tensao = (document.querySelector('input[name="tensao"]:checked') as HTMLInputElement | null)?.value ?? "";
-  return { tipo, maquina: modelo.trim() ? { modelo, tensao } : null };
+  const modelo = valor('input[name="modelo"]');
+  const tensao = valor('input[name="tensao"]:checked');
+  const serie = valor('input[name="numero_serie"]');
+  return { tipo, maquina: modelo.trim() ? { modelo, tensao, serie } : null, ...garantia };
 }
 
 /**
@@ -25,12 +29,13 @@ function lerDaTela(fixa: MaquinaAtual | null): { tipo: string; maquina: MaquinaA
  */
 export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistorico[]; maquinaFixa: MaquinaAtual | null }) {
   const [aberta, setAberta] = useState<OsHistorico | null>(null);
-  const [tela, setTela] = useState<{ tipo: string; maquina: MaquinaAtual | null }>({ tipo: "normal", maquina: maquinaFixa });
+  const [tela, setTela] = useState<Tela>({ tipo: "normal", maquina: maquinaFixa, fabricante: "", linha: "", dataNota: "" });
   const resumo = resumoFinanceiro(lista);
   const hoje = hojeManaus();
 
   useEffect(() => {
-    const atualizar = () => setTela(lerDaTela(maquinaFixa));
+    // Lê de novo no quadro seguinte: campos que aparecem com a escolha (linha Bosch, data da nota) já estão na tela.
+    const atualizar = () => { setTela(lerDaTela(maquinaFixa)); requestAnimationFrame(() => setTela(lerDaTela(maquinaFixa))); };
     atualizar();
     document.addEventListener("change", atualizar);
     document.addEventListener("input", atualizar);
@@ -47,12 +52,17 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
     return () => window.removeEventListener("keydown", fechar);
   }, [aberta]);
 
-  const garantia = tela.tipo === "retorno" || tela.tipo === "garantia_fabricante";
-  function cor(o: OsHistorico): string {
-    if (!garantia || !tela.maquina || !mesmaMaquina(o, tela.maquina.modelo, tela.maquina.tensao)) return "";
-    const dentro = dentroDaGarantia(o.data_conclusao, hoje);
-    return dentro === true ? " na-garantia" : dentro === false ? " fora-garantia" : "";
+  // Qualquer garantia escolhida (loja, Bosch ou Makita) destaca as máquinas do mesmo modelo e tensão.
+  const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja" }
+    : tela.tipo === "garantia_fabricante" && tela.fabricante
+      ? { tipo: "fabrica", fabricante: tela.fabricante, linha: tela.linha, dataNota: tela.dataNota, serie: tela.maquina?.serie ?? "" }
+      : null;
+  function avaliar(o: OsHistorico): Avaliacao | null {
+    if (!caso || !tela.maquina || !mesmaMaquina(o, tela.maquina.modelo, tela.maquina.tensao)) return null;
+    return avaliarGarantia(o, caso, hoje);
   }
+  const classe = (a: Avaliacao | null) => (!a ? "" : a.estado === "dentro" ? " na-garantia" : a.estado === "fora" ? " fora-garantia" : " fora-garantia sem-dado");
+  const marcadas = caso && tela.maquina ? lista.filter((o) => avaliar(o)).length : 0;
 
   return (
     <>
@@ -62,16 +72,23 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
         <span><b>{resumo.andamento}</b> em processo</span>
         <span className="gasto">Gasto <b>{reais(resumo.gasto)}</b></span>
       </div>
-      {garantia && (
-        <p className="legenda-garantia pequeno" data-teste="legenda-garantia">
-          Mesmo modelo e tensão: <span className="na-garantia">no prazo (90 dias da conclusão)</span>{" "}
-          <span className="fora-garantia">fora do prazo</span>
-        </p>
+      {caso && (
+        <div className="legenda-garantia pequeno" data-teste="legenda-garantia">
+          <span className="na-garantia">no prazo da garantia</span>{" "}
+          <span className="fora-garantia">fora do prazo</span>{" "}
+          <span className="fora-garantia sem-dado">sem dado para confirmar</span>
+          <br />
+          {!tela.maquina
+            ? "Escolha ou digite a máquina da entrada para destacar as do mesmo modelo e tensão."
+            : marcadas === 0
+              ? `Nenhuma OS do ${tela.maquina.modelo} nesta lista.`
+              : `${marcadas} OS do mesmo modelo e tensão (${caso.tipo === "loja" ? "garantia da loja: 90 dias da conclusão" : `garantia ${tela.fabricante === "makita" ? "Makita: 1 ano" : "Bosch: 1 ano profissional, 2 industrial"} da nota fiscal`}).`}
+        </div>
       )}
       <p className="suave pequeno" style={{ margin: "0 0 4px" }}>Dois cliques numa OS mostram ela inteira.</p>
       <ul className="lista-historico">
-        {lista.map((o) => (
-          <li key={o.bling_id} className={`os-historico${cor(o)}`} data-teste="os-historico" tabIndex={0}
+        {lista.map((o) => { const a = avaliar(o); return (
+          <li key={o.bling_id} className={`os-historico${classe(a)}`} data-teste="os-historico" tabIndex={0}
             onDoubleClick={() => setAberta(o)} onKeyDown={(e) => { if (e.key === "Enter") setAberta(o); }}>
             <strong>OS {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao_nome)}`}>{o.situacao_nome ?? ""}</span>
             {o.total === null ? "" : <span className="suave"> · {reais(Number(o.total))}</span>}<br />
@@ -79,8 +96,9 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
             {o.equipamento ?? ""}
             {o.numero_serie && o.numero_serie !== o.equipamento ? <span className="suave"> · série {o.numero_serie}</span> : null}
             {o.problema && <><br /><span className="suave">Defeito:</span> {o.problema}</>}
+            {a && <><br /><span className="motivo-garantia" data-teste="motivo-garantia">{a.estado === "dentro" ? "✓ " : "⚠ "}{a.motivo}</span></>}
           </li>
-        ))}
+        ); })}
       </ul>
 
       {aberta && (

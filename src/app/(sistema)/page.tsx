@@ -176,7 +176,7 @@ export default async function TelaAtendimento({
           {historicoBling.length === 0 ? (
             <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
           ) : (
-            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? "") } : null} />
+            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
           )}
           {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
         </>

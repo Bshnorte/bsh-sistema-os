@@ -1,7 +1,7 @@
 // Regras do histórico do cliente (OS lidas do Bling), usadas na tela de Atendimento.
 // Sem dependência de servidor: roda no navegador e nos testes.
 
-import { classeSituacao } from "./atendimento";
+import { classeSituacao, fimGarantia } from "./atendimento";
 
 export type OsHistorico = {
   bling_id: number;
@@ -78,4 +78,42 @@ export function dentroDaGarantia(dataConclusao: string | null | undefined, hoje:
   const fim = new Date(dataConclusao.slice(0, 10) + "T12:00:00");
   fim.setDate(fim.getDate() + dias);
   return hoje <= fim.toISOString().slice(0, 10);
+}
+
+/** Qual garantia foi escolhida na entrada e os dados que ela pede. */
+export type CasoGarantia =
+  | { tipo: "loja" }
+  | { tipo: "fabrica"; fabricante: string; linha: string; dataNota: string; serie: string };
+
+export type Avaliacao = { estado: "dentro" | "fora" | "sem-dado"; motivo: string };
+
+const dataBR = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "UTC" });
+
+/**
+ * Prazo de garantia de uma máquina do histórico, pelo caso escolhido:
+ * - loja: 90 dias da conclusão do serviço (data de conclusão da OS no Bling);
+ * - fábrica: pela data da nota fiscal (Makita 1 ano; Bosch 1 ano profissional, 2 industrial).
+ *   A nota digitada na entrada só vale para a OS antiga da MESMA unidade (mesma série);
+ *   para outra unidade o sistema não tem a nota, então não confirma.
+ * Sem dado, nunca diz "dentro": devolve "sem-dado" com o motivo.
+ */
+export function avaliarGarantia(o: OsHistorico, caso: CasoGarantia, hoje: string): Avaliacao {
+  if (caso.tipo === "loja") {
+    if (!o.data_conclusao) return { estado: "sem-dado", motivo: "sem data de conclusão no Bling: confira" };
+    const fim = new Date(o.data_conclusao.slice(0, 10) + "T12:00:00Z");
+    fim.setUTCDate(fim.getUTCDate() + 90);
+    const dentro = hoje <= fim.toISOString().slice(0, 10);
+    return { estado: dentro ? "dentro" : "fora", motivo: `garantia da loja ${dentro ? "até" : "venceu em"} ${dataBR(fim)} (90 dias da conclusão)` };
+  }
+  const nome = caso.fabricante === "makita" ? "Makita" : "Bosch";
+  const serie = compacto(caso.serie);
+  if (serie.length < 3 || serie !== compacto(o.numero_serie ?? "")) {
+    return { estado: "sem-dado", motivo: `garantia ${nome}: sem nota fiscal desta máquina (série diferente ou não informada)` };
+  }
+  if (!caso.dataNota) return { estado: "sem-dado", motivo: `garantia ${nome}: mesma série; falta a data da nota fiscal na entrada` };
+  if (caso.fabricante === "bosch" && !caso.linha) return { estado: "sem-dado", motivo: "garantia Bosch: mesma série; escolha a linha (industrial ou profissional)" };
+  const fim = fimGarantia(caso.fabricante, caso.linha, caso.dataNota);
+  if (!fim) return { estado: "sem-dado", motivo: `garantia ${nome}: data da nota inválida` };
+  const dentro = hoje <= fim.toISOString().slice(0, 10);
+  return { estado: dentro ? "dentro" : "fora", motivo: `garantia ${nome} ${dentro ? "até" : "venceu em"} ${dataBR(fim)} (pela nota fiscal)` };
 }

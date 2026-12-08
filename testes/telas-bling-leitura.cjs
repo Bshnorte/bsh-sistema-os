@@ -64,6 +64,15 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
     && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,
     'garantia: mesma máquina no prazo fica verde; máquina diferente sem cor');
+  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('garantia da loja até'),
+    'garantia da loja: mostra até quando vale (90 dias da conclusão)');
+  // Garantia de fábrica também destaca; sem a nota fiscal daquela máquina, não fica verde e diz o motivo
+  await p.click('label.tipo-bosch');
+  await p.waitForFunction(() => document.querySelector('li.os-historico.sem-dado'));
+  ok(await p.locator('li.os-historico.na-garantia').count() === 0
+    && (await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('sem nota fiscal desta máquina'),
+    'garantia Bosch: mesma máquina sem nota no histórico não fica verde e explica o motivo');
+  await p.check('input[name=tipo_atendimento][value=retorno]');
   await p.locator('li.os-historico:has-text("OS 1201")').dblclick();
   await p.waitForSelector('[data-teste=os-aberta-bling]');
   ok(await p.isVisible('[data-teste=os-aberta-bling] >> text=Interruptor GSB') && await p.isVisible('[data-teste=os-aberta-bling] >> text=trocado interruptor'),
