@@ -14,6 +14,8 @@ import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, 
 import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
+import AnotarPerfil from "./atendimentos/AnotarPerfil";
+import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
 import { TENSOES } from "@/lib/formatos";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
@@ -97,6 +99,8 @@ export default async function TelaAtendimento({
   let historicoLocal: OsLocal[] = [];
   let candidatosBling: ContatoBling[] = [];
   let avisoBling = "";
+  let notasCliente: NotaCliente[] = [];
+  const nomesEquipe = new Map<string, string>();
   if (cliente) {
     const contato = cliente.bling_contato_id ? Number(cliente.bling_contato_id) : null;
     if (contato) {
@@ -112,14 +116,19 @@ export default async function TelaAtendimento({
         avisoBling = mensagemErroBling(e);
       }
     }
-    const [{ data: hb }, { data: hl }] = await Promise.all([
+    const [{ data: hb }, { data: hl }, { data: nt }, { data: nm }] = await Promise.all([
       contato
         ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
             .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
         : Promise.resolve({ data: [] }),
       supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
         .order("criado_em", { ascending: false }).limit(10),
+      supabase.from("notas_cliente").select("id, tipo, texto, produto, status, criado_em, criado_por, status_em").eq("cliente_id", cliente.id)
+        .order("criado_em", { ascending: false }).limit(200),
+      supabase.rpc("nomes_usuarios"),
     ]);
+    notasCliente = (nt ?? []) as NotaCliente[];
+    for (const u of (nm ?? []) as { id: string; nome: string }[]) nomesEquipe.set(u.id, u.nome);
     historicoBling = (hb ?? []) as OsDoBling[];
     historicoLocal = (hl ?? []) as OsLocal[];
     const [{ data: lista }, { data: rascunhos }, cat] = await Promise.all([
@@ -170,6 +179,7 @@ export default async function TelaAtendimento({
     <div key={salva ?? "tela"} className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}${lateral ? "" : " sem-lateral"}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
+      <PerfilCliente notas={notasCliente} nomes={nomesEquipe} />
       {cliente.bling_contato_id ? (
         <>
           <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
@@ -251,6 +261,7 @@ export default async function TelaAtendimento({
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>
             </div>
+            <AnotarPerfil clienteId={cliente.id as string} />
             </>
           ) : (
             <>

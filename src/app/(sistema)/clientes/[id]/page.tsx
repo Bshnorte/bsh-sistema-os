@@ -4,7 +4,7 @@ import { ligarAoBling } from "../acoes-bling";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, TIPOS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
@@ -223,8 +223,8 @@ export default async function FichaCliente({
         <form action={adicionarNota}>
           <input type="hidden" name="cliente_id" value={id} />
           <div className="opcoes">
-            {Object.entries(CATEGORIAS_NOTA).map(([valor, rotulo], i) => (
-              <label key={valor}><input type="radio" name="categoria" value={valor} defaultChecked={i === 0} /> {rotulo}</label>
+            {TIPOS_NOTA.map((valor, i) => (
+              <label key={valor}><input type="radio" name="categoria" value={valor} defaultChecked={i === 0} /> {CATEGORIAS_NOTA[valor]}</label>
             ))}
           </div>
           <label htmlFor="nota-texto">Nota</label>

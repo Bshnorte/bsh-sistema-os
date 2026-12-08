@@ -390,7 +390,7 @@ export default function FormAtendimento({
                 ))}
               </div>
               <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000}
-                rows={1} className="defeito-curto" placeholder="Outro defeito, nas palavras do cliente (opcional se marcou acima)" />
+                rows={1} className="defeito-curto" placeholder="Outro defeito (opcional)" />
               {/* Observações do cliente (gestor, 08/12): o que trocar, o que não precisa, cabo etc. Compõem o orçamento. */}
               <label htmlFor="pedidos_cliente">Observações do cliente</label>
               <textarea id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} rows={5} className="obs-cliente"

@@ -84,11 +84,24 @@ export const TIPOS_EQUIPAMENTO = [
 ];
 
 export const CATEGORIAS_NOTA: Record<string, string> = {
+  nota: "Nota",
   preferencia: "Preferência",
   reclamacao: "Reclamação",
   elogio: "Elogio",
   atencao: "Atenção",
-  outra: "Outra",
+  oportunidade: "Oportunidade",
+  outra: "Nota",
+};
+
+/** Tipos para anotar no perfil do cliente (gestor, 08/12). */
+export const TIPOS_NOTA = ["nota", "preferencia", "reclamacao", "elogio", "atencao", "oportunidade"] as const;
+
+/** Situação de uma oportunidade de venda (manual, sem IA). */
+export const SITUACOES_OPORTUNIDADE: Record<string, string> = {
+  aberta: "Aberta",
+  oferecida: "Oferecida",
+  aceitou: "Aceitou",
+  nao_quis: "Não quis agora",
 };
 
 export function dataHora(iso: string): string {

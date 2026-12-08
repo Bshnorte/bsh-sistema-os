@@ -393,9 +393,10 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 
 /* Histórico do cliente: resumo, cores da garantia e OS do Bling aberta por cima */
 .resumo-cliente { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; padding: 8px 4px; margin: 6px 0 8px; border: 1px solid var(--borda); border-radius: 10px; background: #fafbfc; }
-.resumo-cliente > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 6px; white-space: nowrap; }
+.resumo-cliente > div { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; padding: 0 4px; text-align: center; }
 .resumo-cliente > div + div { border-left: 1px solid var(--borda); }
-.resumo-cliente span { font-size: 10.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: #667085; }
+.resumo-cliente span { font-size: 9.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #667085; line-height: 1.2; }
+.resumo-cliente b { white-space: nowrap; }
 .resumo-cliente b { font-size: 17px; line-height: 1.2; }
 .resumo-cliente .gasto b { font-size: 14px; line-height: 1.45; }
 .lista-historico li.os-historico { cursor: pointer; user-select: none; }
@@ -423,3 +424,29 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .acessorios-maquina { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--borda); }
 textarea.defeito-curto { min-height: 0; height: 44px; resize: vertical; }
 textarea.obs-cliente { min-height: 130px; resize: vertical; }
+/* Perfil do cliente e oportunidades (gestor, 08/12) */
+.anotar-perfil { margin-top: 10px; padding: 10px 12px; border: 1px solid #e4d9f7; background: #faf7ff; border-radius: 10px; }
+.anotar-perfil .titulo-perfil { margin-bottom: 6px; }
+.anotar-perfil .opcoes-pequenas label { padding: 4px 12px; font-size: 13px; }
+.anotar-perfil .linha-anotar { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; margin-top: 6px; }
+.anotar-perfil textarea { min-height: 0; height: 64px; }
+.anotar-perfil input[name=produto] { margin-top: 6px; }
+.historico-cliente section + section, .historico-cliente .bloco-perfil { margin-top: 12px; }
+.historico-cliente .bloco-perfil { padding-top: 10px; border-top: 1px solid var(--borda); }
+.historico-cliente .bloco-perfil + h2, .historico-cliente .bloco-perfil ~ h2 { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--borda); }
+.contador { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 99px; background: #0b5cad; color: #fff; font-size: 12px; text-align: center; }
+.oportunidade { padding: 8px 10px; margin: 6px 0; border: 1px solid #b9d3f3; background: #f1f7ff; border-radius: 10px; }
+.oportunidade.sit-oferecida { border-color: #f5b77a; background: #fff7ee; }
+.botoes-oportunidade { display: flex; flex-wrap: wrap; gap: 6px; }
+.botoes-oportunidade button { padding: 5px 10px; font-size: 13px; }
+.lista-perfil { list-style: none; padding: 0; margin: 6px 0 0; }
+.nota-perfil { padding: 6px 0; border-bottom: 1px solid #eef0f3; font-size: 13.5px; }
+.alerta-perfil { padding: 8px 10px; border-radius: 8px; background: #fdeeee; color: #8a1c1c; font-size: 13.5px; margin: 6px 0; }
+.alerta-perfil.nota-atencao { background: #fff7e6; color: #7a4b00; }
+.nota-perfil.nota-reclamacao .etiqueta { background: #fdeeee; color: #8a1c1c; }
+.nota-perfil.nota-elogio .etiqueta { background: #e8f8ee; color: #1a6b3a; }
+.nota-perfil.nota-atencao .etiqueta { background: #fff7e6; color: #7a4b00; }
+.nota-perfil.nota-preferencia .etiqueta { background: #e8f0fb; color: #0b5cad; }
+.maquina-escolhida { position: relative; padding-right: 170px; }
+.maquina-escolhida .trocar-maquina { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); padding: 7px 14px; font-size: 14px; font-weight: 600; color: #b42318; border-color: #f3c3be; background: #fff; }
+.maquina-escolhida .trocar-maquina:hover { background: #fdeeee; }

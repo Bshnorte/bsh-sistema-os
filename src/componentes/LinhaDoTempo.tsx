@@ -1,5 +1,5 @@
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, dataHora } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, SITUACOES_OPORTUNIDADE, dataHora } from "@/lib/formatos";
 import { CATEGORIAS_FOTO, reais } from "@/lib/atendimento";
 
 type Evento = {
@@ -22,6 +22,7 @@ const ROTULOS: Record<string, string> = {
   troca_de_dono: "Troca de dono (máquina entrou)",
   maquina_saiu_do_cliente: "Troca de dono (máquina saiu)",
   nota_cliente: "Nota",
+  oportunidade_situacao: "Oportunidade de venda",
   atendimento_iniciado: "Atendimento iniciado",
   atendimento_alterado: "Atendimento alterado",
   ciencia_taxa: "Cliente informado e de acordo com a taxa",
@@ -110,6 +111,9 @@ function Detalhe({ evento }: { evento: Evento }) {
         <span className="etiqueta">{CATEGORIAS_NOTA[String(d.categoria)] ?? "Nota"}</span> {String(d.texto ?? "")}
       </span>
     );
+  }
+  if (evento.tipo === "oportunidade_situacao") {
+    return <span>Situação: {SITUACOES_OPORTUNIDADE[String(d.situacao)] ?? String(d.situacao ?? "")}</span>;
   }
   if (evento.tipo === "troca_de_dono" || evento.tipo === "maquina_saiu_do_cliente") {
     return <span>Motivo: {String(d.motivo ?? "")}</span>;

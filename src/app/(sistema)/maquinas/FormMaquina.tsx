@@ -46,7 +46,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const [escolhido, setEscolhido] = useState<MaquinaDoCatalogo | null>(
     catalogo.find((c) => c.servicoId === v.servico_bling_id) ?? null,
   );
-  const [corrigir, setCorrigir] = useState(false);
   // O atendente digita o modelo e a lista mostra o que já está na tabela de serviços do Bling.
   const [lista, setLista] = useState(catalogo);
   const [avisoLista, setAvisoLista] = useState(avisoCatalogo ?? "");
@@ -82,7 +81,6 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   function escolher(c: MaquinaDoCatalogo) {
     setEscolhido(c);
     avisarServico(c.servicoId);
-    setCorrigir(false);
     if (c.marca) {
       if (MARCAS_PRINCIPAIS.includes(c.marca)) setMarca(c.marca);
       else { setMarca("outra"); setMarcaOutra(c.marca); }
@@ -91,11 +89,25 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     if (c.tipo) setTipo(c.tipo);
   }
 
+  function trocarMaquina() {
+    setEscolhido(null);
+    avisarServico(null);
+    setModelo("");
+    setTipo("");
+    setMarca("");
+    setMarcaOutra("");
+    // Tensão e série são da máquina errada: limpa também (a NF / remessa fica).
+    document.querySelectorAll<HTMLInputElement>('input[name="tensao"]').forEach((i) => { i.checked = false; });
+    const serie = document.getElementById("numero_serie") as HTMLInputElement | null;
+    if (serie) serie.value = "";
+    requestAnimationFrame(() => (document.getElementById("modelo") as HTMLInputElement | null)?.focus());
+  }
+
   const marcaFinal = marca === "outra" ? marcaOutra : marca;
   useEffect(() => {
     if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: marcaFinal }));
   }, [soCampos, marcaFinal]);
-  const doCatalogo = Boolean(escolhido) && !corrigir;
+  const doCatalogo = Boolean(escolhido);
   const pedirMarca = !doCatalogo || !marcaFinal;
   const pedirModelo = !doCatalogo || !modelo.trim();
 
@@ -136,10 +148,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         <div className="maquina-escolhida" data-teste="servico-da-maquina">
           <strong>{marcaFinal || "Marca a escolher"} {modelo}</strong>{tipo ? ` · ${tipo}` : ""} · orçamento <strong>{reais(escolhido.preco)}</strong>
           <span className="pequeno suave"> ({escolhido.nomeServico})</span>
-          <span className="pequeno">
-            {" "}<button type="button" className="link" onClick={() => setCorrigir(!corrigir)}>{corrigir ? "Pronto" : "Corrigir dados"}</button>
-            {" · "}<button type="button" className="link" onClick={() => { setEscolhido(null); setCorrigir(false); avisarServico(null); }}>Não é esta: escolher outra</button>
-          </span>
+          {/* Errou a máquina? Um clique limpa tudo e volta ao Modelo vazio (gestor, 08/12). */}
+          <button type="button" className="secundario trocar-maquina" onClick={trocarMaquina} data-teste="trocar-maquina">✕ Trocar máquina</button>
         </div>
       ) : null}
       {escolhido && <div className="linha-modelo linha-funcao">{campoFuncao}{aoLadoDoModelo}</div>}

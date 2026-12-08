@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { celularValido, documentoValido, emailValido, soDigitos, CATEGORIAS_NOTA } from "@/lib/formatos";
+import { celularValido, documentoValido, emailValido, soDigitos, TIPOS_NOTA } from "@/lib/formatos";
 
 export type Semelhante = {
   id: string;
@@ -219,15 +219,16 @@ export async function adicionarNota(form: FormData) {
   const clienteId = String(form.get("cliente_id") ?? "");
   const categoria = String(form.get("categoria") ?? "");
   const texto = String(form.get("texto") ?? "").trim();
-  if (!(categoria in CATEGORIAS_NOTA)) voltar(clienteId, "erro", "Escolha o tipo da nota.");
+  if (!(TIPOS_NOTA as readonly string[]).includes(categoria)) voltar(clienteId, "erro", "Escolha o tipo da nota.");
   if (texto.length < 2) voltar(clienteId, "erro", "Escreva a nota.");
   if (texto.length > 1000) voltar(clienteId, "erro", "Nota muito longa (máximo 1.000 letras).");
 
   const supabase = await clienteDaSessao();
-  const { error } = await supabase.rpc("adicionar_nota_cliente", {
+  const { error } = await supabase.rpc("anotar_cliente", {
     p_cliente: clienteId,
-    p_categoria: categoria,
+    p_tipo: categoria,
     p_texto: texto,
+    p_produto: null,
   });
   if (error) voltar(clienteId, "erro", "Não foi possível salvar a nota.");
   voltar(clienteId, "ok", "Nota registrada.");

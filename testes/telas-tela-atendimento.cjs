@@ -54,6 +54,13 @@ const shots = process.argv[2];
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
     'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');
   ok(await p.isVisible('[data-teste=funcao-maquina] >> text=Furadeira') && await p.locator('#tipo').count() === 0, 'função da máquina vem sozinha do serviço do Bling');
+  // Errou a máquina: um clique em "Trocar máquina" limpa e volta ao Modelo vazio
+  await p.click('[data-teste=trocar-maquina]');
+  ok(await p.locator('[data-teste=servico-da-maquina]').count() === 0 && (await p.inputValue('#modelo')) === ''
+    && await p.isVisible('[data-teste=servico-pela-maquina]') && await p.locator('text=Corrigir dados').count() === 0,
+    '"✕ Trocar máquina" apaga a máquina escolhida e deixa o Modelo vazio para escolher outra');
+  await p.fill('#modelo', 'gsb 13');
+  await p.locator('[data-teste=achados-catalogo] button').first().click();
   const caixaFuncao = await p.locator('[data-teste=funcao-maquina]').boundingBox();
   const caixaNf = await p.locator('#nota_fiscal').boundingBox();
   ok(Math.abs(caixaFuncao.y - caixaNf.y) < 40 && caixaFuncao.x < caixaNf.x, 'função da máquina e Nº da NF na mesma linha (função à esquerda, nota à direita)');
@@ -191,6 +198,38 @@ const shots = process.argv[2];
   await p.click('[data-teste=os-achadas] >> text=Atender');
   await p.waitForSelector('[data-teste=historico-cliente] >> text=OS 1250');
   ok(await p.isVisible('[data-teste=passo-cliente] >> text=Beltrana Teste Souza'), 'OS do Bling de cliente já ligado: "Atender" abre o cliente com a OS no histórico');
+
+  // Perfil do cliente e oportunidades de venda (gestor, 08/12): anotar com um clique, sem sair da tela
+  await p.fill('#modelo', 'xyz-digitado');
+  await p.check('[data-teste=anotar-perfil] input[name=tipo_nota][value=preferencia]');
+  await p.fill('[data-teste=anotar-perfil] textarea[name=texto_nota]', 'Gosta de Makita e usa bateria');
+  await p.click('[data-teste=anotar-perfil] button[type=submit]');
+  await p.waitForSelector('[data-teste=perfil-cliente] >> text=Gosta de Makita e usa bateria');
+  ok(await p.isVisible('[data-teste=perfil-cliente] [data-teste=nota-perfil] >> text=Preferência') && await p.isVisible('[data-teste=nota-perfil] >> text=Marcus'),
+    'perfil: anotação gravada com tipo, data e quem anotou, na mesma tela');
+  ok((await p.inputValue('#modelo')) === 'xyz-digitado', 'anotar no perfil não apaga o que já foi digitado no atendimento');
+  await p.check('[data-teste=anotar-perfil] input[name=tipo_nota][value=reclamacao]');
+  await p.fill('[data-teste=anotar-perfil] textarea[name=texto_nota]', 'Achou caro o último orçamento');
+  await p.click('[data-teste=anotar-perfil] button[type=submit]');
+  await p.waitForSelector('[data-teste=alerta-perfil] >> text=Achou caro o último orçamento');
+  ok(true, 'última reclamação aparece destacada no perfil');
+  await p.check('[data-teste=anotar-perfil] input[name=tipo_nota][value=oportunidade]');
+  await p.fill('[data-teste=anotar-perfil] input[name=produto]', 'Martelete Makita HR2470');
+  await p.fill('[data-teste=anotar-perfil] textarea[name=texto_nota]', 'Vai comprar mês que vem');
+  await p.click('[data-teste=anotar-perfil] button[type=submit]');
+  await p.waitForSelector('[data-teste=oportunidade] >> text=Martelete Makita HR2470');
+  ok(await p.isVisible('[data-teste=oportunidade] >> text=Aberta') && await p.isVisible('[data-teste=oportunidade] >> text=Vai comprar mês que vem'),
+    'oportunidade de venda anotada aparece destacada, situação "Aberta"');
+  const urlBeltrana = p.url();
+  await p.goto(B + '/'); await p.goto(urlBeltrana);
+  ok(await p.isVisible('[data-teste=oportunidade] >> text=Martelete Makita HR2470'), 'no próximo atendimento do cliente a oportunidade continua lá');
+  await p.click('[data-teste=oportunidade] button:has-text("Ofereci")');
+  await p.waitForSelector('[data-teste=oportunidade] >> text=Oferecida');
+  ok(true, 'botão "Ofereci" muda a situação para Oferecida');
+  await p.click('[data-teste=oportunidade] button:has-text("Aceitou")');
+  await p.waitForSelector('[data-teste=oportunidades] summary:has-text("Encerradas (1)")');
+  ok(await p.locator('[data-teste=oportunidade]').count() === 0, '"Aceitou" encerra a oportunidade (fica em Encerradas)');
+  if (shots) await p.screenshot({ path: shots + '/perfil-oportunidades.png', fullPage: true });
 
   await browser.close();
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');
