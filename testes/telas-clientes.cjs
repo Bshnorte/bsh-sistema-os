@@ -36,6 +36,19 @@ const serie = `TST-${suf}`;
   ok((await p.inputValue('#endereco')) === 'Rua Teste Fictícia' && (await p.inputValue('#cidade')) === 'Manaus' && (await p.inputValue('#uf')) === 'AM'
     && (await p.inputValue('#complemento')) === '', 'CEP preenche rua, bairro, cidade e UF (complemento fica para o atendente)');
   await p.fill('#endereco_numero', '123'); await p.fill('#complemento', 'Apto 4');
+  // Trocou o CEP: rua, bairro, cidade e UF mudam; número e complemento ficam
+  await p.unroute('https://viacep.com.br/**');
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69010-000', logradouro: 'Avenida Outra Teste', bairro: 'Centro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.fill('#cep', '69010000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Centro Teste');
+  ok((await p.inputValue('#endereco')) === 'Avenida Outra Teste' && (await p.inputValue('#endereco_numero')) === '123' && (await p.inputValue('#complemento')) === 'Apto 4',
+    'trocar o CEP atualiza rua e bairro de novo; número e complemento continuam');
+  await p.unroute('https://viacep.com.br/**');
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69000-000', logradouro: 'Rua Teste Fictícia', complemento: 'lado ímpar', bairro: 'Bairro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.fill('#cep', '69000000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Bairro Teste');
   await p.screenshot({ path: shots + '/c1-cadastro.png' });
   await p.click('button:has-text("Cadastrar cliente")');
   await p.waitForURL(/clientes\/[0-9a-f-]{36}/);

@@ -14,8 +14,9 @@ type Endereco = {
 
 /**
  * Endereço em partes, todos opcionais. Ao completar o CEP, rua, bairro,
- * cidade e UF vêm sozinhos (ViaCEP), só nos campos ainda vazios: nada que
- * o atendente digitou é apagado. Só o CEP sai do sistema nessa consulta.
+ * cidade e UF vêm sozinhos (ViaCEP). Trocou o CEP: esses quatro campos são
+ * substituídos pelos do CEP novo (gestor, 08/12); número e complemento ficam.
+ * Se a consulta falhar, nada é apagado. Só o CEP sai do sistema nessa consulta.
  */
 export default function CamposEndereco({ v }: { v: Endereco }) {
   const rua = useRef<HTMLInputElement>(null);
@@ -24,7 +25,8 @@ export default function CamposEndereco({ v }: { v: Endereco }) {
   const uf = useRef<HTMLInputElement>(null);
   const numero = useRef<HTMLInputElement>(null);
   const [aviso, setAviso] = useState("");
-  const ultimo = useRef("");
+  // CEP já gravado não é consultado de novo (não troca o que está salvo).
+  const ultimo = useRef((v.cep ?? "").replace(/\D/g, ""));
 
   async function buscarCep(valor: string) {
     const cep = valor.replace(/\D/g, "");
@@ -34,9 +36,10 @@ export default function CamposEndereco({ v }: { v: Endereco }) {
     try {
       const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`, { signal: AbortSignal.timeout(6000) });
       const d = r.ok ? await r.json() : null;
+      if (ultimo.current !== cep) return; // já digitaram outro CEP
       if (!d || d.erro) { setAviso("CEP não encontrado. Preencha o endereço à mão."); return; }
       const preencher = (campo: HTMLInputElement | null, texto: unknown) => {
-        if (campo && !campo.value.trim() && typeof texto === "string" && texto) campo.value = texto;
+        if (campo) campo.value = typeof texto === "string" ? texto : "";
       };
       preencher(rua.current, d.logradouro);
       preencher(bairro.current, d.bairro);
@@ -45,6 +48,7 @@ export default function CamposEndereco({ v }: { v: Endereco }) {
       setAviso("");
       numero.current?.focus();
     } catch {
+      ultimo.current = "";
       setAviso("Não deu para buscar o CEP agora. Preencha o endereço à mão.");
     }
   }
