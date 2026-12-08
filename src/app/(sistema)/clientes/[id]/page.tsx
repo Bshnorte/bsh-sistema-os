@@ -9,7 +9,6 @@ import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
 import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
-import { iniciarAtendimento } from "@/app/(sistema)/atendimentos/acoes";
 import { reais, SITUACOES } from "@/lib/atendimento";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 
@@ -240,7 +239,6 @@ export default async function FichaCliente({
         {listaMaquinas.length === 0 && <p className="suave">Nenhuma máquina registrada. Para abrir a OS, cadastre a máquina abaixo.</p>}
         {listaMaquinas.map((m) => {
           const ordensDela = listaOrdens.filter((o) => o.maquina_id === m.id);
-          const rascunho = ordensDela.find((o) => o.situacao === "rascunho");
           return (
             <div key={m.id} className="maquina-item">
               <div className="linha-maquina">
@@ -253,15 +251,7 @@ export default async function FichaCliente({
                     return doCatalogo ? <span className="pequeno" data-teste="preco-maquina"> · orçamento {reais(doCatalogo.preco)}</span> : null;
                   })()}
                 </span>
-                {rascunho ? (
-                  <Link className="botao" href={`/?os=${rascunho.id}`}>Abrir rascunho do atendimento</Link>
-                ) : (
-                  <form action={iniciarAtendimento}>
-                    <input type="hidden" name="maquina_id" value={m.id} />
-                    <input type="hidden" name="cliente_id" value={id} />
-                    <button type="submit" data-teste="nova-os">Nova OS</button>
-                  </form>
-                )}
+                <Link className="botao" href={`/?cliente=${id}`} data-teste="nova-os">Nova OS</Link>
               </div>
               <details open={m.id === maquinaAberta}>
                 <summary className="pequeno">Detalhes e OS desta máquina ({ordensDela.length})</summary>

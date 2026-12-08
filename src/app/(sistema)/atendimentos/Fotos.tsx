@@ -54,9 +54,15 @@ export function limparFotosPendentes() {
   pendentes = [];
 }
 
-export async function enviarFotosPendentes(ordemId: string): Promise<string | null> {
+/** Há foto esperando desta categoria (ex.: nota fiscal na garantia)? */
+export function temFotoPendente(categoria: string): boolean {
+  return pendentes.some((p) => p.categoria === categoria);
+}
+
+/** manter: as fotos continuam na tela até a OS ser aberta (se a abertura falhar, nada se perde). */
+export async function enviarFotosPendentes(ordemId: string, manter = false): Promise<string | null> {
   const fila = pendentes;
-  pendentes = [];
+  if (!manter) pendentes = [];
   let falhas = 0;
   for (const p of fila) {
     try {
@@ -64,7 +70,7 @@ export async function enviarFotosPendentes(ordemId: string): Promise<string | nu
     } catch {
       falhas++;
     }
-    URL.revokeObjectURL(p.url);
+    if (!manter) URL.revokeObjectURL(p.url);
   }
   return falhas > 0 ? `Atendimento gravado, mas ${falhas} foto(s) não subiram. Tire de novo.` : null;
 }

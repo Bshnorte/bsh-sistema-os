@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { chromium } = require('playwright');
+const { createClient } = require('@supabase/supabase-js');
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
 // Tela principal = Atendimento (decisão do gestor em 07/12/2026): cliente,
 // máquina e atendimento na mesma tela, sem passar pela ficha.
 // Pré-requisitos: Bling simulado conectado (telas-bling.cjs) e testes/limpar-clientes-local.sh.
@@ -10,7 +12,7 @@ const shots = process.argv[2];
   const browser = await chromium.launch();
   let falhas = 0;
   const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falhas++; };
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
   await p.goto(B + '/login');
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
@@ -36,8 +38,8 @@ const shots = process.argv[2];
     && await p.locator('button:has-text("Cadastrar cliente")').count() === 0, 'sem "+ Máquina nova" e sem botões intermediários de cadastrar');
   ok(await p.isVisible('[data-teste=servico-pela-maquina]') && await p.locator('select#servico_bling_id').count() === 0,
     'sem lista de serviços: o serviço vem da máquina');
-  ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
-    'a lateral de rascunhos só aparece quando há rascunho');
+  ok(await p.locator('[data-teste=em-andamento]').count() === 0 && await p.locator('button[value=salvar]').count() === 0,
+    'sem rascunho de OS: não há lista de rascunhos nem botão "Salvar rascunho"');
   await p.fill('#celular', '92988776655');
   ok(await p.isVisible('label.tipo-bosch') && await p.isVisible('label.tipo-makita') && await p.isVisible('label.tipo-retorno'),
     'sem marca escolhida: as duas garantias de fábrica aparecem');
@@ -140,7 +142,7 @@ const shots = process.argv[2];
   await p.goto(B + '/?novo=1&termo=Fulana%20Erro');
   await p.fill('#celular', '92988770000');
   await p.fill('#defeito_relatado', 'Não pode sumir');
-  await p.click('button[value=salvar]');
+  await p.click('button[value=abrir]');
   await p.waitForSelector('[role=alert]');
   ok((await p.inputValue('#defeito_relatado')) === 'Não pode sumir' && new URL(p.url()).searchParams.get('os') === null,
     'faltando a máquina: avisa e nada do que foi digitado se perde');
@@ -155,7 +157,6 @@ const shots = process.argv[2];
 
   // Volta: aparece em andamento; cliente existente é achado e atendido
   await p.goto(B + '/');
-  ok(!(await p.isVisible('[data-teste=em-andamento] >> text=Cicrano Novo Teste')), 'OS já aberta sai de "Em andamento"');
   await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
   await p.waitForURL(/[?&]cliente=/); await p.waitForSelector('[data-teste=passo-maquina]');
@@ -166,23 +167,18 @@ const shots = process.argv[2];
   await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   ok(await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'escolher a máquina com um toque já traz o serviço do Bling');
   ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'máquina Bosch do cliente tocada: só a garantia BOSCH');
-  await p.click('button[value=salvar]');
-  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
-  const rascunhoId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
-  await p.goto(urlCliente);
-  ok(await p.isVisible('[data-teste=passo-maquina] [data-teste=selo-rascunho]') && await p.locator('text=Continuar atendimento').count() === 0,
-    'máquina com atendimento começado mostra o selo "rascunho" (sem botão "Continuar atendimento")');
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
-  await p.waitForURL(new RegExp('os=' + rascunhoId));
-  ok(await p.isVisible('[data-teste=passo-os]'), 'tocar na máquina com rascunho abre aquele atendimento na mesma tela, sem duplicar');
-  await p.click('[data-teste=cancelar-atendimento] summary');
-  await p.click('[data-teste=cancelar-atendimento] >> text=Sim, cancelar e apagar tudo');
-  await p.waitForSelector('text=Atendimento cancelado.');
-  ok(new URL(p.url()).searchParams.get('os') === null && await p.isVisible('[data-teste=cliente-novo]'), 'cancelar um rascunho volta à tela vazia');
-  await p.goto(urlCliente);
-  ok(await p.locator('[data-teste=selo-rascunho]').count() === 0 && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE'),
-    'o rascunho cancelado sai da máquina (nada é apagado no banco)');
-
+  // Máquina digitada fora da tabela do Bling (sem mão de obra): Abrir OS avisa o que falta
+  await p.check('input[name=maquina_id][value=nova]');
+  await p.check('input[name=marca][value=Bosch]');
+  await p.fill('#modelo', 'QQ-777 digitada'); await p.check('input[name=tensao][value="220V"]');
+  await p.fill('#defeito_relatado', 'não liga');
+  const antes = (await admin.from('ordens_servico').select('id', { count: 'exact', head: true })).count;
+  await p.click('button[value=abrir]');
+  await p.waitForSelector('[data-teste=erro-abrir]');
+  const textoErro = await p.textContent('[data-teste=erro-abrir]');
+  ok(/mão de obra/i.test(textoErro), 'máquina fora da tabela do Bling: Abrir OS mostra o que falta (mão de obra): ' + textoErro.trim());
+  ok((await admin.from('ordens_servico').select('id', { count: 'exact', head: true })).count === antes,
+    'enquanto faltar algo, nada é gravado (sem rascunho)');
   // Cliente só no Bling: traz e segue para a máquina
   await p.goto(B + '/');
   await p.fill('input[name=termo]', 'beltrana souza'); await p.waitForURL(/termo=/);
@@ -207,6 +203,12 @@ const shots = process.argv[2];
   await p.fill('[data-teste=anotar-perfil] textarea[name=texto_nota]', 'Gosta de Makita e usa bateria');
   await p.click('[data-teste=anotar-perfil] button[type=submit]');
   await p.waitForSelector('[data-teste=perfil-cliente] >> text=Gosta de Makita e usa bateria');
+  ok(await p.isVisible('[data-teste=perfil-lateral] [data-teste=perfil-cliente] [data-teste=anotar-perfil]')
+    && await p.locator('[data-teste=historico-cliente] [data-teste=perfil-cliente]').count() === 0, 'perfil fica na coluna da direita, com o campo de anotar no alto');
+  const caixaPerfil = await p.locator('[data-teste=perfil-cliente]').boundingBox();
+  const caixaOport = await p.locator('[data-teste=oportunidades]').boundingBox();
+  const caixaHist = await p.locator('[data-teste=historico-cliente]').boundingBox();
+  ok(caixaPerfil.x > caixaHist.x + 300 && caixaOport.y > caixaPerfil.y, 'perfil à direita, oportunidades logo abaixo do perfil');
   ok(await p.isVisible('[data-teste=perfil-cliente] [data-teste=nota-perfil] >> text=Preferência') && await p.isVisible('[data-teste=nota-perfil] >> text=Marcus'),
     'perfil: anotação gravada com tipo, data e quem anotou, na mesma tela');
   ok((await p.inputValue('#modelo')) === 'xyz-digitado', 'anotar no perfil não apaga o que já foi digitado no atendimento');

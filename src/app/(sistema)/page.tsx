@@ -3,7 +3,7 @@ import HistoricoBling from "./atendimentos/HistoricoBling";
 import type { OsHistorico } from "@/lib/historico-cliente";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { dataHora, formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/lib/formatos";
+import { formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/lib/formatos";
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
@@ -14,7 +14,6 @@ import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, 
 import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
-import AnotarPerfil from "./atendimentos/AnotarPerfil";
 import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
 import { TENSOES } from "@/lib/formatos";
 
@@ -36,13 +35,6 @@ type Maquina = {
 };
 type OsDoBling = OsHistorico;
 type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
-type EmAndamento = {
-  id: string;
-  codigo: string;
-  criado_em: string;
-  clientes: { nome: string } | null;
-  maquinas: { marca: string; modelo: string } | null;
-};
 
 export default async function TelaAtendimento({
   searchParams,
@@ -71,20 +63,10 @@ export default async function TelaAtendimento({
     ? await supabase.from("maquinas").select("tipo, marca, modelo, numero_serie, sem_serie, tensao").eq("id", osAtual.maquina_id).maybeSingle()
     : { data: null };
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
-  const [{ data: cliente }, { data: andamento }] = await Promise.all([
-    clienteId
-      ? supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
-      : Promise.resolve({ data: null }),
-    supabase
-      .from("ordens_servico")
-      .select("id, codigo, criado_em, clientes(nome), maquinas(marca, modelo)")
-      .eq("situacao", "rascunho")
-      .order("criado_em", { ascending: false })
-      .limit(15),
-  ]);
-  const emAndamento = (andamento ?? []) as unknown as EmAndamento[];
-  // Rascunho quase não existe no balcão: a lateral só aparece quando há algum.
-  const lateral = !osAtual && emAndamento.length > 0;
+  // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
+  const { data: cliente } = clienteId
+    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
+    : { data: null };
 
   // Passo 1: busca (só enquanto não há cliente escolhido).
   let resultado: ResultadoBusca | null = null;
@@ -92,7 +74,6 @@ export default async function TelaAtendimento({
 
   // Passo 2: máquinas do cliente e catálogo do Bling.
   let maquinas: Maquina[] = [];
-  let rascunhoDaMaquina = new Map<string, string>();
   let catalogo: Awaited<ReturnType<typeof carregarCatalogo>> = { catalogo: [] };
   // Histórico do cliente: OS do Bling (só leitura) e atendimentos do sistema.
   let historicoBling: OsDoBling[] = [];
@@ -131,13 +112,11 @@ export default async function TelaAtendimento({
     for (const u of (nm ?? []) as { id: string; nome: string }[]) nomesEquipe.set(u.id, u.nome);
     historicoBling = (hb ?? []) as OsDoBling[];
     historicoLocal = (hl ?? []) as OsLocal[];
-    const [{ data: lista }, { data: rascunhos }, cat] = await Promise.all([
+    const [{ data: lista }, cat] = await Promise.all([
       supabase.from("maquinas").select("id, marca, modelo, tipo, tensao, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
-      supabase.from("ordens_servico").select("id, maquina_id").eq("cliente_id", cliente.id).eq("situacao", "rascunho"),
       carregarCatalogo(),
     ]);
     maquinas = (lista ?? []) as Maquina[];
-    rascunhoDaMaquina = new Map((rascunhos ?? []).map((r) => [r.maquina_id as string, r.id as string]));
     catalogo = cat;
   }
 
@@ -176,10 +155,9 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div key={salva ?? "tela"} className={`tela-atendimento${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}${lateral ? "" : " sem-lateral"}`}>
+    <div key={salva ?? "tela"} className={`tela-atendimento${cliente ? " com-historico com-perfil" : " sem-lateral"}${osAtual ? " com-os" : ""}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
-      <PerfilCliente notas={notasCliente} nomes={nomesEquipe} />
       {cliente.bling_contato_id ? (
         <>
           <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
@@ -261,7 +239,6 @@ export default async function TelaAtendimento({
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>
             </div>
-            <AnotarPerfil clienteId={cliente.id as string} />
             </>
           ) : (
             <>
@@ -404,7 +381,7 @@ export default async function TelaAtendimento({
           <EntradaNova
             cliente={cliente ? { id: cliente.id as string, nome: cliente.nome as string } : null}
             inicialCliente={inicialCliente}
-            maquinas={maquinas.map((m) => ({ ...m, rascunho: rascunhoDaMaquina.get(m.id) ?? null }))}
+            maquinas={maquinas}
             catalogo={catalogo.catalogo}
             avisoCatalogo={catalogo.aviso}
             servicos={servicos}
@@ -423,18 +400,9 @@ export default async function TelaAtendimento({
         ) : null}
       </div>
 
-      {lateral && (
-      <aside className="cartao em-andamento" data-teste="em-andamento">
-        <h2>Rascunhos ({emAndamento.length})</h2>
-        <p className="suave pequeno">Entradas salvas que ainda não viraram OS. Toque para terminar e abrir a OS, ou descartar.</p>
-        <ul className="lista-simples pequeno">
-          {emAndamento.map((r) => (
-            <li key={r.id}>
-              <Link href={`/?os=${r.id}`}><strong>{r.clientes?.nome ?? r.codigo}</strong></Link><br />
-              <span className="suave">{r.maquinas ? `${r.maquinas.marca} ${r.maquinas.modelo}` : ""} · {r.codigo} · {dataHora(r.criado_em)}</span>
-            </li>
-          ))}
-        </ul>
+      {cliente && (
+      <aside className="cartao perfil-lateral" data-teste="perfil-lateral">
+        <PerfilCliente clienteId={cliente.id as string} notas={notasCliente} nomes={nomesEquipe} />
       </aside>
       )}
     </div>

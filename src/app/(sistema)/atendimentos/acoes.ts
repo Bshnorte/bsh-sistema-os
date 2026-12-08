@@ -123,6 +123,14 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     atualizado_por: eu.id,
   };
 
+  // Entrada nova (sem rascunho): a OS anterior escolhida na tela vem no formulário.
+  const osAnterior = String(form.get("os_anterior_bling_id") ?? "");
+  if (tipo === "retorno" && /^\d{1,18}$/.test(osAnterior)) {
+    const { error: e } = await supabase.rpc("vincular_os_anterior", { p_ordem: id, p_os_bling: Number(osAnterior) });
+    if (e?.message.includes("OS_DE_OUTRO_CLIENTE")) return { erro: "Essa OS do Bling é de outro cliente." };
+    if (e) return { erro: "Não foi possível ligar a OS anterior." };
+  }
+
   const { data: salvo, error } = await supabase
     .from("ordens_servico")
     .update(campos)
@@ -137,11 +145,20 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   const cienciaValida = salvo.ciencia_em && Number(salvo.ciencia_valor) === taxa;
   // Pedido do gestor (07/12): o normal é TER taxa. Sem caixa para marcar: ao abrir a OS,
   // fica registrado que o cliente foi informado do valor (quem, quando e quanto).
-  if (acao === "abrir" && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
+  // Entrada nova (sem rascunho): "Retirar taxa" vai junto com "Abrir OS", com o motivo.
+  const motivoJunto = String(form.get("motivo_dispensa") ?? "").trim();
+  let dispensadaAgora = false;
+  if (acao === "abrir" && motivoJunto && taxa !== null && taxa > 0 && !salvo.taxa_dispensada) {
+    if (motivoJunto.length < 3) return { erro: "Para retirar a taxa, escreva o motivo." };
+    const { error: e } = await supabase.rpc("dispensar_taxa", { p_ordem: id, p_motivo: motivoJunto });
+    if (e) return { erro: "Não foi possível retirar a taxa." };
+    dispensadaAgora = true;
+  }
+  if (acao === "abrir" && !dispensadaAgora && taxa !== null && taxa > 0 && !salvo.taxa_dispensada && !cienciaValida) {
     const { error: e } = await supabase.rpc("registrar_ciencia", { p_ordem: id });
     if (e) {
       revalidatePath("/");
-      return { erro: "Rascunho salvo, mas não foi possível registrar o aviso da taxa." };
+      return { erro: "Não foi possível registrar o aviso da taxa." };
     }
   }
 
@@ -173,7 +190,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     if (e) {
       const falta = e.message.startsWith("FALTA: ") ? e.message.slice(7) : null;
       if (!falta) console.error("abrir_os", id, e.code, e.message);
-      return { erro: falta ? `Rascunho salvo. Para abrir a OS falta: ${falta}.` : `Não foi possível abrir a OS (${e.code ?? "erro"}). Avise o gestor.` };
+      return { erro: falta ? `Para abrir a OS falta: ${falta}.` : `Não foi possível abrir a OS (${e.code ?? "erro"}). Avise o gestor.` };
     }
     // Gestor (07/12): mostra que a OS foi salva (número, cliente, máquina) e já deixa a tela pronta para o próximo.
     redirect(`/?salva=${id}`);
@@ -235,7 +252,7 @@ export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Pr
   if (UUID.test(idJa)) {
     // 2ª passada (fotos já subiram): abre/desiste. Erro volta para a OS já gravada.
     const r = await salvarAtendimento(e, form);
-    if (r.erro) redirect(`/?os=${idJa}&erro=${encodeURIComponent(r.erro)}`);
+    if (r.erro) await desfazerEntrada(idJa, r.erro);
     return r;
   }
   await usuarioAtual();
@@ -278,8 +295,21 @@ export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Pr
   dados.set("id", ordem);
   dados.set("acao", "so_salvar");
   const r = await salvarAtendimento({}, dados);
-  if (r.erro) redirect(`/?os=${ordem}&erro=${encodeURIComponent(r.erro)}`);
+  if (r.erro) await desfazerEntrada(ordem, r.erro);
   return { criado: { id: ordem, acao } };
+}
+
+/**
+ * Sem rascunho de OS (gestor, 08/12): se a OS não abriu, o atendimento começado
+ * é arquivado (situação "descartado", nada apagado, fotos guardadas) e a tela
+ * volta para o cliente, com o motivo. Cliente e máquina já cadastrados ficam.
+ */
+async function desfazerEntrada(ordem: string, erro: string): Promise<never> {
+  const supabase = await clienteDaSessao();
+  const { data } = await supabase.from("ordens_servico").select("cliente_id, situacao").eq("id", ordem).maybeSingle();
+  if (data?.situacao === "rascunho") await supabase.rpc("descartar_rascunho", { p_ordem: ordem });
+  const msg = erro.replace(/^Rascunho salvo\.\s*/, "");
+  redirect(data?.cliente_id ? `/?cliente=${data.cliente_id}&erro=${encodeURIComponent(`A OS não foi aberta. ${msg}`)}` : `/?erro=${encodeURIComponent(msg)}`);
 }
 
 /**

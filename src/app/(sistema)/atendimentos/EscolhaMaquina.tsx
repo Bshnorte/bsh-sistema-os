@@ -3,7 +3,6 @@ import { tipoVisivel } from "@/lib/formatos";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
@@ -18,7 +17,6 @@ export type MaquinaDoCliente = {
   numero_serie: string | null;
   sem_serie: boolean;
   servico_bling_id: number | null;
-  rascunho: string | null;
 };
 
 /**
@@ -51,16 +49,10 @@ export default function EscolhaMaquina({
   const campoNf = <CampoNotaFiscal valor={nf} aoMudar={setNf} />;
   const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
 
-  const router = useRouter();
-  function escolher(valor: string, servico: number | null, rascunho: string | null = null) {
+  function escolher(valor: string, servico: number | null) {
     setEscolha(valor);
     const m = maquinas.find((x) => x.id === valor);
     if (m) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: m.marca }));
-    // Máquina com atendimento já começado: abre aquele atendimento aqui mesmo (sem duplicar).
-    if (rascunho) {
-      router.push(`/?os=${rascunho}`);
-      return;
-    }
     window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servico }));
   }
 
@@ -77,11 +69,10 @@ export default function EscolhaMaquina({
           {maquinas.map((m) => (
             <label key={m.id}>
               <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca}
-                onChange={() => escolher(m.id, m.servico_bling_id, m.rascunho)} />{" "}
+                onChange={() => escolher(m.id, m.servico_bling_id)} />{" "}
               {m.marca} {m.modelo}
               <span className="suave">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
                 {preco(m.servico_bling_id) !== undefined && <> · {reais(preco(m.servico_bling_id)!)}</>}</span>
-              {m.rascunho && <span className="selo-rascunho" data-teste="selo-rascunho"> · tem rascunho</span>}
             </label>
           ))}
         </div>

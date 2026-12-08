@@ -395,9 +395,9 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 
 /* Histórico do cliente: resumo, cores da garantia e OS do Bling aberta por cima */
 .resumo-cliente { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; padding: 8px 4px; margin: 6px 0 8px; border: 1px solid var(--borda); border-radius: 10px; background: #fafbfc; }
-.resumo-cliente > div { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; padding: 0 4px; text-align: center; }
+.resumo-cliente > div { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; padding: 0 3px; min-width: 0; text-align: center; }
 .resumo-cliente > div + div { border-left: 1px solid var(--borda); }
-.resumo-cliente span { font-size: 9.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #667085; line-height: 1.2; }
+.resumo-cliente span { font-size: 8.5px; font-weight: 600; letter-spacing: 0; overflow-wrap: anywhere; text-transform: uppercase; color: #667085; line-height: 1.2; }
 .resumo-cliente b { white-space: nowrap; }
 .resumo-cliente b { font-size: 17px; line-height: 1.2; }
 .resumo-cliente .gasto b { font-size: 14px; line-height: 1.45; }
@@ -430,8 +430,8 @@ textarea.obs-cliente { min-height: 130px; resize: vertical; }
 .anotar-perfil { margin-top: 10px; padding: 10px 12px; border: 1px solid #e4d9f7; background: #faf7ff; border-radius: 10px; }
 .anotar-perfil .titulo-perfil { margin-bottom: 6px; }
 .anotar-perfil .opcoes-pequenas label { padding: 4px 12px; font-size: 13px; }
-.anotar-perfil .linha-anotar { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: stretch; margin-top: 6px; }
-.anotar-perfil textarea { min-height: 0; height: 64px; }
+.anotar-perfil .linha-anotar { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
+.anotar-perfil textarea { min-height: 0; height: 72px; }
 .anotar-perfil input[name=produto] { margin-top: 6px; }
 .historico-cliente section + section, .historico-cliente .bloco-perfil { margin-top: 12px; }
 .historico-cliente .bloco-perfil { padding-top: 10px; border-top: 1px solid var(--borda); }
@@ -452,3 +452,15 @@ textarea.obs-cliente { min-height: 130px; resize: vertical; }
 .maquina-escolhida { position: relative; padding-right: 170px; }
 .maquina-escolhida .trocar-maquina { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); padding: 7px 14px; font-size: 14px; font-weight: 600; color: #b42318; border-color: #f3c3be; background: #fff; }
 .maquina-escolhida .trocar-maquina:hover { background: #fdeeee; }
+
+/* Coluna da direita (gestor, 08/12): perfil do cliente e, abaixo, oportunidades */
+.tela-atendimento .perfil-lateral { margin: 0; }
+.perfil-lateral h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #475467; margin: 0 0 4px; }
+.perfil-lateral .anotar-perfil { margin: 0 0 10px; }
+.perfil-lateral .bloco-oportunidades { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borda); }
+.perfil-lateral .lista-perfil { max-height: 420px; overflow: auto; }
+@media (min-width: 1000px) {
+  .tela-atendimento.com-perfil, .tela-atendimento.com-perfil.com-os { grid-template-columns: 290px minmax(0, 1fr) 300px; }
+  .tela-atendimento .perfil-lateral { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
+}
+main:has(.tela-atendimento.com-perfil) { max-width: 1600px; }

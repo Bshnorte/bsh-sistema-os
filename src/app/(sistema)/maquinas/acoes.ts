@@ -72,21 +72,14 @@ function validarMaquina(v: DadosMaquina): string | null {
   return null;
 }
 
-/** Depois de cadastrar: abre o atendimento da máquina (ou o que já está aberto). */
+/**
+ * Depois de cadastrar: volta à tela de atendimento do cliente (a máquina fica
+ * como atalho de um toque). Sem rascunho de OS (gestor, 08/12): a OS só é
+ * gravada no botão "Abrir OS".
+ */
 async function seguir(form: FormData, clienteId: string, maquinaId: string, ok: string): Promise<never> {
-  if (form.get("depois") === "atendimento") {
-    const supabase = await clienteDaSessao();
-    const { data: aberto } = await supabase
-      .from("ordens_servico")
-      .select("id")
-      .eq("maquina_id", maquinaId)
-      .eq("situacao", "rascunho")
-      .limit(1)
-      .maybeSingle();
-    const ordem = aberto?.id ?? (await supabase.rpc("iniciar_atendimento", { p_maquina: maquinaId })).data;
-    if (ordem) redirect(`/?os=${ordem}&ok=${encodeURIComponent(ok)}`);
-  }
-  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${clienteId}&ok=${encodeURIComponent(ok)}`);
+  if (form.get("depois") === "atendimento" || form.get("voltar") === "atendimento")
+    redirect(`/?cliente=${clienteId}&ok=${encodeURIComponent(`${ok} Toque nela em "Já trouxe antes" para abrir a OS.`)}`);
   redirect(`/clientes/${clienteId}?maquina=${maquinaId}&ok=${encodeURIComponent(ok)}#maquinas`);
 }
 

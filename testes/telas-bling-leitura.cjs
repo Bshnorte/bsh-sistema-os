@@ -45,9 +45,11 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', 'SIM123456');
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-  ok(true, '"Cadastrar e abrir atendimento" leva direto à nova OS');
-  const ordemId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  const { count: osAntes } = await admin.from('ordens_servico').select('id', { count: 'exact', head: true }).eq('cliente_id', clienteId);
+  ok(osAntes === 0, 'cadastrar a máquina na ficha volta à tela de atendimento sem criar OS (sem rascunho)');
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
+  await p.click('[data-teste=servico-pela-maquina] button');
   const opcoes = await p.locator('#servico_bling_id option').allTextContents();
   ok(opcoes.some((o) => o.includes('Mão de obra furadeira')) && !opcoes.some((o) => o.includes('inativo')), 'lista os serviços ativos do Bling com preço');
   await p.selectOption('#servico_bling_id', '7001');
@@ -91,17 +93,22 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForSelector('[data-teste=os-escolhida]');
   ok(await p.isVisible('[data-teste=os-escolhida] >> text=dentro dos 90 dias'), 'escolher a OS liga o retorno a ela');
   ok((await p.inputValue('#defeito_relatado')) === 'voltou a falhar', 'o que já foi digitado continua na tela');
+  await p.click('text=Não é esta OS');
+  await p.waitForSelector('[data-teste=ligar-os-1201]');
+  ok(true, '"Não é esta OS" desfaz e volta a lista');
+  await p.click('[data-teste=ligar-os-1201]');
+  await p.waitForSelector('[data-teste=os-escolhida]');
   await p.check('input[name=mau_uso][value=nao]');
   ok(await p.isVisible('.taxa >> text=R$ 0,00'), 'retorno no prazo, sem mau uso: taxa R$ 0,00 na tela');
-  await p.click('button[name=acao][value=salvar]');
-  await p.waitForSelector('.mensagem.ok >> text=Rascunho salvo');
+  await p.check('input[name=condicao][value="Sem avarias aparentes"]');
+  await p.check('input[name=acc_maleta]');
+  await p.click('button[value=abrir]');
+  await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); throw e; });
+  const ordemId = new URL(p.url()).searchParams.get('salva');
   const { data: salvo } = await admin.from('ordens_servico').select('*').eq('id', ordemId).single();
   ok(salvo.os_anterior_numero === '1201' && salvo.retorno_prazo_fonte === 'bling_conclusao' && Number(salvo.taxa_analise) === 0 &&
     Number(salvo.valor_servico) === 95 && salvo.defeito_relatado === 'voltou a falhar', 'salvo: OS 1201, prazo pela conclusão no Bling, taxa 0, serviço R$ 95');
   if (shots) await p.screenshot({ path: shots + '/bling-retorno.png', fullPage: true });
-  await p.click('text=Não é esta OS');
-  await p.waitForSelector('[data-teste=ligar-os-1201]');
-  ok(true, '"Não é esta OS" desfaz e volta a lista');
 
   // Ligar cliente que já existe
   const { data: local } = await admin.from('clientes').insert({ nome: 'Beltrana Local', celular: '92993330003' }).select('id').single();
@@ -137,9 +144,10 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.fill('#numero_serie', 'CAT-0001'); await p.check('input[name=tensao][value="220V"]');
   if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   ok((await p.inputValue('#servico_bling_id')) === '7005' && await p.isVisible('text=Mão de obra pelo Bling: R$ 60,00'),
-    'a OS da máquina do catálogo já nasce com o serviço e o preço do Bling');
+    'tocar na máquina do catálogo já traz o serviço e o preço do Bling');
   await p.goto(B + `/clientes/${local.id}`);
   ok(await p.isVisible('[data-teste=preco-maquina] >> text=R$ 60,00'), 'a ficha mostra o preço de orçamento da máquina');
 

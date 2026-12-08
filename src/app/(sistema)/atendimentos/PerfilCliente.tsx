@@ -1,5 +1,6 @@
 import { CATEGORIAS_NOTA, SITUACOES_OPORTUNIDADE } from "@/lib/formatos";
 import { mudarOportunidade } from "./acoes-perfil";
+import AnotarPerfil from "./AnotarPerfil";
 
 export type NotaCliente = {
   id: string;
@@ -15,18 +16,17 @@ export type NotaCliente = {
 const dataCurta = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
 
 /**
- * Lateral do cliente: oportunidades de venda (manuais, com situação) e perfil
- * (notas com data e quem anotou). Sem IA e sem sugestão automática.
+ * Coluna da direita (gestor, 08/12): perfil do cliente em cima (campo para
+ * acrescentar e as anotações acumuladas, mais nova primeiro) e oportunidades
+ * de venda logo abaixo. Tudo manual: sem IA e sem sugestão automática.
  */
-export default function PerfilCliente({ notas, nomes }: { notas: NotaCliente[]; nomes: Map<string, string> }) {
+export default function PerfilCliente({ clienteId, notas, nomes }: { clienteId: string; notas: NotaCliente[]; nomes: Map<string, string> }) {
   const oportunidades = notas.filter((n) => n.tipo === "oportunidade");
   const pendentes = oportunidades.filter((n) => n.status === "aberta" || n.status === "oferecida");
   const encerradas = oportunidades.filter((n) => n.status === "aceitou" || n.status === "nao_quis");
   const perfil = notas.filter((n) => n.tipo !== "oportunidade");
   const alerta = perfil.find((n) => n.tipo === "reclamacao" || n.tipo === "atencao");
   const quem = (id: string | null) => (id && nomes.get(id)) || "equipe";
-  const visiveis = perfil.slice(0, 6);
-  const resto = perfil.slice(6);
 
   const item = (n: NotaCliente) => (
     <li key={n.id} className={`nota-perfil nota-${n.tipo}`} data-teste="nota-perfil">
@@ -37,9 +37,24 @@ export default function PerfilCliente({ notas, nomes }: { notas: NotaCliente[]; 
 
   return (
     <>
+      <section className="bloco-perfil" data-teste="perfil-cliente">
+        <h2>Perfil do cliente <span className="suave pequeno">({perfil.length} {perfil.length === 1 ? "anotação" : "anotações"})</span></h2>
+        <p className="suave pequeno" style={{ margin: "0 0 6px" }}>Características do cliente. Acrescente algo a cada visita: o que ele gosta, a profissão, o tipo de obra.</p>
+        <AnotarPerfil clienteId={clienteId} />
+        {alerta && (
+          <p className={`alerta-perfil nota-${alerta.tipo}`} data-teste="alerta-perfil">
+            ⚠ <strong>{alerta.tipo === "reclamacao" ? "Última reclamação" : "Atenção"} ({dataCurta(alerta.criado_em)}):</strong> {alerta.texto}
+          </p>
+        )}
+        {perfil.length === 0 ? (
+          <p className="suave pequeno">Nada anotado ainda.</p>
+        ) : (
+          <ul className="lista-perfil">{perfil.map(item)}</ul>
+        )}
+      </section>
       <section className="bloco-oportunidades" data-teste="oportunidades">
         <h2>Oportunidades de venda {pendentes.length > 0 && <span className="contador">{pendentes.length}</span>}</h2>
-        {pendentes.length === 0 && <p className="suave pequeno">Nenhuma em aberto. Anote em &quot;Perfil do cliente&quot; → Oportunidade.</p>}
+        {pendentes.length === 0 && <p className="suave pequeno">Nenhuma em aberto. Para anotar, marque &quot;Oportunidade&quot; no perfil acima.</p>}
         {pendentes.map((n) => (
           <div key={n.id} className={`oportunidade sit-${n.status}`} data-teste="oportunidade">
             <strong>🎯 {n.produto ?? n.texto}</strong> <span className="etiqueta">{SITUACOES_OPORTUNIDADE[n.status ?? "aberta"]}</span>
@@ -74,22 +89,6 @@ export default function PerfilCliente({ notas, nomes }: { notas: NotaCliente[]; 
         )}
       </section>
 
-      <section className="bloco-perfil" data-teste="perfil-cliente">
-        <h2>Perfil do cliente <span className="suave pequeno">({perfil.length} {perfil.length === 1 ? "anotação" : "anotações"})</span></h2>
-        {alerta && (
-          <p className={`alerta-perfil nota-${alerta.tipo}`} data-teste="alerta-perfil">
-            ⚠ <strong>{alerta.tipo === "reclamacao" ? "Última reclamação" : "Atenção"} ({dataCurta(alerta.criado_em)}):</strong> {alerta.texto}
-          </p>
-        )}
-        {perfil.length === 0 ? (
-          <p className="suave pequeno">Nada anotado ainda. Use &quot;Perfil do cliente&quot; no quadro do cliente.</p>
-        ) : (
-          <ul className="lista-perfil">{visiveis.map(item)}</ul>
-        )}
-        {resto.length > 0 && (
-          <details className="pequeno"><summary>Ver todas ({perfil.length})</summary><ul className="lista-perfil">{resto.map(item)}</ul></details>
-        )}
-      </section>
     </>
   );
 }

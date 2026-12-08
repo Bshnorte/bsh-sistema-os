@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
 
@@ -101,7 +102,8 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
         ); })}
       </ul>
 
-      {aberta && (
+      {/* Por cima da tela inteira (fora da coluna, para nada ficar na frente). */}
+      {aberta && createPortal(
         <div className="os-sobreposta" role="dialog" aria-modal="true" aria-label={`OS ${aberta.numero}`} data-teste="os-aberta-bling">
           <div className="cartao">
             <button type="button" className="voltar" onClick={() => setAberta(null)} autoFocus data-teste="voltar-atendimento">← Voltar ao atendimento</button>
@@ -130,7 +132,8 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
             ))}
             <p className="total-os">Total <b>{aberta.total === null ? "—" : reais(Number(aberta.total))}</b></p>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

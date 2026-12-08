@@ -69,17 +69,30 @@ export function PrazoRetorno({ conclusao }: { conclusao: string | null }) {
   );
 }
 
+const compacto = (t: string) => t.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+/** Mesma máquina: série ou modelo, sem espaço/traço ("HR 2470" = "HR2470"). Igual ao servidor. */
+export function ehMesmaMaquina(o: OsAnterior, modelo: string, serie: string): boolean {
+  const s = compacto(serie);
+  const m = compacto(modelo);
+  return (s.length >= 4 && compacto(o.serie).includes(s))
+    || (m.length >= 3 && compacto(`${o.equipamento} ${o.servicos.map((x) => x.nome).join(" ")}`).includes(m));
+}
+
 /** Lista das OS anteriores do cliente no Bling, para escolher a do retorno (CA-12). */
 export default function OsAnteriores({
   ordemId,
   lista,
   vinculada,
   editavel,
+  aoEscolher,
 }: {
   ordemId: string;
   lista: OsAnterior[];
   vinculada: number | null;
   editavel: boolean;
+  /** Entrada nova (sem OS gravada): escolher só marca na tela; grava ao abrir a OS. */
+  aoEscolher?: (os: OsAnterior | null) => void;
 }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
@@ -88,6 +101,7 @@ export default function OsAnteriores({
 
   const agir = (f: () => Promise<string | null>) =>
     iniciar(async () => {
+      if (aoEscolher) return;
       const e = await f();
       setErro(e ?? "");
       if (!e) router.refresh();
@@ -110,7 +124,7 @@ export default function OsAnteriores({
           </p>
           <DetalheOs os={escolhida} />
           {editavel && (
-            <button type="button" className="secundario" disabled={pendente} onClick={() => agir(() => desvincularOsAnterior(ordemId))}>
+            <button type="button" className="secundario" disabled={pendente} onClick={() => (aoEscolher ? aoEscolher(null) : agir(() => desvincularOsAnterior(ordemId)))}>
               Não é esta OS
             </button>
           )}
@@ -143,7 +157,7 @@ export default function OsAnteriores({
                 </summary>
                 <DetalheOs os={o} />
                 {editavel && (
-                  <button type="button" disabled={pendente} data-teste={`ligar-os-${o.numero}`} onClick={() => agir(() => vincularOsAnterior(ordemId, o.id))}>
+                  <button type="button" disabled={pendente} data-teste={`ligar-os-${o.numero}`} onClick={() => (aoEscolher ? aoEscolher(o) : agir(() => vincularOsAnterior(ordemId, o.id)))}>
                     É retorno desta OS
                   </button>
                 )}

@@ -1,7 +1,6 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import {
   ACESSORIOS,
   CONDICOES,
@@ -16,11 +15,11 @@ import {
   type Acessorio,
 } from "@/lib/atendimento";
 import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
-import { enviarFotosPendentes, limparFotosPendentes, temFotosPendentes } from "./Fotos";
+import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
 import CampoNotaFiscal from "./CampoNotaFiscal";
-import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
+import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 export type DadosOS = {
   id: string;
@@ -68,6 +67,33 @@ const BOTOES_TIPO = [
   { chave: "retorno", tipo: "retorno", fabricante: null, titulo: "↩ Retorno de serviço", sub: "garantia da loja · 90 dias" },
 ] as const;
 
+/**
+ * O que falta para abrir a OS, conferido na tela antes de gravar qualquer coisa
+ * (as mesmas regras do banco). Assim a OS só é criada quando pode ser aberta.
+ */
+function faltasParaAbrir(form: HTMLFormElement): string[] {
+  const marcado = (sel: string) => Boolean(form.querySelector(sel));
+  const valor = (sel: string) => ((form.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
+  const f: string[] = [];
+  if (valor("#defeito_relatado").length < 2 && !marcado('input[name="defeitos_rapidos"]:checked')) f.push("defeito relatado");
+  if (!marcado('input[name="condicao"]:checked')) f.push("condição física");
+  if (!marcado('input[name="acessorios_nenhum"]:checked') && !marcado('input[name^="acc_"][type="checkbox"]:checked')) f.push('acessórios (ou "Nenhum")');
+  const servico = valor('[name="servico_bling_id"]');
+  if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
+  const tipo = valor('input[name="tipo_atendimento"]:checked');
+  if (tipo === "retorno" && (!marcado('input[name="mau_uso"]:checked')
+      || (!marcado('input[name="retorno_dentro_prazo"]:checked') && !valor('input[type="hidden"][name="retorno_dentro_prazo"]'))
+      || !valor('[name="os_anterior_numero"]'))) f.push("dados do retorno (OS anterior, prazo e mau uso)");
+  if (tipo === "garantia_fabricante") {
+    const fab = valor('input[name="garantia_fabricante"]');
+    if (!fab || !valor("#garantia_data_compra") || (fab === "bosch" && !marcado('input[name="garantia_linha"]:checked'))) {
+      f.push("dados da garantia (linha Bosch e data da nota)");
+    }
+    if (!temFotoPendente("nota_fiscal")) f.push('foto da nota fiscal (em Fotos, tipo "Nota fiscal")');
+  }
+  return f;
+}
+
 /** Marca da máquina da entrada, como está na tela agora ("" se ainda não definida). */
 function marcaDaTela(): string {
   const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
@@ -76,6 +102,14 @@ function marcaDaTela(): string {
   const valor = campo?.value ?? "";
   if (valor === "outra") return (document.querySelector('input[name="marca_outra"]') as HTMLInputElement | null)?.value || "outra";
   return valor;
+}
+
+/** Modelo e série da máquina da entrada, como estão na tela agora. */
+function maquinaDaTela(): { modelo: string; serie: string } {
+  const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
+  if (maquina && maquina.value !== "nova") return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "" };
+  const v = (sel: string) => ((document.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
+  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]') };
 }
 
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
@@ -109,7 +143,6 @@ export default function FormAtendimento({
   marcaMaquina?: string;
 }) {
   const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
-  const router = useRouter();
   // Entrada nova: cliente, máquina e OS gravados juntos; depois sobem as fotos
   // e o botão apertado (abrir, desistir) é repetido na OS já gravada.
   const [estadoNovo, setEstadoNovo] = useState<EstadoAtendimento>({});
@@ -134,17 +167,18 @@ export default function FormAtendimento({
         return;
       }
       const { id, acao: botao } = r.criado;
-      const aviso = await enviarFotosPendentes(id);
-      if (botao === "salvar") {
-        router.replace(`/?os=${id}&ok=${encodeURIComponent(aviso ?? "Rascunho salvo.")}`);
-        return;
-      }
+      // Sem rascunho (gestor, 08/12): as fotos sobem e a OS é aberta em seguida.
+      // As fotos ficam na tela até a OS abrir; se não abrir, nada se perde aqui.
+      await enviarFotosPendentes(id, true);
       fd.set("id", id);
       fd.set("acao", botao);
       await registrarEntrada({}, fd);
     } catch (e) {
       // redirect() do servidor chega aqui como navegação: não é erro.
-      if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) throw e;
+      if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) {
+        limparFotosPendentes();
+        throw e;
+      }
       setEstadoNovo({ erro: "Não foi possível salvar agora. Confira a internet e tente de novo." });
       setOcupado(false);
     }
@@ -164,18 +198,27 @@ export default function FormAtendimento({
   // marca ainda não definida mostra as duas. Na entrada nova a marca é lida da própria tela
   // (marca escolhida, marca vinda do catálogo do Bling ou máquina do cliente tocada).
   const [marca, setMarca] = useState(marcaMaquina);
+  // Entrada nova: modelo e série na tela, para achar as OS anteriores da mesma máquina.
+  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "" });
+  const [osLigada, setOsLigada] = useState<OsAnterior | null>(null);
   useEffect(() => {
     if (!novo) return;
-    const ler = () => setMarca(marcaDaTela());
+    const ler = () => {
+      setMarca(marcaDaTela());
+      const m = maquinaDaTela();
+      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie ? a : m));
+    };
     const atualizar = () => { ler(); requestAnimationFrame(ler); };
     atualizar();
     window.addEventListener(EVENTO_MARCA, atualizar);
     document.addEventListener("change", atualizar);
     document.addEventListener("click", atualizar);
+    document.addEventListener("input", atualizar);
     return () => {
       window.removeEventListener(EVENTO_MARCA, atualizar);
       document.removeEventListener("change", atualizar);
       document.removeEventListener("click", atualizar);
+      document.removeEventListener("input", atualizar);
     };
   }, [novo]);
   const marcaNorm = ["bosch", "makita"].includes(marca.trim().toLowerCase()) ? marca.trim().toLowerCase() : marca.trim() ? "outra" : "";
@@ -202,8 +245,15 @@ export default function FormAtendimento({
   }, [novo]);
   const servico = servicos.find((x) => String(x.id) === servicoId) ?? null;
   // Prazo do retorno calculado pelo banco com a data de conclusão do Bling.
-  const prazoDoBling = d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
-  const prazoEfetivo = prazoDoBling ? valorSimNao(d.retorno_dentro_prazo) : dentroPrazo;
+  // Entrada nova: a OS escolhida fica só na tela até "Abrir OS".
+  const anteriores = novo ? osAnteriores.map((o) => ({ ...o, mesmaMaquina: ehMesmaMaquina(o, maquinaTela.modelo, maquinaTela.serie) })) : osAnteriores;
+  const ligadaId = novo ? (osLigada?.id ?? null) : d.os_anterior_bling_id;
+  const ligadaNumero = novo ? (osLigada?.numero ?? "") : d.os_anterior_numero;
+  const ligadaDentro = novo
+    ? (osLigada?.conclusao ? (diasDesde(osLigada.conclusao) <= 90 ? "sim" : "nao") : "")
+    : valorSimNao(d.retorno_dentro_prazo);
+  const prazoDoBling = novo ? Boolean(osLigada?.conclusao) : d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
+  const prazoEfetivo = prazoDoBling ? ligadaDentro : dentroPrazo;
 
   const valor = servico ? servico.preco : lerValor(valorTexto);
   const isento = tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao";
@@ -248,7 +298,15 @@ export default function FormAtendimento({
         onSubmit: (ev: React.FormEvent<HTMLFormElement>) => {
           ev.preventDefault();
           if (ocupado) return;
-          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+          if (botao?.value === "abrir") {
+            const faltas = faltasParaAbrir(ev.currentTarget);
+            if (faltas.length) {
+              setEstadoNovo({ erro: `Para abrir a OS falta: ${faltas.join("; ")}.` });
+              if (faltas.includes("mão de obra")) { setDigitar(true); setServicoId("outro"); }
+              return;
+            }
+          }
           void enviarEntrada(new FormData(ev.currentTarget, botao));
         },
       }
@@ -298,25 +356,29 @@ export default function FormAtendimento({
                 <div className="bloco-destaque">
                   <strong>OS anterior (retorno de serviço)</strong>
                   {clienteNoBling ? (
-                    <OsAnteriores ordemId={d.id} lista={osAnteriores} vinculada={d.os_anterior_bling_id} editavel={rascunho} />
+                    <OsAnteriores ordemId={d.id} lista={anteriores} vinculada={ligadaId} editavel={rascunho}
+                      aoEscolher={novo ? setOsLigada : undefined} />
                   ) : (
                     <p className="suave pequeno">Este cliente não está ligado a um contato do Bling, então o sistema não lista as OS dele. Ligue o cliente ao Bling na ficha dele, ou digite o número abaixo.</p>
                   )}
                   {clienteNoBling && osAnteriores.length === 0 && <p className="suave pequeno">Nenhuma OS deste cliente no Bling.</p>}
-                  {d.os_anterior_bling_id === null ? (
+                  {ligadaId === null ? (
                     <>
                       <label htmlFor="os_anterior_numero">Número da OS anterior *</label>
                       <input id="os_anterior_numero" name="os_anterior_numero" defaultValue={d.os_anterior_numero} maxLength={30} />
                     </>
                   ) : (
-                    <input type="hidden" name="os_anterior_numero" value={d.os_anterior_numero} />
+                    <>
+                      <input type="hidden" name="os_anterior_numero" value={ligadaNumero} />
+                      {novo && <input type="hidden" name="os_anterior_bling_id" value={ligadaId} />}
+                    </>
                   )}
                   {prazoDoBling ? (
-                    <input type="hidden" name="retorno_dentro_prazo" value={valorSimNao(d.retorno_dentro_prazo)} />
+                    <input type="hidden" name="retorno_dentro_prazo" value={ligadaDentro} />
                   ) : (
                     <fieldset className="opcoes">
                       <legend>Dentro de 90 dias da conclusão do serviço? *</legend>
-                      {d.os_anterior_bling_id !== null && <p className="suave pequeno">A OS no Bling não tem data de conclusão: o atendente confere.</p>}
+                      {ligadaId !== null && <p className="suave pequeno">A OS no Bling não tem data de conclusão: o atendente confere.</p>}
                       <label><input type="radio" name="retorno_dentro_prazo" value="sim" checked={dentroPrazo === "sim"} onChange={() => setDentroPrazo("sim")} /> Sim</label>
                       <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
                     </fieldset>
@@ -484,9 +546,13 @@ export default function FormAtendimento({
                   <summary>Retirar taxa</summary>
                   <label htmlFor="motivo_dispensa">Motivo *</label>
                   <textarea id="motivo_dispensa" name="motivo_dispensa" maxLength={500} />
-                  <div className="acoes">
-                    <button type="submit" name="acao" value="dispensar" className="secundario pequeno" disabled={enviando}>Confirmar retirada da taxa</button>
-                  </div>
+                  {novo ? (
+                    <p className="suave pequeno">A taxa é retirada ao clicar em &quot;Abrir OS&quot;, com este motivo.</p>
+                  ) : (
+                    <div className="acoes">
+                      <button type="submit" name="acao" value="dispensar" className="secundario pequeno" disabled={enviando}>Confirmar retirada da taxa</button>
+                    </div>
+                  )}
                 </details>
               )}
               </div>
@@ -495,15 +561,13 @@ export default function FormAtendimento({
             {rascunho && (
               <div className="cartao concluir">
                 <h2>Concluir</h2>
-                <button type="submit" name="acao" value="abrir" className="grande" disabled={!podeAbrir || enviando}>
+                {estado.erro && <p className="mensagem erro" role="alert" data-teste="erro-abrir">{estado.erro}</p>}
+                <button type="submit" name="acao" value="abrir" className="grande" disabled={enviando || (!novo && !podeAbrir)}>
                   {enviando ? "Gravando…" : "Abrir OS"}
                 </button>
-                <div className="acoes">
-                  <button type="submit" name="acao" value="salvar" className="secundario" disabled={enviando}>Salvar rascunho</button>
-                </div>
                 {!podeAbrir && (
                   <p className="pequeno suave">
-                    Informe o valor da mão de obra para calcular a taxa.
+                    Falta a mão de obra: escolha uma máquina da tabela do Bling ou digite o valor em &quot;Serviço e taxa de análise&quot;.
                   </p>
                 )}
                 <details>

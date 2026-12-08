@@ -9,6 +9,21 @@
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
+const { createClient } = require('@supabase/supabase-js');
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
+// Sem rascunho na tela (gestor, 08/12): a OS só é gravada em "Abrir OS". Este teste
+// cobre a tela de uma OS já gravada e ainda editável, então cria esse estado direto no banco.
+async function rascunhoDeTeste(clienteId, modelo) {
+  const { data: m } = await admin.from('maquinas').select('id').eq('cliente_id', clienteId).eq('modelo', modelo)
+    .order('criado_em', { ascending: false }).limit(1).single();
+  const { data: ja } = await admin.from('ordens_servico').select('id').eq('maquina_id', m.id).eq('situacao', 'rascunho').limit(1).maybeSingle();
+  if (ja) return ja.id;
+  const { data: u } = await admin.from('usuarios').select('id').limit(1).single();
+  const { data: o, error } = await admin.from('ordens_servico')
+    .insert({ cliente_id: clienteId, maquina_id: m.id, criado_por: u.id, atualizado_por: u.id }).select('id').single();
+  if (error) throw error;
+  return o.id;
+}
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const shots = process.argv[2] || '/tmp';
 const suf = String(Date.now()).slice(-7);
@@ -41,8 +56,10 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=tensao][value="220V"]');
     // Cadastrar a máquina e já abrir o atendimento (um clique)
     await p.click('[data-teste=cadastrar-e-abrir]');
-    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    const urlOs = B + '/?os=' + p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
+    await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    const clienteId = urlCliente.match(/clientes\/([0-9a-f-]{36})/)[1];
+    const urlOs = B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470');
+    await p.goto(urlOs, { waitUntil: 'networkidle' });
     ok(await p.isVisible('text=Rascunho'), 'cadastrar a máquina já abre a nova OS como rascunho');
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
@@ -91,9 +108,7 @@ const suf = String(Date.now()).slice(-7);
     ok(await p.isDisabled('#defeito_relatado'), 'OS aberta fica só para leitura');
 
     // CA-10: dispensa com motivo
-    await p.goto(urlCliente + '?maquina=x');
-    await p.click('.maquina-item:has-text("HR2470") [data-teste=nova-os]');
-    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.goto(B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470'), { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
     await p.click('summary:has-text("Retirar taxa")');
@@ -108,9 +123,7 @@ const suf = String(Date.now()).slice(-7);
     ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa dispensada, não precisa de ciência');
 
     // CA-11: desistência
-    await p.goto(urlCliente);
-    await p.click('.maquina-item:has-text("HR2470") >> text=Abrir rascunho do atendimento'); // um rascunho por máquina
-    await p.waitForURL(/[?&]os=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.goto(B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470'), { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');
     await p.fill('#motivo_desistencia', 'Achou caro');

@@ -15,7 +15,6 @@ export default function AnotarPerfil({ clienteId }: { clienteId: string }) {
   return (
     <form action={acao} className="anotar-perfil" data-teste="anotar-perfil" key={estado.vez ?? 0}>
       <input type="hidden" name="cliente_id" value={clienteId} />
-      <div className="titulo-perfil"><strong>Perfil do cliente</strong> <span className="suave pequeno">· conte algo novo sobre ele (opcional)</span></div>
       <div className="opcoes opcoes-pequenas" role="radiogroup" aria-label="Tipo da anotação">
         {TIPOS_NOTA.map((t) => (
           <label key={t} className={`nota-${t}`}>
@@ -28,7 +27,7 @@ export default function AnotarPerfil({ clienteId }: { clienteId: string }) {
           placeholder="Produto que ele quer comprar. Ex.: martelete Makita HR2470" autoComplete="off" />
       )}
       <div className="linha-anotar">
-        <textarea name="texto_nota" aria-label="Anotação" rows={2} maxLength={1000} required={tipo !== "oportunidade"}
+        <textarea name="texto_nota" aria-label="Anotação" rows={3} maxLength={1000} required={tipo !== "oportunidade"}
           placeholder={tipo === "oportunidade" ? "Detalhe (opcional). Ex.: vai comprar mês que vem" : "Ex.: gosta de Makita, usa bateria, é serralheiro, faz obras"} />
         <button type="submit" className="secundario" disabled={enviando}>{enviando ? "Salvando…" : "Salvar no perfil"}</button>
       </div>
