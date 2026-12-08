@@ -465,3 +465,8 @@ textarea.obs-cliente { min-height: 130px; resize: vertical; }
   .tela-atendimento .perfil-lateral { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
 }
 main:has(.tela-atendimento.com-perfil) { max-width: 1600px; }
+
+/* Carga completa das OS do Bling (Diagnóstico) */
+.linha-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.barra-carga { height: 10px; background: #e3e5ea; border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
+.barra-carga > div { height: 100%; background: #0b5cad; }

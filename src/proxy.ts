@@ -5,7 +5,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // não está logado para /login. A conferência definitiva (perfil e
 // cadastro ativo) acontece de novo no servidor, em cada tela e ação.
 
-const ROTAS_ABERTAS = ["/login"];
+// /api/importacao: chamada pela rotina do banco; confere o segredo da carga ela mesma.
+const ROTAS_ABERTAS = ["/login", "/api/importacao"];
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
