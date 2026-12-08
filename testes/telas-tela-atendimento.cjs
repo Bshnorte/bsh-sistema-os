@@ -63,7 +63,9 @@ const shots = process.argv[2];
   await p.locator('[data-teste=achados-catalogo] button').first().click();
   const caixaFuncao = await p.locator('[data-teste=funcao-maquina]').boundingBox();
   const caixaNf = await p.locator('#nota_fiscal').boundingBox();
-  ok(Math.abs(caixaFuncao.y - caixaNf.y) < 40 && caixaFuncao.x < caixaNf.x, 'função da máquina e Nº da NF na mesma linha (função à esquerda, nota à direita)');
+  const caixaSerie = await p.locator('#numero_serie').boundingBox();
+  ok(Math.abs(caixaFuncao.y - caixaNf.y) < 40 && caixaFuncao.x < caixaNf.x && Math.abs(caixaSerie.y - caixaNf.y) < 5 && caixaSerie.x > caixaNf.x,
+    'função, Nº da NF e série na mesma linha (função à esquerda, depois nota e série)');
   ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'máquina Bosch: só aparece a garantia BOSCH');
   ok((await p.inputValue('#servico_bling_id')) !== '' && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'a máquina escolhida já põe o serviço e o preço do Bling na OS');
   ok(await p.isVisible('[data-teste=servico-da-os]') && await p.locator('select#servico_bling_id').count() === 0 && await p.isVisible('.taxa >> text=R$ 30,00'),

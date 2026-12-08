@@ -134,6 +134,15 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         </div>
   );
 
+  // Série na mesma linha do Nº da NF (gestor, 08/12).
+  const campoSerie = (
+    <div>
+      <label htmlFor="numero_serie">Nº de série / identificação</label>
+      <input id="numero_serie" name="numero_serie" maxLength={80} defaultValue={v.numero_serie}
+        placeholder="Se não der para ler, em branco" autoComplete="off" />
+    </div>
+  );
+
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
   const Caixa = soCampos ? "div" : "form";
@@ -152,9 +161,9 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <button type="button" className="secundario trocar-maquina" onClick={trocarMaquina} data-teste="trocar-maquina">✕ Trocar máquina</button>
         </div>
       ) : null}
-      {escolhido && <div className="linha-modelo linha-funcao">{campoFuncao}{aoLadoDoModelo}</div>}
+      {escolhido && <div className={`linha-modelo linha-funcao${aoLadoDoModelo ? " tres" : ""}`}>{campoFuncao}{aoLadoDoModelo}{aoLadoDoModelo && campoSerie}</div>}
       {escolhido ? null : (
-        <div className="linha-modelo">
+        <div className={`linha-modelo${aoLadoDoModelo ? " tres" : ""}`}>
         <div className="modelo-com-lista" data-teste="catalogo-maquinas">
           <label htmlFor="modelo">Modelo *</label>
           <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)}
@@ -182,6 +191,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           )}
         </div>
           {aoLadoDoModelo}
+          {aoLadoDoModelo && campoSerie}
         </div>
       )}
       {avisoLista && <p className="pequeno suave">{avisoLista}</p>}
@@ -231,11 +241,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
             ))}
           </div>
         </div>
-        <div>
-          <label htmlFor="numero_serie">Número de série ou identificação</label>
-          <input id="numero_serie" name="numero_serie" maxLength={80} defaultValue={v.numero_serie}
-            placeholder="Se não der para ler, deixe em branco" autoComplete="off" />
-        </div>
+        {!aoLadoDoModelo && campoSerie}
         {!escolhido && campoFuncao}
       </div>
 
