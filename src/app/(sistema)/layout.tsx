@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
 import { sair } from "@/app/login/acoes";
+import { MenuPrincipal } from "@/componentes/MenuPrincipal";
 
 // Tudo aqui depende de quem está logado: nunca pré-gerar no build.
 export const dynamic = "force-dynamic";
@@ -11,14 +12,19 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   return (
     <>
       <header className="topo">
-        <Link href="/" className="marca">Sistema de OS · BSH Norte</Link>
-        <nav aria-label="Menu principal">
-          <Link href="/">Início</Link>
-          <Link href="/clientes">Clientes</Link>
-          {gestor && <Link href="/usuarios">Usuários</Link>}
-          {gestor && <Link href="/diagnostico">Diagnóstico</Link>}
-          <Link href="/conta">Minha conta</Link>
-        </nav>
+        <Link href="/" className="marca">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-bshnorte.png" alt="BSH Norte" width={355} height={79} />
+          <span>Sistema de OS</span>
+        </Link>
+        <MenuPrincipal
+          itens={[
+            { href: "/", rotulo: "Atendimento" },
+            { href: "/clientes", rotulo: "Clientes" },
+            ...(gestor ? [{ href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
+            { href: "/conta", rotulo: "Minha conta" },
+          ]}
+        />
         <span className="quem">{usuario.nome} · {NOME_PERFIL[usuario.perfil]}</span>
         <form action={sair}>
           <button type="submit">Sair</button>

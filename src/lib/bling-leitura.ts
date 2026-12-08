@@ -93,6 +93,42 @@ export async function buscarContatosBling(termo: string): Promise<ContatoBling[]
   }));
 }
 
+export type OsBlingAchada = { bling_id: number; numero: string; situacao: string; contato: ContatoBling | null };
+
+/**
+ * Procura uma OS do Bling pelo número (só leitura). Confere o número aqui,
+ * porque o filtro `numero` da lista de OS ainda não foi conferido no Bling real.
+ */
+export async function buscarOsBlingPorNumero(numero: string): Promise<OsBlingAchada[]> {
+  const alvo = so(numero).replace(/^0+/, "");
+  if (!alvo) return [];
+  const lista = (await blingGet<Lista<OsLista & { contato?: { id?: number } }>>("/ordens/servico", { numero: alvo, limite: 100, pagina: 1 })).data ?? [];
+  const achadas = lista.filter((o) => so(String(o.numero ?? "")).replace(/^0+/, "") === alvo).slice(0, 3);
+  const r: OsBlingAchada[] = [];
+  for (const o of achadas) {
+    let contatoId = o.contato?.id;
+    if (!contatoId) {
+      await pausa();
+      contatoId = (await blingGet<{ data?: OsDetalhe }>(`/ordens/servico/${o.id}`)).data?.contato?.id;
+    }
+    let contato: ContatoBling | null = null;
+    if (contatoId) {
+      await pausa();
+      const c = (await blingGet<{ data?: ContatoApi }>(`/contatos/${contatoId}`)).data;
+      if (c) {
+        const { error } = await clienteAdmin().from("contatos_bling").upsert([paraLinha(c)]);
+        if (error) throw new ErroBling("BANCO", "Não consegui guardar a busca do Bling.");
+        contato = {
+          bling_id: c.id, nome: (c.nome || c.fantasia || "(sem nome)").trim(), fantasia: c.fantasia ?? "",
+          documento: so(c.numeroDocumento), celular: c.celular ?? "", telefone: c.telefone ?? "",
+        };
+      }
+    }
+    r.push({ bling_id: o.id, numero: String(o.numero ?? ""), situacao: o.situacao?.nome ?? "", contato });
+  }
+  return r;
+}
+
 // ---------------- serviços ----------------
 
 type ProdutoApi = { id: number; nome?: string; codigo?: string; preco?: number; situacao?: string; tipo?: string };

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { celularValido, documentoValido, emailValido, soDigitos, CATEGORIAS_NOTA } from "@/lib/formatos";
+import { celularValido, documentoValido, emailValido, soDigitos, TIPOS_NOTA } from "@/lib/formatos";
 
 export type Semelhante = {
   id: string;
@@ -23,6 +23,11 @@ export type DadosCliente = {
   email: string;
   cep: string;
   endereco: string;
+  endereco_numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
 };
 
 export type EstadoCliente = {
@@ -41,6 +46,11 @@ function lerCliente(form: FormData): DadosCliente {
     email: String(form.get("email") ?? "").trim().toLowerCase(),
     cep: soDigitos(form.get("cep")),
     endereco: String(form.get("endereco") ?? "").trim(),
+    endereco_numero: String(form.get("endereco_numero") ?? "").trim(),
+    complemento: String(form.get("complemento") ?? "").trim(),
+    bairro: String(form.get("bairro") ?? "").trim(),
+    cidade: String(form.get("cidade") ?? "").trim(),
+    uf: String(form.get("uf") ?? "").trim().toUpperCase(),
   };
 }
 
@@ -53,10 +63,17 @@ function validarCliente(v: DadosCliente): string | null {
   if (v.email && !emailValido(v.email)) return "E-mail inválido.";
   if (v.cep && v.cep.length !== 8) return "CEP precisa ter 8 dígitos.";
   if (v.endereco.length > 300) return "Endereço muito longo.";
+  if (v.endereco_numero.length > 20) return "Número do endereço muito longo.";
+  if (v.complemento.length > 100 || v.bairro.length > 100 || v.cidade.length > 100) return "Complemento, bairro ou cidade muito longo.";
+  if (v.uf && !/^[A-Z]{2}$/.test(v.uf)) return "UF tem 2 letras (ex.: AM).";
   return null;
 }
 
-export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
+/**
+ * Grava um cliente novo e devolve o id (ou o estado com o erro/semelhantes).
+ * Usado pelo cadastro avulso e pela tela de atendimento (tudo num envio só).
+ */
+export async function gravarClienteNovo(form: FormData): Promise<{ id: string } | EstadoCliente> {
   await usuarioAtual();
   const valores = lerCliente(form);
   const erro = validarCliente(valores);
@@ -106,10 +123,16 @@ export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<E
     }
     return { erro: "Não foi possível cadastrar. Confira os dados e tente de novo.", valores };
   }
-
-  const novo = data as { id: string };
   revalidatePath("/clientes");
-  redirect(`/clientes/${novo.id}?ok=${encodeURIComponent("Cliente cadastrado.")}`);
+  return { id: (data as { id: string }).id };
+}
+
+export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
+  const r = await gravarClienteNovo(form);
+  if (!("id" in r)) return r;
+  // Na tela de atendimento, segue para a máquina do cliente recém-cadastrado.
+  if (form.get("voltar") === "atendimento") redirect(`/?cliente=${r.id}`);
+  redirect(`/clientes/${r.id}?ok=${encodeURIComponent("Cliente cadastrado.")}`);
 }
 
 export async function editarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
@@ -130,6 +153,11 @@ export async function editarCliente(_a: EstadoCliente, form: FormData): Promise<
       email: valores.email || null,
       cep: valores.cep || null,
       endereco: valores.endereco || null,
+      endereco_numero: valores.endereco_numero || null,
+      complemento: valores.complemento || null,
+      bairro: valores.bairro || null,
+      cidade: valores.cidade || null,
+      uf: valores.uf || null,
       atualizado_por: eu.id,
     })
     .eq("id", id);
@@ -191,15 +219,16 @@ export async function adicionarNota(form: FormData) {
   const clienteId = String(form.get("cliente_id") ?? "");
   const categoria = String(form.get("categoria") ?? "");
   const texto = String(form.get("texto") ?? "").trim();
-  if (!(categoria in CATEGORIAS_NOTA)) voltar(clienteId, "erro", "Escolha o tipo da nota.");
+  if (!(TIPOS_NOTA as readonly string[]).includes(categoria)) voltar(clienteId, "erro", "Escolha o tipo da nota.");
   if (texto.length < 2) voltar(clienteId, "erro", "Escreva a nota.");
   if (texto.length > 1000) voltar(clienteId, "erro", "Nota muito longa (máximo 1.000 letras).");
 
   const supabase = await clienteDaSessao();
-  const { error } = await supabase.rpc("adicionar_nota_cliente", {
+  const { error } = await supabase.rpc("anotar_cliente", {
     p_cliente: clienteId,
-    p_categoria: categoria,
+    p_tipo: categoria,
     p_texto: texto,
+    p_produto: null,
   });
   if (error) voltar(clienteId, "erro", "Não foi possível salvar a nota.");
   voltar(clienteId, "ok", "Nota registrada.");

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
+import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { desvincularOsAnterior, vincularOsAnterior } from "./acoes";
 
 export type ServicoBling = { id: number; codigo: string; nome: string; preco: number };
@@ -69,31 +69,49 @@ export function PrazoRetorno({ conclusao }: { conclusao: string | null }) {
   );
 }
 
+const compacto = (t: string) => t.normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+
+/** Mesma máquina: série ou modelo, sem espaço/traço ("HR 2470" = "HR2470"). Igual ao servidor. */
+export function ehMesmaMaquina(o: OsAnterior, modelo: string, serie: string): boolean {
+  const s = compacto(serie);
+  const m = compacto(modelo);
+  return (s.length >= 4 && compacto(o.serie).includes(s))
+    || (m.length >= 3 && compacto(`${o.equipamento} ${o.servicos.map((x) => x.nome).join(" ")}`).includes(m));
+}
+
 /** Lista das OS anteriores do cliente no Bling, para escolher a do retorno (CA-12). */
 export default function OsAnteriores({
   ordemId,
   lista,
   vinculada,
   editavel,
+  aoEscolher,
 }: {
   ordemId: string;
   lista: OsAnterior[];
   vinculada: number | null;
   editavel: boolean;
+  /** Entrada nova (sem OS gravada): escolher só marca na tela; grava ao abrir a OS. */
+  aoEscolher?: (os: OsAnterior | null) => void;
 }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
   const [erro, setErro] = useState("");
+  const [verTudo, setVerTudo] = useState(false);
 
   const agir = (f: () => Promise<string | null>) =>
     iniciar(async () => {
+      if (aoEscolher) return;
       const e = await f();
       setErro(e ?? "");
       if (!e) router.refresh();
     });
 
   const escolhida = lista.find((o) => o.id === vinculada);
-  const outras = escolhida ? [] : lista;
+  // Retorno é da MESMA máquina: mostra só as OS do mesmo modelo/série (pedido do gestor).
+  const daMaquina = lista.filter((o) => o.mesmaMaquina);
+  const outras = escolhida ? [] : verTudo ? lista : daMaquina;
+  const escondidas = lista.length - daMaquina.length;
 
   return (
     <div data-teste="os-anteriores">
@@ -101,32 +119,45 @@ export default function OsAnteriores({
       {escolhida && (
         <div className="os-anterior escolhida" data-teste="os-escolhida">
           <p>
-            <strong>OS nº {escolhida.numero}</strong> <span className="suave pequeno">({escolhida.situacao})</span><br />
+            <strong>OS nº {escolhida.numero}</strong> <span className={`sit ${classeSituacao(escolhida.situacao)}`}>{escolhida.situacao}</span><br />
             <PrazoRetorno conclusao={escolhida.conclusao} />
           </p>
           <DetalheOs os={escolhida} />
           {editavel && (
-            <button type="button" className="secundario" disabled={pendente} onClick={() => agir(() => desvincularOsAnterior(ordemId))}>
+            <button type="button" className="secundario" disabled={pendente} onClick={() => (aoEscolher ? aoEscolher(null) : agir(() => desvincularOsAnterior(ordemId)))}>
               Não é esta OS
             </button>
           )}
         </div>
       )}
+      {!escolhida && (
+        <p className="pequeno suave" data-teste="filtro-os">
+          {verTudo
+            ? `Todas as OS deste cliente no Bling (${lista.length}). `
+            : daMaquina.length > 0
+              ? `OS desta máquina (mesmo modelo ou série) no Bling: ${daMaquina.length}. `
+              : "Nenhuma OS anterior deste modelo ou série no Bling. "}
+          {escondidas > 0 && (
+            <button type="button" className="link" data-teste="ver-tudo-os" onClick={() => setVerTudo(!verTudo)}>
+              {verTudo ? "Mostrar só esta máquina" : `Ver tudo o que o cliente já trouxe (${lista.length})`}
+            </button>
+          )}
+        </p>
+      )}
       {outras.length > 0 && (
         <>
-          <p className="pequeno suave">OS deste cliente no Bling (mais recentes primeiro). Escolha a do serviço que voltou:</p>
           <div className="os-anteriores">
             {outras.map((o) => (
               <details key={o.id} className={`os-anterior${o.mesmaMaquina ? " mesma-maquina" : ""}`} open={o.mesmaMaquina}>
                 <summary>
-                  <strong>OS nº {o.numero}</strong> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"} · {o.situacao}</span>
+                  <strong>OS nº {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao)}`}>{o.situacao}</span> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"}{o.equipamento ? ` · ${o.equipamento}` : ""}</span>
                   {o.mesmaMaquina && <span className="etiqueta sim">mesma máquina?</span>}
                   <br />
                   <PrazoRetorno conclusao={o.conclusao} />
                 </summary>
                 <DetalheOs os={o} />
                 {editavel && (
-                  <button type="button" disabled={pendente} data-teste={`ligar-os-${o.numero}`} onClick={() => agir(() => vincularOsAnterior(ordemId, o.id))}>
+                  <button type="button" disabled={pendente} data-teste={`ligar-os-${o.numero}`} onClick={() => (aoEscolher ? aoEscolher(o) : agir(() => vincularOsAnterior(ordemId, o.id)))}>
                     É retorno desta OS
                   </button>
                 )}

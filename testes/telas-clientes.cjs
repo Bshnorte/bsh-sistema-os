@@ -21,16 +21,39 @@ const serie = `TST-${suf}`;
 
   // Busca sem resultado leva ao cadastro com o celular preenchido
   await p.click('nav >> text=Clientes'); await p.waitForURL(/clientes/);
-  await p.fill('input[name=termo]', cel); await p.click('button:has-text("Buscar")');
+  await p.fill('input[name=termo]', cel); await p.waitForURL(/termo=/);
   await p.waitForSelector('text=Nenhum cliente encontrado');
   ok(true, 'busca sem resultado avisa');
   await p.click('text=Cadastrar cliente novo'); await p.waitForURL(/clientes\/novo/);
   ok((await p.inputValue('#celular')).replace(/\D/g, '') === cel, 'celular buscado já vem preenchido no cadastro');
   await p.fill('#nome', 'João Teste da Silva');
+  // Endereço em partes; o CEP preenche rua, bairro, cidade e UF (ViaCEP simulado aqui)
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69000-000', logradouro: 'Rua Teste Fictícia', complemento: 'lado ímpar', bairro: 'Bairro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.click('summary:has-text("Mais dados")');
+  await p.fill('#cep', '69000000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Bairro Teste');
+  ok((await p.inputValue('#endereco')) === 'Rua Teste Fictícia' && (await p.inputValue('#cidade')) === 'Manaus' && (await p.inputValue('#uf')) === 'AM'
+    && (await p.inputValue('#complemento')) === '', 'CEP preenche rua, bairro, cidade e UF (complemento fica para o atendente)');
+  await p.fill('#endereco_numero', '123'); await p.fill('#complemento', 'Apto 4');
+  // Trocou o CEP: rua, bairro, cidade e UF mudam; número e complemento ficam
+  await p.unroute('https://viacep.com.br/**');
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69010-000', logradouro: 'Avenida Outra Teste', bairro: 'Centro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.fill('#cep', '69010000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Centro Teste');
+  ok((await p.inputValue('#endereco')) === 'Avenida Outra Teste' && (await p.inputValue('#endereco_numero')) === '123' && (await p.inputValue('#complemento')) === 'Apto 4',
+    'trocar o CEP atualiza rua e bairro de novo; número e complemento continuam');
+  await p.unroute('https://viacep.com.br/**');
+  await p.route('https://viacep.com.br/**', (r) => r.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ cep: '69000-000', logradouro: 'Rua Teste Fictícia', complemento: 'lado ímpar', bairro: 'Bairro Teste', localidade: 'Manaus', uf: 'AM' }) }));
+  await p.fill('#cep', '69000000');
+  await p.waitForFunction(() => document.querySelector('#bairro')?.value === 'Bairro Teste');
   await p.screenshot({ path: shots + '/c1-cadastro.png' });
   await p.click('button:has-text("Cadastrar cliente")');
   await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
   ok(await p.isVisible('text=Cliente cadastrado.'), 'cliente cadastrado só com nome e celular (CA-05 base nova)');
+  ok(await p.isVisible('text=Rua Teste Fictícia, 123 · Apto 4 · Bairro Teste · Manaus/AM · CEP 69000-000'), 'ficha mostra o endereço completo em partes');
   const urlJoao = p.url().split('?')[0];
 
   // CA-02: busca pelo celular acha
@@ -56,39 +79,43 @@ const serie = `TST-${suf}`;
   // Máquina com série no João
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
-  await p.selectOption('#tensao', '127V');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie);
+  await p.check('input[name=tensao][value="127V"]');
   await p.screenshot({ path: shots + '/c3-maquina.png', fullPage: true });
-  await p.click('button:has-text("Só cadastrar a máquina")');
-  await p.waitForURL(/maquina=/);
-  ok(await p.isVisible('text=Máquina cadastrada.'), 'máquina cadastrada com série');
-  const maqId = new URL(p.url()).searchParams.get('maquina');
+  ok(await p.locator('button:has-text("Só cadastrar")').count() === 0, 'máquina sempre entra para atendimento: um botão só');
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Máquina cadastrada.') && await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE'),
+    'máquina cadastrada com série; volta ao atendimento com ela como atalho (sem criar OS)');
 
   // CA-06: mesma série no mesmo cliente abre a máquina existente
   await p.goto(urlJoao + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie.toLowerCase());
-  await p.selectOption('#tensao', '127V');
-  await p.click('button:has-text("Só cadastrar a máquina")');
-  await p.waitForURL(/maquina=/);
-  ok(new URL(p.url()).searchParams.get('maquina') === maqId && p.url().startsWith(urlJoao) && await p.isVisible('text=já está registrada'), 'mesma série abre a máquina existente, sem criar outra (CA-06)');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie.toLowerCase());
+  await p.check('input[name=tensao][value="127V"]');
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=já está registrada') && await p.locator('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova])').count() === 1,
+    'mesma série usa a máquina existente, sem criar outra (CA-06)');
 
   // CA-07: mesma série em outro cliente pede troca de dono com motivo
   await p.goto(urlFilho + '/maquinas/nova');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', serie);
-  await p.selectOption('#tensao', '127V');
-  await p.click('button:has-text("Só cadastrar a máquina")');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', serie);
+  await p.check('input[name=tensao][value="127V"]');
+  await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForSelector('text=Máquina registrada para outro cliente');
   ok(true, 'série de outro cliente mostra o alerta de troca de dono');
-  await p.click('button:has-text("Confirmar troca de dono")');
+  await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForSelector('text=Escreva o motivo da troca');
   ok(true, 'troca sem motivo é recusada');
   await p.screenshot({ path: shots + '/c4-troca.png', fullPage: true });
   await p.fill('#motivo_troca', 'comprou do pai');
-  await p.click('button:has-text("Confirmar troca de dono")');
-  await p.waitForURL(/maquina=/);
-  ok(await p.isVisible('text=Troca de dono registrada.') && await p.isVisible('text=Motivo: comprou do pai'), 'troca de dono gravada com motivo no histórico (CA-07)');
+  await p.click('[data-teste=cadastrar-e-abrir]');
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/);
+  ok(await p.isVisible('text=Troca de dono registrada.'), 'troca de dono confirmada e o atendimento do novo dono abre');
+  await p.goto(urlFilho);
+  ok((await p.textContent('body')).includes('Motivo: comprou do pai'), 'troca de dono gravada com motivo no histórico (CA-07)');
   await p.screenshot({ path: shots + '/c5-historico-maquina.png', fullPage: true });
 
   // Busca pela série
@@ -99,9 +126,9 @@ const serie = `TST-${suf}`;
   for (let i = 0; i < 2; i++) {
     await p.goto(urlJoao + '/maquinas/nova', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
-    await p.fill('#modelo', 'GA4530'); await p.fill('#tipo', 'Esmerilhadeira'); await p.check('input[name=sem_serie]');
-    await p.selectOption('#tensao', '220V');
-    await p.click('button:has-text("Só cadastrar a máquina")');
+    await p.fill('#modelo', 'GA4530'); 
+    await p.check('input[name=tensao][value="220V"]');
+    await p.click('[data-teste=cadastrar-e-abrir]');
     if (i === 0) await p.waitForSelector('text=Máquina cadastrada.');
   }
   await p.waitForSelector('text=Este cliente já tem máquina igual sem série');

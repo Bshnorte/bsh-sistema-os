@@ -1,5 +1,5 @@
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, dataHora } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, SITUACOES_OPORTUNIDADE, dataHora } from "@/lib/formatos";
 import { CATEGORIAS_FOTO, reais } from "@/lib/atendimento";
 
 type Evento = {
@@ -22,6 +22,7 @@ const ROTULOS: Record<string, string> = {
   troca_de_dono: "Troca de dono (máquina entrou)",
   maquina_saiu_do_cliente: "Troca de dono (máquina saiu)",
   nota_cliente: "Nota",
+  oportunidade_situacao: "Oportunidade de venda",
   atendimento_iniciado: "Atendimento iniciado",
   atendimento_alterado: "Atendimento alterado",
   ciencia_taxa: "Cliente informado e de acordo com a taxa",
@@ -40,6 +41,12 @@ const NOMES_CAMPOS: Record<string, string> = {
   email: "e-mail",
   cep: "CEP",
   endereco: "endereço",
+  endereco_numero: "número",
+  complemento: "complemento",
+  bairro: "bairro",
+  cidade: "cidade",
+  uf: "UF",
+  nota_fiscal: "NF / remessa",
   telefone: "telefone",
   ativo: "ativo",
   entrega_maquina: "entrega a máquina",
@@ -73,7 +80,7 @@ const NOMES_CAMPOS: Record<string, string> = {
   acessorios: "acessórios",
   acessorios_nenhum: "nenhum acessório",
   acessorios_obs: "obs. dos acessórios",
-  pedidos_cliente: "pedidos do cliente",
+  pedidos_cliente: "observações do cliente",
   prazo_cliente: "prazo do cliente",
   servico_descricao: "serviço",
   valor_servico: "mão de obra",
@@ -105,6 +112,9 @@ function Detalhe({ evento }: { evento: Evento }) {
       </span>
     );
   }
+  if (evento.tipo === "oportunidade_situacao") {
+    return <span>Situação: {SITUACOES_OPORTUNIDADE[String(d.situacao)] ?? String(d.situacao ?? "")}</span>;
+  }
   if (evento.tipo === "troca_de_dono" || evento.tipo === "maquina_saiu_do_cliente") {
     return <span>Motivo: {String(d.motivo ?? "")}</span>;
   }
@@ -128,6 +138,7 @@ function Detalhe({ evento }: { evento: Evento }) {
     return (
       <span>
         {Object.entries(campos)
+          .filter(([k]) => !k.endsWith("_normalizada"))
           .map(([k, v]) => `${NOMES_CAMPOS[k] ?? k}: ${valorTexto(v.antes)} → ${valorTexto(v.depois)}`)
           .join("; ")}
       </span>

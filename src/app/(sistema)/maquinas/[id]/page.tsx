@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { formatarCelular, TENSOES } from "@/lib/formatos";
+import { formatarCelular, TENSOES, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormMaquina from "../FormMaquina";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
@@ -33,7 +33,7 @@ export default async function FichaMaquina({
     <>
       <p className="pequeno"><Link href={`/clientes/${dono.id}`}>← {dono.nome}</Link></p>
       <h1>{m.marca} {m.modelo}</h1>
-      <p className="suave pequeno">{m.codigo} · {m.tipo}</p>
+      <p className="suave pequeno">{m.codigo}{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`}</p>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
 
       <div className="cartao">

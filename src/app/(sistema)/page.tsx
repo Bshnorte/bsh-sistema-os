@@ -1,75 +1,412 @@
 import Link from "next/link";
-import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
+import HistoricoBling from "./atendimentos/HistoricoBling";
+import type { OsHistorico } from "@/lib/historico-cliente";
+import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { dataHora } from "@/lib/formatos";
+import { formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/lib/formatos";
+import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
+import { carregarCatalogo } from "@/lib/catalogo-servidor";
+import BuscaAutomatica from "@/componentes/BuscaAutomatica";
+import EntradaNova from "./atendimentos/EntradaNova";
+import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
+import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
+import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
+import { SITUACOES, classeSituacao } from "@/lib/atendimento";
+import { iniciarAtendimento } from "./atendimentos/acoes";
+import PainelOS from "./atendimentos/PainelOS";
+import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
+import PerfilNovo from "./atendimentos/PerfilNovo";
+import { TENSOES } from "@/lib/formatos";
 
-export default async function Inicio({
+// Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
+// Cliente, máquina e atendimento na mesma tela, de cima para baixo.
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+
+type Maquina = {
+  id: string;
+  marca: string;
+  modelo: string;
+  tipo: string;
+  tensao: string;
+  numero_serie: string | null;
+  sem_serie: boolean;
+  servico_bling_id: number | null;
+};
+type OsDoBling = OsHistorico;
+type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
+
+export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ aviso?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string }>;
 }) {
-  const usuario = await usuarioAtual();
-  const { aviso } = await searchParams;
-  const gestor = usuario.perfil === "gestor";
+  await usuarioAtual();
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva } = await searchParams;
+  const busca = termo.trim();
   const supabase = await clienteDaSessao();
-  const { data: abertos } = await supabase
-    .from("ordens_servico")
-    .select("id, codigo, criado_em")
-    .eq("situacao", "rascunho")
-    .order("criado_em", { ascending: false })
-    .limit(10);
-  const rascunhos = (abertos ?? []) as { id: string; codigo: string; criado_em: string }[];
+
+  // OS acabou de ser salva (gestor, 07/12): confirmação com número, cliente e máquina; a tela já vem limpa.
+  const { data: salvaAgora } = salva && UUID.test(salva)
+    ? await supabase.from("ordens_servico").select("id, codigo, bling_numero, clientes(nome), maquinas(marca, modelo, numero_serie)").eq("id", salva).maybeSingle()
+    : { data: null };
+  const osSalva = salvaAgora as unknown as {
+    id: string; codigo: string; bling_numero: string | null; clientes: { nome: string } | null;
+    maquinas: { marca: string; modelo: string; numero_serie: string | null } | null;
+  } | null;
+
+  // Atendimento aberto nesta tela (tudo numa tela só: cliente, máquina e OS).
+  const { data: osAtual } = osParam && UUID.test(osParam)
+    ? await supabase.from("ordens_servico").select("id, cliente_id, maquina_id").eq("id", osParam).maybeSingle()
+    : { data: null };
+  const { data: maquinaAtual } = osAtual
+    ? await supabase.from("maquinas").select("tipo, marca, modelo, numero_serie, sem_serie, tensao").eq("id", osAtual.maquina_id).maybeSingle()
+    : { data: null };
+  const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
+  // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
+  const { data: cliente } = clienteId
+    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
+    : { data: null };
+
+  // Passo 1: busca (só enquanto não há cliente escolhido).
+  let resultado: ResultadoBusca | null = null;
+  if (!cliente && busca.length >= 2) resultado = await buscarClientesEMaquinas(busca);
+
+  // Passo 2: máquinas do cliente e catálogo do Bling.
+  let maquinas: Maquina[] = [];
+  let catalogo: Awaited<ReturnType<typeof carregarCatalogo>> = { catalogo: [] };
+  // Histórico do cliente: OS do Bling (só leitura) e atendimentos do sistema.
+  let historicoBling: OsDoBling[] = [];
+  let historicoLocal: OsLocal[] = [];
+  let candidatosBling: ContatoBling[] = [];
+  let avisoBling = "";
+  let notasCliente: NotaCliente[] = [];
+  const nomesEquipe = new Map<string, string>();
+  if (cliente) {
+    const contato = cliente.bling_contato_id ? Number(cliente.bling_contato_id) : null;
+    if (contato) {
+      try {
+        await lerOsDoContato(contato);
+      } catch (e) {
+        avisoBling = `Histórico do Bling não foi lido agora: ${mensagemErroBling(e)}`;
+      }
+    } else {
+      try {
+        candidatosBling = (await buscarContatosBling(cliente.celular)).slice(0, 5);
+      } catch (e) {
+        avisoBling = mensagemErroBling(e);
+      }
+    }
+    const [{ data: hb }, { data: hl }, { data: nt }, { data: nm }] = await Promise.all([
+      contato
+        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
+            .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
+        : Promise.resolve({ data: [] }),
+      supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
+        .order("criado_em", { ascending: false }).limit(10),
+      supabase.from("notas_cliente").select("id, tipo, texto, produto, status, criado_em, criado_por, status_em").eq("cliente_id", cliente.id)
+        .order("criado_em", { ascending: false }).limit(200),
+      supabase.rpc("nomes_usuarios"),
+    ]);
+    notasCliente = (nt ?? []) as NotaCliente[];
+    for (const u of (nm ?? []) as { id: string; nome: string }[]) nomesEquipe.set(u.id, u.nome);
+    historicoBling = (hb ?? []) as OsDoBling[];
+    historicoLocal = (hl ?? []) as OsLocal[];
+    const [{ data: lista }, cat] = await Promise.all([
+      supabase.from("maquinas").select("id, marca, modelo, tipo, tensao, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
+      carregarCatalogo(),
+    ]);
+    maquinas = (lista ?? []) as Maquina[];
+    catalogo = cat;
+  }
+
+  // Entrada nova (decisão do gestor 07/12): cliente, máquina e OS preenchidos
+  // juntos e gravados de uma vez no botão final.
+  const nadaAchado = Boolean(resultado && resultado.remessa.length === 0 && resultado.os.length === 0 && resultado.clientes.length === 0 && resultado.soNoBling.length === 0 && resultado.maquinas.length === 0);
+  // A tela completa aparece desde o começo (gestor, 07/12): a busca só serve
+  // para escolher um cliente que já existe; senão é cliente novo.
+  const novoSemCliente = !cliente && !osAtual;
+  const entradaNova = Boolean((cliente && !osAtual) || novoSemCliente);
+  let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
+  let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
+  let contatos: { id: string; nome: string }[] = [];
+  const avisosBling: string[] = [];
+  if (entradaNova) {
+    try {
+      await servicosEmDia();
+    } catch (e) {
+      avisosBling.push(`Serviços: ${mensagemErroBling(e)}`);
+    }
+    if (novoSemCliente) catalogo = await carregarCatalogo();
+    const contato = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
+    const [ls, la, { data: lc }] = await Promise.all([
+      listarServicos(supabase),
+      listarOsAnteriores(supabase, contato, null),
+      cliente
+        ? supabase.from("contatos_cliente").select("id, nome").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
+        : Promise.resolve({ data: [] }),
+    ]);
+    servicos = ls;
+    osAnteriores = la;
+    contatos = (lc ?? []) as { id: string; nome: string }[];
+  }
+
+  const digitos = soDigitos(busca);
+  const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <>
-      <h1>Olá, {usuario.nome.split(" ")[0]}</h1>
-      <p className="suave">Você entrou como <strong>{NOME_PERFIL[usuario.perfil]}</strong>.</p>
-      {aviso === "so-gestor" && (
-        <p className="mensagem aviso">Essa tela é só do gestor.</p>
-      )}
-
-      <div className="grade" style={{ marginTop: "1rem" }}>
-        <div className="cartao">
-          <h2>Clientes e máquinas</h2>
-          <p className="suave pequeno">Buscar, cadastrar e ver o histórico de clientes e máquinas.</p>
-          <Link href="/clientes">Abrir</Link>
-        </div>
-        <div className="cartao">
-          <h2>Recepção de OS</h2>
-          <p className="suave pequeno">Busque o cliente, abra a ficha e clique em &quot;Nova OS para esta máquina&quot;.</p>
-          {rascunhos.length > 0 && (
-            <ul className="lista-simples pequeno">
-              {rascunhos.map((r) => (
-                <li key={r.id}><Link href={`/atendimentos/${r.id}`}>{r.codigo}</Link> <span className="suave">· rascunho · {dataHora(r.criado_em)}</span></li>
+    <div key={salva ?? "tela"} className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
+      {cliente && (
+    <aside className="cartao historico-cliente" data-teste="historico-cliente">
+      {cliente.bling_contato_id ? (
+        <>
+          <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
+          {historicoBling.length === 0 ? (
+            <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
+          ) : (
+            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
+          )}
+          {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
+        </>
+      ) : (
+        <div className="bloco-destaque" data-teste="ligar-bling">
+          <strong>Este cliente não está ligado ao Bling</strong>, por isso o histórico de OS não aparece.
+          {avisoBling ? (
+            <p className="suave pequeno">{avisoBling}</p>
+          ) : candidatosBling.length === 0 ? (
+            <p className="suave pequeno">Nenhum contato do Bling com este celular. <Link href={`/clientes/${cliente.id}?bling=1`}>Procurar pelo nome</Link></p>
+          ) : (
+            <ul className="lista-simples">
+              {candidatosBling.map((c) => (
+                <li key={c.bling_id}>
+                  <form action={ligarAoBling} className="linha-acao">
+                    <input type="hidden" name="cliente_id" value={cliente.id} />
+                    <input type="hidden" name="bling_id" value={c.bling_id} />
+                    <input type="hidden" name="voltar" value="atendimento" />
+                    <span><strong>{c.nome}</strong>
+                      <span className="suave pequeno">{(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>} · Bling {c.bling_id}</span></span>
+                    <button type="submit" className="secundario">É este: ligar</button>
+                  </form>
+                </li>
               ))}
             </ul>
           )}
-          <Link href="/clientes">Começar pela busca</Link>
         </div>
-        <div className="cartao futuro">
-          <h2>Lista do dia</h2>
-          <p className="suave pequeno">Em construção (pedaço 6).</p>
+      )}
+      {historicoLocal.length > 0 && (
+        <p className="pequeno">
+          <span className="suave">No sistema novo: </span>
+          {historicoLocal.map((o, i) => (
+            <span key={o.id}>{i > 0 && " · "}<Link href={`/?os=${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>{" "}
+              <span className={`sit ${classeSituacao(o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span></span>
+          ))}
+        </p>
+      )}
+    </aside>
+      )}
+      <div className="coluna-principal">
+        <div className="cabecalho-ficha">
+          <h1>Atendimento</h1>
+          {(cliente || osAtual) && <Link className="botao secundario" href="/">+ Novo atendimento</Link>}
         </div>
-        {gestor && (
-          <div className="cartao">
-            <h2>Usuários</h2>
-            <p className="suave pequeno">Criar acessos, mudar perfil, desativar e dar senha nova.</p>
-            <Link href="/usuarios">Abrir</Link>
+        {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
+        {osSalva && (
+          <div className="os-salva" role="status" data-teste="os-salva">
+            <span className="icone">✓</span>
+            <div>
+              <strong>OS salva: {osSalva.bling_numero ? `nº ${osSalva.bling_numero} · ` : ""}{osSalva.codigo}</strong>
+              <span>{osSalva.clientes?.nome}{osSalva.maquinas && <> · {osSalva.maquinas.marca} {osSalva.maquinas.modelo}{osSalva.maquinas.numero_serie ? ` · série ${osSalva.maquinas.numero_serie}` : ""}</>}</span>
+              <span className="pequeno">A tela abaixo já está pronta para o próximo atendimento. <Link href={`/?os=${osSalva.id}`}>Ver esta OS</Link></span>
+            </div>
           </div>
         )}
-        {gestor && (
-          <div className="cartao">
-            <h2>Diagnóstico</h2>
-            <p className="suave pequeno">Confere se o sistema está ligado ao banco e às chaves.</p>
-            <Link href="/diagnostico">Abrir</Link>
-          </div>
+        {ok && <p className="mensagem ok" role="status">{ok}</p>}
+        {erro && <p className="mensagem erro" role="alert">{erro}</p>}
+
+        {/* 1. Cliente */}
+        <section className="cartao passo" data-teste="passo-cliente">
+          <h2><span className="n">1</span>Cliente</h2>
+          {cliente ? (
+            <>
+            <div className="linha-maquina">
+              <span>
+                <strong>{cliente.nome}</strong>
+                <span className="suave pequeno"> · {formatarCelular(cliente.celular)}
+                  {cliente.documento && <> · {formatarDocumento(cliente.documento)}</>} · {cliente.codigo}
+                  {cliente.bling_contato_id ? " · ligado ao Bling" : ""}</span>
+              </span>
+              <span className="pequeno">
+                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
+              </span>
+            </div>
+            </>
+          ) : (
+            <>
+              <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ, série, nº da OS ou nota fiscal" />
+              {resultado && (
+                <>
+                  {resultado.os.length > 0 && (
+                    <>
+                      <h3>OS com esse número</h3>
+                      <ul className="lista-simples" data-teste="os-achadas">
+                        {resultado.os.map((o) => (
+                          <li key={o.chave} className="linha-maquina">
+                            <span>
+                              <strong>{o.rotulo}</strong>
+                               <span className={`sit ${classeSituacao(SITUACOES[o.situacao] ?? o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span><span className="suave pequeno">{o.clienteNome && <> · {o.clienteNome}</>}</span>
+                            </span>
+                            {o.ordemId ? (
+                              <Link className="botao" href={`/?os=${o.ordemId}`}>Abrir OS</Link>
+                            ) : o.clienteId ? (
+                              <Link className="botao" href={`/?cliente=${o.clienteId}`}>Atender</Link>
+                            ) : o.contatoBlingId ? (
+                              <form action={trazerDoBling}>
+                                <input type="hidden" name="bling_id" value={o.contatoBlingId} />
+                                <input type="hidden" name="termo" value={busca} />
+                                <input type="hidden" name="voltar" value="atendimento" />
+                                <button type="submit" className="secundario">Trazer cliente do Bling e atender</button>
+                              </form>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {resultado.remessa.length > 0 && (
+                    <div className="bloco-remessa" data-teste="remessa-achada">
+                      <h3>NF / remessa {resultado.remessa[0].notaFiscal}: {resultado.remessa.length} {resultado.remessa.length === 1 ? "máquina" : "máquinas"}</h3>
+                      <ul className="lista-simples">
+                        {resultado.remessa.map((o) => (
+                          <li key={o.ordemId} className="linha-maquina">
+                            <span>
+                              <strong>{o.maquina}</strong>{" "}
+                              <span className={`sit ${classeSituacao(SITUACOES[o.situacao] ?? o.situacao)}`}>{SITUACOES[o.situacao] ?? o.situacao}</span>
+                              <span className="suave pequeno"> · {o.codigo}{o.clienteNome && <> · {o.clienteNome}</>}</span>
+                            </span>
+                            <Link className="botao" href={`/?os=${o.ordemId}`}>Abrir OS</Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {resultado.clientes.length > 0 && (
+                    <ul className="lista-simples" data-teste="clientes-achados">
+                      {resultado.clientes.map((c) => (
+                        <li key={c.id} className="linha-maquina">
+                          <span>
+                            <strong>{c.nome}</strong>
+                            <span className="suave pequeno"> · {formatarCelular(c.celular)}
+                              {c.documento && <> · {formatarDocumento(c.documento)}</>} · {c.codigo}</span>
+                          </span>
+                          <Link className="botao" href={`/?cliente=${c.id}`}>Atender</Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {resultado.maquinas.length > 0 && (
+                    <>
+                      <h3>Máquinas com essa série</h3>
+                      <ul className="lista-simples">
+                        {resultado.maquinas.map((m) => (
+                          <li key={m.id}>
+                            <form action={iniciarAtendimento} className="linha-acao">
+                              <input type="hidden" name="maquina_id" value={m.id} />
+                              <input type="hidden" name="cliente_id" value={m.clientes?.id ?? ""} />
+                              <input type="hidden" name="voltar" value="atendimento" />
+                              <span><strong>{m.marca} {m.modelo}</strong>
+                                <span className="suave pequeno"> · série {m.numero_serie} · dono: {m.clientes?.nome ?? "?"}</span></span>
+                              <button type="submit" className="secundario">Atender esta máquina</button>
+                            </form>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {busca.length >= 3 && (
+                    <div data-teste="resultado-bling">
+                      {resultado.erroBling ? (
+                        <p className="suave pequeno">Bling: {resultado.erroBling}</p>
+                      ) : resultado.soNoBling.length > 0 ? (
+                        <>
+                          <h3>Só no Bling ({resultado.soNoBling.length})</h3>
+                          <ul className="lista-simples">
+                            {resultado.soNoBling.map((c) => (
+                              <li key={c.bling_id}>
+                                <form action={trazerDoBling} className="linha-acao">
+                                  <input type="hidden" name="bling_id" value={c.bling_id} />
+                                  <input type="hidden" name="termo" value={busca} />
+                                  <input type="hidden" name="voltar" value="atendimento" />
+                                  <span>
+                                    <strong>{c.nome}</strong>
+                                    <span className="suave pequeno">
+                                      {c.fantasia && c.fantasia !== c.nome && <> · {c.fantasia}</>}
+                                      {(c.celular || c.telefone) && <> · {c.celular || c.telefone}</>}
+                                      {c.documento && <> · {formatarDocumento(c.documento)}</>} · Bling {c.bling_id}
+                                    </span>
+                                  </span>
+                                  <button type="submit" className="secundario">Trazer do Bling e atender</button>
+                                </form>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      ) : null}
+                    </div>
+                  )}
+                  <p className="suave pequeno">
+                    {nadaAchado ? "Nenhum cliente com essa busca: preencha o cliente novo abaixo." : "Se não for nenhum destes, preencha o cliente novo abaixo."}
+                  </p>
+                </>
+              )}
+              {!resultado && <p className="suave pequeno">Cliente que já veio antes: busque aqui (sistema e Bling). Cliente novo: preencha abaixo.</p>}
+            </>
+          )}
+        </section>
+
+        {/* 2. Máquina */}
+        {cliente && osAtual && (
+          <section className="cartao passo" data-teste="passo-maquina">
+            <h2><span className="n">2</span>Máquina</h2>
+            <div className="linha-maquina">
+              <span>
+                <strong>{tipoVisivel(maquinaAtual?.tipo)} {maquinaAtual?.marca} {maquinaAtual?.modelo}</strong>
+                <span className="suave pequeno"> · {maquinaAtual?.sem_serie ? "sem série" : `série ${maquinaAtual?.numero_serie}`}
+                  {" · "}{TENSOES.find((t) => t.valor === maquinaAtual?.tensao)?.rotulo ?? maquinaAtual?.tensao}</span>
+              </span>
+              <span className="pequeno"><Link href={`/?cliente=${cliente.id}`}>Outra máquina deste cliente</Link></span>
+            </div>
+          </section>
         )}
-        <div className="cartao">
-          <h2>Minha conta</h2>
-          <p className="suave pequeno">Trocar a sua senha.</p>
-          <Link href="/conta">Abrir</Link>
-        </div>
+        {entradaNova && (
+          <EntradaNova
+            cliente={cliente ? { id: cliente.id as string, nome: cliente.nome as string } : null}
+            inicialCliente={inicialCliente}
+            maquinas={maquinas}
+            catalogo={catalogo.catalogo}
+            avisoCatalogo={catalogo.aviso}
+            servicos={servicos}
+            osAnteriores={osAnteriores}
+            clienteNoBling={Boolean(cliente?.bling_contato_id)}
+            avisosBling={avisosBling}
+            contatos={contatos}
+          />
+        )}
+
+        {/* 3. Atendimento: abre aqui mesmo, sem sair da tela */}
+        {osAtual ? (
+          <section className="passo-os" data-teste="passo-os">
+            <PainelOS id={osAtual.id as string} />
+          </section>
+        ) : null}
       </div>
-    </>
+
+      {/* Perfil do cliente sempre à direita (gestor, 08/12); cliente novo escreve e grava ao abrir a OS. */}
+      <aside className="cartao perfil-lateral" data-teste="perfil-lateral">
+        {cliente
+          ? <PerfilCliente clienteId={cliente.id as string} notas={notasCliente} nomes={nomesEquipe} />
+          : <PerfilNovo form="form-entrada" />}
+      </aside>
+    </div>
   );
 }

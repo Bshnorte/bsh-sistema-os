@@ -84,7 +84,7 @@ try {
 
   // CA-09: ciência
   const c1 = await vend.c.rpc("abrir_os", { p_ordem: os });
-  conferir(c1.error?.message?.includes("ciência"), "sem ciência não abre OS (CA-09)");
+  conferir(c1.error?.message?.includes("aviso da taxa"), "sem o aviso da taxa registrado, o banco não abre a OS (CA-09)");
   const c2 = await vend.c.rpc("registrar_ciencia", { p_ordem: os });
   const ev = await vend.c.from("eventos").select("dados, usuario_id, criado_em").eq("ordem_id", os).eq("tipo", "ciencia_taxa").single();
   conferir(!c2.error && Number(ev.data?.dados?.valor) === 105 && ev.data?.usuario_id === vend.id && Boolean(ev.data?.criado_em),
@@ -175,6 +175,20 @@ try {
   await vend.c.rpc("registrar_ciencia", { p_ordem: os5 });
   const g1 = await vend.c.rpc("abrir_os", { p_ordem: os5 });
   conferir(g1.error?.message?.includes("nota fiscal"), "garantia de fabricante sem foto da nota fiscal não abre");
+
+  // Descartar rascunho (gestor, 07/12): nada é apagado
+  const x1 = await vend.c.rpc("descartar_rascunho", { p_ordem: os });
+  conferir(Boolean(x1.error), "OS já aberta não pode ser descartada");
+  const osDesc = (await vend.c.rpc("iniciar_atendimento", { p_maquina: maq.id })).data;
+  const x2 = await anonimo.rpc("descartar_rascunho", { p_ordem: osDesc });
+  conferir(Boolean(x2.error), "sem login não descarta rascunho");
+  const x3 = await vend.c.rpc("descartar_rascunho", { p_ordem: osDesc });
+  const desc = (await admin.from("ordens_servico").select("situacao, descartado_por").eq("id", osDesc).single()).data;
+  const evx = (await admin.from("eventos").select("usuario_id").eq("ordem_id", osDesc).eq("tipo", "rascunho_descartado").maybeSingle()).data;
+  conferir(!x3.error && desc?.situacao === "descartado" && desc?.descartado_por === vend.id && evx?.usuario_id === vend.id,
+    "rascunho descartado fica guardado como \"descartado\", com quem e quando");
+  const x4 = await vend.c.from("ordens_servico").update({ defeito_relatado: "mudou" }).eq("id", osDesc).select("id");
+  conferir(Boolean(x4.error) || (x4.data ?? []).length === 0, "rascunho descartado não se altera mais");
 
   // Usuário desativado perde acesso
   await admin.from("usuarios").update({ ativo: false }).eq("id", outro.id);

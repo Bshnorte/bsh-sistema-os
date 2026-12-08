@@ -42,12 +42,14 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.goto(B + `/clientes/${clienteId}`);
   ok(await p.isVisible('text=Para abrir a OS, cadastre a máquina abaixo.'), 'cliente sem máquina: a tela pede a máquina para abrir a OS');
   await p.check('input[name=marca][value=Bosch]');
-  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#tipo', 'Furadeira'); await p.fill('#numero_serie', 'SIM123456');
-  await p.selectOption('#tensao', '127V');
+  await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', 'SIM123456');
+  await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-  ok(true, '"Cadastrar e abrir atendimento" leva direto à nova OS');
-  const ordemId = p.url().match(/atendimentos\/([0-9a-f-]{36})/)[1];
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  const { count: osAntes } = await admin.from('ordens_servico').select('id', { count: 'exact', head: true }).eq('cliente_id', clienteId);
+  ok(osAntes === 0, 'cadastrar a máquina na ficha volta à tela de atendimento sem criar OS (sem rascunho)');
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
+  await p.click('[data-teste=servico-pela-maquina] button');
   const opcoes = await p.locator('#servico_bling_id option').allTextContents();
   ok(opcoes.some((o) => o.includes('Mão de obra furadeira')) && !opcoes.some((o) => o.includes('inativo')), 'lista os serviços ativos do Bling com preço');
   await p.selectOption('#servico_bling_id', '7001');
@@ -55,8 +57,34 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   await p.check('input[name=tipo_atendimento][value=retorno]');
   const lista = p.locator('[data-teste=os-anteriores]');
-  ok(await lista.locator('text=OS nº 1201').isVisible() && await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
-    'retorno lista só as OS deste cliente no Bling');
+  ok(await lista.locator('text=OS nº 1201').isVisible() && !(await lista.locator('text=OS nº 1100').count()) && !(await lista.locator('text=OS nº 1250').count()),
+    'retorno mostra só as OS da mesma máquina (modelo GSB 13 RE), não as outras do cliente');
+  // Histórico do cliente (gestor, 07/12): resumo, cores da garantia e OS inteira com dois cliques
+  const resumo = (await p.locator('[data-teste=resumo-cliente] > div').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase());
+  ok(resumo.join('|') === 'aprovadas 2|recusadas 0|em processo 0|gasto r$ 245,00',
+    'resumo do cliente: aprovadas, recusadas, em processo e valor gasto');
+  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
+    && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,
+    'garantia: mesma máquina no prazo fica verde; máquina diferente sem cor');
+  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('garantia da loja até'),
+    'garantia da loja: mostra até quando vale (90 dias da conclusão)');
+  // Garantia de fábrica também destaca; sem a nota fiscal daquela máquina, não fica verde e diz o motivo
+  await p.click('label.tipo-bosch');
+  await p.waitForFunction(() => document.querySelector('li.os-historico.sem-dado'));
+  ok(await p.locator('li.os-historico.na-garantia').count() === 0
+    && (await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('sem nota fiscal desta máquina'),
+    'garantia Bosch: mesma máquina sem nota no histórico não fica verde e explica o motivo');
+  await p.check('input[name=tipo_atendimento][value=retorno]');
+  await p.locator('li.os-historico:has-text("OS 1201")').dblclick();
+  await p.waitForSelector('[data-teste=os-aberta-bling]');
+  ok(await p.isVisible('[data-teste=os-aberta-bling] >> text=Interruptor GSB') && await p.isVisible('[data-teste=os-aberta-bling] >> text=trocado interruptor'),
+    'dois cliques mostram a OS do Bling inteira (peças, observações)');
+  await p.click('[data-teste=voltar-atendimento]');
+  ok(await p.locator('[data-teste=os-aberta-bling]').count() === 0 && await p.isChecked('input[name=tipo_atendimento][value=retorno]'),
+    '"Voltar ao atendimento" volta sem perder o que estava na tela');
+  await p.click('[data-teste=ver-tudo-os]');
+  ok(await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
+    '"Ver tudo o que o cliente já trouxe" mostra as demais OS deste cliente (e só dele)');
   ok(await lista.locator('details:has-text("OS nº 1201") >> text=dentro dos 90 dias').isVisible(), 'mostra dias desde a conclusão (60 dias: dentro)');
   ok(await lista.locator('details:has-text("OS nº 1100") >> text=fora dos 90 dias').count() === 1, 'OS de 190 dias aparece fora do prazo');
   ok(await lista.locator('details:has-text("OS nº 1201") >> text=Interruptor GSB').isVisible(), 'mostra peças trocadas da OS anterior (mesma máquina aberta)');
@@ -65,17 +93,22 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForSelector('[data-teste=os-escolhida]');
   ok(await p.isVisible('[data-teste=os-escolhida] >> text=dentro dos 90 dias'), 'escolher a OS liga o retorno a ela');
   ok((await p.inputValue('#defeito_relatado')) === 'voltou a falhar', 'o que já foi digitado continua na tela');
+  await p.click('text=Não é esta OS');
+  await p.waitForSelector('[data-teste=ligar-os-1201]');
+  ok(true, '"Não é esta OS" desfaz e volta a lista');
+  await p.click('[data-teste=ligar-os-1201]');
+  await p.waitForSelector('[data-teste=os-escolhida]');
   await p.check('input[name=mau_uso][value=nao]');
   ok(await p.isVisible('.taxa >> text=R$ 0,00'), 'retorno no prazo, sem mau uso: taxa R$ 0,00 na tela');
-  await p.click('button[name=acao][value=salvar]');
-  await p.waitForSelector('.mensagem.ok');
+  await p.check('input[name=condicao][value="Sem avarias aparentes"]');
+  await p.check('input[name=acc_maleta]');
+  await p.click('button[value=abrir]');
+  await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); throw e; });
+  const ordemId = new URL(p.url()).searchParams.get('salva');
   const { data: salvo } = await admin.from('ordens_servico').select('*').eq('id', ordemId).single();
   ok(salvo.os_anterior_numero === '1201' && salvo.retorno_prazo_fonte === 'bling_conclusao' && Number(salvo.taxa_analise) === 0 &&
     Number(salvo.valor_servico) === 95 && salvo.defeito_relatado === 'voltou a falhar', 'salvo: OS 1201, prazo pela conclusão no Bling, taxa 0, serviço R$ 95');
   if (shots) await p.screenshot({ path: shots + '/bling-retorno.png', fullPage: true });
-  await p.click('text=Não é esta OS');
-  await p.waitForSelector('[data-teste=ligar-os-1201]');
-  ok(true, '"Não é esta OS" desfaz e volta a lista');
 
   // Ligar cliente que já existe
   const { data: local } = await admin.from('clientes').insert({ nome: 'Beltrana Local', celular: '92993330003' }).select('id').single();
@@ -89,21 +122,32 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   // Catálogo de máquinas pelos serviços do Bling (preço de orçamento)
   await p.goto(B + `/clientes/${local.id}`);
-  await p.fill('#busca_catalogo', 'martelete hr 2470');
+  // Modelo novo cadastrado agora no Bling aparece nas opções sem esperar (gestor, 07/12)
+  await fetch('http://127.0.0.1:3999/__teste/servico', { method: 'POST', body: JSON.stringify({ id: 7006, codigo: '1400', nome: 'SERVIÇO DE MANUTENÇÃO ESMERILHADEIRA GA9020 MAKITA', preco: 80 }) });
+  await p.waitForTimeout(16000);
+  await p.fill('#modelo', 'ga9020');
+  await p.waitForSelector('[data-teste=achados-catalogo] >> text=GA9020', { timeout: 15000 });
+  ok(true, 'modelo que não estava na lista é buscado de novo no Bling sozinho e aparece nas opções');
+  await p.fill('#modelo', 'zz9999');
+  await p.waitForSelector('[data-teste=modelo-fora-da-lista] >> text=buscar de novo no Bling');
+  ok(await p.isVisible('[data-teste=atualizar-catalogo]'), 'modelo fora da tabela: avisa e oferece buscar de novo no Bling (ou seguir digitado)');
+  await p.fill('#modelo', 'martelete hr 2470');
   const achado = p.locator('[data-teste=achados-catalogo] button').first();
   const textoAchado = (await achado.textContent()).replace(/\s+/g, ' ');
   ok(textoAchado.includes('Makita HR2470') && textoAchado.includes('R$ 60,00'),
     'procura a máquina na tabela de serviços do Bling (com e sem espaço no modelo) e mostra o preço');
   await achado.click();
-  ok(await p.isChecked('input[name=marca][value=Makita]') && (await p.inputValue('#modelo')) === 'HR2470' && (await p.inputValue('#tipo')) === 'Martelete',
+  ok((await p.inputValue('input[name=marca]')) === 'Makita' && (await p.inputValue('input[name=modelo]')) === 'HR2470' && (await p.inputValue('input[name=tipo]')) === 'Martelete'
+    && await p.locator('#modelo').count() === 0 && await p.locator('#tipo').count() === 0,
     'escolher na lista preenche marca, modelo e tipo');
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=R$ 60,00'), 'mostra o serviço e o preço de orçamento escolhidos');
-  await p.fill('#numero_serie', 'CAT-0001'); await p.selectOption('#tensao', '220V');
+  await p.fill('#numero_serie', 'CAT-0001'); await p.check('input[name=tensao][value="220V"]');
   if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
-  await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   ok((await p.inputValue('#servico_bling_id')) === '7005' && await p.isVisible('text=Mão de obra pelo Bling: R$ 60,00'),
-    'a OS da máquina do catálogo já nasce com o serviço e o preço do Bling');
+    'tocar na máquina do catálogo já traz o serviço e o preço do Bling');
   await p.goto(B + `/clientes/${local.id}`);
   ok(await p.isVisible('[data-teste=preco-maquina] >> text=R$ 60,00'), 'a ficha mostra o preço de orçamento da máquina');
 

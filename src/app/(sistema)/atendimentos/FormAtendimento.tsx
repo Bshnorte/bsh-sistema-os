@@ -1,11 +1,10 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useState, type ReactNode } from "react";
 import {
   ACESSORIOS,
   CONDICOES,
   DEFEITOS_RAPIDOS,
-  TIPOS_ATENDIMENTO,
   calcularTaxa,
   dataCurta,
   fimGarantia,
@@ -15,8 +14,12 @@ import {
   somarDiasUteis,
   type Acessorio,
 } from "@/lib/atendimento";
-import { salvarAtendimento, type EstadoAtendimento } from "./acoes";
-import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
+import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
+import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
+import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import CalendarioPrazo from "./CalendarioPrazo";
+import CampoNotaFiscal from "./CampoNotaFiscal";
+import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 export type DadosOS = {
   id: string;
@@ -39,6 +42,7 @@ export type DadosOS = {
   acessorios_obs: string;
   pedidos_cliente: string;
   prazo_cliente: string;
+  nota_fiscal: string;
   servico_descricao: string;
   valor_servico: number | null;
   taxa_analise: number | null;
@@ -56,6 +60,58 @@ export type DadosOS = {
   retorno_prazo_fonte: string | null;
 };
 
+const BOTOES_TIPO = [
+  { chave: "normal", tipo: "normal", fabricante: null, titulo: "🔧 Serviço normal", sub: "orçamento" },
+  { chave: "bosch", tipo: "garantia_fabricante", fabricante: "bosch", titulo: "Garantia BOSCH", sub: "fabricante" },
+  { chave: "makita", tipo: "garantia_fabricante", fabricante: "makita", titulo: "Garantia MAKITA", sub: "fabricante" },
+  { chave: "retorno", tipo: "retorno", fabricante: null, titulo: "↩ Retorno de serviço", sub: "garantia da loja · 90 dias" },
+] as const;
+
+/**
+ * O que falta para abrir a OS, conferido na tela antes de gravar qualquer coisa
+ * (as mesmas regras do banco). Assim a OS só é criada quando pode ser aberta.
+ */
+function faltasParaAbrir(form: HTMLFormElement): string[] {
+  const marcado = (sel: string) => Boolean(form.querySelector(sel));
+  const valor = (sel: string) => ((form.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
+  const f: string[] = [];
+  if (valor("#defeito_relatado").length < 2 && !marcado('input[name="defeitos_rapidos"]:checked')) f.push("defeito relatado");
+  if (!marcado('input[name="condicao"]:checked')) f.push("condição física");
+  if (!marcado('input[name="acessorios_nenhum"]:checked') && !marcado('input[name^="acc_"][type="checkbox"]:checked')) f.push('acessórios (ou "Nenhum")');
+  const servico = valor('[name="servico_bling_id"]');
+  if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
+  const tipo = valor('input[name="tipo_atendimento"]:checked');
+  if (tipo === "retorno" && (!marcado('input[name="mau_uso"]:checked')
+      || (!marcado('input[name="retorno_dentro_prazo"]:checked') && !valor('input[type="hidden"][name="retorno_dentro_prazo"]'))
+      || !valor('[name="os_anterior_numero"]'))) f.push("dados do retorno (OS anterior, prazo e mau uso)");
+  if (tipo === "garantia_fabricante") {
+    const fab = valor('input[name="garantia_fabricante"]');
+    if (!fab || !valor("#garantia_data_compra") || (fab === "bosch" && !marcado('input[name="garantia_linha"]:checked'))) {
+      f.push("dados da garantia (linha Bosch e data da nota)");
+    }
+    if (!temFotoPendente("nota_fiscal")) f.push('foto da nota fiscal (em Fotos, tipo "Nota fiscal")');
+  }
+  return f;
+}
+
+/** Marca da máquina da entrada, como está na tela agora ("" se ainda não definida). */
+function marcaDaTela(): string {
+  const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
+  if (maquina && maquina.value !== "nova") return maquina.dataset.marca ?? "";
+  const campo = (document.querySelector('input[name="marca"]:checked') ?? document.querySelector('input[type="hidden"][name="marca"]')) as HTMLInputElement | null;
+  const valor = campo?.value ?? "";
+  if (valor === "outra") return (document.querySelector('input[name="marca_outra"]') as HTMLInputElement | null)?.value || "outra";
+  return valor;
+}
+
+/** Modelo e série da máquina da entrada, como estão na tela agora. */
+function maquinaDaTela(): { modelo: string; serie: string } {
+  const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
+  if (maquina && maquina.value !== "nova") return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "" };
+  const v = (sel: string) => ((document.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
+  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]') };
+}
+
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
 
 export default function FormAtendimento({
@@ -67,6 +123,9 @@ export default function FormAtendimento({
   osAnteriores,
   clienteNoBling,
   avisosBling,
+  novo,
+  antes,
+  marcaMaquina = "",
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
@@ -76,12 +135,58 @@ export default function FormAtendimento({
   osAnteriores: OsAnterior[];
   clienteNoBling: boolean;
   avisosBling: string[];
+  /** Entrada nova: cliente e máquina vão no mesmo formulário e tudo é gravado num envio só. */
+  novo?: boolean;
+  /** Blocos de cliente e máquina (só na entrada nova), dentro do mesmo formulário. */
+  antes?: (estado: EstadoAtendimento, acessorios: ReactNode) => ReactNode;
+  /** Marca da máquina da OS já aberta (na entrada nova vem da tela). */
+  marcaMaquina?: string;
 }) {
-  const [estado, acao, enviando] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
+  const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
+  // Entrada nova: cliente, máquina e OS gravados juntos; depois sobem as fotos
+  // e o botão apertado (abrir, desistir) é repetido na OS já gravada.
+  const [estadoNovo, setEstadoNovo] = useState<EstadoAtendimento>({});
+  const [ocupado, setOcupado] = useState(false);
+  const estado = novo ? estadoNovo : estadoSalvo;
+  const [subindoFotos, setSubindoFotos] = useState(false);
+  const enviando = novo ? ocupado : enviandoAcao || subindoFotos;
+
+  async function enviarEntrada(fd: FormData) {
+    setOcupado(true);
+    // A tela continua no modo "entrada nova" mesmo depois que o cliente existir.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("cliente") && url.searchParams.get("novo") !== "1") {
+      url.searchParams.set("novo", "1");
+      window.history.replaceState(null, "", url.toString());
+    }
+    try {
+      const r = await registrarEntrada({}, fd);
+      if (!r.criado) {
+        setEstadoNovo(r);
+        setOcupado(false);
+        return;
+      }
+      const { id, acao: botao } = r.criado;
+      // Sem rascunho (gestor, 08/12): as fotos sobem e a OS é aberta em seguida.
+      // As fotos ficam na tela até a OS abrir; se não abrir, nada se perde aqui.
+      await enviarFotosPendentes(id, true);
+      fd.set("id", id);
+      fd.set("acao", botao);
+      await registrarEntrada({}, fd);
+    } catch (e) {
+      // redirect() do servidor chega aqui como navegação: não é erro.
+      if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) {
+        limparFotosPendentes();
+        throw e;
+      }
+      setEstadoNovo({ erro: "Não foi possível salvar agora. Confira a internet e tente de novo." });
+      setOcupado(false);
+    }
+  }
   const rascunho = d.situacao === "rascunho";
 
   // Estado da tela (só o que muda o que aparece; o resto é formulário comum).
-  const [tipo, setTipo] = useState(d.tipo_atendimento);
+  const [tipoEscolhido, setTipo] = useState(d.tipo_atendimento);
   const [valorTexto, setValorTexto] = useState(d.valor_servico === null ? "" : d.valor_servico.toFixed(2).replace(".", ","));
   const [dentroPrazo, setDentroPrazo] = useState(valorSimNao(d.retorno_dentro_prazo));
   const [mauUso, setMauUso] = useState(valorSimNao(d.mau_uso));
@@ -89,72 +194,191 @@ export default function FormAtendimento({
   const [linha, setLinha] = useState(d.garantia_linha);
   const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
   const [extensao, setExtensao] = useState(d.garantia_extensao);
-  const [ciencia, setCiencia] = useState(false);
+  // Garantia só da marca da máquina (gestor, 08/12): Makita não mostra Bosch e vice-versa;
+  // marca ainda não definida mostra as duas. Na entrada nova a marca é lida da própria tela
+  // (marca escolhida, marca vinda do catálogo do Bling ou máquina do cliente tocada).
+  const [marca, setMarca] = useState(marcaMaquina);
+  // Entrada nova: modelo e série na tela, para achar as OS anteriores da mesma máquina.
+  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "" });
+  const [osLigada, setOsLigada] = useState<OsAnterior | null>(null);
+  useEffect(() => {
+    if (!novo) return;
+    const ler = () => {
+      setMarca(marcaDaTela());
+      const m = maquinaDaTela();
+      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie ? a : m));
+    };
+    const atualizar = () => { ler(); requestAnimationFrame(ler); };
+    atualizar();
+    window.addEventListener(EVENTO_MARCA, atualizar);
+    document.addEventListener("change", atualizar);
+    document.addEventListener("click", atualizar);
+    document.addEventListener("input", atualizar);
+    return () => {
+      window.removeEventListener(EVENTO_MARCA, atualizar);
+      document.removeEventListener("change", atualizar);
+      document.removeEventListener("click", atualizar);
+      document.removeEventListener("input", atualizar);
+    };
+  }, [novo]);
+  const marcaNorm = ["bosch", "makita"].includes(marca.trim().toLowerCase()) ? marca.trim().toLowerCase() : marca.trim() ? "outra" : "";
+  // A marca mudou e a garantia marcada não é desta máquina: fica como serviço normal.
+  const tipo = rascunho && marcaNorm && tipoEscolhido === "garantia_fabricante" && fabricante !== marcaNorm ? "normal" : tipoEscolhido;
+  const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || !marcaNorm || b.fabricante === marcaNorm);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
 
   const [servicoId, setServicoId] = useState(
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
   );
+  const [digitar, setDigitar] = useState(false);
+  // Entrada nova: a máquina escolhida (catálogo do Bling) já traz o serviço e o preço.
+  useEffect(() => {
+    if (!novo) return;
+    const ouvir = (ev: Event) => {
+      const id = (ev as CustomEvent<number | null>).detail;
+      setServicoId(id === null ? "" : String(id));
+      if (id !== null) setDigitar(false);
+    };
+    window.addEventListener(EVENTO_SERVICO, ouvir);
+    return () => window.removeEventListener(EVENTO_SERVICO, ouvir);
+  }, [novo]);
   const servico = servicos.find((x) => String(x.id) === servicoId) ?? null;
   // Prazo do retorno calculado pelo banco com a data de conclusão do Bling.
-  const prazoDoBling = d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
-  const prazoEfetivo = prazoDoBling ? valorSimNao(d.retorno_dentro_prazo) : dentroPrazo;
+  // Entrada nova: a OS escolhida fica só na tela até "Abrir OS".
+  const anteriores = novo ? osAnteriores.map((o) => ({ ...o, mesmaMaquina: ehMesmaMaquina(o, maquinaTela.modelo, maquinaTela.serie) })) : osAnteriores;
+  const ligadaId = novo ? (osLigada?.id ?? null) : d.os_anterior_bling_id;
+  const ligadaNumero = novo ? (osLigada?.numero ?? "") : d.os_anterior_numero;
+  const ligadaDentro = novo
+    ? (osLigada?.conclusao ? (diasDesde(osLigada.conclusao) <= 90 ? "sim" : "nao") : "")
+    : valorSimNao(d.retorno_dentro_prazo);
+  const prazoDoBling = novo ? Boolean(osLigada?.conclusao) : d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
+  const prazoEfetivo = prazoDoBling ? ligadaDentro : dentroPrazo;
 
   const valor = servico ? servico.preco : lerValor(valorTexto);
   const isento = tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao";
   const taxa = isento ? 0 : calcularTaxa(Number.isNaN(valor) ? null : valor);
   const cienciaRegistrada = d.ciencia_em !== null && d.ciencia_valor === taxa;
   const precisaCiencia = taxa !== null && taxa > 0 && !d.taxa_dispensada;
-  const podeAbrir = taxa !== null && (!precisaCiencia || cienciaRegistrada || ciencia);
+  const podeAbrir = taxa !== null;
 
   const fim = tipo === "garantia_fabricante" ? fimGarantia(fabricante, linha, dataCompra) : null;
   const vencida = fim !== null && fim.toISOString().slice(0, 10) < hojeManaus();
   const padrao = somarDiasUteis(hojeManaus(), 4);
   const tem = (a: string) => d.acessorios.find((x) => x.item === a);
 
-  return (
-    <form action={acao} key={JSON.stringify(estado)}>
-      <input type="hidden" name="id" value={d.id} />
-      {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
-
-      <div className="ficha-2col">
-        <div className="coluna">
-          <fieldset disabled={!rascunho} className="sem-borda">
-            <div className="cartao">
-              <h2>Atendimento</h2>
+  // Acessórios entregues: parte do conjunto da máquina, ficam no bloco da Máquina (gestor, 08/12).
+  const blocoAcessorios = (
+    <fieldset disabled={!rascunho} className="sem-borda acessorios-maquina" data-teste="acessorios-maquina">
               <fieldset className="opcoes">
-                <legend>Tipo de atendimento *</legend>
-                {TIPOS_ATENDIMENTO.map((t) => (
-                  <label key={t.valor}>
-                    <input type="radio" name="tipo_atendimento" value={t.valor} checked={tipo === t.valor} onChange={() => setTipo(t.valor)} /> {t.rotulo}
+                <legend>Acessórios entregues *</legend>
+                <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
+                {!nenhum && ACESSORIOS.map((a) => (
+                  <label key={a.valor}>
+                    <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
+                    {"quantidade" in a && (
+                      <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
+                    )}
                   </label>
                 ))}
+                {!nenhum && (
+                  <label>
+                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
+                    <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
+                  </label>
+                )}
               </fieldset>
+              <input name="acessorios_obs" aria-label="Observação dos acessórios" defaultValue={d.acessorios_obs} maxLength={500} placeholder="Observação dos acessórios (opcional)" />
+    </fieldset>
+  );
+
+  // Entrada nova: envio sem reiniciar o formulário (nada do que foi preenchido se perde num erro).
+  const propsForm = novo
+    ? {
+        onSubmit: (ev: React.FormEvent<HTMLFormElement>) => {
+          ev.preventDefault();
+          if (ocupado) return;
+          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+          if (botao?.value === "abrir") {
+            const faltas = faltasParaAbrir(ev.currentTarget);
+            if (faltas.length) {
+              setEstadoNovo({ erro: `Para abrir a OS falta: ${faltas.join("; ")}.` });
+              if (faltas.includes("mão de obra")) { setDigitar(true); setServicoId("outro"); }
+              return;
+            }
+          }
+          void enviarEntrada(new FormData(ev.currentTarget, botao));
+        },
+      }
+    : {
+        action: acao,
+        key: JSON.stringify(estado),
+        // Rascunho: as fotos escolhidas sobem primeiro, só na hora de salvar.
+        onSubmit: (ev: React.FormEvent<HTMLFormElement>) => {
+          const botao = (ev.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+          if (!temFotosPendentes() || botao?.dataset.semFotos) return;
+          ev.preventDefault();
+          const fd = new FormData(ev.currentTarget, botao);
+          setSubindoFotos(true);
+          void enviarFotosPendentes(d.id).then(() => {
+            startTransition(() => acao(fd));
+            setSubindoFotos(false);
+          });
+        },
+      };
+
+  return (
+    <form {...propsForm} id={novo ? "form-entrada" : undefined}>
+      <input type="hidden" name="id" value={d.id} />
+      {antes ? antes(estado, blocoAcessorios) : <div className="cartao acessorios-os">{blocoAcessorios}</div>}
+      {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
+
+      <fieldset disabled={!rascunho} className="sem-borda">
+            <div className="cartao">
+              <h2><span className="n">★</span>Tipo de atendimento</h2>
+              {/* Na entrada nova o Nº da NF / remessa fica ao lado do Modelo; no atendimento aberto, aqui. */}
+              {!novo && <div className="linha-modelo so-nf"><CampoNotaFiscal valor={d.nota_fiscal} /></div>}
+              {/* Quatro botões grandes, como no protótipo aprovado: garantia já diz o fabricante. */}
+              <div className="botoes-tipo" role="radiogroup" aria-label="Tipo de atendimento">
+                {botoesTipo.map((b) => {
+                  const marcado = tipo === b.tipo && (b.fabricante === null || fabricante === b.fabricante);
+                  return (
+                    <label key={b.chave} className={`tipo-${b.chave}`}>
+                      <input type="radio" name="tipo_atendimento" value={b.tipo} checked={marcado}
+                        onChange={() => { setTipo(b.tipo); if (b.fabricante) setFabricante(b.fabricante); }} />
+                      {b.titulo}<small>{b.sub}</small>
+                    </label>
+                  );
+                })}
+              </div>
 
               {tipo === "retorno" && (
                 <div className="bloco-destaque">
                   <strong>OS anterior (retorno de serviço)</strong>
                   {clienteNoBling ? (
-                    <OsAnteriores ordemId={d.id} lista={osAnteriores} vinculada={d.os_anterior_bling_id} editavel={rascunho} />
+                    <OsAnteriores ordemId={d.id} lista={anteriores} vinculada={ligadaId} editavel={rascunho}
+                      aoEscolher={novo ? setOsLigada : undefined} />
                   ) : (
                     <p className="suave pequeno">Este cliente não está ligado a um contato do Bling, então o sistema não lista as OS dele. Ligue o cliente ao Bling na ficha dele, ou digite o número abaixo.</p>
                   )}
                   {clienteNoBling && osAnteriores.length === 0 && <p className="suave pequeno">Nenhuma OS deste cliente no Bling.</p>}
-                  {d.os_anterior_bling_id === null ? (
+                  {ligadaId === null ? (
                     <>
                       <label htmlFor="os_anterior_numero">Número da OS anterior *</label>
                       <input id="os_anterior_numero" name="os_anterior_numero" defaultValue={d.os_anterior_numero} maxLength={30} />
                     </>
                   ) : (
-                    <input type="hidden" name="os_anterior_numero" value={d.os_anterior_numero} />
+                    <>
+                      <input type="hidden" name="os_anterior_numero" value={ligadaNumero} />
+                      {novo && <input type="hidden" name="os_anterior_bling_id" value={ligadaId} />}
+                    </>
                   )}
                   {prazoDoBling ? (
-                    <input type="hidden" name="retorno_dentro_prazo" value={valorSimNao(d.retorno_dentro_prazo)} />
+                    <input type="hidden" name="retorno_dentro_prazo" value={ligadaDentro} />
                   ) : (
                     <fieldset className="opcoes">
                       <legend>Dentro de 90 dias da conclusão do serviço? *</legend>
-                      {d.os_anterior_bling_id !== null && <p className="suave pequeno">A OS no Bling não tem data de conclusão: o atendente confere.</p>}
+                      {ligadaId !== null && <p className="suave pequeno">A OS no Bling não tem data de conclusão: o atendente confere.</p>}
                       <label><input type="radio" name="retorno_dentro_prazo" value="sim" checked={dentroPrazo === "sim"} onChange={() => setDentroPrazo("sim")} /> Sim</label>
                       <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
                     </fieldset>
@@ -169,11 +393,7 @@ export default function FormAtendimento({
 
               {tipo === "garantia_fabricante" && (
                 <div className="bloco-destaque">
-                  <fieldset className="opcoes">
-                    <legend>Fabricante *</legend>
-                    <label><input type="radio" name="garantia_fabricante" value="bosch" checked={fabricante === "bosch"} onChange={() => setFabricante("bosch")} /> Bosch</label>
-                    <label><input type="radio" name="garantia_fabricante" value="makita" checked={fabricante === "makita"} onChange={() => setFabricante("makita")} /> Makita</label>
-                  </fieldset>
+                  <input type="hidden" name="garantia_fabricante" value={fabricante} />
                   {fabricante === "bosch" && (
                     <fieldset className="opcoes">
                       <legend>Linha Bosch *</legend>
@@ -207,15 +427,22 @@ export default function FormAtendimento({
 
               {contatos.length > 0 && (
                 <>
-                  <label htmlFor="entregue_por_contato_id">Quem entregou a máquina</label>
-                  <select id="entregue_por_contato_id" name="entregue_por_contato_id" defaultValue={d.entregue_por_contato_id}>
-                    <option value="">O próprio cliente</option>
-                    {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                  </select>
+                  <span className="rotulo">Quem entregou a máquina</span>
+                  <div className="opcoes">
+                    <label><input type="radio" name="entregue_por_contato_id" value="" defaultChecked={!d.entregue_por_contato_id} /> O próprio cliente</label>
+                    {contatos.map((c) => (
+                      <label key={c.id}><input type="radio" name="entregue_por_contato_id" value={c.id} defaultChecked={d.entregue_por_contato_id === c.id} /> {c.nome}</label>
+                    ))}
+                  </div>
                 </>
               )}
             </div>
 
+      </fieldset>
+
+      <div className="ficha-2col">
+        <div className="coluna">
+          <fieldset disabled={!rascunho} className="sem-borda">
             <div className="cartao">
               <h2>Defeito relatado pelo cliente *</h2>
               <p className="suave pequeno">Nas palavras do cliente. O que o técnico constatar fica separado, depois.</p>
@@ -224,18 +451,21 @@ export default function FormAtendimento({
                   <label key={x}><input type="checkbox" name="defeitos_rapidos" value={x} defaultChecked={d.defeitos_rapidos.includes(x)} /> {x}</label>
                 ))}
               </div>
-              <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000} />
-              <label htmlFor="pedidos_cliente">Pedidos do cliente</label>
-              <input id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} placeholder='Ex.: "não trocar o cabo", "ligar antes de fazer"' />
-              <label htmlFor="prazo_cliente">Prazo que o cliente precisa</label>
-              <input id="prazo_cliente" name="prazo_cliente" type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+              <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000}
+                rows={1} className="defeito-curto" placeholder="Outro defeito (opcional)" />
+              {/* Observações do cliente (gestor, 08/12): o que trocar, o que não precisa, cabo etc. Compõem o orçamento. */}
+              <label htmlFor="pedidos_cliente">Observações do cliente</label>
+              <textarea id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} rows={5} className="obs-cliente"
+                placeholder={"O que o cliente pede na manutenção, para compor o orçamento.\nEx.: trocar o cabo; não precisa trocar o carvão; ligar antes de fazer."} />
+              <span className="rotulo">Prazo que o cliente precisa</span>
+              <CalendarioPrazo valor={prazo} aoEscolher={setPrazo} hoje={hojeManaus()} />
               {prazo && prazo < padrao && (
                 <p className="mensagem aviso pequeno">Antes do prazo padrão: 4 dias úteis contados da aprovação do orçamento (se aprovar hoje, {dataCurta(padrao)}).</p>
               )}
             </div>
 
             <div className="cartao">
-              <h2>Condição e acessórios</h2>
+              <h2>Condição física</h2>
               <p className="suave pequeno">O atendente marca o que vê. Não precisa perguntar ao cliente.</p>
               <fieldset className="opcoes">
                 <legend>Condição física *</legend>
@@ -244,25 +474,6 @@ export default function FormAtendimento({
                 ))}
               </fieldset>
               <input name="condicao_obs" aria-label="Observação da condição" defaultValue={d.condicao_obs} maxLength={500} placeholder="Observação da condição (opcional)" />
-              <fieldset className="opcoes">
-                <legend>Acessórios entregues *</legend>
-                <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
-                {!nenhum && ACESSORIOS.map((a) => (
-                  <label key={a.valor}>
-                    <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
-                    {"quantidade" in a && (
-                      <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
-                    )}
-                  </label>
-                ))}
-                {!nenhum && (
-                  <label>
-                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
-                    <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
-                  </label>
-                )}
-              </fieldset>
-              <input name="acessorios_obs" aria-label="Observação dos acessórios" defaultValue={d.acessorios_obs} maxLength={500} placeholder="Observação dos acessórios (opcional)" />
             </div>
           </fieldset>
         </div>
@@ -274,70 +485,89 @@ export default function FormAtendimento({
             <div className="cartao">
               <h2>Serviço e taxa de análise</h2>
               {avisosBling.map((a) => <p key={a} className="mensagem aviso pequeno">{a}</p>)}
-              <label htmlFor="servico_bling_id">Serviço (tabela do Bling) *</label>
-              <select id="servico_bling_id" name="servico_bling_id" value={servicoId} onChange={(e) => setServicoId(e.target.value)}>
-                <option value="">{servicos.length ? "Escolha o serviço…" : "Tabela do Bling indisponível"}</option>
-                {servicos.map((x) => (
-                  <option key={x.id} value={x.id}>{x.nome}{x.codigo && ` (${x.codigo})`} · {reais(x.preco)}</option>
-                ))}
-                <option value="outro">Outro, não está no Bling (digitar)</option>
-              </select>
-              {servicoId === "" ? null : servico ? (
-                <p className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></p>
-              ) : (
-                <div className="campos-2">
-                  <div>
-                    <label htmlFor="servico_descricao">Serviço não cadastrado no Bling</label>
-                    <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_bling_id === null ? d.servico_descricao : ""} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
-                  </div>
-                  <div>
-                    <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
-                    <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
-                  </div>
+              {servico ? (
+                <div className="servico-da-os" data-teste="servico-da-os">
+                  <input type="hidden" id="servico_bling_id" name="servico_bling_id" value={servicoId} />
+                  <span className="suave pequeno">Serviço da máquina (Bling)</span>
+                  <strong>{servico.nome}</strong>
+                  <span className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></span>
                 </div>
+              ) : novo && servicoId === "" && !digitar ? (
+                <p className="suave pequeno" data-teste="servico-pela-maquina">
+                  O serviço e a mão de obra vêm da máquina escolhida no passo 2 (tabela do Bling).{" "}
+                  <button type="button" className="link" onClick={() => { setDigitar(true); setServicoId("outro"); }}>Máquina fora da tabela do Bling? Digitar a mão de obra</button>
+                </p>
+              ) : (
+                <>
+                  <p className="mensagem aviso pequeno">Esta máquina não está ligada a um serviço da tabela do Bling. Escolha o serviço ou digite a mão de obra.</p>
+                  <label htmlFor="servico_bling_id">Serviço (tabela do Bling) *</label>
+                  <select id="servico_bling_id" name="servico_bling_id" value={servicoId} onChange={(e) => setServicoId(e.target.value)}>
+                    <option value="">{servicos.length ? "Escolha o serviço…" : "Tabela do Bling indisponível"}</option>
+                    {servicos.map((x) => (
+                      <option key={x.id} value={x.id}>{x.nome}{x.codigo && ` (${x.codigo})`} · {reais(x.preco)}</option>
+                    ))}
+                    <option value="outro">Outro, não está no Bling (digitar)</option>
+                  </select>
+                  {servicoId !== "" && (
+                    <div className="campos-2">
+                      <div>
+                        <label htmlFor="servico_descricao">Serviço não cadastrado no Bling</label>
+                        <input id="servico_descricao" name="servico_descricao" defaultValue={d.servico_bling_id === null ? d.servico_descricao : ""} maxLength={200} placeholder="Ex.: Manutenção furadeira" />
+                      </div>
+                      <div>
+                        <label htmlFor="valor_servico">Valor da mão de obra (R$) *</label>
+                        <input id="valor_servico" name="valor_servico" inputMode="decimal" value={valorTexto} onChange={(e) => setValorTexto(e.target.value)} placeholder="95,00" />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
-              <p className="taxa">
-                Taxa de análise: <strong>{taxa === null ? "—" : reais(taxa)}</strong>
-                {isento && <span className="pequeno suave"> (retorno dentro do prazo, sem mau uso)</span>}
-                {!isento && taxa !== null && <span className="pequeno suave"> (70% da mão de obra, arredondado para cima de R$ 5 em R$ 5)</span>}
-              </p>
-              <p className="suave pequeno">Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).</p>
+              <div className="caixa-taxa">
+                <p className="taxa">
+                  <b>Taxa de análise</b> <strong>{taxa === null ? "—" : reais(taxa)}</strong>
+                </p>
+                <p className="suave pequeno">
+                  {isento ? "Retorno dentro do prazo, sem mau uso: não paga taxa." : "70% da mão de obra, arredondado para cima de R$ 5 em R$ 5."}{" "}
+                  Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).
+                </p>
 
               {d.taxa_dispensada ? (
-                <p className="mensagem ok">Taxa dispensada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
+                <p className="mensagem ok">Taxa retirada por {d.taxa_dispensada_por}. Motivo: {d.taxa_dispensa_motivo}</p>
               ) : precisaCiencia ? (
                 cienciaRegistrada ? (
-                  <p className="mensagem ok">Cliente informado e de acordo com {reais(d.ciencia_valor)} ({d.ciencia_em}, {d.ciencia_por}).</p>
+                  <p className="pequeno suave">Cliente informado da taxa de {reais(d.ciencia_valor)} ({d.ciencia_em}, {d.ciencia_por}).</p>
                 ) : (
-                  <label className="ciencia">
-                    <input type="checkbox" name="ciencia" checked={ciencia} onChange={(e) => setCiencia(e.target.checked)} />{" "}
-                    <strong>Cliente informado e de acordo</strong> com a taxa de análise de {reais(taxa)}
-                  </label>
+                  <p className="pequeno suave" data-teste="taxa-padrao">A taxa já vem aplicada. Informe o cliente: ao abrir a OS, fica registrado que ele foi avisado.</p>
                 )
               ) : null}
 
               {rascunho && !d.taxa_dispensada && taxa !== null && taxa > 0 && (
-                <details>
-                  <summary>Dispensar a taxa</summary>
-                  <label htmlFor="motivo_dispensa">Motivo da dispensa *</label>
+                <details className="retirar-taxa">
+                  <summary>Retirar taxa</summary>
+                  <label htmlFor="motivo_dispensa">Motivo *</label>
                   <textarea id="motivo_dispensa" name="motivo_dispensa" maxLength={500} />
-                  <div className="acoes">
-                    <button type="submit" name="acao" value="dispensar" className="secundario" disabled={enviando}>Dispensar taxa</button>
-                  </div>
+                  {novo ? (
+                    <p className="suave pequeno">A taxa é retirada ao clicar em &quot;Abrir OS&quot;, com este motivo.</p>
+                  ) : (
+                    <div className="acoes">
+                      <button type="submit" name="acao" value="dispensar" className="secundario pequeno" disabled={enviando}>Confirmar retirada da taxa</button>
+                    </div>
+                  )}
                 </details>
               )}
+              </div>
             </div>
 
             {rascunho && (
-              <div className="cartao">
+              <div className="cartao concluir">
                 <h2>Concluir</h2>
-                <div className="acoes">
-                  <button type="submit" name="acao" value="abrir" disabled={!podeAbrir || enviando}>Abrir OS</button>
-                  <button type="submit" name="acao" value="salvar" className="secundario" disabled={enviando}>Salvar rascunho</button>
-                </div>
+                {estado.erro && <p className="mensagem erro" role="alert" data-teste="erro-abrir">{estado.erro}</p>}
+                <button type="submit" name="acao" value="abrir" className="grande" disabled={enviando || (!novo && !podeAbrir)}>
+                  {enviando ? "Gravando…" : "Abrir OS"}
+                </button>
                 {!podeAbrir && (
                   <p className="pequeno suave">
-                    {taxa === null ? "Informe o valor da mão de obra para calcular a taxa." : "Marque \"cliente informado e de acordo\" (ou dispense a taxa) para abrir a OS."}
+                    Falta a mão de obra: escolha uma máquina da tabela do Bling ou digite o valor em &quot;Serviço e taxa de análise&quot;.
                   </p>
                 )}
                 <details>
@@ -349,14 +579,35 @@ export default function FormAtendimento({
                     <button type="submit" name="acao" value="desistir" className="perigo" disabled={enviando}>Registrar desistência</button>
                   </div>
                 </details>
+                <details className="cancelar-atendimento" data-teste="cancelar-atendimento">
+                  <summary>Cancelar atendimento</summary>
+                  <p className="suave pequeno">
+                    {novo
+                      ? "Apaga tudo o que foi preenchido nesta tela e volta à tela vazia."
+                      : "Limpa a tela e volta ao começo. O rascunho sai da tela de trabalho; fotos já enviadas ficam guardadas (não podem ser apagadas)."}
+                  </p>
+                  <div className="acoes">
+                    {novo ? (
+                      <button type="button" className="perigo" disabled={enviando}
+                        onClick={() => { limparFotosPendentes(); window.location.assign("/"); }}>Sim, cancelar e apagar tudo</button>
+                    ) : (
+                      <button type="submit" formAction={descartarRascunho} formNoValidate className="perigo" disabled={enviando}
+                        data-sem-fotos="1" onClick={() => limparFotosPendentes()}>
+                        Sim, cancelar e apagar tudo
+                      </button>
+                    )}
+                  </div>
+                </details>
               </div>
             )}
           </fieldset>
 
-          <div className="cartao">
-            <h2>Histórico deste atendimento</h2>
-            {historico}
-          </div>
+          {!novo && (
+            <div className="cartao">
+              <h2>Histórico deste atendimento</h2>
+              {historico}
+            </div>
+          )}
         </div>
       </div>
     </form>

@@ -4,26 +4,36 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { criarCliente, editarCliente, type DadosCliente, type EstadoCliente } from "./acoes";
 import { formatarCelular, formatarDocumento } from "@/lib/formatos";
+import CamposEndereco from "./CamposEndereco";
 
 type Props = {
   modo: "novo" | "editar";
   id?: string;
   inicial?: Partial<DadosCliente>;
+  /** "atendimento": depois de cadastrar, volta à tela de atendimento. */
+  voltar?: string;
+  /** Só os campos, dentro do formulário único da tela de atendimento (sem botão próprio). */
+  soCampos?: boolean;
+  estadoExterno?: EstadoCliente;
 };
 
-export default function FormCliente({ modo, id, inicial }: Props) {
-  const [estado, acao, enviando] = useActionState<EstadoCliente, FormData>(
+export default function FormCliente({ modo, id, inicial, voltar, soCampos, estadoExterno }: Props) {
+  const [estadoProprio, acao, enviando] = useActionState<EstadoCliente, FormData>(
     modo === "novo" ? criarCliente : editarCliente,
     {},
   );
+  const estado = soCampos ? (estadoExterno ?? {}) : estadoProprio;
   const v = { ...inicial, ...estado.valores };
   const temSemelhantes = Boolean(estado.semelhantes && estado.semelhantes.length > 0);
+  const linkCliente = (cid: string) => (voltar === "atendimento" ? `/?cliente=${cid}` : `/clientes/${cid}`);
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
+  const Caixa = soCampos ? "div" : "form";
   return (
-    <form action={acao} key={JSON.stringify(estado)}>
+    <Caixa {...(soCampos ? { "data-teste": "campos-cliente" } : { action: acao })} key={JSON.stringify(estado)}>
       {id && <input type="hidden" name="id" value={id} />}
+      {voltar && <input type="hidden" name="voltar" value={voltar} />}
 
       <div className="campos-2">
         <div>
@@ -37,15 +47,15 @@ export default function FormCliente({ modo, id, inicial }: Props) {
         </div>
       </div>
 
-      <details open={modo === "editar" || Boolean(v.documento || v.email || v.cep || v.endereco)}>
+      <details open={modo === "editar" || Boolean(v.documento || v.email || v.cep || v.endereco || v.bairro || v.cidade)}>
         <summary>Mais dados (opcionais)</summary>
         <div className="campos-2">
           <div>
-            <label htmlFor="tipo_pessoa">Tipo</label>
-            <select id="tipo_pessoa" name="tipo_pessoa" defaultValue={v.tipo_pessoa ?? "fisica"}>
-              <option value="fisica">Pessoa física</option>
-              <option value="juridica">Empresa (pessoa jurídica)</option>
-            </select>
+            <span className="rotulo">Tipo</span>
+            <div className="opcoes">
+              <label><input type="radio" name="tipo_pessoa" value="fisica" defaultChecked={(v.tipo_pessoa ?? "fisica") === "fisica"} /> Pessoa física</label>
+              <label><input type="radio" name="tipo_pessoa" value="juridica" defaultChecked={v.tipo_pessoa === "juridica"} /> Empresa</label>
+            </div>
           </div>
           <div>
             <label htmlFor="documento">CPF ou CNPJ</label>
@@ -56,19 +66,14 @@ export default function FormCliente({ modo, id, inicial }: Props) {
             <label htmlFor="email">E-mail</label>
             <input id="email" name="email" type="email" defaultValue={v.email} autoComplete="off" />
           </div>
-          <div>
-            <label htmlFor="cep">CEP</label>
-            <input id="cep" name="cep" inputMode="numeric" defaultValue={v.cep} autoComplete="off" />
-          </div>
         </div>
-        <label htmlFor="endereco">Endereço</label>
-        <input id="endereco" name="endereco" maxLength={300} defaultValue={v.endereco} autoComplete="off" />
+        <CamposEndereco v={v} />
       </details>
 
       {estado.erro && (
         <p className="mensagem erro" role="alert">
           {estado.erro}{" "}
-          {estado.existente && <Link href={`/clientes/${estado.existente.id}`}>Abrir {estado.existente.nome}</Link>}
+          {estado.existente && <Link href={linkCliente(estado.existente.id)}>{voltar === "atendimento" ? "Atender" : "Abrir"} {estado.existente.nome}</Link>}
         </p>
       )}
 
@@ -81,7 +86,7 @@ export default function FormCliente({ modo, id, inicial }: Props) {
                 <strong>{s.nome}</strong> · {formatarCelular(s.celular)}
                 {s.documento && <> · {formatarDocumento(s.documento)}</>}{" "}
                 <span className="etiqueta">{s.motivo}</span>{" "}
-                <Link href={`/clientes/${s.id}`}>Usar este cliente</Link>
+                <Link href={linkCliente(s.id)}>Usar este cliente</Link>
               </li>
             ))}
           </ul>
@@ -92,12 +97,12 @@ export default function FormCliente({ modo, id, inicial }: Props) {
         </div>
       )}
 
-      <div className="acoes">
+      {!soCampos && <div className="acoes">
         <button type="submit" disabled={enviando}>
           {enviando ? "Salvando…" : temSemelhantes ? "É outro cliente: cadastrar" : modo === "novo" ? "Cadastrar cliente" : "Salvar"}
         </button>
         {modo === "editar" && id && <Link href={`/clientes/${id}`} className="botao secundario">Cancelar</Link>}
-      </div>
-    </form>
+      </div>}
+    </Caixa>
   );
 }

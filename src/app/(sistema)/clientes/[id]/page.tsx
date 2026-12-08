@@ -4,12 +4,11 @@ import { ligarAoBling } from "../acoes-bling";
 import { notFound } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { CATEGORIAS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora } from "@/lib/formatos";
+import { CATEGORIAS_NOTA, TIPOS_NOTA, formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import FormCliente from "../FormCliente";
 import FormMaquina from "@/app/(sistema)/maquinas/FormMaquina";
 import { adicionarContato, adicionarNota, desativarContato } from "../acoes";
-import { iniciarAtendimento } from "@/app/(sistema)/atendimentos/acoes";
 import { reais, SITUACOES } from "@/lib/atendimento";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 
@@ -87,7 +86,7 @@ export default async function FichaCliente({
           <h1>{cliente.nome}</h1>
           <p className="suave pequeno">{cliente.codigo} · {cliente.tipo_pessoa === "juridica" ? "Empresa" : "Pessoa física"}</p>
         </div>
-        <a className="botao" href={`/clientes/${id}?nova=1#maquinas`}>Adicionar máquina</a>
+        <Link className="botao" href={`/?cliente=${id}`}>Atender este cliente</Link>
       </div>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
@@ -111,6 +110,11 @@ export default async function FichaCliente({
               email: cliente.email ?? "",
               cep: cliente.cep ?? "",
               endereco: cliente.endereco ?? "",
+              endereco_numero: cliente.endereco_numero ?? "",
+              complemento: cliente.complemento ?? "",
+              bairro: cliente.bairro ?? "",
+              cidade: cliente.cidade ?? "",
+              uf: cliente.uf ?? "",
             }}
           />
         ) : (
@@ -120,7 +124,13 @@ export default async function FichaCliente({
             <p><span className="suave pequeno">E-mail</span><br />{cliente.email ?? "—"}</p>
             <p>
               <span className="suave pequeno">Endereço</span><br />
-              {[cliente.endereco, cliente.cep && `CEP ${formatarCep(cliente.cep)}`].filter(Boolean).join(" · ") || "—"}
+              {[
+                [cliente.endereco, cliente.endereco_numero].filter(Boolean).join(", "),
+                cliente.complemento,
+                cliente.bairro,
+                [cliente.cidade, cliente.uf].filter(Boolean).join("/"),
+                cliente.cep && `CEP ${formatarCep(cliente.cep)}`,
+              ].filter(Boolean).join(" · ") || "—"}
             </p>
             <p data-teste="bling-cliente">
               <span className="suave pequeno">Contato no Bling</span><br />
@@ -212,8 +222,8 @@ export default async function FichaCliente({
         <form action={adicionarNota}>
           <input type="hidden" name="cliente_id" value={id} />
           <div className="opcoes">
-            {Object.entries(CATEGORIAS_NOTA).map(([valor, rotulo], i) => (
-              <label key={valor}><input type="radio" name="categoria" value={valor} defaultChecked={i === 0} /> {rotulo}</label>
+            {TIPOS_NOTA.map((valor, i) => (
+              <label key={valor}><input type="radio" name="categoria" value={valor} defaultChecked={i === 0} /> {CATEGORIAS_NOTA[valor]}</label>
             ))}
           </div>
           <label htmlFor="nota-texto">Nota</label>
@@ -229,28 +239,19 @@ export default async function FichaCliente({
         {listaMaquinas.length === 0 && <p className="suave">Nenhuma máquina registrada. Para abrir a OS, cadastre a máquina abaixo.</p>}
         {listaMaquinas.map((m) => {
           const ordensDela = listaOrdens.filter((o) => o.maquina_id === m.id);
-          const rascunho = ordensDela.find((o) => o.situacao === "rascunho");
           return (
             <div key={m.id} className="maquina-item">
               <div className="linha-maquina">
                 <span>
                   <strong>{m.marca} {m.modelo}</strong>
                   {m.modelo_a_conferir && <> <span className="etiqueta">modelo a conferir</span></>}
-                  <span className="suave pequeno"> · {m.tipo} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
+                  <span className="suave pequeno">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}</span>
                   {(() => {
                     const doCatalogo = catalogo.find((c) => c.servicoId === m.servico_bling_id);
                     return doCatalogo ? <span className="pequeno" data-teste="preco-maquina"> · orçamento {reais(doCatalogo.preco)}</span> : null;
                   })()}
                 </span>
-                {rascunho ? (
-                  <Link className="botao" href={`/atendimentos/${rascunho.id}`}>Continuar atendimento</Link>
-                ) : (
-                  <form action={iniciarAtendimento}>
-                    <input type="hidden" name="maquina_id" value={m.id} />
-                    <input type="hidden" name="cliente_id" value={id} />
-                    <button type="submit" data-teste="nova-os">Nova OS</button>
-                  </form>
-                )}
+                <Link className="botao" href={`/?cliente=${id}`} data-teste="nova-os">Nova OS</Link>
               </div>
               <details open={m.id === maquinaAberta}>
                 <summary className="pequeno">Detalhes e OS desta máquina ({ordensDela.length})</summary>
@@ -262,7 +263,7 @@ export default async function FichaCliente({
                   <ul className="lista-simples">
                     {ordensDela.map((o) => (
                       <li key={o.id}>
-                        <Link href={`/atendimentos/${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
+                        <Link href={`/?os=${o.id}`}>{o.bling_numero ? `OS ${o.bling_numero}` : o.codigo}</Link>
                         <span className="suave pequeno"> · {dataHora(o.criado_em)} · {SITUACOES[o.situacao] ?? o.situacao}</span>
                       </li>
                     ))}

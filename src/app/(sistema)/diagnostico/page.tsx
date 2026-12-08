@@ -1,3 +1,5 @@
+export const maxDuration = 300;
+
 import { exigirGestor } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
@@ -5,6 +7,10 @@ import { supabaseChavePublica, supabaseUrl, VERSAO_SISTEMA } from "@/lib/config"
 import { blingConfigurado, situacaoConexao, type SituacaoConexao } from "@/lib/bling";
 import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
 import { mensagemErroBling, sincronizarServicos } from "@/lib/bling-leitura";
+import { projetar } from "@/lib/bling-importacao";
+import { clienteAdmin } from "@/lib/bling";
+import { importarTesteOs, iniciarCargaCompleta, pausarCarga, continuarCarga } from "./acoes";
+import BotaoImportar from "./BotaoImportar";
 
 const AVISOS_BLING: Record<string, string> = {
   conectado: "Bling conectado. O sistema já pode LER do Bling.",
@@ -34,10 +40,10 @@ function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: stri
 export default async function Diagnostico({
   searchParams,
 }: {
-  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string }>;
+  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string; importacao?: string; erro_importacao?: string; carga?: string; erro_carga?: string }>;
 }) {
   await exigirGestor();
-  const { bling: avisoBling, teste, servicos } = await searchParams;
+  const { bling: avisoBling, teste, servicos, erro_importacao: erroImportacao, carga: avisoCarga, erro_carga: erroCarga } = await searchParams;
   let conexao: SituacaoConexao = { conectado: false };
   let erroConexao = "";
   if (chaveSecretaPresente()) {
@@ -57,6 +63,39 @@ export default async function Diagnostico({
       resultadoServicos = mensagemErroBling(e);
     }
   }
+
+  // Última medição da importação de OS do Bling (só leitura no Bling).
+  type Rodada = {
+    id: string; iniciado_em: string; pedidas: number; importadas: number; ligadas_cliente: number; chamadas: number; limites_429: number;
+    ms_total: number | null; ms_por_os: number[]; total_os_bling: number | null; chamadas_contagem: number | null;
+    bytes_medio: number | null; bytes_tabela: number | null; erro: string | null;
+  };
+  let rodada: Rodada | null = null;
+  if (chaveSecretaPresente()) {
+    const { data } = await clienteAdmin().from("importacoes_bling").select("*").order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
+    rodada = (data as Rodada | null) ?? null;
+  }
+  const proj = rodada ? projetar({ importadas: rodada.importadas, msPorOs: rodada.ms_por_os ?? [], totalOsBling: rodada.total_os_bling, bytesMedio: rodada.bytes_medio }) : null;
+  // Carga completa (rotina no servidor).
+  type Carga = {
+    id: string; situacao: string; pagina_atual: number; total_estimado: number | null; importadas: number; ja_estavam: number;
+    erros: number; lotes: number; chamadas: number; limites_429: number; ultimo_erro: string | null;
+    em_execucao_desde: string | null; iniciado_em: string; atualizado_em: string; terminado_em: string | null;
+  };
+  let carga: Carga | null = null;
+  let osNaBase = 0;
+  if (chaveSecretaPresente()) {
+    const { data } = await clienteAdmin().from("carga_os_bling")
+      .select("id, situacao, pagina_atual, total_estimado, importadas, ja_estavam, erros, lotes, chamadas, limites_429, ultimo_erro, em_execucao_desde, iniciado_em, atualizado_em, terminado_em")
+      .order("iniciado_em", { ascending: false }).limit(1).maybeSingle();
+    carga = (data as Carga | null) ?? null;
+    const { count } = await clienteAdmin().from("os_bling").select("bling_id", { count: "exact", head: true });
+    osNaBase = count ?? 0;
+  }
+  const NOME_SITUACAO: Record<string, string> = {
+    rodando: "Rodando", pausada: "Pausada", concluida: "Concluída", erro: "Parada por erro",
+  };
+  const num = (n: number, casas = 0) => n.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
   const supabase = await clienteDaSessao();
   const { count, error } = await supabase.from("usuarios").select("id", { count: "exact", head: true });
@@ -146,6 +185,79 @@ export default async function Diagnostico({
             ))}
           </div>
         )}
+      </div>
+
+      <div className="cartao" id="importacao" data-teste="importacao-os">
+        <h2>Importar OS do Bling (teste)</h2>
+        <p className="pequeno">Só LÊ do Bling e copia para a base nova. Nada é alterado no Bling. Rodar de novo não duplica (a chave é o ID da OS no Bling). Este teste traz as 10 OS mais recentes e mede tempo, pedidos e espaço.</p>
+        {conexao.conectado && (
+          <form action={importarTesteOs}><BotaoImportar /></form>
+        )}
+        {erroImportacao && <p className="mensagem erro">{erroImportacao}</p>}
+        {rodada && (
+          <div data-teste="medicao-importacao">
+            <h3>Última medição ({dataHora(rodada.iniciado_em)})</h3>
+            {rodada.erro && <p className="mensagem erro">Parou com erro: {rodada.erro}</p>}
+            <table className="pequeno">
+              <tbody>
+                <tr><td>OS importadas</td><td><strong>{rodada.importadas}</strong> de {rodada.pedidas} ({rodada.ligadas_cliente} ligadas a cliente já cadastrado na base nova)</td></tr>
+                <tr><td>Tempo total do teste</td><td>{rodada.ms_total ? `${num(rodada.ms_total / 1000, 1)} s` : "-"} (inclui contar as OS do Bling)</td></tr>
+                <tr><td>Tempo por OS</td><td>{proj ? `${num(proj.mediaMs / 1000, 2)} s em média` : "-"} {rodada.ms_por_os?.length ? `(de ${num(Math.min(...rodada.ms_por_os) / 1000, 2)} a ${num(Math.max(...rodada.ms_por_os) / 1000, 2)} s)` : ""}</td></tr>
+                <tr><td>Pedidos ao Bling</td><td>{rodada.chamadas} no total ({rodada.chamadas_contagem ?? 0} só para contar as OS) · limite atingido (HTTP 429): {rodada.limites_429} vez(es)</td></tr>
+                <tr><td>Espaço por OS no banco</td><td>{rodada.bytes_medio ? `${num(rodada.bytes_medio / 1024, 1)} KB em média` : "-"} · tabela inteira hoje: {rodada.bytes_tabela ? `${num(rodada.bytes_tabela / 1024)} KB` : "-"}</td></tr>
+                <tr><td>Total de OS no Bling</td><td><strong>{rodada.total_os_bling !== null ? num(rodada.total_os_bling) : "-"}</strong></td></tr>
+                {proj && (
+                  <tr><td>Projeção da carga completa</td><td><strong>~{proj.horas < 1 ? `${num(proj.horas * 60)} min` : `${num(proj.horas, 1)} h`}</strong> · ~{num(proj.chamadas)} pedidos ao Bling{proj.megabytes !== null ? ` · ~${num(proj.megabytes, 1)} MB no banco` : ""}</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      <div className="cartao" id="carga" data-teste="carga-completa">
+        <h2>Carga completa das OS do Bling</h2>
+        <p className="pequeno">Traz TODAS as OS do Bling para a base nova, só lendo (nada muda no Bling). Roda sozinha no servidor, em lotes de ~4 minutos, a cada minuto: pode fechar a aba e desligar o computador. Se cair, continua de onde parou. Não duplica.</p>
+        {avisoCarga === "iniciada" && <p className="mensagem ok">Carga iniciada. O 1º lote começa em até 1 minuto. Volte aqui quando quiser ver o andamento.</p>}
+        {erroCarga && <p className="mensagem erro">{erroCarga}</p>}
+        {carga && (() => {
+          const feitas = carga.importadas + carga.ja_estavam;
+          const pct = carga.total_estimado ? Math.min(100, (feitas / carga.total_estimado) * 100) : null;
+          return (
+            <div data-teste="andamento-carga">
+              <p>
+                <span className={`etiqueta ${carga.situacao === "concluida" ? "sim" : carga.situacao === "erro" ? "nao" : ""}`} data-teste="situacao-carga">{NOME_SITUACAO[carga.situacao] ?? carga.situacao}</span>
+                {carga.situacao === "rodando" && carga.em_execucao_desde && <span className="suave pequeno"> · lote em andamento agora</span>}
+              </p>
+              {pct !== null && (
+                <div className="barra-carga" aria-label="andamento"><div style={{ width: `${pct}%` }} /></div>
+              )}
+              <table className="pequeno">
+                <tbody>
+                  <tr><td>OS trazidas</td><td><strong data-teste="carga-importadas">{num(carga.importadas)}</strong>{carga.total_estimado ? ` de ~${num(carga.total_estimado)} (${num(pct ?? 0, 1)}%)` : ""}</td></tr>
+                  <tr><td>OS na base nova</td><td>{num(osNaBase)}</td></tr>
+                  <tr><td>Página do Bling</td><td>{num(carga.pagina_atual)} (100 OS por página) · {num(carga.lotes)} lote(s)</td></tr>
+                  <tr><td>Pedidos ao Bling</td><td>{num(carga.chamadas)} · limite atingido (HTTP 429): {num(carga.limites_429)}</td></tr>
+                  <tr><td>Erros</td><td>{num(carga.erros)}{carga.ultimo_erro ? ` · último: ${carga.ultimo_erro}` : ""}</td></tr>
+                  <tr><td>Começou</td><td>{dataHora(carga.iniciado_em)} · última atualização {dataHora(carga.atualizado_em)}{carga.terminado_em ? ` · terminou ${dataHora(carga.terminado_em)}` : ""}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+        {conexao.conectado && (
+          <div className="linha-botoes">
+            {(!carga || carga.situacao === "concluida") && (
+              <form action={iniciarCargaCompleta}><button type="submit" data-teste="iniciar-carga">{carga ? "Rodar a carga completa de novo" : "Iniciar carga completa"}</button></form>
+            )}
+            {carga?.situacao === "rodando" && (
+              <form action={pausarCarga}><button type="submit" className="secundario" data-teste="pausar-carga">Pausar</button></form>
+            )}
+            {(carga?.situacao === "pausada" || carga?.situacao === "erro") && (
+              <form action={continuarCarga}><button type="submit" data-teste="continuar-carga">Continuar de onde parou</button></form>
+            )}
+          </div>
+        )}
+        {!conexao.conectado && <p className="pequeno suave">Conecte o Bling primeiro.</p>}
       </div>
     </>
   );

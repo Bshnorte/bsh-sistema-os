@@ -1,73 +1,25 @@
 import Link from "next/link";
 import { usuarioAtual } from "@/lib/usuario";
-import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { formatarCelular, formatarDocumento } from "@/lib/formatos";
-import { buscarContatosBling, mensagemErroBling, type ContatoBling } from "@/lib/bling-leitura";
+import { buscarClientesEMaquinas } from "@/lib/busca-clientes";
+import BuscaAutomatica from "@/componentes/BuscaAutomatica";
 import { trazerDoBling } from "./acoes-bling";
-
-type Cliente = { id: string; codigo: string; nome: string; celular: string; documento: string | null };
-type Maquina = {
-  id: string;
-  codigo: string;
-  marca: string;
-  modelo: string;
-  numero_serie: string | null;
-  clientes: { id: string; nome: string } | null;
-};
 
 export default async function Clientes({ searchParams }: { searchParams: Promise<{ termo?: string; erro?: string }> }) {
   await usuarioAtual();
   const { termo = "", erro } = await searchParams;
   const busca = termo.trim();
 
-  let clientes: Cliente[] = [];
-  let maquinas: Maquina[] = [];
-  let doBling: ContatoBling[] = [];
-  let ligadosAoBling = new Map<number, string>();
-  let erroBling = "";
-  if (busca.length >= 2) {
-    const supabase = await clienteDaSessao();
-    const serie = busca.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    const [rc, rm] = await Promise.all([
-      supabase.rpc("buscar_clientes", { p_termo: busca }),
-      serie.length >= 3
-        ? supabase
-            .from("maquinas")
-            .select("id, codigo, marca, modelo, numero_serie, clientes(id, nome)")
-            .or(`serie_normalizada.eq.${serie},codigo.eq.${busca.toUpperCase().replace(/[^A-Z0-9-]/g, "")}`)
-            .limit(20)
-        : Promise.resolve({ data: [] }),
-    ]);
-    clientes = (rc.data ?? []) as Cliente[];
-    maquinas = (rm.data ?? []) as unknown as Maquina[];
-
-    // CA-04: procura também no Bling (só leitura).
-    if (busca.length >= 3) {
-      try {
-        doBling = await buscarContatosBling(busca);
-        if (doBling.length) {
-          const { data: ligados } = await supabase
-            .from("clientes")
-            .select("id, bling_contato_id")
-            .in("bling_contato_id", doBling.map((c) => c.bling_id));
-          ligadosAoBling = new Map((ligados ?? []).map((l) => [Number(l.bling_contato_id), l.id as string]));
-        }
-      } catch (e) {
-        erroBling = mensagemErroBling(e);
-      }
-    }
-  }
-  const soNoBling = doBling.filter((c) => !ligadosAoBling.has(c.bling_id));
+  const { clientes, maquinas, doBling, soNoBling, erroBling } = await buscarClientesEMaquinas(busca);
 
   return (
     <>
       <h1>Clientes e máquinas</h1>
       <p className="suave">Busque pelo celular, nome, CPF/CNPJ ou número de série antes de cadastrar, para não duplicar.</p>
 
-      <form className="busca cartao" action="/clientes" role="search">
-        <input name="termo" defaultValue={busca} placeholder="Celular, nome, CPF/CNPJ ou série" aria-label="Buscar" autoFocus />
-        <button type="submit">Buscar</button>
-      </form>
+      <div className="cartao">
+        <BuscaAutomatica inicial={busca} placeholder="Digite celular, nome, CPF/CNPJ ou série" />
+      </div>
 
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
 

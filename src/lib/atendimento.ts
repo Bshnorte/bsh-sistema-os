@@ -11,7 +11,23 @@ export const SITUACOES: Record<string, string> = {
   rascunho: "Rascunho",
   aguardando_bling: "Aberta, aguardando Bling",
   desistiu_na_entrada: "Desistiu na entrada",
+  descartado: "Rascunho descartado",
 };
+
+/** Cor do selo da situação (sistema ou Bling), como no protótipo aprovado. */
+export function classeSituacao(nome: string | null | undefined): string {
+  const t = (nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/rascunho|aberto|aberta, aguardando/.test(t) && !/aguardando bling|aguardando_bling/.test(t)) return "s-aberto";
+  if (/aguardando.?bling/.test(t)) return "s-aprov";
+  if (/orcad|aguardando aprova/.test(t)) return "s-orcada";
+  if (/liberad|negocia/.test(t)) return "s-lib";
+  if (/aprovad|montar/.test(t)) return "s-aprov";
+  // "Finalizada sem conserto": a máquina não foi consertada, então não conta como aprovada.
+  if (/sem con[cs]erto/.test(t)) return "s-recus";
+  if (/finaliz|entregue|conclu|pronto/.test(t)) return "s-final";
+  if (/recus|desist|descart|cancel/.test(t)) return "s-recus";
+  return "s-aberto";
+}
 
 export const DEFEITOS_RAPIDOS = [
   "Não liga",
@@ -46,6 +62,7 @@ export const ACESSORIOS = [
 
 export type Acessorio = { item: string; qtd?: number; texto?: string };
 
+/** Rótulos de todas as categorias (fotos antigas continuam com o nome delas). */
 export const CATEGORIAS_FOTO: Record<string, string> = {
   acessorios: "Máquina com todos os acessórios",
   maquina: "Máquina",
@@ -54,6 +71,9 @@ export const CATEGORIAS_FOTO: Record<string, string> = {
   nota_fiscal: "Nota fiscal",
   outra: "Outra",
 };
+
+/** Só estas aparecem para escolher (gestor, 07/12: simplificar para máquina e nota fiscal). */
+export const CATEGORIAS_FOTO_ESCOLHA = ["maquina", "nota_fiscal"] as const;
 
 /** REC-01: 70% do serviço, para cima em múltiplos de R$ 5,00. */
 export function calcularTaxa(valor: number | null | undefined): number | null {

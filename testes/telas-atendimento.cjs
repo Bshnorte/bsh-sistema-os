@@ -9,6 +9,21 @@
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
+const { createClient } = require('@supabase/supabase-js');
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
+// Sem rascunho na tela (gestor, 08/12): a OS só é gravada em "Abrir OS". Este teste
+// cobre a tela de uma OS já gravada e ainda editável, então cria esse estado direto no banco.
+async function rascunhoDeTeste(clienteId, modelo) {
+  const { data: m } = await admin.from('maquinas').select('id').eq('cliente_id', clienteId).eq('modelo', modelo)
+    .order('criado_em', { ascending: false }).limit(1).single();
+  const { data: ja } = await admin.from('ordens_servico').select('id').eq('maquina_id', m.id).eq('situacao', 'rascunho').limit(1).maybeSingle();
+  if (ja) return ja.id;
+  const { data: u } = await admin.from('usuarios').select('id').limit(1).single();
+  const { data: o, error } = await admin.from('ordens_servico')
+    .insert({ cliente_id: clienteId, maquina_id: m.id, criado_por: u.id, atualizado_por: u.id }).select('id').single();
+  if (error) throw error;
+  return o.id;
+}
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const shots = process.argv[2] || '/tmp';
 const suf = String(Date.now()).slice(-7);
@@ -37,19 +52,25 @@ const suf = String(Date.now()).slice(-7);
     const urlCliente = p.url().split('?')[0];
     await p.goto(urlCliente + '?nova=1#maquinas', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
-    await p.fill('#modelo', 'HR2470'); await p.fill('#tipo', 'Martelete'); await p.fill('#numero_serie', 'TELA-' + suf);
-    await p.selectOption('#tensao', '220V');
+    await p.fill('#modelo', 'HR2470'); await p.fill('#numero_serie', 'TELA-' + suf);
+    await p.check('input[name=tensao][value="220V"]');
     // Cadastrar a máquina e já abrir o atendimento (um clique)
     await p.click('[data-teste=cadastrar-e-abrir]');
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-    const urlOs = p.url().split('?')[0];
+    await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    const clienteId = urlCliente.match(/clientes\/([0-9a-f-]{36})/)[1];
+    const urlOs = B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470');
+    await p.goto(urlOs, { waitUntil: 'networkidle' });
     ok(await p.isVisible('text=Rascunho'), 'cadastrar a máquina já abre a nova OS como rascunho');
     ok(await p.isVisible('text=Ana Teste Atendimento') && await p.isVisible('text=HR2470'), 'tela única mostra cliente e máquina no topo');
 
-    // Taxa calculada na tela (CA-08) e botão bloqueado sem ciência (CA-09)
+    // Taxa calculada na tela (CA-08); o normal é ter taxa, sem caixa para marcar (gestor, 07/12)
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
     ok(await p.isVisible('.taxa >> text=R$ 70,00'), 'mão de obra R$ 95,00 mostra taxa R$ 70,00 (CA-08)');
-    ok(await p.isDisabled('button[value=abrir]'), 'sem marcar a ciência, "Abrir OS" fica bloqueado (CA-09)');
+    ok(await p.locator('input[name=ciencia]').count() === 0 && await p.isVisible('[data-teste=taxa-padrao]'), 'taxa já vem aplicada, sem caixa de ciência para marcar');
+    await p.click('button[value=abrir]');
+    await p.waitForSelector('text=Para abrir a OS falta:');
+    ok(await p.isVisible('text=defeito relatado') && await p.isVisible('text=Rascunho'), 'abrir com campos faltando diz o que falta (e a OS continua rascunho)');
+    await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '95,00');
 
     // Preenche
     await p.check('input[name=defeitos_rapidos][value="Não liga"]');
@@ -59,19 +80,21 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=acc_maleta]');
 
     // CA-13: foto por arquivo
-    await p.selectOption('#categoria_foto', 'acessorios');
+    await p.check('input[name=categoria_foto][value=maquina]');
     await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
-    await p.waitForSelector('text=Foto anexada.');
-    await p.waitForSelector('.grade-fotos img');
-    ok(true, 'foto enviada por arquivo aparece na tela (CA-13)');
+    await p.waitForSelector('[data-teste=fotos-esperando] img');
+    ok(await p.locator('.grade-fotos:not([data-teste=fotos-esperando]) img').count() === 0, 'foto do rascunho só sobe ao salvar (gestor, 07/12)');
 
-    await p.check('input[name=ciencia]');
-    ok(!(await p.isDisabled('button[value=abrir]')), 'marcando a ciência, "Abrir OS" libera (CA-09)');
+    ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa calculada, "Abrir OS" já está liberado (nenhum clique a mais)');
     await p.screenshot({ path: shots + '/a1-atendimento.png', fullPage: true });
     await p.click('button[value=abrir]');
-    await p.waitForSelector('text=OS aberta.');
+    await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    ok(await p.isVisible('[data-teste=os-salva] >> text=HR2470'), 'OS salva: confirmação com a máquina e tela limpa');
+    await p.goto(urlOs);
+    await p.waitForSelector('.grade-fotos img');
+    ok(true, 'foto escolhida no rascunho subiu ao salvar (CA-13)');
     ok(await p.isVisible('text=Aberta, aguardando Bling'), 'OS aberta fica aguardando o Bling');
-    ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ciência aparece no histórico do atendimento');
+    ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ao abrir, o aviso da taxa fica registrado no histórico (quem, quando e quanto)');
     ok(await p.isVisible('text=Bateria x2') || await p.isVisible('text=bateria x2'), 'acessórios com quantidade ficam registrados');
     await p.screenshot({ path: shots + '/a2-aberta.png', fullPage: true });
 
@@ -81,42 +104,38 @@ const suf = String(Date.now()).slice(-7);
     p = await entrar(ctx);
     await p.goto(urlOs);
     await p.waitForSelector('.grade-fotos img');
-    ok(await p.isVisible('text=Máquina com todos os acessórios'), 'foto continua ligada à OS depois de fechar o navegador (CA-13)');
+    ok(await p.locator('.grade-fotos img').count() > 0, 'foto continua ligada à OS depois de fechar o navegador (CA-13)');
     ok(await p.isDisabled('#defeito_relatado'), 'OS aberta fica só para leitura');
 
     // CA-10: dispensa com motivo
-    await p.goto(urlCliente + '?maquina=x');
-    await p.click('.maquina-item:has-text("HR2470") [data-teste=nova-os]');
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.goto(B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470'), { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '150');
     ok(await p.isVisible('.taxa >> text=R$ 105,00'), 'mão de obra R$ 150 mostra taxa R$ 105,00 (CA-08)');
-    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.click('summary:has-text("Retirar taxa")');
     await p.click('button[value=dispensar]');
-    await p.waitForSelector('text=Para dispensar a taxa, escreva o motivo.');
+    await p.waitForSelector('text=Para retirar a taxa, escreva o motivo.');
     ok(true, 'sem motivo não dispensa (CA-10)');
-    await p.click('summary:has-text("Dispensar a taxa")');
+    await p.click('summary:has-text("Retirar taxa")');
     await p.fill('#motivo_dispensa', 'Cliente de muitos anos');
     await p.click('button[value=dispensar]');
-    await p.waitForSelector('text=Taxa dispensada. O motivo ficou registrado.');
+    await p.waitForSelector('text=Taxa retirada. O motivo ficou registrado.');
     ok(await p.isVisible('text=Motivo: Cliente de muitos anos'), 'dispensa mostra quem dispensou e o motivo (CA-10)');
     ok(!(await p.isDisabled('button[value=abrir]')), 'com a taxa dispensada, não precisa de ciência');
 
     // CA-11: desistência
-    await p.goto(urlCliente);
-    await p.click('.maquina-item:has-text("HR2470") >> text=Continuar atendimento'); // um rascunho por máquina
-    await p.waitForURL(/atendimentos\/[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
+    await p.goto(B + '/?os=' + await rascunhoDeTeste(clienteId, 'HR2470'), { waitUntil: 'networkidle' });
     await p.selectOption('#servico_bling_id', 'outro'); await p.fill('#valor_servico', '100');
     await p.click('summary:has-text("Cliente não aceitou a taxa")');
     await p.fill('#motivo_desistencia', 'Achou caro');
     await p.click('button[value=desistir]');
     await p.waitForSelector('text=Nenhuma OS vai ao Bling.');
-    ok(await p.isVisible('.etiqueta.nao >> text=Desistiu na entrada'), 'cliente que não aceita fica como "desistiu na entrada" (CA-11)');
+    ok(await p.isVisible('.sit.s-recus >> text=Desistiu na entrada'), 'cliente que não aceita fica como "desistiu na entrada" (CA-11)');
     await p.screenshot({ path: shots + '/a3-desistiu.png', fullPage: true });
 
     // Ficha do cliente lista os atendimentos
     await p.goto(urlCliente);
     await p.click('.maquina-item:has-text("HR2470") summary');
-    ok((await p.locator('a[href^="/atendimentos/"]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
+    ok((await p.locator('a[href^="/?os="]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
     await p.screenshot({ path: shots + '/a4-ficha.png', fullPage: true });
   } catch (e) {
     console.error(e);

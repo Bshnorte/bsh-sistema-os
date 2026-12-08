@@ -23,6 +23,12 @@ const shots = process.argv[2];
   await p.fill('#nome', 'Vendedor Teste'); await p.fill('#email-novo', 'vendedor.teste@exemplo.com');
   await p.fill('#senha-nova', 'Vend-12345'); await p.click('button:has-text("Criar acesso")');
   await p.waitForSelector('.mensagem.ok'); ok(await p.isVisible('td:has-text("Vendedor Teste")'), 'gestor cria vendedor e ele aparece na lista');
+  ok(await p.isVisible('[data-teste=acesso-criado] >> text=Vend-12345') && await p.isVisible('[data-teste=acesso-criado] >> text=vendedor.teste@exemplo.com'),
+    'depois de criar, a tela mostra e-mail e senha provisória para passar ao vendedor');
+  await p.fill('#nome', 'Repetido Teste'); await p.fill('#email-novo', 'vendedor.teste@exemplo.com');
+  await p.click('button:has-text("Criar acesso")'); await p.waitForSelector('.mensagem.erro');
+  ok(await p.isVisible('text=Esse e-mail já tem acesso') && (await p.inputValue('#nome')) === 'Repetido Teste' && (await p.inputValue('#senha-nova')).length >= 8,
+    'e-mail repetido explica o que fazer e não apaga o que foi digitado');
   await p.screenshot({ path: shots + '/3-usuarios.png', fullPage: true });
   await p.click('nav >> text=Diagnóstico'); await p.waitForURL(/diagnostico/);
   await p.screenshot({ path: shots + '/4-diagnostico.png', fullPage: true });

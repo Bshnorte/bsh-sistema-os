@@ -200,6 +200,9 @@ async function tokenDeAcesso(forcarRenovacao = false): Promise<string> {
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Contagem de pedidos ao Bling (medição da importação). */
+export const medidorBling = { chamadas: 0, limites429: 0 };
+
 /**
  * GET na API do Bling (somente leitura). O limite do Bling é 3 pedidos
  * por segundo, dividido com o Make: em 429 espera e tenta de novo.
@@ -214,12 +217,14 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
   let renovou = false;
   for (let tentativa = 0; tentativa < 4; tentativa++) {
     const token = await tokenDeAcesso(renovou);
+    medidorBling.chamadas++;
     const r = await fetch(url, {
       method: "GET",
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       cache: "no-store",
     });
     if (r.status === 429) {
+      medidorBling.limites429++;
       await espera(700 * (tentativa + 1));
       continue;
     }
