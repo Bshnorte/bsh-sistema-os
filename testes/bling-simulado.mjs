@@ -17,6 +17,10 @@ export const CONTATOS = [
   { id: 9001, nome: "Fulano Teste da Silva", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "(92) 99111-0001", situacao: "A" },
   { id: 9002, nome: "Oficina Teste Ltda", fantasia: "Oficina Teste", tipo: "J", numeroDocumento: "", telefone: "(92) 3222-0002", celular: "", situacao: "A" },
   { id: 9003, nome: "Beltrana Teste Souza", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "(92) 99333-0003", situacao: "A" },
+  // Para a carga de clientes das OS: sem telefone, e dois contatos com o mesmo CPF (fictício de teste).
+  { id: 9004, nome: "Xisto Sem Fone", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "", situacao: "A" },
+  { id: 9005, nome: "Xisto Cpf Primeiro", fantasia: "", tipo: "F", numeroDocumento: "529.982.247-25", telefone: "", celular: "(92) 99555-0005", situacao: "A" },
+  { id: 9006, nome: "Xisto Cpf Repetido", fantasia: "", tipo: "F", numeroDocumento: "52998224725", telefone: "", celular: "(92) 99666-0006", situacao: "A" },
 ];
 const SERVICOS = [
   { id: 7001, codigo: "MO-FUR", nome: "Mão de obra furadeira", preco: 95, tipo: "S", situacao: "A", formato: "S" },
