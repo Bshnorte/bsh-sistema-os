@@ -328,7 +328,7 @@ export default function FormAtendimento({
       };
 
   return (
-    <form {...propsForm}>
+    <form {...propsForm} id={novo ? "form-entrada" : undefined}>
       <input type="hidden" name="id" value={d.id} />
       {antes ? antes(estado, blocoAcessorios) : <div className="cartao acessorios-os">{blocoAcessorios}</div>}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}

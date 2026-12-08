@@ -461,6 +461,7 @@ textarea.obs-cliente { min-height: 130px; resize: vertical; }
 .perfil-lateral .lista-perfil { max-height: 420px; overflow: auto; }
 @media (min-width: 1000px) {
   .tela-atendimento.com-perfil, .tela-atendimento.com-perfil.com-os { grid-template-columns: 290px minmax(0, 1fr) 300px; }
+  .tela-atendimento.com-perfil:not(.com-historico) { grid-template-columns: minmax(0, 1fr) 300px; }
   .tela-atendimento .perfil-lateral { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; }
 }
 main:has(.tela-atendimento.com-perfil) { max-width: 1600px; }

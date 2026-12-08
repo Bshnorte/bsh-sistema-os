@@ -94,9 +94,15 @@ const shots = process.argv[2];
   await p.setInputFiles('input[data-teste=arquivo-foto]', foto);
   await p.waitForSelector('[data-teste=fotos-esperando] img');
   ok(await p.isVisible('text=sobe ao salvar'), 'foto tirada antes de salvar fica esperando e sobe junto');
+  ok(await p.isVisible('[data-teste=perfil-lateral] [data-teste=perfil-novo]'), 'cliente novo: o perfil do cliente já aparece à direita');
+  await p.fill('[data-teste=perfil-novo] textarea[name=perfil_texto]', 'Serralheiro, gosta de Makita');
   if (shots) await p.screenshot({ path: shots + '/tela-unica-preenchida.png', fullPage: true });
   await p.click('button[value=abrir]');
   await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); await p.screenshot({ path: '/tmp/prints/falha.png', fullPage: true }); throw e; });
+  {
+    const { data: nn } = await admin.from('notas_cliente').select('texto, clientes!inner(nome)').eq('clientes.nome', 'Cicrano Novo Teste');
+    ok((nn ?? []).some((n) => n.texto === 'Serralheiro, gosta de Makita'), 'o que foi escrito no perfil do cliente novo é gravado ao abrir a OS');
+  }
   ok(await p.isVisible('[data-teste=os-salva] >> text=OS salva') && await p.isVisible('[data-teste=os-salva] >> text=Cicrano Novo Teste')
     && await p.isVisible('[data-teste=os-salva] >> text=GSB 13 RE'), 'ao abrir a OS, mostra que foi salva com número, cliente e máquina');
   ok(await p.isVisible('[data-teste=cliente-novo]') && (await p.inputValue('#nome')) === '' && (await p.inputValue('input[name=termo]')) === ''

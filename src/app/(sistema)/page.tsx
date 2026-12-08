@@ -15,6 +15,7 @@ import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
 import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
+import PerfilNovo from "./atendimentos/PerfilNovo";
 import { TENSOES } from "@/lib/formatos";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
@@ -155,7 +156,7 @@ export default async function TelaAtendimento({
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
 
   return (
-    <div key={salva ?? "tela"} className={`tela-atendimento${cliente ? " com-historico com-perfil" : " sem-lateral"}${osAtual ? " com-os" : ""}`}>
+    <div key={salva ?? "tela"} className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (
@@ -400,11 +401,12 @@ export default async function TelaAtendimento({
         ) : null}
       </div>
 
-      {cliente && (
+      {/* Perfil do cliente sempre à direita (gestor, 08/12); cliente novo escreve e grava ao abrir a OS. */}
       <aside className="cartao perfil-lateral" data-teste="perfil-lateral">
-        <PerfilCliente clienteId={cliente.id as string} notas={notasCliente} nomes={nomesEquipe} />
+        {cliente
+          ? <PerfilCliente clienteId={cliente.id as string} notas={notasCliente} nomes={nomesEquipe} />
+          : <PerfilNovo form="form-entrada" />}
       </aside>
-      )}
     </div>
   );
 }

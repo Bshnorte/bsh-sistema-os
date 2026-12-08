@@ -7,6 +7,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { gravarClienteNovo, type EstadoCliente } from "../clientes/acoes";
 import { gravarMaquinaNova, type EstadoMaquina } from "../maquinas/acoes";
 import { ACESSORIOS, CATEGORIAS_FOTO, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
+import { TIPOS_NOTA } from "@/lib/formatos";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -296,7 +297,21 @@ export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Pr
   dados.set("acao", "so_salvar");
   const r = await salvarAtendimento({}, dados);
   if (r.erro) await desfazerEntrada(ordem, r.erro);
+  await gravarPerfilDaEntrada(supabase, form, clienteId);
   return { criado: { id: ordem, acao } };
+}
+
+/** Perfil escrito na entrada de cliente novo: vai para o perfil junto com a OS. */
+async function gravarPerfilDaEntrada(supabase: Awaited<ReturnType<typeof clienteDaSessao>>, form: FormData, clienteId: string) {
+  const texto = String(form.get("perfil_texto") ?? "").trim().slice(0, 1000);
+  const produto = String(form.get("perfil_produto") ?? "").trim().slice(0, 200);
+  const tipoForm = String(form.get("perfil_tipo") ?? "nota");
+  const tipo = (TIPOS_NOTA as readonly string[]).includes(tipoForm) ? tipoForm : "nota";
+  if (!texto && !(tipo === "oportunidade" && produto)) return;
+  const { error } = await supabase.rpc("anotar_cliente", {
+    p_cliente: clienteId, p_tipo: tipo, p_texto: texto || produto, p_produto: tipo === "oportunidade" ? produto || null : null,
+  });
+  if (error) console.error("anotar_cliente (entrada)", error.code, error.message);
 }
 
 /**
