@@ -39,6 +39,10 @@ const shots = process.argv[2];
   ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
     'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
+  ok(await p.locator('label.tipo-bosch').count() === 0 && await p.locator('label.tipo-makita').count() === 0 && await p.isVisible('label.tipo-retorno'),
+    'sem marca escolhida: só serviço normal e retorno (garantia de fábrica depende da marca)');
+  ok(await p.locator('[data-teste=passo-maquina] [data-teste=acessorios-maquina] input[name=acc_maleta]').count() === 1,
+    'acessórios entregues ficam dentro do bloco da Máquina');
   ok(await p.locator('text=Tipo de equipamento').count() === 0 && !(await p.locator('#tipo').evaluate((e) => e.required)), 'sem "Tipo de equipamento" obrigatório: "Função da máquina" é opcional');
   ok(await p.locator('#busca_catalogo').count() === 0, 'sem campo separado de procurar na tabela: digita no próprio Modelo');
   await p.fill('#modelo', 'gsb 13');
@@ -46,6 +50,10 @@ const shots = process.argv[2];
   ok(await p.isVisible('[data-teste=servico-da-maquina] >> text=Bosch GSB 13 RE') && await p.locator('#modelo').count() === 0,
     'máquina achada no catálogo do Bling: marca, modelo e tipo não são pedidos de novo');
   ok(await p.isVisible('[data-teste=funcao-maquina] >> text=Furadeira') && await p.locator('#tipo').count() === 0, 'função da máquina vem sozinha do serviço do Bling');
+  const caixaFuncao = await p.locator('[data-teste=funcao-maquina]').boundingBox();
+  const caixaNf = await p.locator('#nota_fiscal').boundingBox();
+  ok(Math.abs(caixaFuncao.y - caixaNf.y) < 40 && caixaFuncao.x < caixaNf.x, 'função da máquina e Nº da NF na mesma linha (função à esquerda, nota à direita)');
+  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'máquina Bosch: só aparece a garantia BOSCH');
   ok((await p.inputValue('#servico_bling_id')) !== '' && await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'a máquina escolhida já põe o serviço e o preço do Bling na OS');
   ok(await p.isVisible('[data-teste=servico-da-os]') && await p.locator('select#servico_bling_id').count() === 0 && await p.isVisible('.taxa >> text=R$ 30,00'),
     'serviço da máquina aparece pronto (sem escolher) e a taxa já sai dele');
@@ -57,6 +65,14 @@ const shots = process.argv[2];
   await p.fill('#defeito_relatado', 'Parou de repente');
   await p.check('input[name=condicao][value="Sem avarias aparentes"]');
   await p.check('input[name=acc_maleta]');
+  // Prazo: calendário já aberto, de hoje até 1 mês; um clique no dia
+  const diasAtivos = p.locator('[data-teste=calendario-prazo] button.cal-dia:not([disabled])');
+  const nAtivos = await diasAtivos.count();
+  ok(nAtivos >= 29 && nAtivos <= 32 && await p.locator('[data-teste=calendario-prazo] button.cal-dia.hoje:not([disabled])').count() === 1,
+    'prazo: calendário aberto com os dias de hoje até 1 mês à frente (o resto desabilitado)');
+  const diaPrazo = await diasAtivos.nth(10).getAttribute('data-dia');
+  await diasAtivos.nth(10).click();
+  ok((await p.inputValue('input[name=prazo_cliente]')) === diaPrazo, 'um clique no dia já escolhe o prazo');
   ok((await p.locator('input[name=categoria_foto]').count()) === 2 && await p.isVisible('[data-teste=categoria-foto] >> text=Nota fiscal'),
     'tipo da foto só "Máquina" ou "Nota fiscal"');
   await p.check('input[name=categoria_foto][value=maquina]');
@@ -82,6 +98,10 @@ const shots = process.argv[2];
   const codigoAtd = (await p.locator('[data-teste=situacao-os] strong').first().textContent()).trim();
 
   ok((await p.inputValue('#nota_fiscal')) === 'NF 4567-A', 'Nº da NF / remessa gravado na OS');
+  ok((await p.inputValue('input[name=prazo_cliente]')) === diaPrazo && await p.isVisible(`[data-teste=calendario-prazo] button.escolhido[data-dia="${diaPrazo}"]`),
+    'prazo escolhido no calendário fica gravado na OS');
+  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0 && await p.isChecked('input[name=acc_maleta]'),
+    'OS aberta: garantia só da marca da máquina; acessórios gravados');
   // Busca pela nota fiscal / remessa: lista as máquinas daquela nota
   await p.goto(B + '/');
   await p.fill('input[name=termo]', 'nf4567a'); await p.waitForURL(/termo=/);

@@ -47,7 +47,7 @@ export default function EntradaNova({
       osAnteriores={osAnteriores}
       clienteNoBling={clienteNoBling}
       avisosBling={avisosBling}
-      antes={(estado) => {
+      antes={(estado, acessorios) => {
         const gravado = cliente ?? estado.clienteGravado ?? null;
         return (
           <>
@@ -63,7 +63,9 @@ export default function EntradaNova({
               <p className="mensagem ok pequeno">Cliente {gravado.nome} já foi cadastrado. Confira a máquina e salve de novo.</p>
             )}
             <EscolhaMaquina maquinas={maquinas} clienteId={gravado?.id ?? ""} clienteNome={gravado?.nome ?? "o cliente novo"}
-              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina} />
+              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina}>
+              {acessorios}
+            </EscolhaMaquina>
           </>
         );
       }}

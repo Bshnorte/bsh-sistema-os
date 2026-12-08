@@ -4,7 +4,7 @@ import CampoNotaFiscal from "./CampoNotaFiscal";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import FormMaquina, { EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
@@ -33,6 +33,7 @@ export default function EscolhaMaquina({
   catalogo,
   avisoCatalogo,
   estado,
+  children,
 }: {
   maquinas: MaquinaDoCliente[];
   clienteId: string;
@@ -40,6 +41,8 @@ export default function EscolhaMaquina({
   catalogo: MaquinaDoCatalogo[];
   avisoCatalogo?: string;
   estado?: EstadoMaquina;
+  /** Acessórios entregues: fazem parte do conjunto da máquina (gestor, 08/12). */
+  children?: React.ReactNode;
 }) {
   // Abre sempre com a máquina NOVA em branco (gestor, 08/12): as máquinas que o
   // cliente já trouxe ficam só como atalho, nenhuma vem marcada.
@@ -51,6 +54,8 @@ export default function EscolhaMaquina({
   const router = useRouter();
   function escolher(valor: string, servico: number | null, rascunho: string | null = null) {
     setEscolha(valor);
+    const m = maquinas.find((x) => x.id === valor);
+    if (m) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: m.marca }));
     // Máquina com atendimento já começado: abre aquele atendimento aqui mesmo (sem duplicar).
     if (rascunho) {
       router.push(`/?os=${rascunho}`);
@@ -87,6 +92,7 @@ export default function EscolhaMaquina({
           avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} aoLadoDoModelo={campoNf} />
       )}
       {escolha !== "nova" && <div className="linha-modelo so-nf">{campoNf}</div>}
+      {children}
     </section>
   );
 }

@@ -28,6 +28,8 @@ type Props = {
 
 /** Avisa o formulário do atendimento qual serviço do Bling a máquina escolhida usa. */
 export const EVENTO_SERVICO = "bsh:servico-da-maquina";
+/** Marca da máquina da entrada (para o atendimento mostrar só a garantia daquela marca). */
+export const EVENTO_MARCA = "bsh:marca-da-maquina";
 
 export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar, soCampos, estadoExterno, aoLadoDoModelo }: Props) {
   const [estadoProprio, acao, enviando] = useActionState<EstadoMaquina, FormData>(
@@ -90,9 +92,35 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   }
 
   const marcaFinal = marca === "outra" ? marcaOutra : marca;
+  useEffect(() => {
+    if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: marcaFinal }));
+  }, [soCampos, marcaFinal]);
   const doCatalogo = Boolean(escolhido) && !corrigir;
   const pedirMarca = !doCatalogo || !marcaFinal;
   const pedirModelo = !doCatalogo || !modelo.trim();
+
+  // Função da máquina (gestor, 07/12): vem sozinha do serviço do Bling; só se digita,
+  // opcional, quando a máquina não está na tabela. Com máquina da tabela, fica na
+  // mesma linha do Nº da NF (função à esquerda, nota à direita — gestor, 08/12).
+  const campoFuncao = (
+        <div>
+          <span className="rotulo">Função da máquina</span>
+          {doCatalogo && tipo.trim().length >= 2 ? (
+            <>
+              <input type="hidden" name="tipo" value={tipo} />
+              <p className="funcao-auto" data-teste="funcao-maquina">{tipo} <span className="suave pequeno">(do cadastro no Bling)</span></p>
+            </>
+          ) : (
+            <>
+              <input id="tipo" name="tipo" aria-label="Função da máquina" maxLength={80} list="funcoes-maquina" value={tipoVisivel(tipo)}
+                onChange={(e) => setTipo(e.target.value)} placeholder="Ex.: martelete (opcional)" autoComplete="off" />
+              <datalist id="funcoes-maquina">
+                {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
+              </datalist>
+            </>
+          )}
+        </div>
+  );
 
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
@@ -114,7 +142,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           </span>
         </div>
       ) : null}
-      {escolhido && aoLadoDoModelo && <div className="linha-modelo so-nf">{aoLadoDoModelo}</div>}
+      {escolhido && <div className="linha-modelo linha-funcao">{campoFuncao}{aoLadoDoModelo}</div>}
       {escolhido ? null : (
         <div className="linha-modelo">
         <div className="modelo-com-lista" data-teste="catalogo-maquinas">
@@ -198,24 +226,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <input id="numero_serie" name="numero_serie" maxLength={80} defaultValue={v.numero_serie}
             placeholder="Se não der para ler, deixe em branco" autoComplete="off" />
         </div>
-        {/* Função da máquina (gestor, 07/12): vem sozinha do serviço do Bling; só se digita, opcional, quando a máquina não está na tabela. */}
-        <div>
-          <span className="rotulo">Função da máquina</span>
-          {doCatalogo && tipo.trim().length >= 2 ? (
-            <>
-              <input type="hidden" name="tipo" value={tipo} />
-              <p className="funcao-auto" data-teste="funcao-maquina">{tipo} <span className="suave pequeno">(do cadastro no Bling)</span></p>
-            </>
-          ) : (
-            <>
-              <input id="tipo" name="tipo" aria-label="Função da máquina" maxLength={80} list="funcoes-maquina" value={tipoVisivel(tipo)}
-                onChange={(e) => setTipo(e.target.value)} placeholder="Ex.: martelete (opcional)" autoComplete="off" />
-              <datalist id="funcoes-maquina">
-                {TIPOS_EQUIPAMENTO.map((t) => <option key={t} value={t} />)}
-              </datalist>
-            </>
-          )}
-        </div>
+        {!escolhido && campoFuncao}
       </div>
 
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}

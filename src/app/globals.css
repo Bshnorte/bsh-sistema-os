@@ -409,3 +409,15 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .lista-historico li.sem-dado, .legenda-garantia .sem-dado { border-style: dashed; }
 .motivo-garantia { font-size: 12px; font-weight: 600; color: #344054; }
 .lista-maquinas .rotulo-atalho { align-self: center; margin: 0 2px 0 8px; }
+.calendario-prazo .cal-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; max-width: 360px; }
+.calendario-prazo .cal-semana { font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: #667085; text-align: center; }
+.calendario-prazo .cal-dia { position: relative; padding: 6px 0 4px; min-height: 34px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; color: #101828; font-size: 13px; font-weight: 600; cursor: pointer; line-height: 1.1; }
+.calendario-prazo .cal-dia small { display: block; font-size: 9px; font-weight: 600; color: #0b5cad; text-transform: uppercase; }
+.calendario-prazo .cal-dia:disabled { background: transparent; border-color: transparent; color: #c2c7d0; cursor: default; }
+.calendario-prazo .cal-dia:disabled small { color: #c2c7d0; }
+.calendario-prazo .cal-dia.hoje { border-color: #0b5cad; }
+.calendario-prazo .cal-dia.escolhido { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+.calendario-prazo .cal-dia.escolhido small { color: #dbe8f7; }
+.calendario-prazo .cal-dia:not(:disabled):hover { background: #e8f0fb; }
+.calendario-prazo .cal-dia.escolhido:hover { background: #0a4f95; }
+.acessorios-maquina { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--borda); }

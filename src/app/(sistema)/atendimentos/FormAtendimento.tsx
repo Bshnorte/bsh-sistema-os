@@ -17,7 +17,8 @@ import {
 } from "@/lib/atendimento";
 import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAtendimento } from "./acoes";
 import { enviarFotosPendentes, limparFotosPendentes, temFotosPendentes } from "./Fotos";
-import { EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import CalendarioPrazo from "./CalendarioPrazo";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
@@ -80,6 +81,7 @@ export default function FormAtendimento({
   avisosBling,
   novo,
   antes,
+  marcaMaquina = "",
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
@@ -92,7 +94,9 @@ export default function FormAtendimento({
   /** Entrada nova: cliente e máquina vão no mesmo formulário e tudo é gravado num envio só. */
   novo?: boolean;
   /** Blocos de cliente e máquina (só na entrada nova), dentro do mesmo formulário. */
-  antes?: (estado: EstadoAtendimento) => ReactNode;
+  antes?: (estado: EstadoAtendimento, acessorios: ReactNode) => ReactNode;
+  /** Marca da máquina da OS já aberta (na entrada nova vem da tela). */
+  marcaMaquina?: string;
 }) {
   const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
   const router = useRouter();
@@ -138,7 +142,7 @@ export default function FormAtendimento({
   const rascunho = d.situacao === "rascunho";
 
   // Estado da tela (só o que muda o que aparece; o resto é formulário comum).
-  const [tipo, setTipo] = useState(d.tipo_atendimento);
+  const [tipoEscolhido, setTipo] = useState(d.tipo_atendimento);
   const [valorTexto, setValorTexto] = useState(d.valor_servico === null ? "" : d.valor_servico.toFixed(2).replace(".", ","));
   const [dentroPrazo, setDentroPrazo] = useState(valorSimNao(d.retorno_dentro_prazo));
   const [mauUso, setMauUso] = useState(valorSimNao(d.mau_uso));
@@ -146,6 +150,18 @@ export default function FormAtendimento({
   const [linha, setLinha] = useState(d.garantia_linha);
   const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
   const [extensao, setExtensao] = useState(d.garantia_extensao);
+  // Garantia só da marca da máquina (gestor, 08/12): Makita não mostra Bosch e vice-versa.
+  const [marca, setMarca] = useState(marcaMaquina);
+  useEffect(() => {
+    if (!novo) return;
+    const ouvir = (ev: Event) => setMarca(String((ev as CustomEvent<string>).detail ?? ""));
+    window.addEventListener(EVENTO_MARCA, ouvir);
+    return () => window.removeEventListener(EVENTO_MARCA, ouvir);
+  }, [novo]);
+  const marcaNorm = marca.trim().toLowerCase();
+  // A marca mudou e a garantia marcada não é desta máquina: fica como serviço normal.
+  const tipo = rascunho && tipoEscolhido === "garantia_fabricante" && fabricante !== marcaNorm ? "normal" : tipoEscolhido;
+  const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || b.fabricante === marcaNorm);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
 
@@ -181,6 +197,31 @@ export default function FormAtendimento({
   const padrao = somarDiasUteis(hojeManaus(), 4);
   const tem = (a: string) => d.acessorios.find((x) => x.item === a);
 
+  // Acessórios entregues: parte do conjunto da máquina, ficam no bloco da Máquina (gestor, 08/12).
+  const blocoAcessorios = (
+    <fieldset disabled={!rascunho} className="sem-borda acessorios-maquina" data-teste="acessorios-maquina">
+              <fieldset className="opcoes">
+                <legend>Acessórios entregues *</legend>
+                <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
+                {!nenhum && ACESSORIOS.map((a) => (
+                  <label key={a.valor}>
+                    <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
+                    {"quantidade" in a && (
+                      <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
+                    )}
+                  </label>
+                ))}
+                {!nenhum && (
+                  <label>
+                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
+                    <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
+                  </label>
+                )}
+              </fieldset>
+              <input name="acessorios_obs" aria-label="Observação dos acessórios" defaultValue={d.acessorios_obs} maxLength={500} placeholder="Observação dos acessórios (opcional)" />
+    </fieldset>
+  );
+
   // Entrada nova: envio sem reiniciar o formulário (nada do que foi preenchido se perde num erro).
   const propsForm = novo
     ? {
@@ -211,7 +252,7 @@ export default function FormAtendimento({
   return (
     <form {...propsForm}>
       <input type="hidden" name="id" value={d.id} />
-      {antes?.(estado)}
+      {antes ? antes(estado, blocoAcessorios) : <div className="cartao acessorios-os">{blocoAcessorios}</div>}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
 
       <fieldset disabled={!rascunho} className="sem-borda">
@@ -221,7 +262,7 @@ export default function FormAtendimento({
               {!novo && <div className="linha-modelo so-nf"><CampoNotaFiscal valor={d.nota_fiscal} /></div>}
               {/* Quatro botões grandes, como no protótipo aprovado: garantia já diz o fabricante. */}
               <div className="botoes-tipo" role="radiogroup" aria-label="Tipo de atendimento">
-                {BOTOES_TIPO.map((b) => {
+                {botoesTipo.map((b) => {
                   const marcado = tipo === b.tipo && (b.fabricante === null || fabricante === b.fabricante);
                   return (
                     <label key={b.chave} className={`tipo-${b.chave}`}>
@@ -331,15 +372,15 @@ export default function FormAtendimento({
               <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000} />
               <label htmlFor="pedidos_cliente">Pedidos do cliente</label>
               <input id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} placeholder='Ex.: "não trocar o cabo", "ligar antes de fazer"' />
-              <label htmlFor="prazo_cliente">Prazo que o cliente precisa</label>
-              <input id="prazo_cliente" name="prazo_cliente" type="date" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+              <span className="rotulo">Prazo que o cliente precisa</span>
+              <CalendarioPrazo valor={prazo} aoEscolher={setPrazo} hoje={hojeManaus()} />
               {prazo && prazo < padrao && (
                 <p className="mensagem aviso pequeno">Antes do prazo padrão: 4 dias úteis contados da aprovação do orçamento (se aprovar hoje, {dataCurta(padrao)}).</p>
               )}
             </div>
 
             <div className="cartao">
-              <h2>Condição e acessórios</h2>
+              <h2>Condição física</h2>
               <p className="suave pequeno">O atendente marca o que vê. Não precisa perguntar ao cliente.</p>
               <fieldset className="opcoes">
                 <legend>Condição física *</legend>
@@ -348,25 +389,6 @@ export default function FormAtendimento({
                 ))}
               </fieldset>
               <input name="condicao_obs" aria-label="Observação da condição" defaultValue={d.condicao_obs} maxLength={500} placeholder="Observação da condição (opcional)" />
-              <fieldset className="opcoes">
-                <legend>Acessórios entregues *</legend>
-                <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
-                {!nenhum && ACESSORIOS.map((a) => (
-                  <label key={a.valor}>
-                    <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
-                    {"quantidade" in a && (
-                      <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
-                    )}
-                  </label>
-                ))}
-                {!nenhum && (
-                  <label>
-                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
-                    <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
-                  </label>
-                )}
-              </fieldset>
-              <input name="acessorios_obs" aria-label="Observação dos acessórios" defaultValue={d.acessorios_obs} maxLength={500} placeholder="Observação dos acessórios (opcional)" />
             </div>
           </fieldset>
         </div>
