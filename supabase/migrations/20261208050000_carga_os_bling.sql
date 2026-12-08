@@ -66,7 +66,7 @@ revoke execute on function public.iniciar_carga_os_bling(text, uuid) from public
 grant execute on function public.iniciar_carga_os_bling(text, uuid) to service_role;
 
 -- Chamado pela rotina: se há carga rodando e nenhum lote em andamento, chama o sistema.
--- Terminada a carga, a rotina se desliga.
+-- Terminada a carga, a rotina se desliga (pausada ou parada por erro, fica esperando o Continuar).
 create or replace function public.disparar_carga_os_bling()
 returns void
 language plpgsql
@@ -78,7 +78,7 @@ declare
 begin
   select * into v from public.carga_os_bling where situacao = 'rodando' order by iniciado_em desc limit 1;
   if not found then
-    if not exists (select 1 from public.carga_os_bling where situacao = 'pausada') then
+    if not exists (select 1 from public.carga_os_bling where situacao in ('pausada', 'erro')) then
       perform cron.unschedule('carga-os-bling');
     end if;
     return;
