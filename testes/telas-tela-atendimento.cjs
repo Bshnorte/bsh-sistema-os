@@ -95,7 +95,14 @@ const shots = process.argv[2];
   await p.waitForSelector('[data-teste=fotos-esperando] img');
   ok(await p.isVisible('text=sobe ao salvar'), 'foto tirada antes de salvar fica esperando e sobe junto');
   ok(await p.isVisible('[data-teste=perfil-lateral] [data-teste=perfil-novo]'), 'cliente novo: o perfil do cliente já aparece à direita');
-  await p.fill('[data-teste=perfil-novo] textarea[name=perfil_texto]', 'Serralheiro, gosta de Makita');
+  await p.fill('[data-teste=perfil-novo] textarea', 'Serralheiro, gosta de Makita');
+  await p.click('[data-teste=salvar-perfil-novo]');
+  ok(await p.isVisible('[data-teste=nota-pendente] >> text=Serralheiro, gosta de Makita') && await p.isVisible('[data-teste=nota-pendente] >> text=será gravada ao abrir a OS')
+    && (await p.inputValue('[data-teste=perfil-novo] textarea')) === '', 'cliente novo: "Salvar no perfil" põe a anotação na lista (gravada ao abrir a OS) e limpa a caixa');
+  await p.fill('[data-teste=perfil-novo] textarea', 'Anotação para remover');
+  await p.click('[data-teste=salvar-perfil-novo]');
+  await p.click('[data-teste=nota-pendente]:has-text("Anotação para remover") >> text=remover');
+  ok(await p.locator('[data-teste=nota-pendente]').count() === 1, 'anotação ainda não gravada pode ser removida');
   if (shots) await p.screenshot({ path: shots + '/tela-unica-preenchida.png', fullPage: true });
   await p.click('button[value=abrir]');
   await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); await p.screenshot({ path: '/tmp/prints/falha.png', fullPage: true }); throw e; });

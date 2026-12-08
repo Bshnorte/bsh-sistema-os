@@ -301,17 +301,20 @@ export async function registrarEntrada(e: EstadoAtendimento, form: FormData): Pr
   return { criado: { id: ordem, acao } };
 }
 
-/** Perfil escrito na entrada de cliente novo: vai para o perfil junto com a OS. */
+/** Perfil anotado na entrada de cliente novo: vai para o perfil junto com a OS. */
 async function gravarPerfilDaEntrada(supabase: Awaited<ReturnType<typeof clienteDaSessao>>, form: FormData, clienteId: string) {
-  const texto = String(form.get("perfil_texto") ?? "").trim().slice(0, 1000);
-  const produto = String(form.get("perfil_produto") ?? "").trim().slice(0, 200);
-  const tipoForm = String(form.get("perfil_tipo") ?? "nota");
-  const tipo = (TIPOS_NOTA as readonly string[]).includes(tipoForm) ? tipoForm : "nota";
-  if (!texto && !(tipo === "oportunidade" && produto)) return;
-  const { error } = await supabase.rpc("anotar_cliente", {
-    p_cliente: clienteId, p_tipo: tipo, p_texto: texto || produto, p_produto: tipo === "oportunidade" ? produto || null : null,
-  });
-  if (error) console.error("anotar_cliente (entrada)", error.code, error.message);
+  let lista: unknown = [];
+  try { lista = JSON.parse(String(form.get("perfil_json") ?? "[]")); } catch { lista = []; }
+  if (!Array.isArray(lista)) return;
+  // A lista vem da tela com a mais nova primeiro: grava da mais antiga para a mais nova.
+  for (const n of lista.slice(0, 20).reverse() as { tipo?: unknown; texto?: unknown; produto?: unknown }[]) {
+    const tipo = (TIPOS_NOTA as readonly string[]).includes(String(n?.tipo)) ? String(n.tipo) : "nota";
+    const texto = String(n?.texto ?? "").trim().slice(0, 1000);
+    const produto = tipo === "oportunidade" ? String(n?.produto ?? "").trim().slice(0, 200) : "";
+    if (texto.length < 2 && produto.length < 2) continue;
+    const { error } = await supabase.rpc("anotar_cliente", { p_cliente: clienteId, p_tipo: tipo, p_texto: texto || produto, p_produto: produto || null });
+    if (error) console.error("anotar_cliente (entrada)", error.code, error.message);
+  }
 }
 
 /**
