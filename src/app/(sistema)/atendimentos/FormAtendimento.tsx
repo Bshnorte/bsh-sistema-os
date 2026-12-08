@@ -68,6 +68,16 @@ const BOTOES_TIPO = [
   { chave: "retorno", tipo: "retorno", fabricante: null, titulo: "↩ Retorno de serviço", sub: "garantia da loja · 90 dias" },
 ] as const;
 
+/** Marca da máquina da entrada, como está na tela agora ("" se ainda não definida). */
+function marcaDaTela(): string {
+  const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
+  if (maquina && maquina.value !== "nova") return maquina.dataset.marca ?? "";
+  const campo = (document.querySelector('input[name="marca"]:checked') ?? document.querySelector('input[type="hidden"][name="marca"]')) as HTMLInputElement | null;
+  const valor = campo?.value ?? "";
+  if (valor === "outra") return (document.querySelector('input[name="marca_outra"]') as HTMLInputElement | null)?.value || "outra";
+  return valor;
+}
+
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
 
 export default function FormAtendimento({
@@ -150,18 +160,28 @@ export default function FormAtendimento({
   const [linha, setLinha] = useState(d.garantia_linha);
   const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
   const [extensao, setExtensao] = useState(d.garantia_extensao);
-  // Garantia só da marca da máquina (gestor, 08/12): Makita não mostra Bosch e vice-versa.
+  // Garantia só da marca da máquina (gestor, 08/12): Makita não mostra Bosch e vice-versa;
+  // marca ainda não definida mostra as duas. Na entrada nova a marca é lida da própria tela
+  // (marca escolhida, marca vinda do catálogo do Bling ou máquina do cliente tocada).
   const [marca, setMarca] = useState(marcaMaquina);
   useEffect(() => {
     if (!novo) return;
-    const ouvir = (ev: Event) => setMarca(String((ev as CustomEvent<string>).detail ?? ""));
-    window.addEventListener(EVENTO_MARCA, ouvir);
-    return () => window.removeEventListener(EVENTO_MARCA, ouvir);
+    const ler = () => setMarca(marcaDaTela());
+    const atualizar = () => { ler(); requestAnimationFrame(ler); };
+    atualizar();
+    window.addEventListener(EVENTO_MARCA, atualizar);
+    document.addEventListener("change", atualizar);
+    document.addEventListener("click", atualizar);
+    return () => {
+      window.removeEventListener(EVENTO_MARCA, atualizar);
+      document.removeEventListener("change", atualizar);
+      document.removeEventListener("click", atualizar);
+    };
   }, [novo]);
-  const marcaNorm = marca.trim().toLowerCase();
+  const marcaNorm = ["bosch", "makita"].includes(marca.trim().toLowerCase()) ? marca.trim().toLowerCase() : marca.trim() ? "outra" : "";
   // A marca mudou e a garantia marcada não é desta máquina: fica como serviço normal.
-  const tipo = rascunho && tipoEscolhido === "garantia_fabricante" && fabricante !== marcaNorm ? "normal" : tipoEscolhido;
-  const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || b.fabricante === marcaNorm);
+  const tipo = rascunho && marcaNorm && tipoEscolhido === "garantia_fabricante" && fabricante !== marcaNorm ? "normal" : tipoEscolhido;
+  const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || !marcaNorm || b.fabricante === marcaNorm);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
 
@@ -369,9 +389,12 @@ export default function FormAtendimento({
                   <label key={x}><input type="checkbox" name="defeitos_rapidos" value={x} defaultChecked={d.defeitos_rapidos.includes(x)} /> {x}</label>
                 ))}
               </div>
-              <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000} />
-              <label htmlFor="pedidos_cliente">Pedidos do cliente</label>
-              <input id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} placeholder='Ex.: "não trocar o cabo", "ligar antes de fazer"' />
+              <textarea id="defeito_relatado" name="defeito_relatado" aria-label="Defeito relatado" defaultValue={d.defeito_relatado} maxLength={2000}
+                rows={1} className="defeito-curto" placeholder="Outro defeito, nas palavras do cliente (opcional se marcou acima)" />
+              {/* Observações do cliente (gestor, 08/12): o que trocar, o que não precisa, cabo etc. Compõem o orçamento. */}
+              <label htmlFor="pedidos_cliente">Observações do cliente</label>
+              <textarea id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} rows={5} className="obs-cliente"
+                placeholder={"O que o cliente pede na manutenção, para compor o orçamento.\nEx.: trocar o cabo; não precisa trocar o carvão; ligar antes de fazer."} />
               <span className="rotulo">Prazo que o cliente precisa</span>
               <CalendarioPrazo valor={prazo} aoEscolher={setPrazo} hoje={hojeManaus()} />
               {prazo && prazo < padrao && (

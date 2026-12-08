@@ -421,3 +421,5 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .calendario-prazo .cal-dia:not(:disabled):hover { background: #e8f0fb; }
 .calendario-prazo .cal-dia.escolhido:hover { background: #0a4f95; }
 .acessorios-maquina { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--borda); }
+textarea.defeito-curto { min-height: 0; height: 44px; resize: vertical; }
+textarea.obs-cliente { min-height: 130px; resize: vertical; }

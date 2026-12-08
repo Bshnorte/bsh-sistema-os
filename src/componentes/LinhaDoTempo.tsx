@@ -79,7 +79,7 @@ const NOMES_CAMPOS: Record<string, string> = {
   acessorios: "acessórios",
   acessorios_nenhum: "nenhum acessório",
   acessorios_obs: "obs. dos acessórios",
-  pedidos_cliente: "pedidos do cliente",
+  pedidos_cliente: "observações do cliente",
   prazo_cliente: "prazo do cliente",
   servico_descricao: "serviço",
   valor_servico: "mão de obra",

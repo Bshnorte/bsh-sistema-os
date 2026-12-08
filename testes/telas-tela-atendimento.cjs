@@ -39,8 +39,12 @@ const shots = process.argv[2];
   ok(await p.locator('[data-teste=em-andamento]').count() === 0 || await p.locator('[data-teste=em-andamento] li').count() > 0,
     'a lateral de rascunhos só aparece quando há rascunho');
   await p.fill('#celular', '92988776655');
-  ok(await p.locator('label.tipo-bosch').count() === 0 && await p.locator('label.tipo-makita').count() === 0 && await p.isVisible('label.tipo-retorno'),
-    'sem marca escolhida: só serviço normal e retorno (garantia de fábrica depende da marca)');
+  ok(await p.isVisible('label.tipo-bosch') && await p.isVisible('label.tipo-makita') && await p.isVisible('label.tipo-retorno'),
+    'sem marca escolhida: as duas garantias de fábrica aparecem');
+  await p.check('input[name=marca][value=Makita]');
+  ok(await p.isVisible('label.tipo-makita') && await p.locator('label.tipo-bosch').count() === 0, 'marcou Makita: só a garantia MAKITA');
+  await p.check('input[name=marca][value=Bosch]');
+  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'trocou para Bosch: só a garantia BOSCH');
   ok(await p.locator('[data-teste=passo-maquina] [data-teste=acessorios-maquina] input[name=acc_maleta]').count() === 1,
     'acessórios entregues ficam dentro do bloco da Máquina');
   ok(await p.locator('text=Tipo de equipamento').count() === 0 && !(await p.locator('#tipo').evaluate((e) => e.required)), 'sem "Tipo de equipamento" obrigatório: "Função da máquina" é opcional');
@@ -152,6 +156,7 @@ const shots = process.argv[2];
   const urlCliente = p.url();
   await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
   ok(await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'escolher a máquina com um toque já traz o serviço do Bling');
+  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'máquina Bosch do cliente tocada: só a garantia BOSCH');
   await p.click('button[value=salvar]');
   await p.waitForURL(/[?&]os=[0-9a-f-]{36}/);
   const rascunhoId = p.url().match(/[?&]os=([0-9a-f-]{36})/)[1];
