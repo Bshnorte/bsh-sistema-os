@@ -502,8 +502,9 @@ details.os-linha[open] { background: #fafbfc; }
 
 /* Condição física (Hunter pedaço 1, 09/12): 4 linhas de 3 opções + "Tudo bom" */
 .cartao-titulo-linha { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-fieldset.linha-condicao { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 0.35rem 0; }
-fieldset.linha-condicao legend { float: left; width: 8.5rem; margin: 0; font-size: 13px; font-weight: 600; color: var(--suave, #667085); }
+fieldset.linha-condicao { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; margin: 0.35rem 0; }
+fieldset.linha-condicao legend { float: left; width: 7.4rem; flex-shrink: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--suave, #667085); }
+fieldset.linha-condicao label { padding: 4px 10px; font-size: 13px; white-space: nowrap; }
 
 /* Hunter pedaço 2 (09/12): nome padrão das máquinas na loja */
 .padronizar .opcoes { margin-bottom: 8px; }
