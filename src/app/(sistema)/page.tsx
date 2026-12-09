@@ -17,6 +17,7 @@ import PainelOS from "./atendimentos/PainelOS";
 import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
 import PerfilNovo from "./atendimentos/PerfilNovo";
 import { TENSOES } from "@/lib/formatos";
+import { linkBuscaKommo } from "@/lib/kommo";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -238,6 +239,9 @@ export default async function TelaAtendimento({
                   {cliente.bling_contato_id ? " · ligado ao Bling" : ""}</span>
               </span>
               <span className="pequeno">
+                {linkBuscaKommo(cliente.celular) && (
+                  <><a href={linkBuscaKommo(cliente.celular)!} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo-atendimento"><strong>Abrir no Kommo</strong></a> · </>
+                )}
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>
             </div>
