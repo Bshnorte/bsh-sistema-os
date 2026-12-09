@@ -602,3 +602,36 @@ button.grande { border-radius: 12px; padding: 16px; font-size: 18px; font-weight
 /* Espaço entre o bloco "Tipo de atendimento" e os blocos de baixo */
 fieldset.sem-borda + .ficha-2col { margin-top: 16px; }
 button, input, select, textarea { font-family: inherit; }
+
+/* Hunter (pedaço 3) */
+.tela-hunter .linha-busca { display: flex; gap: 8px; margin-bottom: 10px; }
+.tela-hunter .linha-busca input:not([type=hidden]) { flex: 1; max-width: 420px; }
+.chips-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.chips-link a { display: inline-block; padding: 4px 11px; border: 1px solid var(--borda); border-radius: 99px; background: #fff; color: var(--texto); font-size: 13px; text-decoration: none; }
+.chips-link a:hover { border-color: var(--marca); }
+.chips-link a.ativo { background: #e8f0fb; border-color: #0b5cad; color: #0b5cad; font-weight: 600; }
+.chips-link.tensao { margin-top: 10px; }
+.abas-hunter { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
+.abas-hunter a { padding: 9px 18px; border-radius: 10px; border: 1px solid var(--borda); background: #fff; color: var(--texto); font-weight: 700; text-decoration: none; }
+.abas-hunter a.ativo { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+.tabela-hunter { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabela-hunter th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); padding: 6px 8px; border-bottom: 1px solid var(--borda); }
+.tabela-hunter td { padding: 8px; border-bottom: 1px solid #eef0f3; vertical-align: middle; }
+.tabela-hunter td.pecas-orcadas { color: #667085; max-width: 340px; }
+.bases { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.bases a.base { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; color: var(--texto); text-decoration: none; }
+.bases a.base.ativo { border: 2px solid #0b5cad; background: #f3f8fe; }
+.bases a.base .valor { font-size: 18px; font-weight: 800; }
+.resumo-plano { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.resumo-plano > div { background: #f8fafc; border: 1px solid var(--borda); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
+.resumo-plano .rotulo { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
+.resumo-plano strong { font-size: 20px; }
+.doacao { border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.doacao-cab { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
+.doacao ul { list-style: none; margin: 0; padding: 0; }
+.doacao li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid #f0f2f5; }
+.doacao.comprar { border-color: #f5c6a5; background: #fff8f2; }
+.doacao.ja-usadas, .ja-usadas { background: #f6fbf7; }
+.ja-usadas { margin-top: 10px; padding: 8px 10px; border-radius: 10px; }
+.linha-usada { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
+.botao-usei { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
