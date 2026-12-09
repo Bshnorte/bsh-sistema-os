@@ -30,6 +30,10 @@ ok(s.confianca === "nenhuma" && s.tensao === "220V", "só tensão no texto não 
 s = sugerirPadrao({ equipamento: "parafusadeira azul", servicos: [] }, cat);
 ok(s.confianca === "nenhuma" && s.modelo === "" && s.funcao === "Parafusadeira", "sem código: só a função, sem modelo");
 
+s = sugerirPadrao({ equipamento: "GSB 13 RE BOSCH 220V", servicos: [] }, cat);
+ok(s.modelo === "GSB 13 RE" && s.funcao === "Furadeira", "texto começa pelo código: função vem do grupo (furadeira) " + JSON.stringify(s));
+s = sugerirPadrao({ equipamento: "BOSCH GWS 7-115 220V", servicos: [] }, cat);
+ok(s.funcao === "Esmerilhadeira", "marca antes do código não vira função: " + s.funcao);
 ok(lerTensao("GSR 18V-50") === "bateria" && lerTensao("furadeira 127v") === "127V" && lerTensao("bivolt") === "bivolt" && lerTensao("GSB 13 RE") === "", "tensão escrita no texto");
 ok(prioridadeNaLoja("Montar equipamento") === 1 && prioridadeNaLoja("Orçada") === 2 && prioridadeNaLoja("Remontado sem conserto") === 3
   && prioridadeNaLoja("Não aprovada") === 4 && prioridadeNaLoja("Aguardando aprovação") === 5 && prioridadeNaLoja("Sucata") === 6 && prioridadeNaLoja("teste") === 6,

@@ -4,6 +4,7 @@
 // Aqui só se SUGERE; o gestor confere, corrige e aplica. Nada vai ao Bling.
 
 import { lerServico, type MaquinaDoCatalogo } from "./catalogo-maquinas.ts";
+import { grupoDaMaquina } from "./atendimento.ts";
 
 /**
  * Situações do Bling em que a máquina ainda está na loja, na ordem de
@@ -70,6 +71,23 @@ export function primeiraLinha(equipamento: string | null | undefined): string {
   return String(equipamento ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 }
 
+// Função pelo grupo da máquina (código do modelo ou palavra), quando o texto não diz.
+const FUNCAO_DO_GRUPO: Record<string, string> = {
+  esmerilhadeira: "Esmerilhadeira", martelete: "Martelete", serra_marmore: "Serra mármore", furadeira: "Furadeira",
+  parafusadeira: "Parafusadeira", serra_circular: "Serra circular", martelo: "Martelo rompedor", lavadora: "Lavadora",
+};
+const MARCAS_PALAVRA = /^(BOSCH|MAKITA|DEWALT|SKIL|DREMEL|STANLEY|MAKTEC|METABO|MILWAUKEE|MAQUINA|MÁQUINA|EQUIPAMENTO)$/i;
+
+/** Função provável: 1ª palavra do texto (se for palavra) ou o grupo reconhecido pelo código. */
+export function funcaoProvavel(texto: string, modelo = ""): string {
+  const primeira = primeiraLinha(texto).split(/\s+/)[0] ?? "";
+  if (/^[A-Za-zÀ-ú]{4,}$/.test(primeira) && !MARCAS_PALAVRA.test(primeira)) {
+    return primeira.charAt(0).toUpperCase() + primeira.slice(1).toLowerCase();
+  }
+  const grupo = grupoDaMaquina(`${texto} ${modelo}`);
+  return grupo ? FUNCAO_DO_GRUPO[grupo] ?? "" : "";
+}
+
 /**
  * Sugere o nome padrão de uma OS antiga, nesta ordem:
  * 1. serviço do Bling lançado na OS que é de uma máquina do catálogo (alta);
@@ -78,7 +96,7 @@ export function primeiraLinha(equipamento: string | null | undefined): string {
  * 4. nada reconhecido (nenhuma).
  * Tensão e marca escritas no texto valem sobre as do catálogo só quando o catálogo não tem.
  */
-export function sugerirPadrao(
+function sugerirInterno(
   os: { equipamento: string | null; servicos: { id: number | null; nome: string | null }[] },
   catalogo: MaquinaDoCatalogo[],
 ): Sugestao {
@@ -124,9 +142,8 @@ export function sugerirPadrao(
   }
 
   // 4. Só a função (1ª palavra), sem modelo.
-  const funcao = texto.split(/\s+/)[0] ?? "";
   return {
-    funcao: /^[A-Za-zÀ-ú]{4,}$/.test(funcao) ? funcao.charAt(0).toUpperCase() + funcao.slice(1).toLowerCase() : "",
+    funcao: funcaoProvavel(texto),
     modelo: "",
     tensao: tensaoTexto,
     marca: marcaTexto,
@@ -140,4 +157,14 @@ export function sugerirPadrao(
 export function nomePadrao(p: { funcao: string; modelo: string; tensao: string; marca: string }): string {
   const tensao = p.tensao === "bateria" ? "bateria" : p.tensao === "bivolt" ? "bivolt" : p.tensao;
   return [p.funcao, p.modelo, tensao, p.marca].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+}
+
+/** Sugestão com a função completada pelo grupo da máquina quando vier vazia. */
+export function sugerirPadrao(
+  os: { equipamento: string | null; servicos: { id: number | null; nome: string | null }[] },
+  catalogo: MaquinaDoCatalogo[],
+): Sugestao {
+  const s = sugerirInterno(os, catalogo);
+  if (!s.funcao.trim()) s.funcao = funcaoProvavel(String(os.equipamento ?? ""), s.modelo);
+  return s;
 }
