@@ -99,14 +99,15 @@ export const GRUPOS_MAQUINA: Record<string, { nome: string; acessorios: string[]
 
 // Ordem importa: "furadeira parafusadeira" é parafusadeira; "martelete" antes de "martelo".
 const REGRAS_GRUPO: [string, RegExp][] = [
-  ["lavadora", /LAVADORA|LAVA ?JATO|(^|[^A-Z])(GPO|GHP|AQT)([^A-Z]|$)/],
-  ["parafusadeira", /PARAFUSADEIRA|CHAVE DE IMPACTO|(^|[^A-Z])(GSR|GDX|GDR|GDS|DTD|TD\d|DF\d)/],
-  ["martelete", /MARTELETE|(^|[^A-Z])(GBH|HR\d)/],
-  ["martelo", /MARTELO|ROMPEDOR|DEMOLIDOR|(^|[^A-Z])(GSH|HM\d)/],
-  ["serra_marmore", /MARMORE|(^|[^A-Z])(GDC|4100)/],
-  ["serra_circular", /SERRA CIRCULAR|(^|[^A-Z])(GKS|5007|HS\d)/],
-  ["esmerilhadeira", /ESMERILH|LIXADEIRA|(^|[^A-Z])(GWS|GEX|GSS|GA\d|9557)/],
-  ["furadeira", /FURADEIRA|(^|[^A-Z])(GSB|HP\d)/],
+  // Ordem importa: códigos de modelo decidem antes da palavra (o Bling chama martelete de "Martelo HR2470").
+  ["lavadora", /LAVADORA|LAVA ?JATO|(^|[^A-Z])(GPO|GHP|AQT|HW\d)/],
+  ["parafusadeira", /PARAFUSADEIRA|CHAVE DE IMPACTO|PARAFUSADORA|(^|[^A-Z])(GSR|GDX|GDR|GDS|DTD|DHP|DDF|TD\d|DF\d|M6501)/],
+  ["martelete", /MARTELETE|PERFURADOR|(^|[^A-Z])(GBH|HR\d|M8700|M8701)/],
+  ["martelo", /ROMPEDOR|DEMOLIDOR|MARTELO|(^|[^A-Z])(GSH|HM\d)/],
+  ["serra_marmore", /MARMORE|(^|[^A-Z])(GDC|M?4100)/],
+  ["serra_circular", /SERRA CIRCULAR|(^|[^A-Z])(GKS|5007|HS\d|M5802|M5801)/],
+  ["esmerilhadeira", /ESMERIL|LIXADEIRA|(^|[^A-Z])(GWS|GEX|GSS|GA\d|9557|9565|M9510|M9513|M9507)/],
+  ["furadeira", /FURADEIRA|(^|[^A-Z])(GSB|HP\d|M0801|6413)/],
 ];
 
 /** Grupo da máquina pela função e pelo modelo (ex.: "Esmerilhadeira angular GWS 850"). Sem grupo: null. */
