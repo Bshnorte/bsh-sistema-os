@@ -5,6 +5,7 @@ import { exigirGestor } from "@/lib/usuario";
 import { importarOsDoBling } from "@/lib/bling-importacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { clienteAdmin } from "@/lib/bling";
+import { atualizarAgora } from "@/lib/bling-situacoes";
 
 /** Teste de importação (gestor, 08/12): 10 OS do Bling, só leitura, com medição. */
 export async function importarTesteOs() {
@@ -81,4 +82,40 @@ export async function pausarCarga(tipo: TipoCarga = "os") {
 
 export async function continuarCarga(tipo: TipoCarga = "os") {
   await mudarCarga(tipo, ["pausada", "erro"], "rodando");
+}
+
+// ---------------- atualização da situação das OS (OK do gestor em 09/12) ----------------
+
+function urlDaAtualizacao(): string | null {
+  const base = process.env.CARGA_URL_BASE
+    || (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  return base ? `${base.replace(/\/$/, "")}/api/importacao/situacoes` : null;
+}
+
+export async function ligarAtualizacao() {
+  const eu = await exigirGestor();
+  const url = urlDaAtualizacao();
+  if (!url) redirect(`/diagnostico?erro_atualizacao=${encodeURIComponent("A atualização automática só pode ser ligada no endereço principal do sistema.")}#atualizacao`);
+  const { error } = await clienteAdmin().rpc("ligar_atualizacao_os_bling", { p_url: url, p_usuario: eu.id });
+  if (error) redirect(`/diagnostico?erro_atualizacao=${encodeURIComponent("Não consegui ligar: " + error.message)}#atualizacao`);
+  redirect("/diagnostico?atualizacao=ligada#atualizacao");
+}
+
+export async function desligarAtualizacao() {
+  await exigirGestor();
+  await clienteAdmin().rpc("desligar_atualizacao_os_bling");
+  redirect("/diagnostico#atualizacao");
+}
+
+export async function atualizarSituacoesAgora() {
+  await exigirGestor();
+  let destino = "/diagnostico?atualizacao=feita#atualizacao";
+  try {
+    const r = await atualizarAgora();
+    if (!r) destino = "/diagnostico?atualizacao=andamento#atualizacao";
+  } catch (e) {
+    destino = `/diagnostico?erro_atualizacao=${encodeURIComponent(mensagemErroBling(e))}#atualizacao`;
+  }
+  redirect(destino);
 }
