@@ -9,8 +9,10 @@ import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
 import { mensagemErroBling, sincronizarServicos } from "@/lib/bling-leitura";
 import { projetar } from "@/lib/bling-importacao";
 import { clienteAdmin } from "@/lib/bling";
-import { importarTesteOs, iniciarCargaCompleta, iniciarCargaClientes, pausarCarga, continuarCarga } from "./acoes";
+import { importarTesteOs, iniciarCargaCompleta, iniciarCargaClientes, pausarCarga, continuarCarga, ligarAtualizacao, desligarAtualizacao, atualizarSituacoesAgora } from "./acoes";
+import { SITUACOES_FINAIS, type ResultadoAtualizacao } from "@/lib/bling-situacoes";
 import BotaoImportar from "./BotaoImportar";
+import BotaoAtualizar from "./BotaoAtualizar";
 
 const AVISOS_BLING: Record<string, string> = {
   conectado: "Bling conectado. O sistema já pode LER do Bling.",
@@ -40,10 +42,10 @@ function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: stri
 export default async function Diagnostico({
   searchParams,
 }: {
-  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string; importacao?: string; erro_importacao?: string; carga?: string; erro_carga?: string }>;
+  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string; importacao?: string; erro_importacao?: string; carga?: string; erro_carga?: string; atualizacao?: string; erro_atualizacao?: string }>;
 }) {
   await exigirGestor();
-  const { bling: avisoBling, teste, servicos, erro_importacao: erroImportacao, carga: avisoCarga, erro_carga: erroCarga } = await searchParams;
+  const { bling: avisoBling, teste, servicos, erro_importacao: erroImportacao, carga: avisoCarga, erro_carga: erroCarga, atualizacao: avisoAtualizacao, erro_atualizacao: erroAtualizacao } = await searchParams;
   let conexao: SituacaoConexao = { conectado: false };
   let erroConexao = "";
   if (chaveSecretaPresente()) {
@@ -97,6 +99,22 @@ export default async function Diagnostico({
     osNaBase = count ?? 0;
     const { count: lig } = await clienteAdmin().from("os_bling").select("bling_id", { count: "exact", head: true }).not("cliente_id", "is", null);
     osLigadas = lig ?? 0;
+  }
+  // Atualização automática da situação das OS (rotina a cada 5 minutos).
+  type Atualizacao = {
+    ligada: boolean; em_execucao_desde: string | null; ultima_em: string | null; ultima_ok_em: string | null;
+    ultimo_resultado: ResultadoAtualizacao | null; ultimo_erro: string | null; rodadas: number; chamadas: number;
+  };
+  let atualizacao: Atualizacao | null = null;
+  let osAbertas: number | null = null;
+  if (chaveSecretaPresente()) {
+    const { data: at } = await clienteAdmin().from("atualizacao_os_bling")
+      .select("ligada, em_execucao_desde, ultima_em, ultima_ok_em, ultimo_resultado, ultimo_erro, rodadas, chamadas").eq("id", 1).maybeSingle();
+    atualizacao = (at as Atualizacao | null) ?? null;
+    if (atualizacao) {
+      const { data: ab } = await clienteAdmin().rpc("os_bling_abertas", { p_finais: SITUACOES_FINAIS });
+      osAbertas = Array.isArray(ab) ? ab.length : null;
+    }
   }
   const NOME_SITUACAO: Record<string, string> = {
     rodando: "Rodando", pausada: "Pausada", concluida: "Concluída", erro: "Parada por erro",
@@ -219,6 +237,40 @@ export default async function Diagnostico({
             </table>
           </div>
         )}
+      </div>
+      <div className="cartao" id="atualizacao" data-teste="atualizacao-situacoes">
+        <h2>Situação das OS do Bling (atualização automática)</h2>
+        <p className="pequeno">A cada 5 minutos o sistema traz as OS novas do Bling e relê a situação das OS que ainda não foram finalizadas (finalizada, sem conserto, sucata, vendida, substituída, teste e DUMMY não mudam mais e ficam de fora). Só lê o Bling; nada muda lá. Roda sozinha no servidor.</p>
+        {!atualizacao && <p className="pequeno suave">Falta rodar a migração da atualização no Supabase.</p>}
+        {avisoAtualizacao === "ligada" && <p className="mensagem ok">Atualização automática ligada. A 1ª rodada começa em até 5 minutos.</p>}
+        {avisoAtualizacao === "feita" && <p className="mensagem ok" data-teste="atualizacao-feita">Atualização feita agora.</p>}
+        {avisoAtualizacao === "andamento" && <p className="mensagem">Já há uma atualização rodando. Veja o resultado daqui a pouco.</p>}
+        {erroAtualizacao && <p className="mensagem erro">{erroAtualizacao}</p>}
+        {atualizacao && (() => {
+          const a = atualizacao;
+          const u = a.ultimo_resultado;
+          return (
+            <table className="pequeno">
+              <tbody>
+                <tr><td>Automática</td><td><span className={`etiqueta ${a.ligada ? "sim" : "nao"}`} data-teste="atualizacao-ligada">{a.ligada ? "Ligada, a cada 5 minutos" : "Desligada"}</span>{a.em_execucao_desde && <span className="suave"> · rodando agora</span>}</td></tr>
+                <tr><td>Última atualização</td><td><strong data-teste="ultima-atualizacao">{a.ultima_ok_em ? dataHora(a.ultima_ok_em) : "ainda não rodou"}</strong></td></tr>
+                {u && <tr><td>Na última rodada</td><td data-teste="resultado-atualizacao">{num(u.novas)} OS nova(s) · {num(u.mudaram + u.sumiram)} mudaram de situação · {num(u.conferidas)} conferidas · {num(u.chamadas)} pedidos ao Bling · {num(u.ms / 1000, 1)} s</td></tr>}
+                {osAbertas !== null && <tr><td>OS que ainda podem mudar</td><td>{num(osAbertas)}</td></tr>}
+                {a.ultimo_erro && <tr><td>Último erro</td><td>{a.ultimo_erro}{a.ultima_em ? ` (${dataHora(a.ultima_em)})` : ""}</td></tr>}
+                <tr><td>Total</td><td>{num(a.rodadas)} rodada(s) · {num(Number(a.chamadas))} pedidos ao Bling</td></tr>
+              </tbody>
+            </table>
+          );
+        })()}
+        {conexao.conectado && atualizacao && (
+          <div className="linha-botoes">
+            <form action={atualizarSituacoesAgora}><BotaoAtualizar /></form>
+            {atualizacao.ligada
+              ? <form action={desligarAtualizacao}><button type="submit" className="secundario" data-teste="desligar-atualizacao">Desligar a automática</button></form>
+              : <form action={ligarAtualizacao}><button type="submit" className="secundario" data-teste="ligar-atualizacao">Ligar a automática (a cada 5 min)</button></form>}
+          </div>
+        )}
+        {!conexao.conectado && <p className="pequeno suave">Conecte o Bling primeiro.</p>}
       </div>
       <div className="cartao" id="carga" data-teste="carga-completa">
         <h2>Carga completa das OS do Bling</h2>

@@ -8,7 +8,7 @@ import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 // 1º passo: teste com poucas OS e medição (tempo, chamadas, limite, espaço).
 
 type Lista<T> = { data?: T[] };
-type OsLista = { id: number; numero?: string | number; data?: string; situacao?: { id?: number; nome?: string } };
+export type OsLista = { id: number; numero?: string | number; data?: string; situacao?: { id?: number; nome?: string } };
 type ItemApi = { produto?: { id?: number; nome?: string; codigo?: string }; quantidade?: number; horas?: number; valorUnitario?: number; valorTotal?: number };
 type OsDetalhe = OsLista & {
   dataConclusao?: string;
@@ -27,7 +27,7 @@ type OsDetalhe = OsLista & {
 
 /** Pausa entre pedidos: ~2,6 por segundo, abaixo do limite de 3/s que o Make também usa. */
 const PAUSA_MS = 380;
-const pausa = () => new Promise((r) => setTimeout(r, PAUSA_MS));
+export const pausa = () => new Promise((r) => setTimeout(r, PAUSA_MS));
 const data = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && !s.startsWith("0000") ? s.slice(0, 10) : null);
 const item = (i: ItemApi) => ({
   nome: i.produto?.nome ?? "",
@@ -76,7 +76,7 @@ async function contarOsNoBling(): Promise<{ total: number; chamadas: number }> {
 }
 
 /** Lê o detalhe de uma OS do Bling e guarda em os_bling (origem "importacao"). */
-async function importarUmaOs(admin: ReturnType<typeof clienteAdmin>, o: OsLista): Promise<number | null> {
+export async function importarUmaOs(admin: ReturnType<typeof clienteAdmin>, o: OsLista): Promise<number | null> {
   const d = (await blingGet<{ data?: OsDetalhe }>(`/ordens/servico/${o.id}`)).data;
   if (!d) return null;
   const contato = d.contato?.id ?? null;
@@ -109,7 +109,7 @@ async function importarUmaOs(admin: ReturnType<typeof clienteAdmin>, o: OsLista)
 }
 
 /** Depois de gravar um grupo de OS: peças em linhas próprias e ligação ao cliente. */
-async function completarOs(admin: ReturnType<typeof clienteAdmin>, ids: number[]): Promise<number> {
+export async function completarOs(admin: ReturnType<typeof clienteAdmin>, ids: number[]): Promise<number> {
   if (!ids.length) return 0;
   const { error: eItens } = await admin.rpc("gravar_itens_os_bling", { p_ids: ids });
   if (eItens) throw new ErroBling("BANCO", "Não consegui guardar as peças das OS (rode a migração dos itens).");

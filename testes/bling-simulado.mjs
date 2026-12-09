@@ -53,6 +53,18 @@ const servidor = http.createServer((req, res) => {
       if (!SERVICOS.some((s) => s.id === novo.id)) SERVICOS.push({ tipo: "S", situacao: "A", formato: "S", ...novo });
       return json(res, 201, { ok: true });
     }
+    // Só no simulador: o teste muda a situação de uma OS ou cria uma OS nova, como se fosse no Bling.
+    if (req.method === "POST" && u.pathname === "/__teste/os-situacao") {
+      const { id, situacao } = JSON.parse(corpo);
+      const o = OS.find((x) => x.id === id);
+      if (o) o.situacao = situacao;
+      return json(res, o ? 200 : 404, { ok: Boolean(o) });
+    }
+    if (req.method === "POST" && u.pathname === "/__teste/os") {
+      const nova = JSON.parse(corpo);
+      if (!OS.some((x) => x.id === nova.id)) OS.unshift({ servicos: [], pecas: [], total: 0, ...nova });
+      return json(res, 201, { ok: true });
+    }
     if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
     if (req.method === "POST" && u.pathname === "/oauth/token") {
       if (req.headers.authorization !== BASIC) return json(res, 401, { error: "invalid_client" });
@@ -89,7 +101,8 @@ const servidor = http.createServer((req, res) => {
     if (u.pathname === "/ordens/servico") {
       const id = Number(q.get("idContato") || 0);
       const num = q.get("numero");
-      const l = OS.filter((o) => (!id || o.contato.id === id) && (!num || String(o.numero) === num)).map(({ id, numero, data, dataPrevista, situacao, contato, total }) => ({ id, numero, data, dataPrevista, situacao, contato, total }));
+      const sits = q.getAll("idsSituacoes[]").map(Number);
+      const l = OS.filter((o) => (!id || o.contato.id === id) && (!num || String(o.numero) === num) && (!sits.length || sits.includes(o.situacao.id))).map(({ id, numero, data, dataPrevista, situacao, contato, total }) => ({ id, numero, data, dataPrevista, situacao, contato, total }));
       return json(res, 200, { data: paginar(l) });
     }
     m = u.pathname.match(/^\/ordens\/servico\/(\d+)$/);
