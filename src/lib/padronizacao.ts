@@ -1,0 +1,143 @@
+// Padronização do nome das máquinas antigas que ainda estão na loja
+// (Hunter, pedaço 2; spec v0.8 aprovada pelo gestor em 09/12/2026).
+// Nome padrão = Função + Modelo + Tensão + Marca (ex.: Martelete GBH 2-24 D 220V Bosch).
+// Aqui só se SUGERE; o gestor confere, corrige e aplica. Nada vai ao Bling.
+
+import { lerServico, type MaquinaDoCatalogo } from "./catalogo-maquinas.ts";
+
+/**
+ * Situações do Bling em que a máquina ainda está na loja, na ordem de
+ * prioridade de doadora do Hunter (gestor, 09/12): 1 a 4 prioritárias,
+ * 5 sem prioridade, 6 por último. "Finalizada sem conserto" já saiu da loja.
+ */
+export const SITUACOES_NA_LOJA: { prioridade: number; rotulo: string; re: RegExp }[] = [
+  { prioridade: 1, rotulo: "Montar equipamento", re: /(montar|consertar) (o )?equipamento/ },
+  { prioridade: 2, rotulo: "Orçada", re: /^orcad[ao]s?$/ },
+  { prioridade: 3, rotulo: "Remontado sem conserto", re: /remontad/ },
+  { prioridade: 4, rotulo: "Não aprovada", re: /nao aprovad/ },
+  { prioridade: 5, rotulo: "Aguardando aprovação", re: /aguardando aprovac/ },
+  { prioridade: 6, rotulo: "Sucata e teste", re: /^(sucata|teste)$/ },
+];
+
+function semAcento(t: string): string {
+  return t.normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+
+/** Prioridade da situação (1 a 6) se a máquina está na loja; null se não está. */
+export function prioridadeNaLoja(situacao: string | null | undefined): number | null {
+  const t = semAcento(String(situacao ?? "")).toLowerCase().replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  return SITUACOES_NA_LOJA.find((s) => s.re.test(t))?.prioridade ?? null;
+}
+
+export type Tensao = "127V" | "220V" | "bivolt" | "bateria" | "";
+export type Confianca = "alta" | "media" | "baixa" | "nenhuma";
+
+export type Sugestao = {
+  funcao: string;
+  modelo: string;
+  tensao: Tensao;
+  marca: string;
+  servicoId: number | null;
+  confianca: Confianca;
+  /** De onde veio: em palavras simples, para o gestor. */
+  origem: string;
+};
+
+/** Tensão escrita no texto da OS (110 e 127 contam como a mesma). */
+export function lerTensao(texto: string): Tensao {
+  const t = semAcento(texto).toUpperCase();
+  if (/BIVOLT/.test(t)) return "bivolt";
+  if (/(^|[^0-9])220( ?V)?([^0-9]|$)/.test(t)) return "220V";
+  if (/(^|[^0-9])(110|127)( ?V)?([^0-9]|$)/.test(t)) return "127V";
+  if (/BATERIA|(^|[^0-9])(10[.,]8|12|14[.,]4|18|36|40) ?V([^A-Z]|$)|LXT|XGT/.test(t)) return "bateria";
+  return "";
+}
+
+/** Marca escrita no texto da OS. */
+export function lerMarca(texto: string): string {
+  const t = semAcento(texto).toUpperCase();
+  if (/BOSCH/.test(t)) return "Bosch";
+  if (/MAKITA/.test(t)) return "Makita";
+  if (/DEWALT|DE WALT/.test(t)) return "DeWalt";
+  return "";
+}
+
+const compacto = (t: string) => semAcento(t).toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** 1ª linha do campo equipamento (as outras costumam ser acessórios). */
+export function primeiraLinha(equipamento: string | null | undefined): string {
+  return String(equipamento ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+}
+
+/**
+ * Sugere o nome padrão de uma OS antiga, nesta ordem:
+ * 1. serviço do Bling lançado na OS que é de uma máquina do catálogo (alta);
+ * 2. código do modelo do catálogo escrito no texto (média);
+ * 3. leitura do próprio texto (baixa);
+ * 4. nada reconhecido (nenhuma).
+ * Tensão e marca escritas no texto valem sobre as do catálogo só quando o catálogo não tem.
+ */
+export function sugerirPadrao(
+  os: { equipamento: string | null; servicos: { id: number | null; nome: string | null }[] },
+  catalogo: MaquinaDoCatalogo[],
+): Sugestao {
+  const texto = primeiraLinha(os.equipamento);
+  const tensaoTexto = lerTensao(String(os.equipamento ?? ""));
+  const marcaTexto = lerMarca(String(os.equipamento ?? ""));
+  const doCatalogo = (m: MaquinaDoCatalogo, confianca: Confianca, origem: string): Sugestao => ({
+    funcao: m.tipo,
+    modelo: m.modelo,
+    tensao: tensaoTexto || lerTensao(m.nomeServico),
+    marca: m.marca ?? marcaTexto,
+    servicoId: m.servicoId,
+    confianca,
+    origem,
+  });
+
+  // 1. Serviço lançado na OS.
+  for (const s of os.servicos) {
+    const m = catalogo.find((c) => (s.id != null && c.servicoId === s.id) || (s.nome && c.nomeServico.trim().toUpperCase() === s.nome.trim().toUpperCase()));
+    if (m) return doCatalogo(m, "alta", "serviço do Bling lançado na OS");
+  }
+
+  // 2. Código do modelo escrito no texto (o mais comprido que couber; códigos curtos demais não contam).
+  const tc = compacto(String(os.equipamento ?? ""));
+  let melhor: MaquinaDoCatalogo | null = null;
+  let melhorTam = 0;
+  for (const c of catalogo) {
+    // Modelo inteiro ("GDC150TITAN") ou só o código até o último número ("GDC150").
+    const partes = c.modelo.split(/\s+/);
+    const ultimoNumero = partes.map((p) => /\d/.test(p)).lastIndexOf(true);
+    for (const mc of [compacto(c.modelo), compacto(partes.slice(0, ultimoNumero + 1).join(" "))]) {
+      if (mc.length < 4 || !/[A-Z]/.test(mc) || !/\d/.test(mc)) continue;
+      if (tc.includes(mc) && mc.length > melhorTam) { melhor = c; melhorTam = mc.length; }
+    }
+  }
+  if (melhor) return doCatalogo(melhor, "media", "código do modelo escrito na OS");
+
+  // 3. Leitura do texto da OS (mesma leitura dos nomes de serviço).
+  const lido = texto ? lerServico(texto) : null;
+  if (lido) {
+    const modelo = lido.modelo.replace(/(^|\s)(110|127|220)\s?V?(?=\s|$)|(^|\s)BIVOLT(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+    if (modelo) return { funcao: lido.tipo, modelo, tensao: tensaoTexto, marca: lido.marca ?? marcaTexto, servicoId: null, confianca: "baixa", origem: "lido do texto da OS (conferir)" };
+  }
+
+  // 4. Só a função (1ª palavra), sem modelo.
+  const funcao = texto.split(/\s+/)[0] ?? "";
+  return {
+    funcao: /^[A-Za-zÀ-ú]{4,}$/.test(funcao) ? funcao.charAt(0).toUpperCase() + funcao.slice(1).toLowerCase() : "",
+    modelo: "",
+    tensao: tensaoTexto,
+    marca: marcaTexto,
+    servicoId: null,
+    confianca: "nenhuma",
+    origem: "sem modelo reconhecido",
+  };
+}
+
+/** Nome padrão escrito numa linha só. */
+export function nomePadrao(p: { funcao: string; modelo: string; tensao: string; marca: string }): string {
+  const tensao = p.tensao === "bateria" ? "bateria" : p.tensao === "bivolt" ? "bivolt" : p.tensao;
+  return [p.funcao, p.modelo, tensao, p.marca].map((x) => (x ?? "").trim()).filter(Boolean).join(" ");
+}
