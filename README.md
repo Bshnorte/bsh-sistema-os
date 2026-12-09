@@ -116,5 +116,7 @@ npm run dev
 - `node testes/telas-bling.cjs <pasta-prints>`: conexão, estado errado, código recusado, teste de leitura e renovação automática contra o **Bling simulado** (`node testes/bling-simulado.mjs`, dados fictícios). Rode o `next start` com `BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 BLING_CLIENT_ID=id-teste BLING_CLIENT_SECRET=segredo-teste` (11 verificações).
 - `node --env-file=.env.local testes/seguranca-bling-leitura.mjs`: cópias do Bling, trazer/ligar cliente, serviço do Bling e retorno de 60/120 dias (24 verificações).
 - `node --env-file=.env.local testes/telas-condicao.cjs <pasta-prints>`: condição física em 4 linhas, "Tudo bom" e cabo escondido em máquina a bateria (7 verificações).
+- `node --experimental-strip-types testes/padronizacao.mts`: sugestão do nome padrão (serviço do Bling, código, texto, tensão) e situações na loja (10 verificações).
+- `node --env-file=.env.local testes/telas-padronizar.cjs <pasta-prints>`: Hunter, nome padrão das máquinas na loja: lista, ordem, correção na linha, aplicar de uma vez, só gestor (19 verificações).
 - `node --env-file=.env.local testes/telas-bling-leitura.cjs <pasta-prints>`: busca no Bling, Trazer do Bling, serviço, OS anterior e ligar cliente, contra o Bling simulado (18 verificações; rodar depois de `telas-bling.cjs`).
 - Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).

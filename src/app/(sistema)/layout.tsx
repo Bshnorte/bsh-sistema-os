@@ -21,7 +21,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           itens={[
             { href: "/", rotulo: "Atendimento" },
             { href: "/clientes", rotulo: "Clientes" },
-            ...(gestor ? [{ href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
+            ...(gestor ? [{ href: "/hunter/padronizar", rotulo: "Hunter" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
             { href: "/conta", rotulo: "Minha conta" },
           ]}
         />
