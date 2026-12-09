@@ -50,7 +50,7 @@ const suf = String(Date.now()).slice(-7);
     await p.click('button:has-text("Cadastrar cliente")');
     await p.waitForURL(/clientes\/[0-9a-f-]{36}/);
     const urlCliente = p.url().split('?')[0];
-    await p.goto(urlCliente + '?nova=1#maquinas', { waitUntil: 'networkidle' });
+    await p.goto(urlCliente + '/maquinas/nova', { waitUntil: 'networkidle' });
     await p.check('input[name=marca][value=Makita]');
     await p.fill('#modelo', 'HR2470'); await p.fill('#numero_serie', 'TELA-' + suf);
     await p.check('input[name=tensao][value="220V"]');
@@ -135,7 +135,7 @@ const suf = String(Date.now()).slice(-7);
     // Ficha do cliente lista os atendimentos
     await p.goto(urlCliente);
     await p.click('.maquina-item:has-text("HR2470") summary');
-    ok((await p.locator('a[href^="/?os="]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
+    ok((await p.locator('.maquina-item:has-text("HR2470") a[href^="/?os="]').count()) === 2, 'ficha do cliente lista os 2 atendimentos da máquina (aberto e desistido)');
     await p.screenshot({ path: shots + '/a4-ficha.png', fullPage: true });
   } catch (e) {
     console.error(e);

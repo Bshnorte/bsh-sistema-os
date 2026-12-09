@@ -40,7 +40,8 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
   // Cliente sem máquina: o formulário de máquina já aparece; cadastrar e abrir a OS num clique
   await p.goto(B + `/clientes/${clienteId}`);
-  ok(await p.isVisible('text=Para abrir a OS, cadastre a máquina abaixo.'), 'cliente sem máquina: a tela pede a máquina para abrir a OS');
+  ok(await p.isVisible('text=Máquina nova e OS nova se cadastram no Atendimento.'), 'ficha do cliente não cadastra máquina: isso fica no Atendimento');
+  await p.goto(B + `/clientes/${clienteId}/maquinas/nova`);
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'GSB 13 RE'); await p.fill('#numero_serie', 'SIM123456');
   await p.check('input[name=tensao][value="127V"]');
@@ -121,7 +122,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(true, 'cliente existente fica ligado ao contato do Bling');
 
   // Catálogo de máquinas pelos serviços do Bling (preço de orçamento)
-  await p.goto(B + `/clientes/${local.id}`);
+  await p.goto(B + `/clientes/${local.id}/maquinas/nova`);
   // Modelo novo cadastrado agora no Bling aparece nas opções sem esperar (gestor, 07/12)
   await fetch('http://127.0.0.1:3999/__teste/servico', { method: 'POST', body: JSON.stringify({ id: 7006, codigo: '1400', nome: 'SERVIÇO DE MANUTENÇÃO ESMERILHADEIRA GA9020 MAKITA', preco: 80 }) });
   await p.waitForTimeout(16000);
@@ -150,6 +151,25 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
     'tocar na máquina do catálogo já traz o serviço e o preço do Bling');
   await p.goto(B + `/clientes/${local.id}`);
   ok(await p.isVisible('[data-teste=preco-maquina] >> text=R$ 60,00'), 'a ficha mostra o preço de orçamento da máquina');
+
+  // Ficha do cliente 360 (gestor, 09/12): dados do cliente em primeiro lugar, sem cadastro de máquina.
+  const { data: fulano } = await admin.from('clientes').select('id').eq('bling_contato_id', 9001).single();
+  await p.goto(B + `/clientes/${fulano.id}`, { waitUntil: 'networkidle' });
+  ok(await p.isVisible('[data-teste=numeros-cliente]') && (await p.innerText('[data-teste=n-gasto]')).includes('245,00') && (await p.innerText('[data-teste=n-aprovadas]')) === '2',
+    'ficha: resumo em números (OS, total gasto R$ 245,00 das 2 consertadas, ticket, última visita)');
+  ok(await p.locator('[data-teste=os-cliente]').count() === 2 && await p.isVisible('[data-teste=historico-os-cliente] >> text=OS 1201') && await p.isVisible('[data-teste=historico-os-cliente] >> text=OS 1100'),
+    'ficha: lista completa das OS do cliente no Bling');
+  await p.click('[data-teste=os-cliente] summary:has-text("OS 1201")');
+  ok(await p.isVisible('[data-teste=os-cliente] >> text=Interruptor GSB'), 'ficha: tocar na OS mostra defeito, mão de obra e peças');
+  ok(await p.isVisible('[data-teste=maquinas-historico] >> text=Furadeira Bosch GSB 13 RE'), 'ficha: máquinas do cliente pelo histórico de OS, com contagem');
+  ok(await p.isVisible('[data-teste=perfil-cliente]') && await p.isVisible('[data-teste=oportunidades]'), 'ficha: perfil e oportunidades do cliente');
+  ok(await p.locator('text=+ Adicionar máquina').count() === 0 && await p.locator('[data-teste=nova-os]').count() === 0 && await p.isVisible('[data-teste=atender-cliente]'),
+    'ficha: sem cadastro de máquina nem "Nova OS"; só o botão "Atender este cliente"');
+  ok(await p.isVisible('[data-teste=financeiro-ok]'), 'ficha: financeiro pelas OS (nada pendente: as 2 OS já foram entregues)');
+  if (shots) await p.screenshot({ path: shots + '/ficha-360.png', fullPage: true });
+  await p.goto(B + `/clientes/${local.id}`, { waitUntil: 'networkidle' });
+  ok(await p.isVisible('[data-teste=fin-andamento] >> text=OS 1250') && await p.isVisible('[data-teste=selos-cliente] >> text=Em andamento: 1'),
+    'ficha: OS em aberto aparece em "Em andamento" no financeiro e nos selos');
 
   await browser.close();
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');
