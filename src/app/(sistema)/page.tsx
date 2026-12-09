@@ -157,6 +157,7 @@ export default async function TelaAtendimento({
 
   return (
     <div key={salva ?? "tela"} className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
+      {cliente && <span hidden data-cliente-atual={cliente.id} />}
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (

@@ -83,7 +83,7 @@ export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
           {enviando ? "Aplicando…" : `Aplicar ${prontas.length} de uma vez`}
         </button>
         <span className="suave pequeno">
-          Aplica as {prontas.length} da lista abaixo que têm função e modelo{visiveis.length > prontas.length ? `; ${visiveis.length - prontas.length} sem modelo ficam para depois` : ""}.
+          Aplica as {prontas.length} da lista abaixo que têm função e modelo{visiveis.length > prontas.length ? `; ${visiveis.length - prontas.length} sem função ou modelo ficam para depois (complete na linha)` : ""}.
         </span>
         {msg.ok && <span className="mensagem ok pequeno" role="status">{msg.ok}</span>}
         {msg.erro && <span className="mensagem erro pequeno" role="alert">{msg.erro}</span>}
