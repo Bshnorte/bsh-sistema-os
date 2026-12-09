@@ -54,7 +54,7 @@ export default function CondicaoFisica({ inicial, obs }: { inicial: string[]; ob
           ✓ Tudo bom
         </button>
       </div>
-      <p className="suave pequeno">O atendente marca o que vê, um toque por linha. Não precisa perguntar ao cliente.</p>
+      <p className="suave pequeno">Obrigatório: o atendente marca o que vê, um toque em cada linha. Não precisa perguntar ao cliente.</p>
       {linhas.map((l) => (
         <fieldset key={l.campo} className="opcoes linha-condicao" data-linha={l.campo}>
           <legend>{l.linha}</legend>
@@ -72,11 +72,13 @@ export default function CondicaoFisica({ inicial, obs }: { inicial: string[]; ob
           ))}
         </fieldset>
       ))}
-      <div className="opcoes">
-        {CONDICAO_EXTRAS.map((x) => (
-          <label key={x}><input type="checkbox" name="condicao" value={x} defaultChecked={inicial.includes(x)} /> {x}</label>
-        ))}
-      </div>
+      {CONDICAO_EXTRAS.length > 0 && (
+        <div className="opcoes">
+          {CONDICAO_EXTRAS.map((x) => (
+            <label key={x}><input type="checkbox" name="condicao" value={x} defaultChecked={inicial.includes(x)} /> {x}</label>
+          ))}
+        </div>
+      )}
       <input name="condicao_obs" aria-label="Observação da condição" defaultValue={obs} maxLength={500} placeholder="Observação da condição (opcional)" />
     </div>
   );
