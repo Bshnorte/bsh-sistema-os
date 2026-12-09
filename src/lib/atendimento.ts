@@ -49,16 +49,78 @@ export const CONDICOES = [
   "Oxidada",
 ];
 
-export const ACESSORIOS = [
-  { valor: "bateria", rotulo: "Bateria", quantidade: true },
-  { valor: "carregador", rotulo: "Carregador" },
-  { valor: "punho", rotulo: "Punho" },
+/**
+ * Todos os acessórios que a tela conhece. Os marcados "antigo" não aparecem mais
+ * para escolher (gestor, 09/12: a loja não fica com disco, broca, maleta; cabo é
+ * estado da máquina), mas continuam lidos e gravados nas OS que já têm.
+ */
+export const ACESSORIOS: readonly { valor: string; rotulo: string; quantidade?: true; antigo?: true }[] = [
+  { valor: "flange_porca", rotulo: "Flange e porca" },
+  { valor: "flange_porca_parafusos", rotulo: "Flange, porca e parafusos" },
   { valor: "flange", rotulo: "Flange" },
+  { valor: "punho", rotulo: "Punho" },
+  { valor: "protetor_disco", rotulo: "Protetor de disco" },
+  { valor: "chave_pino", rotulo: "Chave de pino" },
+  { valor: "limitador", rotulo: "Limitador de profundidade" },
+  { valor: "mandril_adaptador", rotulo: "Mandril adaptador" },
+  { valor: "placa_base", rotulo: "Placa base" },
+  { valor: "chaves", rotulo: "Chaves" },
   { valor: "chave", rotulo: "Chave" },
-  { valor: "disco_broca", rotulo: "Disco ou broca" },
-  { valor: "cabo", rotulo: "Cabo" },
-  { valor: "maleta", rotulo: "Maleta" },
-] as const;
+  { valor: "mandril", rotulo: "Mandril" },
+  { valor: "chave_mandril", rotulo: "Chave do mandril" },
+  { valor: "guia_paralela", rotulo: "Guia paralela" },
+  { valor: "mangueira", rotulo: "Mangueira" },
+  { valor: "filtro_agua", rotulo: "Filtro de água" },
+  { valor: "pistola", rotulo: "Pistola" },
+  { valor: "extensor", rotulo: "Extensor" },
+  { valor: "carregador", rotulo: "Carregador" },
+  { valor: "bateria", rotulo: "Bateria", quantidade: true },
+  { valor: "disco_broca", rotulo: "Disco ou broca", antigo: true },
+  { valor: "cabo", rotulo: "Cabo", antigo: true },
+  { valor: "maleta", rotulo: "Maleta", antigo: true },
+];
+
+/**
+ * Acessórios por grupo de máquina, na ordem aprovada pelo gestor (09/12/2026,
+ * a partir do que aparece nas 15.423 OS do Bling). Bateria sempre por último.
+ */
+export const GRUPOS_MAQUINA: Record<string, { nome: string; acessorios: string[] }> = {
+  esmerilhadeira: { nome: "Esmerilhadeira / lixadeira", acessorios: ["flange_porca", "punho", "protetor_disco", "chave_pino"] },
+  martelete: { nome: "Martelete", acessorios: ["punho", "limitador", "mandril_adaptador"] },
+  serra_marmore: { nome: "Serra mármore", acessorios: ["flange_porca_parafusos", "placa_base", "chaves"] },
+  furadeira: { nome: "Furadeira", acessorios: ["mandril", "chave_mandril", "punho", "bateria", "carregador"] },
+  parafusadeira: { nome: "Parafusadeira / chave de impacto", acessorios: ["carregador", "bateria"] },
+  serra_circular: { nome: "Serra circular", acessorios: ["flange", "chave", "guia_paralela"] },
+  martelo: { nome: "Martelo rompedor", acessorios: ["punho"] },
+  lavadora: { nome: "Lavadora", acessorios: ["mangueira", "filtro_agua", "pistola", "extensor"] },
+};
+
+// Ordem importa: "furadeira parafusadeira" é parafusadeira; "martelete" antes de "martelo".
+const REGRAS_GRUPO: [string, RegExp][] = [
+  ["lavadora", /LAVADORA|LAVA ?JATO|(^|[^A-Z])(GPO|GHP|AQT)([^A-Z]|$)/],
+  ["parafusadeira", /PARAFUSADEIRA|CHAVE DE IMPACTO|(^|[^A-Z])(GSR|GDX|GDR|GDS|DTD|TD\d|DF\d)/],
+  ["martelete", /MARTELETE|(^|[^A-Z])(GBH|HR\d)/],
+  ["martelo", /MARTELO|ROMPEDOR|DEMOLIDOR|(^|[^A-Z])(GSH|HM\d)/],
+  ["serra_marmore", /MARMORE|(^|[^A-Z])(GDC|4100)/],
+  ["serra_circular", /SERRA CIRCULAR|(^|[^A-Z])(GKS|5007|HS\d)/],
+  ["esmerilhadeira", /ESMERILH|LIXADEIRA|(^|[^A-Z])(GWS|GEX|GSS|GA\d|9557)/],
+  ["furadeira", /FURADEIRA|(^|[^A-Z])(GSB|HP\d)/],
+];
+
+/** Grupo da máquina pela função e pelo modelo (ex.: "Esmerilhadeira angular GWS 850"). Sem grupo: null. */
+export function grupoDaMaquina(texto: string): string | null {
+  const t = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  if (!t.trim()) return null;
+  for (const [grupo, re] of REGRAS_GRUPO) if (re.test(t)) return grupo;
+  return null;
+}
+
+/** Acessórios para escolher: os do grupo (ou nenhum) e os que a OS já tem marcados. */
+export function acessoriosParaTela(grupo: string | null, jaMarcados: string[] = []) {
+  const doGrupo = grupo ? GRUPOS_MAQUINA[grupo]?.acessorios ?? [] : [];
+  const extras = jaMarcados.filter((v) => v !== "outro" && !doGrupo.includes(v));
+  return [...extras, ...doGrupo].map((v) => ACESSORIOS.find((a) => a.valor === v)).filter((a): a is (typeof ACESSORIOS)[number] => Boolean(a));
+}
 
 export type Acessorio = { item: string; qtd?: number; texto?: string };
 

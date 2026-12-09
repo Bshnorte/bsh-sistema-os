@@ -47,8 +47,11 @@ const shots = process.argv[2];
   ok(await p.isVisible('label.tipo-makita') && await p.locator('label.tipo-bosch').count() === 0, 'marcou Makita: só a garantia MAKITA');
   await p.check('input[name=marca][value=Bosch]');
   ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'trocou para Bosch: só a garantia BOSCH');
-  ok(await p.locator('[data-teste=passo-maquina] [data-teste=acessorios-maquina] input[name=acc_maleta]').count() === 1,
+  ok(await p.locator('[data-teste=passo-maquina] [data-teste=acessorios-maquina] input[name=acc_outro]').count() === 1,
     'acessórios entregues ficam dentro do bloco da Máquina');
+  ok(await p.locator('[data-teste=acessorios-maquina] input[name^=acc_]:not([name$=_qtd]):not([name=acc_outro_texto])').count() === 1 &&
+    await p.isVisible('[data-teste=acessorios-maquina] >> text=Acessório:') && await p.isVisible('[data-teste=acessorios-maquina] >> text=Nenhum'),
+    'máquina sem grupo: só "Nenhum" e "Acessório" com campo para digitar');
   ok(await p.locator('text=Tipo de equipamento').count() === 0 && !(await p.locator('#tipo').evaluate((e) => e.required)), 'sem "Tipo de equipamento" obrigatório: "Função da máquina" é opcional');
   ok(await p.locator('#busca_catalogo').count() === 0, 'sem campo separado de procurar na tabela: digita no próprio Modelo');
   await p.fill('#modelo', 'gsb 13');
@@ -79,7 +82,11 @@ const shots = process.argv[2];
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou de repente');
   await p.check('input[name=condicao][value="Sem avarias aparentes"]');
-  await p.check('input[name=acc_maleta]');
+  ok(await p.isVisible('[data-teste=grupo-maquina] >> text=Furadeira') && await p.locator('input[name=acc_maleta]').count() === 0 &&
+    await p.locator('input[name=acc_disco_broca]').count() === 0 && await p.isVisible('input[name=acc_chave_mandril]'),
+    'furadeira: mostra os acessórios da furadeira (Mandril, Chave do mandril...) e não maleta/disco/broca');
+  await p.check('input[name=acc_mandril]');
+  await p.check('input[name=acc_bateria]'); await p.fill('input[name=acc_bateria_qtd]', '2');
   // Prazo: calendário já aberto, de hoje até 1 mês; um clique no dia
   const diasAtivos = p.locator('[data-teste=calendario-prazo] button.cal-dia:not([disabled])');
   const nAtivos = await diasAtivos.count();
@@ -128,7 +135,8 @@ const shots = process.argv[2];
   ok((await p.inputValue('#nota_fiscal')) === 'NF 4567-A', 'Nº da NF / remessa gravado na OS');
   ok((await p.inputValue('input[name=prazo_cliente]')) === diaPrazo && await p.isVisible(`[data-teste=calendario-prazo] button.escolhido[data-dia="${diaPrazo}"]`),
     'prazo escolhido no calendário fica gravado na OS');
-  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0 && await p.isChecked('input[name=acc_maleta]'),
+  ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0 && await p.isChecked('input[name=acc_mandril]') &&
+    (await p.inputValue('input[name=acc_bateria_qtd]')) === '2',
     'OS aberta: garantia só da marca da máquina; acessórios gravados');
   // Busca pela nota fiscal / remessa: lista as máquinas daquela nota
   await p.goto(B + '/');

@@ -2,7 +2,9 @@
 
 import { startTransition, useActionState, useEffect, useState, type ReactNode } from "react";
 import {
-  ACESSORIOS,
+  GRUPOS_MAQUINA,
+  acessoriosParaTela,
+  grupoDaMaquina,
   CONDICOES,
   DEFEITOS_RAPIDOS,
   calcularTaxa,
@@ -105,11 +107,11 @@ function marcaDaTela(): string {
 }
 
 /** Modelo e série da máquina da entrada, como estão na tela agora. */
-function maquinaDaTela(): { modelo: string; serie: string } {
+function maquinaDaTela(): { modelo: string; serie: string; tipo: string } {
   const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
-  if (maquina && maquina.value !== "nova") return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "" };
+  if (maquina && maquina.value !== "nova") return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "", tipo: maquina.dataset.tipo ?? "" };
   const v = (sel: string) => ((document.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
-  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]') };
+  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]'), tipo: v('input[name="tipo"]') };
 }
 
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
@@ -126,6 +128,7 @@ export default function FormAtendimento({
   novo,
   antes,
   marcaMaquina = "",
+  maquinaTexto = "",
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
@@ -141,6 +144,8 @@ export default function FormAtendimento({
   antes?: (estado: EstadoAtendimento, acessorios: ReactNode) => ReactNode;
   /** Marca da máquina da OS já aberta (na entrada nova vem da tela). */
   marcaMaquina?: string;
+  /** Função e modelo da máquina da OS já aberta, para mostrar só os acessórios do grupo dela. */
+  maquinaTexto?: string;
 }) {
   const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
   // Entrada nova: cliente, máquina e OS gravados juntos; depois sobem as fotos
@@ -199,14 +204,14 @@ export default function FormAtendimento({
   // (marca escolhida, marca vinda do catálogo do Bling ou máquina do cliente tocada).
   const [marca, setMarca] = useState(marcaMaquina);
   // Entrada nova: modelo e série na tela, para achar as OS anteriores da mesma máquina.
-  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "" });
+  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "", tipo: "" });
   const [osLigada, setOsLigada] = useState<OsAnterior | null>(null);
   useEffect(() => {
     if (!novo) return;
     const ler = () => {
       setMarca(marcaDaTela());
       const m = maquinaDaTela();
-      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie ? a : m));
+      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie && a.tipo === m.tipo ? a : m));
     };
     const atualizar = () => { ler(); requestAnimationFrame(ler); };
     atualizar();
@@ -266,24 +271,27 @@ export default function FormAtendimento({
   const vencida = fim !== null && fim.toISOString().slice(0, 10) < hojeManaus();
   const padrao = somarDiasUteis(hojeManaus(), 4);
   const tem = (a: string) => d.acessorios.find((x) => x.item === a);
+  // Só os acessórios do grupo da máquina (gestor, 09/12); fora dos grupos, só "Acessório" para digitar.
+  const grupo = grupoDaMaquina(novo ? `${maquinaTela.tipo} ${maquinaTela.modelo}` : maquinaTexto);
+  const listaAcessorios = acessoriosParaTela(grupo, d.acessorios.map((x) => x.item));
 
   // Acessórios entregues: parte do conjunto da máquina, ficam no bloco da Máquina (gestor, 08/12).
   const blocoAcessorios = (
     <fieldset disabled={!rascunho} className="sem-borda acessorios-maquina" data-teste="acessorios-maquina">
               <fieldset className="opcoes">
-                <legend>Acessórios entregues *</legend>
+                <legend>Acessórios entregues *{grupo && <span className="suave pequeno" data-teste="grupo-maquina"> · {GRUPOS_MAQUINA[grupo].nome}</span>}</legend>
                 <label><input type="checkbox" name="acessorios_nenhum" checked={nenhum} onChange={(e) => setNenhum(e.target.checked)} /> Nenhum</label>
-                {!nenhum && ACESSORIOS.map((a) => (
+                {!nenhum && listaAcessorios.map((a) => (
                   <label key={a.valor}>
                     <input type="checkbox" name={`acc_${a.valor}`} defaultChecked={Boolean(tem(a.valor))} /> {a.rotulo}
-                    {"quantidade" in a && (
+                    {a.quantidade && (
                       <input type="number" name={`acc_${a.valor}_qtd`} min={1} max={99} defaultValue={tem(a.valor)?.qtd ?? 1} aria-label="Quantidade de baterias" className="qtd" />
                     )}
                   </label>
                 ))}
                 {!nenhum && (
                   <label>
-                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> Outro:
+                    <input type="checkbox" name="acc_outro" defaultChecked={Boolean(tem("outro"))} /> {listaAcessorios.length ? "Outro:" : "Acessório:"}
                     <input name="acc_outro_texto" defaultValue={tem("outro")?.texto ?? ""} maxLength={200} aria-label="Outro acessório" className="curto" />
                   </label>
                 )}

@@ -120,6 +120,7 @@ export default async function PainelOS({ id }: { id: string }) {
         clienteNoBling={Boolean(contatoBling)}
         avisosBling={avisosBling}
         marcaMaquina={String(maquina?.marca ?? "")}
+        maquinaTexto={`${maquina?.tipo ?? ""} ${maquina?.modelo ?? ""}`}
       />
     </>
   );

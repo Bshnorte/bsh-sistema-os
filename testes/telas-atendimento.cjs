@@ -76,8 +76,12 @@ const suf = String(Date.now()).slice(-7);
     await p.check('input[name=defeitos_rapidos][value="Não liga"]');
     await p.fill('#defeito_relatado', 'Parou depois de cair');
     await p.check('input[name=condicao][value="Carcaça quebrada"]');
-    await p.check('input[name=acc_bateria]'); await p.fill('input[name=acc_bateria_qtd]', '2');
-    await p.check('input[name=acc_maleta]');
+    const accVisiveis = await p.locator('[data-teste=acessorios-maquina] input[name^=acc_]:not([name$=_qtd]):not([name=acc_outro_texto])').evaluateAll((l) => l.map((e) => e.name));
+    ok(JSON.stringify(accVisiveis) === JSON.stringify(['acc_punho', 'acc_limitador', 'acc_mandril_adaptador', 'acc_outro']) &&
+      await p.isVisible('[data-teste=grupo-maquina] >> text=Martelete'),
+      'martelete: só os acessórios do martelete (Punho, Limitador, Mandril adaptador) + Outro; sem maleta, broca, bateria: ' + accVisiveis);
+    await p.check('input[name=acc_punho]');
+    await p.check('input[name=acc_limitador]');
 
     // CA-13: foto por arquivo
     await p.check('input[name=categoria_foto][value=maquina]');
@@ -95,7 +99,7 @@ const suf = String(Date.now()).slice(-7);
     ok(true, 'foto escolhida no rascunho subiu ao salvar (CA-13)');
     ok(await p.isVisible('text=Aberta, aguardando Bling'), 'OS aberta fica aguardando o Bling');
     ok(await p.isVisible('text=Cliente informado e de acordo com a taxa'), 'ao abrir, o aviso da taxa fica registrado no histórico (quem, quando e quanto)');
-    ok(await p.isVisible('text=Bateria x2') || await p.isVisible('text=bateria x2'), 'acessórios com quantidade ficam registrados');
+    ok(await p.isVisible('text=Limitador de profundidade'), 'acessórios do grupo ficam registrados');
     await p.screenshot({ path: shots + '/a2-aberta.png', fullPage: true });
 
     // CA-13: continua lá depois de fechar o navegador
