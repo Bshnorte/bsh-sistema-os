@@ -45,8 +45,8 @@ export const DEFEITOS_RAPIDOS = [
 
 /**
  * Condição física na entrada (Hunter, spec v0.8 aprovada pelo gestor em 09/12):
- * 4 linhas de 3 opções + "Aberta antes" (Não/Sim), todas OBRIGATÓRIAS, um toque
- * por linha, mais "Tudo bom" (marca a 1ª de cada). Nada vem marcado.
+ * 4 linhas de 3 opções, todas OBRIGATÓRIAS, um toque por linha, mais "Tudo bom"
+ * (marca a 1ª de cada). Nada vem marcado. "Aberta antes" saiu (gestor, 09/12: não usam).
  * Gravado em ordens_servico.condicao como "Linha: Opção" (ex.: "Carcaça: Boa"),
  * para o Hunter comparar máquinas. O cabo não aparece em máquina a bateria.
  */
@@ -55,8 +55,6 @@ export const CONDICAO_LINHAS = [
   { campo: "cond_cabo", linha: "Cabo", opcoes: ["Bom", "Remendado", "Danificado"], soComFio: true },
   { campo: "cond_metalicas", linha: "Partes metálicas", opcoes: ["Boas", "Oxidadas", "Gastas"] },
   { campo: "cond_geral", linha: "Estado geral", opcoes: ["Bom", "Regular", "Ruim"] },
-  // Gestor, 09/12: "Aberta antes" fica, mas obrigatória (já foi aberta ou não).
-  { campo: "cond_aberta", linha: "Aberta antes", opcoes: ["Não", "Sim"] },
 ] as const;
 
 /** Pílulas extras, fora das linhas (hoje nenhuma). */
