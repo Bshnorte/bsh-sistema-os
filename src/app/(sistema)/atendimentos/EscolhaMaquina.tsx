@@ -58,7 +58,7 @@ export default function EscolhaMaquina({
 
   return (
     <section className="cartao passo" data-teste="passo-maquina">
-      <h2><span className="n">2</span>Máquina</h2>
+      <h2 className="sec-maquina"><span className="n">2</span>Máquina</h2>
       {maquinas.length > 0 && (
         <div className="opcoes lista-maquinas" role="radiogroup" aria-label="Máquina">
           <label>

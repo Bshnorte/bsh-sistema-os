@@ -499,3 +499,86 @@ details.os-linha[open] { background: #fafbfc; }
 .os-detalhe { padding: 0 10px 8px 96px; }
 .os-detalhe p { margin: 2px 0; }
 @media (max-width: 700px) { .os-resumo { grid-template-columns: 70px 1fr auto; } .os-resumo .os-maquina, .os-resumo > span:nth-child(2) { display: none; } .os-detalhe { padding-left: 10px; } }
+
+/* ===== Tema "Azul Sereno" (versão A escolhida pelo gestor, 09/12) =====
+   Cor para organizar: topo no azul da marca, cada bloco do atendimento com sua cor,
+   um único botão azul forte (ação principal), selos de situação em tons suaves. */
+:root {
+  --fundo: #eef3f8;
+  --cartao: #ffffff;
+  --texto: #1b2533;
+  --suave: #5b6b80;
+  --rotulo: #3d4b5e;
+  --borda: #dbe4ee;
+  --borda-campo: #cfd9e5;
+  --campo: #f8fafc;
+  --topo: #013b6b;
+  --marca: #0b5cad;
+  --marca-escura: #084a8c;
+  --marca-clara: #e3eefb;
+  --sombra: 0 1px 2px rgba(16, 40, 72, 0.06), 0 4px 14px rgba(16, 40, 72, 0.05);
+  --raio: 14px;
+  /* cores por bloco do atendimento */
+  --sec-azul: #0b5cad;   --sec-azul-fundo: #e3eefb;
+  --sec-verde: #0d7468;  --sec-verde-fundo: #dff3f1;
+  --sec-roxo: #5b3fc4;   --sec-roxo-fundo: #eee9fc;
+  --sec-laranja: #a24d06; --sec-laranja-fundo: #fdf0de;
+}
+
+/* Topo no azul da marca (o logo se funde ao fundo) */
+.topo { background: var(--topo); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08); }
+.topo .marca img { background: transparent; padding: 0; height: 36px; }
+.topo .marca span { color: #cfe0f2; opacity: 1; }
+.topo .abas a { color: #cfe0f2; border-color: #1f5a8c; border-radius: 9px; font-size: 0.88rem; padding: 0.42rem 0.8rem; }
+.topo .abas a:hover { color: #fff; border-color: #3a75a8; background: rgba(255, 255, 255, 0.06); }
+.topo .abas a.ativa { background: #fff; border-color: #fff; color: var(--topo); font-weight: 700; }
+.topo .quem { color: #cfe0f2; opacity: 1; }
+.topo button { border-color: #1f5a8c; color: #fff; background: transparent; }
+.topo button:hover { background: rgba(255, 255, 255, 0.1); }
+.logo-login { background: var(--topo); }
+
+/* Cartões: brancos, cantos mais redondos e sombra leve */
+.cartao { border-color: var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); }
+.cartao > h2, .cartao h2 { color: var(--rotulo); font-weight: 700; font-size: 12.5px; }
+h1 { font-weight: 800; letter-spacing: -0.01em; }
+
+/* Número do bloco vira um quadradinho colorido (cada bloco com sua cor) */
+h2 .n { width: 26px; height: 26px; border-radius: 8px; background: var(--sec-azul-fundo); color: var(--sec-azul); font-size: 13px; font-weight: 800; }
+h2.sec-maquina .n { background: var(--sec-verde-fundo); color: var(--sec-verde); }
+h2.sec-tipo .n { background: var(--sec-roxo-fundo); color: var(--sec-roxo); }
+h2.sec-os .n { background: var(--sec-laranja-fundo); color: var(--sec-laranja); }
+
+/* Campos: fundo levemente cinza-azulado, branco ao digitar */
+label, .rotulo, fieldset.opcoes legend { color: var(--rotulo); }
+input, select, textarea { background: var(--campo); border-color: var(--borda-campo); color: var(--texto); }
+input:focus, select:focus, textarea:focus { background: #fff; }
+
+/* Chips e botões de escolha */
+.opcoes label { border: 1.5px solid var(--borda-campo); }
+.opcoes label:has(input:checked) { background: var(--marca-clara); border-color: var(--marca); color: #0a4a8c; font-weight: 700; }
+.botoes-tipo label, .botoes-marca label { border-width: 1.5px; border-color: var(--borda-campo); border-radius: 12px; }
+.botoes-tipo label:has(input:checked), .botoes-marca label:has(input:checked) { border-width: 2px; }
+.botoes-tipo label.tipo-normal:has(input:checked) { color: #0a4a8c; }
+
+/* Botões */
+button.secundario, a.botao.secundario { border: 1.5px solid var(--borda-campo); }
+button.grande { border-radius: 12px; padding: 16px; font-size: 18px; font-weight: 800; letter-spacing: 0.01em; box-shadow: 0 2px 8px rgba(11, 92, 173, 0.25); }
+
+/* Caixas de informação (serviço, função, taxa, remessa) no mesmo tom */
+.caixa-taxa, .servico-da-os, .funcao-auto, .bloco-remessa, .maquina-escolhida { background: #f3f7fc; border-color: #cfdcec; }
+
+/* Histórico em cartõezinhos */
+.lista-historico li, .em-andamento .lista-simples li { border-radius: 10px; }
+.resumo-cliente, .numeros-cliente { background: #fff; }
+.resumo-cliente span { color: var(--suave); }
+
+/* Selos de situação (mesmos tons da proposta A) */
+.s-aberto { background: #e6ecfb; color: #2f46a8; }
+.s-orcada { background: #fff1da; color: #8f4f00; }
+.s-aprov { background: #dff1fb; color: #075985; }
+.s-final { background: #e3f5ea; color: #166c3b; }
+.s-recus { background: #eef0f3; color: #5b6472; }
+.sit { font-size: 11px; padding: 2px 9px; }
+/* Espaço entre o bloco "Tipo de atendimento" e os blocos de baixo */
+fieldset.sem-borda + .ficha-2col { margin-top: 16px; }
+button, input, select, textarea { font-family: inherit; }
