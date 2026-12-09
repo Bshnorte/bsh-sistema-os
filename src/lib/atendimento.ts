@@ -43,12 +43,32 @@ export const DEFEITOS_RAPIDOS = [
   "Não segura carga",
 ];
 
-export const CONDICOES = [
-  "Sem avarias aparentes",
-  "Carcaça quebrada",
-  "Cabo remendado",
-  "Aberta antes",
-  "Oxidada",
+/**
+ * Condição física na entrada (Hunter, spec v0.8 aprovada pelo gestor em 09/12):
+ * 4 linhas de 3 opções, um toque por linha, mais "Tudo bom" (marca a 1ª de cada).
+ * Gravado em ordens_servico.condicao como "Linha: Opção" (ex.: "Carcaça: Boa"),
+ * para o Hunter comparar máquinas. O cabo não aparece em máquina a bateria.
+ */
+export const CONDICAO_LINHAS = [
+  { campo: "cond_carcaca", linha: "Carcaça", opcoes: ["Boa", "Riscada", "Quebrada"] },
+  { campo: "cond_cabo", linha: "Cabo", opcoes: ["Bom", "Remendado", "Danificado"], soComFio: true },
+  { campo: "cond_metalicas", linha: "Partes metálicas", opcoes: ["Boas", "Oxidadas", "Gastas"] },
+  { campo: "cond_geral", linha: "Estado geral", opcoes: ["Bom", "Regular", "Ruim"] },
+] as const;
+
+/** Pílulas extras, fora das 4 linhas. */
+export const CONDICAO_EXTRAS = ["Aberta antes"];
+
+export const valorCondicao = (linha: string, opcao: string) => `${linha}: ${opcao}`;
+
+/** Valores das OS feitas antes de 09/12 (continuam válidos e aparecem no histórico). */
+export const CONDICOES_ANTIGAS = ["Sem avarias aparentes", "Carcaça quebrada", "Cabo remendado", "Oxidada"];
+
+/** Todos os valores aceitos em ordens_servico.condicao. */
+export const CONDICOES: string[] = [
+  ...CONDICAO_LINHAS.flatMap((l) => l.opcoes.map((o) => valorCondicao(l.linha, o))),
+  ...CONDICAO_EXTRAS,
+  ...CONDICOES_ANTIGAS,
 ];
 
 /**
