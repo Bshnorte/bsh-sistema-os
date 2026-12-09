@@ -367,7 +367,7 @@ export default async function TelaAtendimento({
         {/* 2. Máquina */}
         {cliente && osAtual && (
           <section className="cartao passo" data-teste="passo-maquina">
-            <h2><span className="n">2</span>Máquina</h2>
+            <h2 className="sec-maquina"><span className="n">2</span>Máquina</h2>
             <div className="linha-maquina">
               <span>
                 <strong>{tipoVisivel(maquinaAtual?.tipo)} {maquinaAtual?.marca} {maquinaAtual?.modelo}</strong>
