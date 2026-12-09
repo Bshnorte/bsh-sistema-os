@@ -6,6 +6,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
+import { linkBuscaKommo } from "@/lib/kommo";
 import FormCliente from "../FormCliente";
 import { adicionarContato, desativarContato } from "../acoes";
 import { classeSituacao, dataCurta, hojeManaus, reais, SITUACOES } from "@/lib/atendimento";
@@ -101,6 +102,8 @@ export default async function FichaCliente({
       .filter(Boolean)
       .join(", ");
 
+  const kommo = linkBuscaKommo(cliente.celular);
+
   return (
     <>
       <p className="pequeno"><Link href="/clientes">← Clientes</Link></p>
@@ -121,7 +124,14 @@ export default async function FichaCliente({
             {!cliente.bling_contato_id && <span className="selo">Sem ligação com o Bling</span>}
           </p>
         </div>
-        <Link className="botao secundario" href={`/?cliente=${id}`} data-teste="atender-cliente">Atender este cliente</Link>
+        <div className="acoes-ficha">
+          {kommo && (
+            <a className="botao secundario" href={kommo} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo" title="Abre o Kommo numa aba nova, buscando pelo celular do cliente">
+              Abrir no Kommo
+            </a>
+          )}
+          <Link className="botao secundario" href={`/?cliente=${id}`} data-teste="atender-cliente">Atender este cliente</Link>
+        </div>
       </div>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
