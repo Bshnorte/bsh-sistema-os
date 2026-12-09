@@ -27,6 +27,7 @@ export async function anotarCliente(_: EstadoPerfil, form: FormData): Promise<Es
   });
   if (error) return { erro: "Não foi possível salvar a anotação." };
   revalidatePath("/");
+  revalidatePath("/clientes/[id]", "page");
   return { ok: tipo === "oportunidade" ? "Oportunidade anotada." : "Anotado no perfil.", vez: Date.now() };
 }
 
@@ -39,4 +40,5 @@ export async function mudarOportunidade(form: FormData): Promise<void> {
   const supabase = await clienteDaSessao();
   await supabase.rpc("mudar_status_oportunidade", { p_nota: nota, p_status: situacao });
   revalidatePath("/");
+  revalidatePath("/clientes/[id]", "page");
 }

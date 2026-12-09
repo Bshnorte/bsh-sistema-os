@@ -136,11 +136,11 @@ const serie = `TST-${suf}`;
 
   // Nota, contato e edição
   await p.goto(urlJoao);
-  await p.check('input[name=categoria][value=atencao]');
-  await p.fill('#nota-texto', 'Cliente exigente com prazo');
-  await p.click('button:has-text("Registrar nota")');
-  await p.waitForSelector('text=Nota registrada.');
-  ok(await p.isVisible('text=Cliente exigente com prazo'), 'nota do cliente aparece na linha do tempo');
+  await p.check('[data-teste=anotar-perfil] input[name=tipo_nota][value=atencao]');
+  await p.fill('[data-teste=anotar-perfil] textarea[name=texto_nota]', 'Cliente exigente com prazo');
+  await p.click('[data-teste=anotar-perfil] button:has-text("Salvar no perfil")');
+  await p.waitForSelector('[data-teste=perfil-cliente] >> text=Cliente exigente com prazo');
+  ok(await p.isVisible('[data-teste=alerta-perfil]') && await p.isVisible('[data-teste=selos-cliente] >> text=Atenção'), 'anotação no perfil aparece na ficha, com destaque e selo de atenção');
   await p.click('summary:has-text("Adicionar pessoa de contato")');
   await p.fill('#contato-nome', 'Pedro Entregador'); await p.fill('#contato-tel', '92988887777');
   await p.check('input[name=entrega_maquina]');
@@ -149,7 +149,7 @@ const serie = `TST-${suf}`;
   ok(await p.isVisible('li:has-text("Pedro Entregador")'), 'pessoa de contato adicionada');
   await p.goto(urlJoao + '?editar=1');
   await p.fill('#email', 'joao.teste@exemplo.com');
-  await p.click('button:has-text("Salvar")');
+  await p.click('form:has(#email) button[type=submit]');
   await p.waitForSelector('text=Dados do cliente salvos.');
   ok(await p.isVisible('text=e-mail: vazio → joao.teste@exemplo.com'), 'alteração do cliente fica no histórico com antes e depois');
   await p.screenshot({ path: shots + '/c6-ficha-cliente.png', fullPage: true });
