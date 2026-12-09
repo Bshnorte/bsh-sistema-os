@@ -5,7 +5,7 @@ import {
   GRUPOS_MAQUINA,
   acessoriosParaTela,
   grupoDaMaquina,
-  CONDICOES,
+  CONDICAO_LINHAS,
   DEFEITOS_RAPIDOS,
   calcularTaxa,
   dataCurta,
@@ -20,6 +20,7 @@ import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAten
 import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
+import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
@@ -78,7 +79,8 @@ function faltasParaAbrir(form: HTMLFormElement): string[] {
   const valor = (sel: string) => ((form.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
   const f: string[] = [];
   if (valor("#defeito_relatado").length < 2 && !marcado('input[name="defeitos_rapidos"]:checked')) f.push("defeito relatado");
-  if (!marcado('input[name="condicao"]:checked')) f.push("condição física");
+  const semCondicao = CONDICAO_LINHAS.filter((l) => form.querySelector(`[data-linha="${l.campo}"]`) && !marcado(`input[name="${l.campo}"]:checked`));
+  if (semCondicao.length) f.push(`condição física (${semCondicao.map((l) => l.linha.toLowerCase()).join(", ")}; ou "Tudo bom")`);
   if (!marcado('input[name="acessorios_nenhum"]:checked') && !marcado('input[name^="acc_"][type="checkbox"]:checked')) f.push('acessórios (ou "Nenhum")');
   const servico = valor('[name="servico_bling_id"]');
   if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
@@ -472,17 +474,7 @@ export default function FormAtendimento({
               )}
             </div>
 
-            <div className="cartao">
-              <h2>Condição física</h2>
-              <p className="suave pequeno">O atendente marca o que vê. Não precisa perguntar ao cliente.</p>
-              <fieldset className="opcoes">
-                <legend>Condição física *</legend>
-                {CONDICOES.map((x) => (
-                  <label key={x}><input type="checkbox" name="condicao" value={x} defaultChecked={d.condicao.includes(x)} /> {x}</label>
-                ))}
-              </fieldset>
-              <input name="condicao_obs" aria-label="Observação da condição" defaultValue={d.condicao_obs} maxLength={500} placeholder="Observação da condição (opcional)" />
-            </div>
+            <CondicaoFisica inicial={d.condicao} obs={d.condicao_obs} />
           </fieldset>
         </div>
 

@@ -75,7 +75,7 @@ const suf = String(Date.now()).slice(-7);
     // Preenche
     await p.check('input[name=defeitos_rapidos][value="Não liga"]');
     await p.fill('#defeito_relatado', 'Parou depois de cair');
-    await p.check('input[name=condicao][value="Carcaça quebrada"]');
+    await p.click('[data-teste=condicao-tudo-bom]'); await p.check('input[name=cond_carcaca][value="Carcaça: Quebrada"]');
     const accVisiveis = await p.locator('[data-teste=acessorios-maquina] input[name^=acc_]:not([name$=_qtd]):not([name=acc_outro_texto])').evaluateAll((l) => l.map((e) => e.name));
     ok(JSON.stringify(accVisiveis) === JSON.stringify(['acc_punho', 'acc_limitador', 'acc_mandril_adaptador', 'acc_outro']) &&
       await p.isVisible('[data-teste=grupo-maquina] >> text=Martelete'),

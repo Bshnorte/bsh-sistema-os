@@ -81,7 +81,7 @@ const shots = process.argv[2];
   await p.fill('#numero_serie', 'TELA-0001'); await p.check('input[name=tensao][value="127V"]');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou de repente');
-  await p.check('input[name=condicao][value="Sem avarias aparentes"]');
+  await p.click('[data-teste=condicao-tudo-bom]');
   ok(await p.isVisible('[data-teste=grupo-maquina] >> text=Furadeira') && await p.locator('input[name=acc_maleta]').count() === 0 &&
     await p.locator('input[name=acc_disco_broca]').count() === 0 && await p.isVisible('input[name=acc_chave_mandril]'),
     'furadeira: mostra os acessórios da furadeira (Mandril, Chave do mandril...) e não maleta/disco/broca');

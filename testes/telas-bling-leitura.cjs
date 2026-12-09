@@ -101,7 +101,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForSelector('[data-teste=os-escolhida]');
   await p.check('input[name=mau_uso][value=nao]');
   ok(await p.isVisible('.taxa >> text=R$ 0,00'), 'retorno no prazo, sem mau uso: taxa R$ 0,00 na tela');
-  await p.check('input[name=condicao][value="Sem avarias aparentes"]');
+  await p.click('[data-teste=condicao-tudo-bom]');
   await p.check('input[name=acc_mandril]');
   await p.click('button[value=abrir]');
   await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); throw e; });
