@@ -82,7 +82,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   for (const a of ACESSORIOS) {
     if (form.get(`acc_${a.valor}`) === "on") {
       const item: Acessorio = { item: a.valor };
-      if ("quantidade" in a) {
+      if (a.quantidade) {
         const q = Number(form.get(`acc_${a.valor}_qtd`) ?? 1);
         item.qtd = Number.isInteger(q) && q > 0 && q < 100 ? q : 1;
       }
