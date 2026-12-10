@@ -1,21 +1,55 @@
-import { soDigitos } from "@/lib/formatos";
+// Sem import de outros arquivos, para o teste rodar direto no Node.
+const soDigitos = (v: unknown): string => String(v ?? "").replace(/\D/g, "");
 
 /**
  * Endereço da conta Kommo da loja. Não é segredo (é só o começo do endereço),
  * mas pode ser trocado pela variável NEXT_PUBLIC_KOMMO_SUBDOMINIO na Vercel.
  */
-const SUBDOMINIO = process.env.NEXT_PUBLIC_KOMMO_SUBDOMINIO || "olympio";
+export const KOMMO_SUBDOMINIO = process.env.NEXT_PUBLIC_KOMMO_SUBDOMINIO || "olympio";
+
+/** Os últimos 8 dígitos do celular: o mesmo critério que o Make usa no Kommo. */
+export function finalCelular(celular: string | null | undefined): string | null {
+  const d = soDigitos(celular);
+  return d.length >= 8 ? d.slice(-8) : null;
+}
 
 /**
  * Link que abre a busca de contatos do Kommo pelo celular do cliente.
- * Usa só os últimos 8 dígitos, porque o Kommo guarda o número em formatos
- * diferentes (+55 92 9..., 92 9..., com ou sem traço). Sem chave nem API:
- * é só um link, aberto no navegador de quem já está logado no Kommo.
- * Devolve null quando o celular é curto demais para uma busca segura.
+ * Sem chave nem API: é só um link, aberto no navegador de quem já está
+ * logado no Kommo. Devolve null quando o celular é curto demais.
  */
 export function linkBuscaKommo(celular: string | null | undefined): string | null {
+  const termo = finalCelular(celular);
+  if (!termo) return null;
+  return `https://${KOMMO_SUBDOMINIO}.kommo.com/contacts/list/contacts/?term=${termo}`;
+}
+
+/** Link direto para o contato no Kommo (quando o cliente já está ligado). */
+export function linkContatoKommo(id: number | string): string {
+  return `https://${KOMMO_SUBDOMINIO}.kommo.com/contacts/detail/${id}`;
+}
+
+/** Link do botão: direto no contato, se ligado; senão, a busca pelo celular. */
+export function linkKommoDoCliente(c: { kommo_contato_id?: number | string | null; celular?: string | null }): string | null {
+  if (c.kommo_contato_id) return linkContatoKommo(c.kommo_contato_id);
+  return linkBuscaKommo(c.celular);
+}
+
+export type ContatoKommoResumo = { id: number; nome: string; telefones: string[] };
+
+/**
+ * Dos contatos que a busca do Kommo devolveu, fica só com quem tem um
+ * telefone que termina nos mesmos 8 dígitos (a busca do Kommo é por texto
+ * e pode trazer contatos que só têm esses números em outro campo).
+ */
+export function contatosComMesmoCelular(contatos: ContatoKommoResumo[], celular: string): ContatoKommoResumo[] {
+  const fim = finalCelular(celular);
+  if (!fim) return [];
+  return contatos.filter((c) => c.telefones.some((t) => soDigitos(t).endsWith(fim)));
+}
+
+/** Celular no formato que o Kommo/WhatsApp entende: +55 + DDD + número. */
+export function celularParaKommo(celular: string): string {
   const d = soDigitos(celular);
-  if (d.length < 8) return null;
-  const termo = d.slice(-8);
-  return `https://${SUBDOMINIO}.kommo.com/contacts/list/contacts/?term=${termo}`;
+  return d.startsWith("55") && d.length >= 12 ? `+${d}` : `+55${d}`;
 }

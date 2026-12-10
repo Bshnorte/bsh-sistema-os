@@ -17,7 +17,9 @@ import PainelOS from "./atendimentos/PainelOS";
 import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
 import PerfilNovo from "./atendimentos/PerfilNovo";
 import { TENSOES } from "@/lib/formatos";
-import { linkBuscaKommo } from "@/lib/kommo";
+import { linkKommoDoCliente } from "@/lib/kommo";
+import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
+import { after } from "next/server";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -67,8 +69,12 @@ export default async function TelaAtendimento({
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
   const { data: cliente } = clienteId
-    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id").eq("id", clienteId).maybeSingle()
+    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id, kommo_contato_id, kommo_situacao, kommo_celular, kommo_verificado_em").eq("id", clienteId).maybeSingle()
     : { data: null };
+  // Cliente sem vínculo com o Kommo: só PROCURA pelo celular (não cria), depois da resposta.
+  if (cliente && precisaVerificarKommo(cliente as ClienteParaKommo)) {
+    after(() => vincularClienteKommo(supabase, cliente as ClienteParaKommo, { podeCriar: false }));
+  }
 
   // Passo 1: busca (só enquanto não há cliente escolhido).
   let resultado: ResultadoBusca | null = null;
@@ -239,8 +245,8 @@ export default async function TelaAtendimento({
                   {cliente.bling_contato_id ? " · ligado ao Bling" : ""}</span>
               </span>
               <span className="pequeno">
-                {linkBuscaKommo(cliente.celular) && (
-                  <><a href={linkBuscaKommo(cliente.celular)!} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo-atendimento"><strong>Abrir no Kommo</strong></a> · </>
+                {linkKommoDoCliente(cliente) && (
+                  <><a href={linkKommoDoCliente(cliente)!} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo-atendimento"><strong>Abrir no Kommo</strong></a> · </>
                 )}
                 <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
               </span>

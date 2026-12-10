@@ -6,9 +6,11 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { formatarCelular, formatarCep, formatarDocumento, TENSOES, dataHora, tipoVisivel } from "@/lib/formatos";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
-import { linkBuscaKommo } from "@/lib/kommo";
+import { linkContatoKommo, linkKommoDoCliente } from "@/lib/kommo";
+import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
+import { after } from "next/server";
 import FormCliente from "../FormCliente";
-import { adicionarContato, desativarContato } from "../acoes";
+import { adicionarContato, desativarContato, escolherContatoKommo } from "../acoes";
 import { classeSituacao, dataCurta, hojeManaus, reais, SITUACOES } from "@/lib/atendimento";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import { etapaDaOs, financeiroPelasOs, maoDeObra, maquinasDoHistorico, primeiraLinha, resumoFicha, valorDe, type OsFicha } from "@/lib/ficha-cliente";
@@ -102,7 +104,12 @@ export default async function FichaCliente({
       .filter(Boolean)
       .join(", ");
 
-  const kommo = linkBuscaKommo(cliente.celular);
+  const kommo = linkKommoDoCliente(cliente);
+  // Cliente antigo sem vínculo: só PROCURA no Kommo (não cria), depois da resposta.
+  if (precisaVerificarKommo(cliente as ClienteParaKommo)) {
+    after(() => vincularClienteKommo(supabase, cliente as ClienteParaKommo, { podeCriar: false }));
+  }
+  const opcoesKommo = cliente.kommo_situacao === "varios" ? ((cliente.kommo_opcoes ?? []) as { id: number; nome: string }[]) : [];
 
   return (
     <>
@@ -135,6 +142,23 @@ export default async function FichaCliente({
       </div>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
+      {opcoesKommo.length > 0 && (
+        <div className="bloco-destaque" data-teste="opcoes-kommo">
+          <strong>Há {opcoesKommo.length} contatos no Kommo com este celular. Qual é este cliente?</strong>
+          <ul className="lista-simples">
+            {opcoesKommo.map((o) => (
+              <li key={o.id}>
+                <form action={escolherContatoKommo} style={{ display: "inline" }}>
+                  <input type="hidden" name="cliente_id" value={id} />
+                  <input type="hidden" name="kommo_id" value={o.id} />
+                  <button type="submit" className="botao secundario pequeno">É este: {o.nome}</button>
+                </form>{" "}
+                <a href={linkContatoKommo(o.id)} target="_blank" rel="noopener noreferrer" className="pequeno">ver no Kommo</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="numeros-cliente" data-teste="numeros-cliente">
         <div><span>OS no total</span><b data-teste="n-os">{resumo.total}</b></div>
@@ -321,6 +345,14 @@ export default async function FichaCliente({
             <p data-teste="bling-cliente">
               <span className="suave pequeno">Contato no Bling</span><br />
               {cliente.bling_contato_id ? <>Ligado (ID {cliente.bling_contato_id})</> : <>Não ligado · <Link href={`/clientes/${id}?bling=1`}>Procurar no Bling</Link></>}
+            </p>
+            <p data-teste="kommo-cliente">
+              <span className="suave pequeno">Contato no Kommo</span><br />
+              {cliente.kommo_contato_id ? <>Ligado (ID {cliente.kommo_contato_id})</>
+                : cliente.kommo_situacao === "varios" ? <>Escolha o contato no aviso do topo</>
+                : cliente.kommo_situacao === "nao_achado" ? <>Não achado pelo celular</>
+                : cliente.kommo_situacao === "erro" ? <>Não foi possível consultar agora</>
+                : <>Ainda não verificado</>}
             </p>
           </div>
         )}
