@@ -35,6 +35,7 @@ async function kommo(caminho: string, init?: RequestInit): Promise<Response> {
 
 type ContatoApi = {
   id: number;
+  created_at?: number;
   name?: string | null;
   custom_fields_values?: { field_code?: string | null; values?: { value?: unknown }[] }[] | null;
 };
@@ -43,7 +44,7 @@ function resumir(c: ContatoApi): ContatoKommoResumo {
   const telefones = (c.custom_fields_values ?? [])
     .filter((f) => f.field_code === "PHONE")
     .flatMap((f) => (f.values ?? []).map((v) => String(v.value ?? "")));
-  return { id: c.id, nome: (c.name ?? "").trim() || `Contato ${c.id}`, telefones };
+  return { id: c.id, nome: (c.name ?? "").trim() || `Contato ${c.id}`, telefones, criado_em: c.created_at };
 }
 
 /** Contatos do Kommo cujo telefone termina nos mesmos 8 dígitos do celular. */
@@ -54,6 +55,25 @@ export async function buscarContatosKommo(celular: string): Promise<ContatoKommo
   if (r.status === 204) return [];
   const json = (await r.json()) as { _embedded?: { contacts?: ContatoApi[] } };
   return contatosComMesmoCelular((json._embedded?.contacts ?? []).map(resumir), celular);
+}
+
+type ConversaApi = { talk_id: number; contact_id?: number | null; entity_id?: number | null; entity_type?: string | null; updated_at?: number; created_at?: number };
+
+/** Conversas (chats) dos contatos, da mais recente para a mais antiga. */
+export async function conversasDosContatos(ids: number[]): Promise<ConversaApi[]> {
+  if (ids.length === 0) return [];
+  const filtro = ids.map((id) => `filter[contact_id][]=${id}`).join("&");
+  const r = await kommo(`/api/v4/talks?${filtro}&limit=250`);
+  if (r.status === 204) return [];
+  const json = (await r.json()) as { _embedded?: { talks?: ConversaApi[] } };
+  return (json._embedded?.talks ?? []).sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
+}
+
+/** Lead com a conversa mais recente do contato (onde o chat aparece no Kommo). */
+export async function leadDaConversaMaisRecente(contatoId: number): Promise<number | null> {
+  const conversas = await conversasDosContatos([contatoId]);
+  const comLead = conversas.find((c) => c.entity_type === "lead" && c.entity_id);
+  return comLead?.entity_id ?? null;
 }
 
 /** Cria o contato no Kommo só com nome e celular. Devolve o ID. */
@@ -81,6 +101,7 @@ export type ClienteParaKommo = {
   kommo_situacao?: string | null;
   kommo_celular?: string | null;
   kommo_verificado_em?: string | null;
+  kommo_opcoes?: unknown;
 };
 
 /** Precisa procurar de novo? (nunca procurou, mudou o celular, ou falhou/não achou há mais de 1 dia) */
@@ -88,7 +109,12 @@ export function precisaVerificarKommo(c: ClienteParaKommo): boolean {
   if (!kommoConfigurado() || !finalCelular(c.celular)) return false;
   if (!c.kommo_situacao) return true;
   if (soDigitos(c.kommo_celular) !== soDigitos(c.celular)) return true;
-  if (c.kommo_situacao === "ligado" || c.kommo_situacao === "varios") return false;
+  if (c.kommo_situacao === "varios") {
+    // Opções gravadas antes das datas (10/12): procura de novo uma vez.
+    const opcoes = Array.isArray(c.kommo_opcoes) ? (c.kommo_opcoes as Record<string, unknown>[]) : [];
+    return opcoes.length > 0 && !("criado_em" in opcoes[0]);
+  }
+  if (c.kommo_situacao === "ligado") return false;
   const quando = c.kommo_verificado_em ? Date.parse(c.kommo_verificado_em) : 0;
   return Date.now() - quando > 24 * 60 * 60 * 1000;
 }
@@ -120,7 +146,25 @@ export async function vincularClienteKommo(
     if (achados.length === 1) {
       await gravar(achados[0].id, "ligado");
     } else if (achados.length > 1) {
-      await gravar(null, "varios", achados.slice(0, 10).map(({ id, nome }) => ({ id, nome })));
+      const opcoes = achados.slice(0, 10);
+      // Data de criação e da última conversa de cada um, para o atendente
+      // reconhecer o contato antigo e o duplicado (pedido do gestor, 10/12).
+      let ultima = new Map<number, number>();
+      try {
+        const conversas = await conversasDosContatos(opcoes.map((o) => o.id));
+        ultima = new Map();
+        for (const c of conversas) {
+          if (c.contact_id && !ultima.has(c.contact_id)) ultima.set(c.contact_id, c.updated_at ?? c.created_at ?? 0);
+        }
+      } catch {
+        // sem as datas das conversas, a escolha continua possível
+      }
+      await gravar(null, "varios", opcoes.map(({ id, nome, criado_em }) => ({
+        id,
+        nome,
+        criado_em: criado_em ? new Date(criado_em * 1000).toISOString() : null,
+        ultima_conversa: ultima.get(id) ? new Date(ultima.get(id)! * 1000).toISOString() : null,
+      })));
     } else if (podeCriar) {
       const id = await criarContatoKommo(c.nome, c.celular);
       await gravar(id, "ligado");

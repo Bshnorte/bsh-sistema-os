@@ -70,7 +70,7 @@ export default async function TelaAtendimento({
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
   const { data: cliente } = clienteId
-    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id, kommo_contato_id, kommo_situacao, kommo_celular, kommo_verificado_em").eq("id", clienteId).maybeSingle()
+    ? await supabase.from("clientes").select("id, codigo, nome, celular, documento, bling_contato_id, kommo_contato_id, kommo_situacao, kommo_celular, kommo_verificado_em, kommo_opcoes").eq("id", clienteId).maybeSingle()
     : { data: null };
   // Cliente sem vínculo com o Kommo: só PROCURA pelo celular (não cria), depois da resposta.
   if (cliente && precisaVerificarKommo(cliente as ClienteParaKommo)) {
