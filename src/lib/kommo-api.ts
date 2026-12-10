@@ -69,9 +69,9 @@ export async function conversasDosContatos(ids: number[]): Promise<ConversaApi[]
   return (json._embedded?.talks ?? []).sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0));
 }
 
-/** Lead com a conversa mais recente do contato (onde o chat aparece no Kommo). */
-export async function leadDaConversaMaisRecente(contatoId: number): Promise<number | null> {
-  const conversas = await conversasDosContatos([contatoId]);
+/** Lead com a conversa mais recente entre os contatos (onde o chat aparece no Kommo). */
+export async function leadDaConversaMaisRecente(contatoIds: number[]): Promise<number | null> {
+  const conversas = await conversasDosContatos(contatoIds);
   const comLead = conversas.find((c) => c.entity_type === "lead" && c.entity_id);
   return comLead?.entity_id ?? null;
 }

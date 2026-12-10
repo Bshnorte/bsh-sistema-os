@@ -24,7 +24,8 @@ igual("filtra pelos 8 dígitos finais", contatosComMesmoCelular(contatos, "92991
 igual("nenhum igual", contatosComMesmoCelular(contatos, "92977776666"), []);
 
 igual("link direto quando ligado", linkKommoDoCliente({ kommo_contato_id: 123, celular: "92991234567" }), "https://olympio.kommo.com/contacts/detail/123");
-igual("link de busca sem vínculo", linkKommoDoCliente({ kommo_contato_id: null, celular: "92991234567" }), "https://olympio.kommo.com/contacts/list/contacts/?term=91234567");
+igual("link de busca sem vínculo (sem id)", linkKommoDoCliente({ kommo_contato_id: null, celular: "92991234567" }), "https://olympio.kommo.com/contacts/list/contacts/?term=91234567");
+igual("sem vínculo com id passa pelo sistema", linkKommoDoCliente({ id: "abc", kommo_contato_id: null, celular: "92991234567" }), "/kommo/abc");
 igual("sem celular, sem link", linkKommoDoCliente({ celular: "" }), null);
 igual("cliente ligado passa pelo sistema (lead mais recente)", linkKommoDoCliente({ id: "abc", kommo_contato_id: 123, celular: "92991234567" }), "/kommo/abc");
 
