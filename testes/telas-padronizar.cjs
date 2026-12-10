@@ -34,7 +34,7 @@ const OS = [
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   ok(await p.isVisible('nav >> text=Hunter'), 'gestor vê "Hunter" no menu');
-  await p.click('nav >> text=Hunter'); await p.waitForSelector('[data-teste=hunter-modelo]');
+  await p.click('nav >> text=Hunter'); await p.waitForSelector('[data-teste=modo-maquina]');
   await p.click('text=Nome padrão das máquinas na loja'); await p.waitForSelector('[data-teste=padronizar]');
   const linha = (n) => p.locator(`tr[data-os="${n}"]`);
   ok(await linha('90001').count() === 1 && await linha('90002').count() === 1 && await linha('90003').count() === 1 && await linha('90004').count() === 1,

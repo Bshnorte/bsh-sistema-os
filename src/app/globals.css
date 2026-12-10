@@ -635,3 +635,16 @@ button, input, select, textarea { font-family: inherit; }
 .ja-usadas { margin-top: 10px; padding: 8px 10px; border-radius: 10px; }
 .linha-usada { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
 .botao-usei { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+/* Hunter: começa por Montar máquina ou Peças (10/12) */
+.escolha-hunter { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 16px; }
+.escolha-hunter a { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; border-radius: 12px; border: 1px solid var(--borda); background: #fff; color: var(--texto); text-decoration: none; box-shadow: var(--sombra); }
+.escolha-hunter a strong { font-size: 20px; }
+.escolha-hunter a span { color: var(--suave); font-size: 13.5px; }
+.escolha-hunter a.ativo { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+.escolha-hunter a.ativo span { color: #dbe8f7; }
+.form-peca { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
+.form-peca > label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
+.form-peca > label input { width: 220px; }
+.form-peca fieldset.opcoes { margin: 0; }
+.form-peca fieldset.opcoes legend { font-size: 13px; }
+.bases a.base .modelo-base { font-weight: 600; font-size: 13.5px; }

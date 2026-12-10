@@ -10,6 +10,8 @@
 // - Máquina base = a mais barata de consertar (menor total da OS).
 // - Usar o MENOR número de doadoras; a situação desempata.
 
+import { GRUPOS_MAQUINA, grupoDaMaquina } from "./atendimento.ts";
+
 export type PecaOrcada = { codigo: string; nome: string; quantidade: number; valor: number };
 
 export type MaquinaNaLoja = {
@@ -129,3 +131,26 @@ export function diasDesde(data: string | null | undefined, hoje = new Date()): n
 }
 
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Modelo comparado só por letras e números (GBH 2-24 D = GBH224D). */
+export const chaveModelo = (m: string) => m.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/**
+ * Tipo genérico da máquina (martelete, parafusadeira, serra mármore…), para o modo
+ * "Montar máquina". Usa os mesmos grupos dos acessórios; fora deles, a 1ª palavra da função.
+ */
+export function tipoDaMaquina(funcao: string, modelo: string): { chave: string; nome: string } {
+  const g = grupoDaMaquina(`${funcao} ${modelo}`);
+  if (g && GRUPOS_MAQUINA[g]) return { chave: g, nome: GRUPOS_MAQUINA[g].nome };
+  const palavra = (funcao.trim().split(/\s+/)[0] ?? "").toLowerCase();
+  if (!palavra) return { chave: "outra", nome: "Outras" };
+  return { chave: `outra-${palavra.normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`, nome: palavra[0].toUpperCase() + palavra.slice(1) };
+}
+
+/** Bases do modo Máquina: do tipo e da tensão escolhidos, a mais barata de consertar primeiro. */
+export function basesDoTipo<T extends Omit<MaquinaNaLoja, "pecas"> & { tipo: { chave: string } }>(paradas: T[], tipo: string, tensao: string): T[] {
+  const valor = (m: T) => (m.total && m.total > 0 ? m.total : Number.POSITIVE_INFINITY);
+  return paradas
+    .filter((m) => m.tipo.chave === tipo && (!tensao || m.tensao === tensao))
+    .sort((a, b) => valor(a) - valor(b) || a.prioridade - b.prioridade || (b.dias ?? -1) - (a.dias ?? -1) || a.os - b.os);
+}
