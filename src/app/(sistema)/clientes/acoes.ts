@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { celularValido, documentoValido, emailValido, soDigitos, TIPOS_NOTA } from "@/lib/formatos";
@@ -124,7 +126,12 @@ export async function gravarClienteNovo(form: FormData): Promise<{ id: string } 
     return { erro: "Não foi possível cadastrar. Confira os dados e tente de novo.", valores };
   }
   revalidatePath("/clientes");
-  return { id: (data as { id: string }).id };
+  const novoId = (data as { id: string }).id;
+  // Liga ao contato do Kommo pelo celular (procura; se não achar, cria só o
+  // contato). Roda depois da resposta, para não atrasar o atendente.
+  // Nenhuma mensagem é enviada ao cliente.
+  after(() => vincularClienteKommo(supabase, { id: novoId, nome: valores.nome, celular: valores.celular }, { podeCriar: true }));
+  return { id: novoId };
 }
 
 export async function criarCliente(_a: EstadoCliente, form: FormData): Promise<EstadoCliente> {
@@ -165,6 +172,15 @@ export async function editarCliente(_a: EstadoCliente, form: FormData): Promise<
     if (error.code === "23505") return { erro: "Já existe outro cliente com esse CPF/CNPJ.", valores };
     return { erro: "Não foi possível salvar. Confira os dados.", valores };
   }
+  // Celular mudou (ou nunca foi ligado): liga de novo ao Kommo, depois da resposta.
+  after(async () => {
+    const { data: c } = await supabase
+      .from("clientes")
+      .select("id, nome, celular, kommo_contato_id, kommo_situacao, kommo_celular, kommo_verificado_em")
+      .eq("id", id)
+      .maybeSingle();
+    if (c && precisaVerificarKommo(c as ClienteParaKommo)) await vincularClienteKommo(supabase, c as ClienteParaKommo, { podeCriar: true });
+  });
   revalidatePath(`/clientes/${id}`);
   redirect(`/clientes/${id}?ok=${encodeURIComponent("Dados do cliente salvos.")}`);
 }
@@ -232,4 +248,24 @@ export async function adicionarNota(form: FormData) {
   });
   if (error) voltar(clienteId, "erro", "Não foi possível salvar a nota.");
   voltar(clienteId, "ok", "Nota registrada.");
+}
+
+/** Cliente com mais de um contato no Kommo com o mesmo celular: o atendente escolhe qual é. */
+export async function escolherContatoKommo(form: FormData) {
+  await usuarioAtual();
+  const id = String(form.get("cliente_id") ?? "");
+  const kommoId = Number(form.get("kommo_id"));
+  const supabase = await clienteDaSessao();
+  const { data: c } = await supabase.from("clientes").select("celular, kommo_opcoes").eq("id", id).maybeSingle();
+  const opcoes = (c?.kommo_opcoes ?? []) as { id: number }[];
+  if (!c || !opcoes.some((o) => o.id === kommoId)) voltar(id, "erro", "Esse contato do Kommo não está entre as opções.");
+  const { error } = await supabase.rpc("gravar_vinculo_kommo", {
+    p_cliente: id,
+    p_kommo_id: kommoId,
+    p_situacao: "ligado",
+    p_opcoes: null,
+    p_celular: soDigitos(c!.celular),
+  });
+  if (error) voltar(id, "erro", "Não foi possível ligar ao Kommo. Tente de novo.");
+  voltar(id, "ok", "Cliente ligado ao contato do Kommo.");
 }

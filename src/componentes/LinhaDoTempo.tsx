@@ -14,6 +14,7 @@ type Evento = {
 const ROTULOS: Record<string, string> = {
   cliente_cadastrado: "Cliente cadastrado",
   cliente_trazido_do_bling: "Cliente trazido do Bling",
+  cliente_ligado_ao_kommo: "Cliente ligado ao contato do Kommo",
   cliente_alterado: "Dados do cliente alterados",
   contato_cadastrado: "Pessoa de contato adicionada",
   contato_alterado: "Pessoa de contato alterada",
