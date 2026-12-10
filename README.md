@@ -117,8 +117,8 @@ npm run dev
 - `node --env-file=.env.local testes/seguranca-bling-leitura.mjs`: cópias do Bling, trazer/ligar cliente, serviço do Bling e retorno de 60/120 dias (24 verificações).
 - `node --env-file=.env.local testes/telas-condicao.cjs <pasta-prints>`: condição física em 4 linhas, "Tudo bom" e cabo escondido em máquina a bateria (7 verificações).
 - `node --experimental-strip-types testes/padronizacao.mts`: sugestão do nome padrão (serviço do Bling, código, texto, tensão) e situações na loja (10 verificações).
-- `node --experimental-strip-types testes/hunter.mts`: regras do Hunter (doadoras da peça, máquina base mais barata, menor nº de doadoras, peça usada) (15 verificações).
-- `node --env-file=.env.local testes/telas-hunter.cjs [pasta-prints]`: tela do Hunter, modos Peça e Máquina, "Usei esta peça" e bloqueio do vendedor (22 verificações).
+- `node --experimental-strip-types testes/hunter.mts`: regras do Hunter (doadoras da peça, máquina base mais barata, menor nº de doadoras, peça usada) (21 verificações).
+- `node --env-file=.env.local testes/telas-hunter.cjs [pasta-prints]`: tela do Hunter, modos Peça e Máquina, começa por Montar máquina (tipo + tensão) ou Peças (modelo + tensão + código), "Usei esta peça" e bloqueio do vendedor.
 - `node --env-file=.env.local testes/telas-padronizar.cjs <pasta-prints>`: Hunter, nome padrão das máquinas na loja: lista, ordem, correção na linha, aplicar de uma vez, só gestor (19 verificações).
 - `node --env-file=.env.local testes/telas-bling-leitura.cjs <pasta-prints>`: busca no Bling, Trazer do Bling, serviço, OS anterior e ligar cliente, contra o Bling simulado (18 verificações; rodar depois de `telas-bling.cjs`).
 - Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).
