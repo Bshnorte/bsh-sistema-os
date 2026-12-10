@@ -29,13 +29,21 @@ export function linkContatoKommo(id: number | string): string {
   return `https://${KOMMO_SUBDOMINIO}.kommo.com/contacts/detail/${id}`;
 }
 
-/** Link do botão: direto no contato, se ligado; senão, a busca pelo celular. */
-export function linkKommoDoCliente(c: { kommo_contato_id?: number | string | null; celular?: string | null }): string | null {
+/**
+ * Link do botão: se ligado, passa pelo sistema (/kommo/<cliente>), que abre o
+ * lead com a conversa mais recente (onde o chat aparece); senão, a busca pelo celular.
+ */
+export function linkKommoDoCliente(c: { id?: string; kommo_contato_id?: number | string | null; celular?: string | null }): string | null {
+  if (c.kommo_contato_id && c.id) return `/kommo/${c.id}`;
   if (c.kommo_contato_id) return linkContatoKommo(c.kommo_contato_id);
   return linkBuscaKommo(c.celular);
 }
 
-export type ContatoKommoResumo = { id: number; nome: string; telefones: string[] };
+export function linkLeadKommo(id: number | string): string {
+  return `https://${KOMMO_SUBDOMINIO}.kommo.com/leads/detail/${id}`;
+}
+
+export type ContatoKommoResumo = { id: number; nome: string; telefones: string[]; criado_em?: number };
 
 /**
  * Dos contatos que a busca do Kommo devolveu, fica só com quem tem um

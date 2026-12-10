@@ -26,6 +26,7 @@ igual("nenhum igual", contatosComMesmoCelular(contatos, "92977776666"), []);
 igual("link direto quando ligado", linkKommoDoCliente({ kommo_contato_id: 123, celular: "92991234567" }), "https://olympio.kommo.com/contacts/detail/123");
 igual("link de busca sem vínculo", linkKommoDoCliente({ kommo_contato_id: null, celular: "92991234567" }), "https://olympio.kommo.com/contacts/list/contacts/?term=91234567");
 igual("sem celular, sem link", linkKommoDoCliente({ celular: "" }), null);
+igual("cliente ligado passa pelo sistema (lead mais recente)", linkKommoDoCliente({ id: "abc", kommo_contato_id: 123, celular: "92991234567" }), "/kommo/abc");
 
 if (falhas) { console.log(`${falhas} falha(s)`); process.exit(1); }
 console.log("todos ok");

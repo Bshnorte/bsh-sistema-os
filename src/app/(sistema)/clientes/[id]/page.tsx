@@ -110,7 +110,7 @@ export default async function FichaCliente({
   if (precisaVerificarKommo(cliente as ClienteParaKommo)) {
     after(() => vincularClienteKommo(supabase, cliente as ClienteParaKommo, { podeCriar: false }));
   }
-  const opcoesKommo = cliente.kommo_situacao === "varios" ? ((cliente.kommo_opcoes ?? []) as { id: number; nome: string }[]) : [];
+  const opcoesKommo = cliente.kommo_situacao === "varios" ? ((cliente.kommo_opcoes ?? []) as { id: number; nome: string; criado_em?: string | null; ultima_conversa?: string | null }[]) : [];
 
   return (
     <>
@@ -136,7 +136,7 @@ export default async function FichaCliente({
         </div>
         <div className="acoes-ficha">
           {kommo && (
-            <a className="botao secundario" href={kommo} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo" title="Abre o Kommo numa aba nova, buscando pelo celular do cliente">
+            <a className="botao secundario" href={kommo} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo" title="Abre o Kommo numa aba nova: a conversa mais recente do cliente, ou a busca pelo celular">
               Abrir no Kommo
             </a>
           )}
@@ -156,6 +156,10 @@ export default async function FichaCliente({
                   <input type="hidden" name="kommo_id" value={o.id} />
                   <button type="submit" className="botao secundario pequeno">É este: {o.nome}</button>
                 </form>{" "}
+                <span className="suave pequeno">
+                  {o.criado_em && <>criado em {dataCurta(o.criado_em)} · </>}
+                  {o.criado_em !== undefined && (o.ultima_conversa ? <>última conversa {dataCurta(o.ultima_conversa)} · </> : <>sem conversa · </>)}
+                </span>
                 <a href={linkContatoKommo(o.id)} target="_blank" rel="noopener noreferrer" className="pequeno">ver no Kommo</a>
               </li>
             ))}
