@@ -648,3 +648,11 @@ button, input, select, textarea { font-family: inherit; }
 .form-peca fieldset.opcoes { margin: 0; }
 .form-peca fieldset.opcoes legend { font-size: 13px; }
 .bases a.base .modelo-base { font-weight: 600; font-size: 13.5px; }
+
+/* Cliente atual no topo (gestor, 10/12): quem está sendo atendido + botão de limpar. */
+.topo .cliente-atual { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.1); border: 1px solid #3a75a8; border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 0.85rem; color: #fff; max-width: 340px; }
+.topo .cliente-atual .rotulo { color: #cfe0f2; }
+.topo .cliente-atual a { color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topo .cliente-atual a:hover { text-decoration: underline; }
+.topo .cliente-atual button { border-radius: 999px; padding: 0.2rem 0.65rem; font-size: 0.8rem; border-color: #f3c3be; color: #fff; }
+.topo .cliente-atual button:hover { background: rgba(180, 35, 24, 0.45); }
