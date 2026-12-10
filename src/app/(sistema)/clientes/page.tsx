@@ -4,6 +4,7 @@ import { formatarCelular, formatarDocumento } from "@/lib/formatos";
 import { buscarClientesEMaquinas } from "@/lib/busca-clientes";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
 import { trazerDoBling } from "./acoes-bling";
+import { VoltarAoCliente } from "@/componentes/ClienteAtual";
 
 export default async function Clientes({ searchParams }: { searchParams: Promise<{ termo?: string; erro?: string }> }) {
   await usuarioAtual();
@@ -14,6 +15,8 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
 
   return (
     <>
+      {/* Gestor, 10/12: com um cliente em atendimento, Clientes abre direto a ficha dele. */}
+      {!busca && !erro && <VoltarAoCliente para="clientes" />}
       <h1>Clientes e máquinas</h1>
       <p className="suave">Busque pelo celular, nome, CPF/CNPJ ou número de série antes de cadastrar, para não duplicar.</p>
 

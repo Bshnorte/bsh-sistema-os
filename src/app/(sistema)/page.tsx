@@ -20,6 +20,7 @@ import { TENSOES } from "@/lib/formatos";
 import { linkKommoDoCliente } from "@/lib/kommo";
 import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
 import { after } from "next/server";
+import { EsquecerCliente, LembrarCliente, LinkLimparCliente, VoltarAoCliente } from "@/componentes/ClienteAtual";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -164,7 +165,10 @@ export default async function TelaAtendimento({
 
   return (
     <div key={salva ?? "tela"} className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}${osAtual ? " com-os" : ""}`}>
-      {cliente && <span hidden data-cliente-atual={cliente.id} />}
+      {cliente && <LembrarCliente id={cliente.id as string} nome={cliente.nome as string} />}
+      {/* Gestor, 10/12: tela vazia com cliente lembrado volta para ele (limpar no topo). */}
+      {!cliente && !osAtual && !busca && !salva && !erro && <VoltarAoCliente para="atendimento" />}
+      {osSalva && <EsquecerCliente />}
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
       {cliente.bling_contato_id ? (
@@ -216,7 +220,7 @@ export default async function TelaAtendimento({
       <div className="coluna-principal">
         <div className="cabecalho-ficha">
           <h1>Atendimento</h1>
-          {(cliente || osAtual) && <Link className="botao secundario" href="/">+ Novo atendimento</Link>}
+          {(cliente || osAtual) && <LinkLimparCliente className="botao secundario" href="/" teste="novo-atendimento">+ Novo atendimento</LinkLimparCliente>}
         </div>
         {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
         {osSalva && (
@@ -248,7 +252,7 @@ export default async function TelaAtendimento({
                 {linkKommoDoCliente(cliente) && (
                   <><a href={linkKommoDoCliente(cliente)!} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo-atendimento"><strong>Abrir no Kommo</strong></a> · </>
                 )}
-                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <Link href="/">Trocar cliente</Link>
+                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <LinkLimparCliente href="/" teste="trocar-cliente">Trocar cliente</LinkLimparCliente>
               </span>
             </div>
             </>

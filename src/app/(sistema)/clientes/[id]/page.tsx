@@ -9,6 +9,7 @@ import LinhaDoTempo from "@/componentes/LinhaDoTempo";
 import { linkContatoKommo, linkKommoDoCliente } from "@/lib/kommo";
 import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
 import { after } from "next/server";
+import { LembrarCliente, LinkLimparCliente } from "@/componentes/ClienteAtual";
 import FormCliente from "../FormCliente";
 import { adicionarContato, desativarContato, escolherContatoKommo } from "../acoes";
 import { classeSituacao, dataCurta, hojeManaus, reais, SITUACOES } from "@/lib/atendimento";
@@ -113,7 +114,9 @@ export default async function FichaCliente({
 
   return (
     <>
-      <p className="pequeno"><Link href="/clientes">← Clientes</Link></p>
+      <LembrarCliente id={cliente.id as string} nome={cliente.nome as string} />
+      {/* Gestor, 10/12: este cliente fica lembrado; voltar à busca limpa o cliente atual. */}
+      <p className="pequeno"><LinkLimparCliente href="/clientes" teste="buscar-outro-cliente">← Buscar outro cliente</LinkLimparCliente></p>
       <div className="cabecalho-ficha">
         <div>
           <h1>{cliente.nome}</h1>
