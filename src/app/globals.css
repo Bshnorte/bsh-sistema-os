@@ -780,3 +780,7 @@ main:has(.tela-painel) { max-width: 1360px; }
 .estado-etiqueta.ok { background: #e7f6ec; color: #17663a; }
 .estado-etiqueta.espera { background: #fff5e0; color: #8a5a00; }
 .estado-etiqueta.erro { background: #fdecec; color: #a32020; }
+
+/* Painel: aviso enquanto o filtro é aplicado */
+.atualizando-painel { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 60; background: #013b6b; color: #fff; padding: 8px 18px; border-radius: 999px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.tela-painel:has(.atualizando-painel) .tabela-painel { opacity: .45; transition: opacity .15s; }

@@ -81,6 +81,8 @@ const itens = [
   await p.fill('#email', contas.gestor[0]); await p.fill('#senha', contas.gestor[1]);
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   await p.click('nav >> text=Painel'); await p.waitForSelector('[data-teste=cartoes]');
+  // O filtro troca a lista sem recarregar a página: espera o aviso "Atualizando" sumir.
+  const pronto = async () => { await p.waitForLoadState('networkidle'); await p.locator('[data-teste=atualizando]').waitFor({ state: 'detached' }); };
   const txt = async (s) => (await p.locator(s).innerText()).replace(/\s+/g, ' ');
   const nums = async () => p.locator('[data-teste=linha-os] td:first-child').allInnerTexts();
   const linha = (n) => p.locator('[data-teste=linha-os]').filter({ has: p.locator('td:first-child', { hasText: new RegExp(`^${n}$`) }) });
@@ -123,22 +125,22 @@ const itens = [
   ok(await linha('97005').locator('[data-teste=doc-obs]').count() === 0 && await linha('97001').locator('[data-teste=doc-obs]').count() === 1, '📝 só quando há observação interna');
 
   // Cartões, filtros e ordem
-  await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/);
+  await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
   ok((await nums()).sort().join() === '97014,97015', 'clicar no cartão filtra a lista');
   await p.goto(B + '/painel');
-  await p.selectOption('[data-teste=filtro-situacao]', 'nao_aprovada'); await p.waitForURL(/c_sit=nao_aprovada/);
+  await p.selectOption('[data-teste=filtro-situacao]', 'nao_aprovada'); await p.waitForURL(/c_sit=nao_aprovada/); await pronto();
   ok((await nums()).join() === '97010', 'filtro de situação mostra a recusada');
   await p.goto(B + '/painel');
-  await p.fill('input[name=c_maq]', 'makita'); await p.press('input[name=c_maq]', 'Enter'); await p.waitForURL(/c_maq=makita/);
-  ok((await nums()).sort().join() === '97002,97006', 'filtro na coluna Máquina');
+  await p.fill('input[name=c_maq]', 'makita'); await p.press('input[name=c_maq]', 'Enter'); await p.waitForURL(/c_maq=makita/); await pronto();
+  ok((await nums()).sort().join() === '97002,97006', 'filtro na coluna Máquina: ' + (await nums()).sort().join());
   await p.goto(B + '/painel?marca=Makita');
   await p.click('[data-teste=salvar-visao]'); await p.fill('.salvar-visao input[name=nome]', 'Makita abertas'); await p.click('.salvar-visao button');
   await p.waitForURL(/ok=visao/);
   await p.goto(B + '/painel');
-  await p.selectOption('[data-teste=visoes]', { label: 'Makita abertas' }); await p.waitForURL(/marca=Makita/);
+  await p.selectOption('[data-teste=visoes]', { label: 'Makita abertas' }); await p.waitForURL(/marca=Makita/); await pronto();
   ok((await nums()).sort().join() === '97002,97006', 'visão salva volta com os filtros');
   await p.goto(B + '/painel');
-  await p.click('[data-teste=ordem]'); await p.waitForURL(/ordem=recentes/);
+  await p.click('[data-teste=ordem]'); await p.waitForURL(/ordem=recentes/); await pronto();
   n = await nums();
   ok(n[0] === '97008', 'ordem: mais recentes primeiro (' + n.slice(0, 3).join(', ') + ')');
   await p.goto(B + '/painel');

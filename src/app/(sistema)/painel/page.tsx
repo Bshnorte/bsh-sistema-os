@@ -1,10 +1,11 @@
 import Link from "next/link";
+import Form from "next/form";
 import { usuarioAtual } from "@/lib/usuario";
 import { dataCurta, reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
 import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
-import { AutoSelect, EscolhaVisao } from "./Controles";
+import { Atualizando, AutoSelect, EscolhaVisao } from "./Controles";
 import Documentos from "./Documentos";
 
 // Painel de OS, visão operacional (resumo aprovado pelo gestor em 11/12/2026).
@@ -178,10 +179,14 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const usuarios = gestor ? await usuariosDoSistema() : [];
   const filtrosAtuais = consulta(p);
   const visaoAtual = pref.visoes.find((v) => v.filtros === filtrosAtuais);
+  // Muda a cada filtro: as listas e campos voltam a mostrar o que está valendo de verdade
+  // (o navegador não "lembra" uma escolha que não foi aplicada).
+  const chaveFiltros = CAMPOS.map((k) => p[k] ?? "").join("|");
   const temFiltro = CAMPOS.some((k) => k !== "ordem" && p[k] && !(k === "vend" && p.vend === String(meuCodigo) && !gestor));
 
   return (
     <div className="tela-painel">
+      <Atualizando />
       <div className="cartao-titulo-linha">
         <div>
           <h1>Painel de OS</h1>
@@ -237,7 +242,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           valor={reais(soma(potencial, (o) => o.falta))} linha="falta receber: concluídas + componente + aprovadas" />
       </section>
 
-      <form id="filtros" action="/painel" className="cartao filtros-gerais">
+      <Form id="filtros" key={`f-${chaveFiltros}`} action="/painel" autoComplete="off" className="cartao filtros-gerais">
         {p.g && <input type="hidden" name="g" value={p.g} />}
         {p.ordem && <input type="hidden" name="ordem" value={p.ordem} />}
         <label>Marca
@@ -260,7 +265,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         <input type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
-      </form>
+      </Form>
 
       <section className="cartao">
         <div className="cartao-titulo-linha">
@@ -273,7 +278,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           </Link>
         </div>
         <div className="tabela-rolagem">
-          <table className="tabela-painel" data-teste="lista-painel">
+          <table key={`t-${chaveFiltros}`} className="tabela-painel" data-teste="lista-painel">
             <thead>
               <tr>
                 <th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>
