@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
 
@@ -108,6 +109,7 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
           <div className="cartao">
             <button type="button" className="voltar" onClick={() => setAberta(null)} autoFocus data-teste="voltar-atendimento">← Voltar ao atendimento</button>
             <h2 className="titulo-os">OS {aberta.numero} <span className={`sit ${classeSituacao(aberta.situacao_nome)}`}>{aberta.situacao_nome ?? ""}</span></h2>
+            <p><BotaoEtiqueta blingId={Number(aberta.bling_id)} numero={String(aberta.numero)} /></p>
             <p className="suave">Do Bling, só leitura · entrada {dataCurta(aberta.data)}{aberta.data_conclusao ? ` · concluída ${dataCurta(aberta.data_conclusao)}` : ""}</p>
             <div className="campos-2">
               <p><span className="suave pequeno">Equipamento</span><br />{aberta.equipamento || "—"}</p>

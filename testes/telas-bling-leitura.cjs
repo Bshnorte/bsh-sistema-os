@@ -80,6 +80,8 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForSelector('[data-teste=os-aberta-bling]');
   ok(await p.isVisible('[data-teste=os-aberta-bling] >> text=Interruptor GSB') && await p.isVisible('[data-teste=os-aberta-bling] >> text=trocado interruptor'),
     'dois cliques mostram a OS do Bling inteira (peças, observações)');
+  ok(await p.isVisible('[data-teste=os-aberta-bling] [data-teste=reimprimir-etiqueta]'), 'OS aberta no Atendimento tem o botão Reimprimir etiqueta');
+  if (shots) await p.locator('[data-teste=os-aberta-bling] .cartao').screenshot({ path: shots + '/etiqueta-atendimento.png' });
   await p.click('[data-teste=voltar-atendimento]');
   ok(await p.locator('[data-teste=os-aberta-bling]').count() === 0 && await p.isChecked('input[name=tipo_atendimento][value=retorno]'),
     '"Voltar ao atendimento" volta sem perder o que estava na tela');

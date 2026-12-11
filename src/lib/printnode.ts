@@ -1,0 +1,83 @@
+import "server-only";
+import { VALIDADE_SEGUNDOS } from "@/lib/etiqueta";
+
+// PrintNode (impressão na Argox do balcão). A chave fica só na variável PRINTNODE_API_KEY.
+// PRINTNODE_URL só existe para o teste local (PrintNode simulado).
+
+const ARGOX_PADRAO = 76071883;
+
+export function printnodeConfigurado(): boolean {
+  return Boolean(process.env.PRINTNODE_API_KEY);
+}
+
+function base(): string {
+  return (process.env.PRINTNODE_URL || "https://api.printnode.com").replace(/\/+$/, "");
+}
+
+export function impressoraArgox(): number {
+  const n = Number(process.env.PRINTNODE_ARGOX_ID || ARGOX_PADRAO);
+  return Number.isSafeInteger(n) && n > 0 ? n : ARGOX_PADRAO;
+}
+
+async function chamar(caminho: string, init?: RequestInit): Promise<Response> {
+  const chave = process.env.PRINTNODE_API_KEY ?? "";
+  return fetch(`${base()}${caminho}`, {
+    ...init,
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${chave}:`).toString("base64")}`,
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+}
+
+/** Computador da Argox ligado e conectado ao PrintNode? (null = não deu para saber) */
+export async function argoxConectada(): Promise<{ conectada: boolean | null; detalhe: string }> {
+  try {
+    const r = await chamar(`/printers/${impressoraArgox()}`);
+    if (!r.ok) return { conectada: null, detalhe: `PrintNode respondeu ${r.status}` };
+    const lista = (await r.json()) as Array<{ state?: string; computer?: { state?: string; name?: string } }>;
+    const p = lista[0];
+    if (!p) return { conectada: false, detalhe: "Impressora não encontrada no PrintNode" };
+    const pc = String(p.computer?.state ?? "").toLowerCase();
+    return { conectada: pc === "connected", detalhe: `computador ${pc || "?"}, impressora ${p.state ?? "?"}` };
+  } catch (e) {
+    return { conectada: null, detalhe: e instanceof Error ? e.message.slice(0, 200) : "erro" };
+  }
+}
+
+/** Manda a etiqueta (raw base64) e devolve o nº do trabalho no PrintNode. */
+export async function enviarEtiqueta(titulo: string, conteudoBase64: string): Promise<{ trabalho: number | null; erro: string | null }> {
+  try {
+    const r = await chamar("/printjobs", {
+      method: "POST",
+      body: JSON.stringify({
+        printerId: impressoraArgox(),
+        title: titulo,
+        contentType: "raw_base64",
+        content: conteudoBase64,
+        source: "Sistema de OS BSH",
+        expireAfter: VALIDADE_SEGUNDOS,
+      }),
+    });
+    if (!r.ok) return { trabalho: null, erro: `PrintNode respondeu ${r.status}` };
+    const id = Number(await r.json());
+    return Number.isSafeInteger(id) ? { trabalho: id, erro: null } : { trabalho: null, erro: "PrintNode não devolveu o número do trabalho" };
+  } catch (e) {
+    return { trabalho: null, erro: e instanceof Error ? e.message.slice(0, 200) : "erro" };
+  }
+}
+
+/** Estado atual do trabalho no PrintNode (new, sent_to_client, done, error, expired…). */
+export async function estadoNoPrintnode(trabalho: number): Promise<string | null> {
+  try {
+    const r = await chamar(`/printjobs/${trabalho}`);
+    if (!r.ok) return null;
+    const lista = (await r.json()) as Array<{ state?: string }>;
+    return lista[0]?.state ?? null;
+  } catch {
+    return null;
+  }
+}

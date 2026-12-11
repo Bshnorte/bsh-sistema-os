@@ -753,7 +753,7 @@ main:has(.tela-painel) { max-width: 1360px; }
 .chance.ch-alta { background: #e6f6ec; color: #166c3b; }
 .chance.ch-media { background: #fff6d6; color: #8a6100; }
 .chance.ch-baixa { background: #fdecec; color: #b42318; }
-.documentos { display: inline-flex; gap: 2px; }
+.documentos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 190px; }
 .documentos > button { background: none; border: 1px solid transparent; border-radius: 7px; padding: 2px 4px; font-size: 16px; cursor: pointer; line-height: 1; }
 .documentos > button:hover { border-color: var(--borda); background: #fff; }
 .documentos > button.apagado { opacity: .3; cursor: default; }
@@ -769,3 +769,14 @@ main:has(.tela-painel) { max-width: 1360px; }
 .totais-orcamento dt { color: var(--suave); }
 .totais-orcamento dd { margin: 0; text-align: right; }
 .fotos-doc img { max-width: 100%; border-radius: 10px; border: 1px solid var(--borda); margin-top: 8px; }
+
+/* Reimprimir etiqueta (Argox) */
+.etiqueta-reimp { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.etiqueta-reimp.compacto { display: contents; }
+.etiqueta-reimp.compacto > button { background: none; border: 1px solid transparent; border-radius: 7px; padding: 2px 4px; font-size: 16px; cursor: pointer; line-height: 1; }
+.etiqueta-reimp.compacto > button:hover { border-color: var(--borda); background: #fff; }
+.etiqueta-reimp.compacto .estado-etiqueta { flex-basis: 100%; font-size: 11.5px; white-space: normal; overflow-wrap: anywhere; }
+.estado-etiqueta { font-size: 13px; padding: 2px 8px; border-radius: 8px; line-height: 1.35; }
+.estado-etiqueta.ok { background: #e7f6ec; color: #17663a; }
+.estado-etiqueta.espera { background: #fff5e0; color: #8a5a00; }
+.estado-etiqueta.erro { background: #fdecec; color: #a32020; }
