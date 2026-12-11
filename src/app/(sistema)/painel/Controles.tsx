@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 /** Lista suspensa que já filtra ao escolher (envia o formulário dos filtros). */
 export function AutoSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
@@ -34,4 +35,34 @@ export function EscolhaVisao({ visoes, atual }: { visoes: { id: string; nome: st
       ))}
     </select>
   );
+}
+
+/**
+ * Aviso "Atualizando…" enquanto um filtro, cartão ou ordem está sendo aplicado.
+ * Some sozinho quando a lista nova chega (a busca da página muda).
+ */
+export function Atualizando() {
+  const busca = useSearchParams().toString();
+  const [pendente, setPendente] = useState<string | null>(null);
+  useEffect(() => {
+    let relogio: ReturnType<typeof setTimeout> | undefined;
+    const ligar = () => { setPendente(busca); clearTimeout(relogio); relogio = setTimeout(() => setPendente(null), 15000); };
+    const marcar = (e: Event) => {
+      const alvo = e.target as HTMLElement | null;
+      if (e.type === "submit" && (alvo as HTMLFormElement | null)?.id === "filtros") ligar();
+      if (e.type === "click") {
+        const a = alvo?.closest?.("a[href^='/painel']") as HTMLAnchorElement | null;
+        if (a && !(e as MouseEvent).ctrlKey && !(e as MouseEvent).metaKey && a.href !== location.href) ligar();
+      }
+    };
+    document.addEventListener("submit", marcar, true);
+    document.addEventListener("click", marcar, true);
+    return () => {
+      document.removeEventListener("submit", marcar, true);
+      document.removeEventListener("click", marcar, true);
+      clearTimeout(relogio);
+    };
+  }, [busca]);
+  if (pendente === null || pendente !== busca) return null;
+  return <div className="atualizando-painel" role="status" data-teste="atualizando">Atualizando a lista…</div>;
 }
