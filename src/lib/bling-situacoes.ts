@@ -1,6 +1,7 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling, medidorBling } from "@/lib/bling";
 import { completarOs, importarUmaOs, pausa, type OsLista } from "@/lib/bling-importacao";
+import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 
 // Atualização automática da situação das OS do Bling (gestor, 09/12/2026).
 // SOMENTE LEITURA no Bling (só GET). Cada rodada:
@@ -9,6 +10,8 @@ import { completarOs, importarUmaOs, pausa, type OsLista } from "@/lib/bling-imp
 //      e compara com a cópia: só as que mudaram têm o detalhe relido;
 //   3. as que estavam abertas na cópia e sumiram da lista mudaram para uma
 //      situação final: o detalhe delas é relido também.
+//   4. OS sem cliente (contato novo no Bling): lê o contato e liga ou cria o cliente
+//      na base (gestor, 11/12/2026). Até CLIENTES_POR_RODADA contatos por rodada.
 // Gasta ~8 pedidos por rodada quando nada muda (o Bling permite 120 mil/dia).
 
 type Lista<T> = { data?: T[] };
@@ -24,12 +27,14 @@ const POR_PAGINA = 100;
 const MAX_PAGINAS_NOVAS = 5;
 const MAX_PAGINAS_ABERTAS = 30;
 const FATAIS = ["DESCONECTADO", "RECONECTAR", "TOKEN", "BANCO"];
+const CLIENTES_POR_RODADA = 10;
 
 export type ResultadoAtualizacao = {
   novas: number;
   mudaram: number;
   conferidas: number;
   sumiram: number;
+  clientes?: number;
   chamadas: number;
   limites429: number;
   ms: number;
@@ -109,6 +114,7 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
       }
     }
     await completarOs(admin, gravadas);
+    r.clientes = await trazerClientes(admin);
   } catch (e) {
     r.erros++;
     r.erro = e instanceof Error ? e.message : "erro";
@@ -117,6 +123,36 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
   r.limites429 = medidorBling.limites429;
   r.ms = Date.now() - inicio;
   return r;
+}
+
+/**
+ * OS sem cliente na base: lê o contato no Bling (só GET), guarda a cópia e liga ou cria o
+ * cliente (cliente_do_contato_bling). Devolve quantos clientes foram criados ou ligados.
+ */
+async function trazerClientes(admin: Admin): Promise<number> {
+  const { data: ids, error } = await admin.rpc("contatos_para_trazer", { p_limite: CLIENTES_POR_RODADA });
+  if (error) return 0; // migração ainda não aplicada: não atrapalha o resto da rodada
+  let feitos = 0;
+  for (const id of ((ids ?? []) as (number | string)[]).map(Number)) {
+    await pausa();
+    try {
+      const c = (await blingGet<{ data?: ContatoApi }>(`/contatos/${id}`)).data;
+      if (c) {
+        const { error: eUp } = await admin.from("contatos_bling").upsert([paraLinha(c)]);
+        if (eUp) throw new ErroBling("BANCO", "Não consegui guardar o contato.");
+      }
+    } catch (e) {
+      if (e instanceof ErroBling && FATAIS.includes(e.codigo)) throw e;
+      if (!(e instanceof ErroBling && e.codigo === "NAO_ENCONTRADO")) {
+        await admin.from("clientes_bling_auto").upsert([{ contato_bling_id: id, resultado: "erro", em: new Date().toISOString() }]);
+        continue;
+      }
+    }
+    const { data: res } = await admin.rpc("cliente_do_contato_bling", { p_bling_id: id });
+    if (res === "criado" || res === "ligado_pelo_celular" || res === "ja_existia") feitos++;
+  }
+  if (feitos) await admin.rpc("ligar_os_bling_clientes", { p_ids: null });
+  return feitos;
 }
 
 /** Pega a trava (uma rodada por vez) e roda; grava o resultado. */
@@ -153,7 +189,7 @@ export async function atualizacaoPelaRotina(segredo: string): Promise<{ status: 
   if (!cfg.ligada) return { status: 200, msg: "desligada" };
   const r = await rodarComTrava(admin);
   if (!r) return { status: 202, msg: "rodada em andamento" };
-  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}` };
+  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}, clientes ${r.clientes ?? 0}` };
 }
 
 /** Botão "Atualizar agora" (gestor). Devolve null se já há uma rodada em andamento. */

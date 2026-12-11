@@ -35,6 +35,7 @@ const temRotina = () => execSync(`docker exec supabase_db_bsh-sistema-os psql -U
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   await admin.from('os_bling').delete().neq('bling_id', 0);
+  execSync(`docker exec supabase_db_bsh-sistema-os psql -U postgres -qc "delete from public.clientes_bling_auto; update public.clientes set bling_contato_id = null where bling_contato_id = 9002"`);
   await admin.rpc('desligar_atualizacao_os_bling');
   await admin.from('atualizacao_os_bling').update({ em_execucao_desde: null, ultima_em: null, ultima_ok_em: null, ultimo_resultado: null, ultimo_erro: null, rodadas: 0, chamadas: 0 }).eq('id', 1);
 
@@ -68,6 +69,12 @@ const temRotina = () => execSync(`docker exec supabase_db_bsh-sistema-os psql -U
   ok(r.novas === 1 && r.mudaram === 1 && r.sumiram === 1, 'pega a OS nova, a que mudou entre situações abertas e a que foi finalizada (' + JSON.stringify(r) + ')');
   ok((await os(5003)).situacao_id === 641 && (await os(5003)).situacao_nome === 'Finalizada', 'OS finalizada no Bling fica "Finalizada" na cópia');
   ok((await os(5001)).situacao_nome === 'Em aberto' && (await os(5004)) !== null, 'OS que mudou de situação e OS nova atualizadas na cópia');
+  // Cliente novo no Bling (contato 9002 não estava na base): a rodada liga ou cria o cliente.
+  const os5004 = (await admin.from('os_bling').select('cliente_id').eq('bling_id', 5004).single()).data;
+  const cli5004 = os5004.cliente_id ? (await admin.from('clientes').select('nome, bling_contato_id').eq('id', os5004.cliente_id).single()).data : null;
+  const auto = (await admin.from('clientes_bling_auto').select('resultado').eq('contato_bling_id', 9002).maybeSingle()).data;
+  ok(cli5004?.bling_contato_id === 9002 && ['criado', 'ligado_pelo_celular'].includes(auto?.resultado) && r.clientes >= 1,
+    'OS nova de cliente que só existe no Bling chega com o cliente ligado (' + (cli5004?.nome ?? 'sem cliente') + ', ' + auto?.resultado + ')');
   await admin.from('os_bling').update({ situacao_id: 999 }).eq('bling_id', 5003);
   await atualizarAgora(p);
   ok((await os(5003)).situacao_id === 641, 'OS finalizada não é mais pedida na lista das abertas, mas uma situação desconhecida é relida');
