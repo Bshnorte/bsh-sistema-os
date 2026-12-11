@@ -7,7 +7,7 @@ import { VALIDADE_SEGUNDOS } from "@/lib/etiqueta";
 const ARGOX_PADRAO = 76071883;
 
 export function printnodeConfigurado(): boolean {
-  return Boolean(process.env.PRINTNODE_API_KEY);
+  return Boolean(process.env.PRINTNODE_API_KEY?.trim());
 }
 
 function base(): string {
@@ -20,7 +20,8 @@ export function impressoraArgox(): number {
 }
 
 async function chamar(caminho: string, init?: RequestInit): Promise<Response> {
-  const chave = process.env.PRINTNODE_API_KEY ?? "";
+  // trim: chave colada na Vercel com espaço ou quebra de linha no fim dá 401.
+  const chave = (process.env.PRINTNODE_API_KEY ?? "").trim();
   return fetch(`${base()}${caminho}`, {
     ...init,
     cache: "no-store",
@@ -62,6 +63,7 @@ export async function enviarEtiqueta(titulo: string, conteudoBase64: string): Pr
         expireAfter: VALIDADE_SEGUNDOS,
       }),
     });
+    if (r.status === 401) return { trabalho: null, erro: "PrintNode respondeu 401: a chave PRINTNODE_API_KEY na Vercel foi recusada (errada, incompleta ou apagada no PrintNode)." };
     if (!r.ok) return { trabalho: null, erro: `PrintNode respondeu ${r.status}` };
     const id = Number(await r.json());
     return Number.isSafeInteger(id) ? { trabalho: id, erro: null } : { trabalho: null, erro: "PrintNode não devolveu o número do trabalho" };
