@@ -23,6 +23,31 @@ const AVISOS_BLING: Record<string, string> = {
   "erro-reconectar": "O Bling recusou o código. Clique de novo em Conectar.",
 };
 
+type HistoricoSituacoes = { hoje: number; total: number; inicio: string | null; ultima: { numero: string; de: string | null; para: string | null; em: string } | null };
+
+/** Painel de OS, pedaço 1: quantas mudanças de situação o banco já anotou (migração 20261211010000). */
+async function lerHistoricoSituacoes(): Promise<HistoricoSituacoes | null> {
+  const admin = clienteAdmin();
+  // Meia-noite de hoje em Manaus (UTC−4, sem horário de verão).
+  const agora = new Date(Date.now() - 4 * 3_600_000);
+  const meiaNoite = new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), agora.getUTCDate(), 4)).toISOString();
+  const mudancas = () => admin.from("os_bling_situacoes").select("id", { count: "exact", head: true }).eq("origem", "mudanca");
+  const { count: total, error } = await mudancas();
+  if (error) return null; // migração ainda não rodada
+  const { count: hoje } = await mudancas().gte("visto_em", meiaNoite);
+  const { data: ini } = await admin.from("os_bling_situacoes").select("visto_em").order("visto_em", { ascending: true }).limit(1).maybeSingle();
+  const { data: ult } = await admin.from("os_bling_situacoes")
+    .select("situacao_anterior_nome, situacao_nome, visto_em, os_bling(numero)").eq("origem", "mudanca")
+    .order("visto_em", { ascending: false }).limit(1).maybeSingle();
+  const u = ult as { situacao_anterior_nome: string | null; situacao_nome: string | null; visto_em: string; os_bling: { numero: string } | null } | null;
+  return {
+    hoje: hoje ?? 0,
+    total: total ?? 0,
+    inicio: (ini as { visto_em: string } | null)?.visto_em ?? null,
+    ultima: u ? { numero: u.os_bling?.numero ?? "?", de: u.situacao_anterior_nome, para: u.situacao_nome, em: u.visto_em } : null,
+  };
+}
+
 function dataHora(iso?: string | null) {
   if (!iso) return "-";
   return new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", dateStyle: "short", timeStyle: "short" });
@@ -107,6 +132,7 @@ export default async function Diagnostico({
   };
   let atualizacao: Atualizacao | null = null;
   let osAbertas: number | null = null;
+  let historico: HistoricoSituacoes | null = null;
   if (chaveSecretaPresente()) {
     const { data: at } = await clienteAdmin().from("atualizacao_os_bling")
       .select("ligada, em_execucao_desde, ultima_em, ultima_ok_em, ultimo_resultado, ultimo_erro, rodadas, chamadas").eq("id", 1).maybeSingle();
@@ -115,6 +141,7 @@ export default async function Diagnostico({
       const { data: ab } = await clienteAdmin().rpc("os_bling_abertas", { p_finais: SITUACOES_FINAIS });
       osAbertas = Array.isArray(ab) ? ab.length : null;
     }
+    historico = await lerHistoricoSituacoes();
   }
   const NOME_SITUACAO: Record<string, string> = {
     rodando: "Rodando", pausada: "Pausada", concluida: "Concluída", erro: "Parada por erro",
@@ -256,6 +283,15 @@ export default async function Diagnostico({
                 <tr><td>Última atualização</td><td><strong data-teste="ultima-atualizacao">{a.ultima_ok_em ? dataHora(a.ultima_ok_em) : "ainda não rodou"}</strong></td></tr>
                 {u && <tr><td>Na última rodada</td><td data-teste="resultado-atualizacao">{num(u.novas)} OS nova(s) · {num(u.mudaram + u.sumiram)} mudaram de situação · {num(u.conferidas)} conferidas · {num(u.chamadas)} pedidos ao Bling · {num(u.ms / 1000, 1)} s</td></tr>}
                 {osAbertas !== null && <tr><td>OS que ainda podem mudar</td><td>{num(osAbertas)}</td></tr>}
+                {historico && (
+                  <tr data-teste="historico-situacoes">
+                    <td>Mudanças de situação anotadas</td>
+                    <td>
+                      <strong data-teste="mudancas-hoje">{num(historico.hoje)}</strong> hoje · {num(historico.total)} desde {historico.inicio ? dataHora(historico.inicio) : "o início"}
+                      {historico.ultima && <div className="suave">Última: OS {historico.ultima.numero}, {historico.ultima.de ?? "?"} → {historico.ultima.para ?? "?"} ({dataHora(historico.ultima.em)})</div>}
+                    </td>
+                  </tr>
+                )}
                 {a.ultimo_erro && <tr><td>Último erro</td><td>{a.ultimo_erro}{a.ultima_em ? ` (${dataHora(a.ultima_em)})` : ""}</td></tr>}
                 <tr><td>Total</td><td>{num(a.rodadas)} rodada(s) · {num(Number(a.chamadas))} pedidos ao Bling</td></tr>
               </tbody>
