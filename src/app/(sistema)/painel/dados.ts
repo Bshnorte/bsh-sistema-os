@@ -1,0 +1,168 @@
+import "server-only";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
+import { hojeManaus } from "@/lib/atendimento";
+import {
+  desdeQuando, diasNaSituacao, faixaDe, lerEstadia, lerLimites, LIMITES_INICIAIS, ESTADIA_INICIAL, proximaAcao,
+  situacaoDoPainel, valorDaOs, type Estadia, type Faixa, type GrupoOp, type Limites, type Mudanca,
+} from "@/lib/painel";
+
+export type OsPainel = {
+  bling_id: number;
+  numero: string;
+  cliente_id: string | null;
+  cliente: string;
+  maquina: string;
+  marca: string;
+  situacao: string;
+  chave: string;
+  grupo: GrupoOp;
+  selo: string;
+  dias: number | null;
+  uteis: boolean;
+  estimado: boolean;
+  inicioRegistro: string | null;
+  faixa: Faixa;
+  valor: number | null;
+  total: number | null;
+  vendedor: number | null;
+  acao: string;
+};
+export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
+export type DadosPainel = {
+  lista: OsPainel[];
+  limites: Limites;
+  estadia: Estadia;
+  vendedores: Map<number, Vendedor>;
+  /** Faltou a migração do pedaço 2: usa os valores iniciais e não grava nomes. */
+  semParametros: boolean;
+  lidoEm: string;
+};
+
+type Linha = {
+  bling_id: number; numero: string; data: string | null; data_conclusao: string | null; situacao_nome: string | null;
+  equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null;
+};
+type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+
+async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>): Promise<T[]> {
+  const todas: T[] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await ler(de, de + 999);
+    if (error) throw new Error(`Não consegui ler as OS do painel: ${error.message}`);
+    todas.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return todas;
+}
+
+async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resposta<T>, tolerante = false): Promise<T[] | null> {
+  const todas: T[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await ler(ids.slice(i, i + 200) as never[]);
+    if (error) {
+      if (tolerante) return null;
+      throw new Error(`Não consegui ler os dados do painel: ${error.message}`);
+    }
+    todas.push(...(data ?? []));
+  }
+  return todas;
+}
+
+/** OS abertas (não finalizadas) com tempo na situação, faixa e próxima ação. */
+export async function carregarPainel(): Promise<DadosPainel> {
+  const admin = clienteAdmin();
+  const sessao = await clienteDaSessao();
+  const hoje = hojeManaus();
+
+  const [{ data: params, error: eParams }, { data: vends, error: eVends }] = await Promise.all([
+    admin.from("parametros_loja").select("chave, valor"),
+    admin.from("vendedores_bling").select("codigo, nome, usuario_id"),
+  ]);
+  const semParametros = Boolean(eParams || eVends);
+  const p = new Map((params ?? []).map((x) => [x.chave as string, x.valor as unknown]));
+  const limites = semParametros ? LIMITES_INICIAIS : lerLimites(p.get("painel_limites"));
+  const estadia = semParametros ? ESTADIA_INICIAL : lerEstadia(p.get("estadia"));
+  const feriados = new Set(Array.isArray(p.get("feriados")) ? (p.get("feriados") as string[]).map(String) : []);
+  const vendedores = new Map<number, Vendedor>(
+    (vends ?? []).map((v) => [Number(v.codigo), { codigo: Number(v.codigo), nome: v.nome, usuario_id: v.usuario_id }]),
+  );
+
+  const os = await lerTudo<Linha>((de, ate) =>
+    admin
+      .from("os_bling")
+      .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, vendedor:bruto->vendedor->id")
+      .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+      .order("bling_id")
+      .range(de, ate) as unknown as Resposta<Linha>,
+  );
+  const ids = os.map((o) => o.bling_id);
+
+  // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
+  const hist =
+    (await emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
+      admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
+    true)) ?? [];
+  const porOs = new Map<number, Mudanca[]>();
+  for (const h of hist) {
+    const l = porOs.get(Number(h.bling_id)) ?? [];
+    l.push(h);
+    porOs.set(Number(h.bling_id), l);
+  }
+
+  // Nome padrão da máquina (Hunter), quando já foi aplicado.
+  const padroes =
+    (await emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(ids, (lote) =>
+      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
+    true)) ?? [];
+  const padrao = new Map(padroes.map((x) => [Number(x.os_bling_id), x]));
+
+  // Nome do cliente: lido com o login de quem está vendo (RLS dos clientes).
+  const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
+  const clientes =
+    (await emLotes<{ id: string; nome: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome").in("id", lote), true)) ?? [];
+  const nomeCliente = new Map(clientes.map((c) => [c.id, c.nome]));
+
+  const lista: OsPainel[] = os.map((o) => {
+    const sit = situacaoDoPainel(o.situacao_nome);
+    const limite = sit.limite ? limites[sit.limite] : null;
+    const quando = desdeQuando(o, porOs.get(o.bling_id) ?? []);
+    const dias = diasNaSituacao(quando.desde, limite, hoje, feriados);
+    const pd = padrao.get(o.bling_id);
+    const texto = primeiraLinha(o.equipamento);
+    const maquina = pd ? [pd.funcao, pd.modelo, pd.tensao].filter(Boolean).join(" ") : texto;
+    const vend = o.vendedor == null || o.vendedor === "" || Number(o.vendedor) === 0 ? null : Number(o.vendedor);
+    return {
+      bling_id: o.bling_id,
+      numero: o.numero,
+      cliente_id: o.cliente_id,
+      cliente: (o.cliente_id && nomeCliente.get(o.cliente_id)) || "Cliente não ligado",
+      maquina: maquina || "—",
+      marca: pd?.marca || lerMarca(o.equipamento ?? "") || "",
+      situacao: o.situacao_nome ?? "—",
+      chave: sit.chave,
+      grupo: sit.grupo,
+      selo: sit.selo,
+      dias,
+      uteis: Boolean(limite?.uteis),
+      estimado: quando.estimado,
+      inicioRegistro: quando.inicioRegistro,
+      faixa: faixaDe(dias, limite),
+      valor: valorDaOs(o.total),
+      total: o.total == null ? null : Number(o.total),
+      vendedor: Number.isFinite(vend) ? vend : null,
+      acao: proximaAcao(sit.chave, dias, limite, estadia),
+    };
+  });
+
+  return { lista, limites, estadia, vendedores, semParametros, lidoEm: new Date().toISOString() };
+}
+
+/** Usuários do sistema, para o gestor ligar cada código de vendedor a uma pessoa. */
+export async function usuariosDoSistema(): Promise<{ id: string; nome: string }[]> {
+  const sessao = await clienteDaSessao();
+  const { data } = await sessao.from("usuarios").select("id, nome, ativo").order("nome");
+  return (data ?? []).filter((u) => u.ativo).map((u) => ({ id: u.id, nome: u.nome }));
+}
