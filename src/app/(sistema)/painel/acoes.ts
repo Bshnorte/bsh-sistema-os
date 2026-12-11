@@ -2,8 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { exigirGestor } from "@/lib/usuario";
+import { exigirGestor, usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { cartoesValidos, CARTOES_ESCOLHA } from "@/lib/painel";
 
 /**
  * Nome de um código de vendedor do Bling (valor inicial 9) e, se quiser, o usuário
@@ -31,4 +33,47 @@ export async function salvarVendedor(form: FormData): Promise<void> {
   }
   revalidatePath("/painel");
   redirect("/painel?ok=vendedor#vendedores");
+}
+
+/** Troca um dos 2 cartões que o usuário escolhe (posição 0 ou 1). Só para o próprio usuário. */
+export async function salvarCartao(form: FormData): Promise<void> {
+  const usuario = await usuarioAtual();
+  const pos = Number(form.get("posicao")) === 1 ? 1 : 0;
+  const chave = String(form.get("cartao") ?? "");
+  const volta = String(form.get("volta") ?? "/painel");
+  const destino = volta.startsWith("/painel") ? volta : "/painel";
+  if (!CARTOES_ESCOLHA.some((c) => c.chave === chave)) redirect(destino);
+  const sessao = await clienteDaSessao();
+  const { data } = await sessao.from("painel_preferencias").select("cartoes").eq("usuario_id", usuario.id).maybeSingle();
+  const atuais = cartoesValidos(data?.cartoes);
+  atuais[pos] = chave;
+  await sessao.from("painel_preferencias").upsert({ usuario_id: usuario.id, cartoes: atuais, atualizado_em: new Date().toISOString() });
+  revalidatePath("/painel");
+  redirect(destino);
+}
+
+/** Guarda os filtros atuais com um nome (visão salva do próprio usuário). */
+export async function salvarVisao(form: FormData): Promise<void> {
+  await usuarioAtual();
+  const nome = String(form.get("nome") ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+  const filtros = String(form.get("filtros") ?? "").replace(/^\?/, "").slice(0, 1500);
+  if (!nome) redirect(`/painel?${filtros}`);
+  const sessao = await clienteDaSessao();
+  const { data: ja } = await sessao.from("painel_visoes").select("id").eq("nome", nome).maybeSingle();
+  const { error } = ja
+    ? await sessao.from("painel_visoes").update({ filtros }).eq("id", ja.id)
+    : await sessao.from("painel_visoes").insert({ nome, filtros });
+  revalidatePath("/painel");
+  redirect(`/painel?${filtros}${filtros ? "&" : ""}${error ? "erro=visao" : "ok=visao"}`);
+}
+
+export async function apagarVisao(form: FormData): Promise<void> {
+  await usuarioAtual();
+  const id = String(form.get("id") ?? "");
+  if (/^[0-9a-f-]{36}$/i.test(id)) {
+    const sessao = await clienteDaSessao();
+    await sessao.from("painel_visoes").delete().eq("id", id);
+  }
+  revalidatePath("/painel");
+  redirect("/painel");
 }

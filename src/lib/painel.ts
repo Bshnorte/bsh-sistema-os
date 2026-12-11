@@ -248,3 +248,226 @@ export function diasNaSituacao(desde: string | null, limite: Limite | null, hoje
   if (!desde) return null;
   return limite?.uteis ? diasUteis(desde, hoje, feriados) : diasCorridos(desde, hoje);
 }
+
+// ───────────────────────── Pagamentos (resumo aprovado em 11/12/2026) ─────────────────────────
+// O valor do painel é gerencial. Só abate o que está escrito como pago nas Observações
+// internas da OS: "PG R$ 500,00", "PAGOU R$ 300", "PAGO RS 1.200,50" (soma todos).
+// Fala em pagamento sem valor = selo "conferir pagamento" e não abate nada.
+
+const RE_PAGO = /\b(?:PG|PAG|PAGO|PAGOU)\b\.?\s*[-:]?\s*(?:R\s?\$|RS)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
+const RE_FALA_PAGAMENTO = /\b(?:PG|PAGO|PAGOU|PAGAMENTO|SINAL|ENTRADA|ADIANTAMENTO|ADIANTOU)\b/i;
+const RE_OS_CITADA = /\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi;
+
+/** "1.505,99" → 1505.99 · "500,00" → 500 · "500" → 500 · "500.50" → 500.5 · "1.500" → 1500 */
+export function lerReais(t: string): number {
+  if (t.includes(",")) return Number(t.replace(/\./g, "").replace(",", "."));
+  if (/^\d+\.\d{1,2}$/.test(t)) return Number(t);
+  return Number(t.replace(/\./g, ""));
+}
+
+export type PagamentoLido = { pago: number; conferir: boolean; osCitadas: string[] };
+
+export function lerPagamento(texto: string | null | undefined): PagamentoLido {
+  const t = semAcento(String(texto ?? ""));
+  let pago = 0;
+  let achou = false;
+  for (const m of t.matchAll(RE_PAGO)) {
+    const v = lerReais(m[1]);
+    if (Number.isFinite(v) && v > 0) {
+      pago += v;
+      achou = true;
+    }
+  }
+  const osCitadas = [...new Set([...t.matchAll(RE_OS_CITADA)].map((m) => m[1]))];
+  return { pago: Math.round(pago * 100) / 100, conferir: !achou && RE_FALA_PAGAMENTO.test(t), osCitadas };
+}
+
+export type SituacaoPagamento = { pago: number; falta: number | null; conferir: boolean; grupo: string[] };
+
+/**
+ * Abate o pago de cada OS. Quando o texto cita várias OS ("OS94631/OS94632"), o pago
+ * vale para o grupo e é dividido pelo peso do valor de cada uma. O mesmo pagamento
+ * copiado nas várias OS do grupo conta uma vez só (usa o maior valor lido).
+ * `totaisFora` = valor das OS citadas que não estão na lista (ex.: já finalizadas).
+ */
+export function alocarPagamentos(
+  oss: { numero: string; valor: number | null; obs: string | null }[],
+  totaisFora: ReadonlyMap<string, number> = new Map(),
+): Map<string, SituacaoPagamento> {
+  const valorDe = new Map<string, number>(totaisFora);
+  for (const o of oss) valorDe.set(o.numero, o.valor ?? 0);
+  const grupos = new Map<string, { membros: string[]; pago: number }>();
+  const conferir = new Set<string>();
+  for (const o of oss) {
+    const p = lerPagamento(o.obs);
+    if (p.conferir) conferir.add(o.numero);
+    if (p.pago <= 0) continue;
+    const membros = [...new Set([o.numero, ...p.osCitadas])].sort();
+    const chave = membros.join("/");
+    const g = grupos.get(chave) ?? { membros, pago: 0 };
+    g.pago = Math.max(g.pago, p.pago);
+    grupos.set(chave, g);
+  }
+  const pagoDe = new Map<string, number>();
+  const grupoDe = new Map<string, string[]>();
+  for (const g of grupos.values()) {
+    const soma = g.membros.reduce((s, n) => s + (valorDe.get(n) ?? 0), 0);
+    for (const n of g.membros) {
+      const parte = soma > 0 ? g.pago * ((valorDe.get(n) ?? 0) / soma) : g.pago / g.membros.length;
+      pagoDe.set(n, (pagoDe.get(n) ?? 0) + parte);
+      if (g.membros.length > 1) grupoDe.set(n, g.membros);
+    }
+  }
+  const r = new Map<string, SituacaoPagamento>();
+  for (const o of oss) {
+    const pago = Math.round((pagoDe.get(o.numero) ?? 0) * 100) / 100;
+    const falta = o.valor == null ? null : Math.max(0, Math.round((o.valor - pago) * 100) / 100);
+    const passou = o.valor != null && pago > o.valor + 0.01;
+    r.set(o.numero, { pago, falta, conferir: conferir.has(o.numero) || passou, grupo: grupoDe.get(o.numero) ?? [] });
+  }
+  return r;
+}
+
+// ───────────────────────── Chance de fechar (estimada pelo histórico) ─────────────────────────
+// Aprovadas e recusadas pelas regras da medição de resultado (resultado-por-os).
+
+const APROVADAS = /^(finalizad[ao]|servico conclu\w*|aprovad[ao]|em andamento|aguardando peca|aguardando componentes?)$/;
+const RECUSADAS = /(sem con[cs]erto|nao aprovad|(montar|consertar) (o )?equipamento|remontad)/;
+
+/** "aprovada" | "recusada" | null (ainda não decidida ou outra). */
+export function decisaoDaOs(situacao: string | null | undefined): "aprovada" | "recusada" | null {
+  const t = normal(situacao);
+  if (RECUSADAS.test(t)) return "recusada";
+  if (APROVADAS.test(t)) return "aprovada";
+  return null;
+}
+
+export function faixaDeValor(v: number | null): string {
+  if (v == null) return "?";
+  return v < 200 ? "ate200" : v < 500 ? "ate500" : v < 1000 ? "ate1000" : "mais1000";
+}
+
+type Conta = { a: number; n: number };
+export type BaseChance = { geral: Conta; grupo: Record<string, Conta>; grupoFaixa: Record<string, Conta>; cliente: Record<string, Conta> };
+
+export function montarBaseChance(oss: { situacao: string | null; valor: number | null; grupo: string; cliente: string | null }[]): BaseChance {
+  const b: BaseChance = { geral: { a: 0, n: 0 }, grupo: {}, grupoFaixa: {}, cliente: {} };
+  const somar = (r: Record<string, Conta>, k: string, ap: boolean) => {
+    const c = (r[k] ??= { a: 0, n: 0 });
+    c.n += 1;
+    if (ap) c.a += 1;
+  };
+  for (const o of oss) {
+    const d = decisaoDaOs(o.situacao);
+    if (!d || o.valor == null) continue;
+    const ap = d === "aprovada";
+    b.geral.n += 1;
+    if (ap) b.geral.a += 1;
+    somar(b.grupo, o.grupo, ap);
+    somar(b.grupoFaixa, `${o.grupo}|${faixaDeValor(o.valor)}`, ap);
+    if (o.cliente) somar(b.cliente, o.cliente, ap);
+  }
+  return b;
+}
+
+export type Chance = { pct: number; rotulo: "Alta" | "Média" | "Baixa"; base: number };
+
+/** Taxa de aprovação de OS parecidas (máquina, faixa de valor), puxada pelo histórico do cliente. */
+export function chanceDeFechar(b: BaseChance, o: { valor: number | null; grupo: string; cliente: string | null }): Chance | null {
+  if (b.geral.n === 0) return null;
+  const suave = (c: Conta | undefined, pai: number, k: number) => (c ? (c.a + k * pai) / (c.n + k) : pai);
+  const geral = b.geral.a / b.geral.n;
+  const grupo = suave(b.grupo[o.grupo], geral, 10);
+  const gf = b.grupoFaixa[`${o.grupo}|${faixaDeValor(o.valor)}`];
+  let taxa = suave(gf, grupo, 10);
+  const cli = o.cliente ? b.cliente[o.cliente] : undefined;
+  if (cli && cli.n >= 2) taxa = suave(cli, taxa, 5);
+  const pct = Math.round(taxa * 100);
+  return { pct, rotulo: pct >= 85 ? "Alta" : pct >= 70 ? "Média" : "Baixa", base: (gf?.n ?? 0) + (cli?.n ?? 0) };
+}
+
+// ───────────────────────── OS novas do mês (ritmo de entrada) ─────────────────────────
+// Esperado por dia = média dos 12 meses completos anteriores por dia de loja aberta
+// (segunda a sábado, sem feriados). Selo: 🟢 ≥ 100% do esperado até hoje, 🟡 90-99%, 🔴 < 90%.
+
+export function lojaAberta(dia: string, feriados: ReadonlySet<string>): boolean {
+  return paraDia(dia).getUTCDay() !== 0 && !feriados.has(dia.slice(0, 10));
+}
+
+function diasAbertos(de: string, ate: string, feriados: ReadonlySet<string>): number {
+  let n = 0;
+  for (const d = paraDia(de); d.getTime() <= paraDia(ate).getTime(); d.setUTCDate(d.getUTCDate() + 1)) {
+    if (lojaAberta(d.toISOString().slice(0, 10), feriados)) n++;
+  }
+  return n;
+}
+
+const mesDe = (dia: string) => dia.slice(0, 7);
+function somaMes(aaaamm: string, meses: number): string {
+  const [a, m] = aaaamm.split("-").map(Number);
+  const d = new Date(Date.UTC(a, m - 1 + meses, 1));
+  return d.toISOString().slice(0, 7);
+}
+const ultimoDia = (aaaamm: string) => new Date(Date.UTC(Number(aaaamm.slice(0, 4)), Number(aaaamm.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+export type MetricaMes = {
+  entraram: number; esperadoAteHoje: number; projecao: number; esperadoMes: number; razao: number | null;
+  faixa: "verde" | "amarelo" | "vermelho" | "sem"; mediaDia: number | null; mediaMesAnterior: number | null; mediaAno: number | null;
+  mediaEsperada: number | null;
+};
+
+/** `porDia`: quantas OS entraram em cada dia (aaaa-mm-dd), cobrindo pelo menos os 12 meses anteriores. */
+export function metricaDoMes(porDia: ReadonlyMap<string, number>, hoje: string, feriados: ReadonlySet<string>): MetricaMes {
+  const mes = mesDe(hoje);
+  const soma = (de: string, ate: string) => {
+    let s = 0;
+    for (const [d, n] of porDia) if (d >= de && d <= ate) s += n;
+    return s;
+  };
+  const media = (de: string, ate: string) => {
+    const dias = diasAbertos(de, ate, feriados);
+    return dias > 0 ? soma(de, ate) / dias : null;
+  };
+  const inicioMes = `${mes}-01`;
+  const ini12 = `${somaMes(mes, -12)}-01`;
+  const fim12 = ultimoDia(somaMes(mes, -1));
+  const mediaEsperada = media(ini12, fim12);
+  const entraram = soma(inicioMes, hoje);
+  const passados = diasAbertos(inicioMes, hoje, feriados);
+  const doMes = diasAbertos(inicioMes, ultimoDia(mes), feriados);
+  const esperadoAteHoje = mediaEsperada == null ? 0 : Math.round(mediaEsperada * passados);
+  const esperadoMes = mediaEsperada == null ? 0 : Math.round(mediaEsperada * doMes);
+  const mediaDia = passados > 0 ? entraram / passados : null;
+  const razao = esperadoAteHoje > 0 ? entraram / (mediaEsperada! * passados) : null;
+  return {
+    entraram,
+    esperadoAteHoje,
+    projecao: mediaDia == null ? entraram : Math.round(mediaDia * doMes),
+    esperadoMes,
+    razao,
+    faixa: razao == null ? "sem" : razao >= 1 ? "verde" : razao >= 0.9 ? "amarelo" : "vermelho",
+    mediaDia,
+    mediaMesAnterior: media(`${somaMes(mes, -1)}-01`, ultimoDia(somaMes(mes, -1))),
+    mediaAno: media(`${hoje.slice(0, 4)}-01-01`, hoje),
+    mediaEsperada,
+  };
+}
+
+// ───────────────────────── Cartões que cada usuário escolhe ─────────────────────────
+export const CARTOES_ESCOLHA: { chave: string; rotulo: string }[] = [
+  { chave: "atrasadas", rotulo: "Atrasadas" },
+  { chave: "em_aberto", rotulo: "Em aberto (a orçar)" },
+  { chave: "aguardando_peca", rotulo: "Aguardando peça" },
+  { chave: "em_conserto", rotulo: "Em conserto" },
+  { chave: "prontas_estadia", rotulo: "Prontas pagando estadia" },
+  { chave: "recusadas", rotulo: "Recusadas a devolver" },
+  { chave: "hoje", rotulo: "Entraram hoje" },
+  { chave: "aprovacao_mes", rotulo: "Aprovação do mês" },
+  { chave: "ticket_mes", rotulo: "Ticket médio do mês" },
+];
+export const CARTOES_PADRAO = ["atrasadas", "em_aberto"];
+export function cartoesValidos(v: unknown): string[] {
+  const ok = new Set(CARTOES_ESCOLHA.map((c) => c.chave));
+  const l = Array.isArray(v) ? v.map(String).filter((c) => ok.has(c)) : [];
+  return [l[0] ?? CARTOES_PADRAO[0], l[1] ?? (l[0] === CARTOES_PADRAO[1] ? CARTOES_PADRAO[0] : CARTOES_PADRAO[1])];
+}

@@ -1,40 +1,63 @@
 import Link from "next/link";
 import { usuarioAtual } from "@/lib/usuario";
 import { dataCurta, reais } from "@/lib/atendimento";
-import { GRUPOS_OP, SITUACOES_PAINEL, ordenar, semAcento, totais, type GrupoOp } from "@/lib/painel";
-import { carregarPainel, usuariosDoSistema, type OsPainel, type Vendedor } from "./dados";
-import { salvarVendedor } from "./acoes";
+import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
+import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
+import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
+import { AutoSelect, EscolhaVisao } from "./Controles";
+import Documentos from "./Documentos";
 
-// Painel de OS, visão operacional (pedaço 2; spec v0.3 aprovada em 11/12/2026).
+// Painel de OS, visão operacional (resumo aprovado pelo gestor em 11/12/2026).
 // Só leitura: nada muda no Bling e nenhuma mensagem é enviada.
-// Filtros na própria URL (chips = links), para funcionar sem JavaScript e poder voltar.
-type Params = {
-  g?: string; sit?: string; prazo?: string; marca?: string; vend?: string; minhas?: string; q?: string; ok?: string; erro?: string;
-};
+// Filtros na própria URL (dá para voltar, favoritar e salvar como visão).
+type Params = Record<string, string | undefined>;
 
-const MAX_LINHAS = 200;
-const GRUPOS_VALIDOS = new Set<string>(["receber", "faturar", "negociacao", "orcar", "recusadas", "outras"]);
-const MARCAS = ["Bosch", "Makita", "outras"];
+const MAX_LINHAS = 300;
+const CAMPOS = ["g", "marca", "vend", "pf", "q", "ordem", "c_os", "c_cli", "c_maq", "c_sit", "c_prazo", "c_min", "c_chance", "c_acao"];
+const APROVADAS = new Set(["aprovada", "em_andamento", "aguardando_peca"]);
 
-function url(p: Params, muda: Partial<Params>): string {
+function consulta(p: Params, muda: Params = {}): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries({ ...p, ...muda })) if (v && k !== "ok" && k !== "erro") q.set(k, v);
-  const s = q.toString();
-  return s ? `/painel?${s}` : "/painel";
+  for (const k of CAMPOS) {
+    const v = k in muda ? muda[k] : p[k];
+    if (v) q.set(k, v);
+  }
+  return q.toString();
 }
+const url = (p: Params, muda: Params = {}) => {
+  const s = consulta(p, muda);
+  return s ? `/painel?${s}` : "/painel";
+};
+const norm = (t: string) => semAcento(t).toLowerCase().trim();
+const soma = (l: OsPainel[], f: (o: OsPainel) => number | null) => l.reduce((s, o) => s + (f(o) ?? 0), 0);
+const nomeVendedor = (codigo: number, vendedores: Map<number, Vendedor>) => vendedores.get(codigo)?.nome ?? `Vendedor ${codigo}`;
 
-const nomeVendedor = (codigo: number | null, vendedores: Map<number, Vendedor>) =>
-  codigo == null ? "Sem vendedor" : vendedores.get(codigo)?.nome ?? `Vendedor ${codigo}`;
+/** OS de cada cartão (clicar no cartão filtra a lista por ele). */
+function doCartao(g: string, l: OsPainel[], d: DadosPainel, hoje: string): OsPainel[] {
+  switch (g) {
+    case "mes": return l.filter((o) => (o.data ?? "").slice(0, 7) === hoje.slice(0, 7));
+    case "componente": return l.filter((o) => o.chave === "aguardando_componentes");
+    case "concluidas": return l.filter((o) => o.chave === "servico_concluido");
+    case "negociacao": return l.filter((o) => o.grupo === "negociacao");
+    case "potencial": return l.filter((o) => (o.chave === "servico_concluido" || o.chave === "aguardando_componentes" || APROVADAS.has(o.chave)) && (o.falta ?? 0) > 0);
+    case "atrasadas": return l.filter((o) => o.faixa === "vermelho" && o.grupo !== "recusadas");
+    case "em_aberto": return l.filter((o) => o.chave === "em_aberto");
+    case "aguardando_peca": return l.filter((o) => o.chave === "aguardando_peca");
+    case "em_conserto": return l.filter((o) => o.chave === "aprovada" || o.chave === "em_andamento");
+    case "prontas_estadia": return l.filter((o) => o.chave === "servico_concluido" && (o.dias ?? 0) >= d.estadia.a_partir_do_dia);
+    case "recusadas": return l.filter((o) => o.grupo === "recusadas");
+    case "hoje": return l.filter((o) => (o.data ?? "").slice(0, 10) === hoje);
+    default: return l;
+  }
+}
 
 function Tempo({ o }: { o: OsPainel }) {
   if (o.dias == null) return <span className="suave">—</span>;
   const titulo = o.estimado
     ? o.inicioRegistro
-      ? `Já estava nesta situação antes de ${dataCurta(o.inicioRegistro)} (quando o registro começou). Contado desde a ${o.chave === "remontado" ? "conclusão" : "entrada"}: o tempo real pode ser menor.`
+      ? `Já estava nesta situação antes de ${dataCurta(o.inicioRegistro)} (quando o registro começou). Contado desde a entrada: o tempo real pode ser menor.`
       : "Sem registro de mudança: contado desde a entrada da OS."
-    : o.chave === "servico_concluido"
-      ? "Desde a data de conclusão no Bling"
-      : "Desde que o sistema viu a OS entrar nesta situação";
+    : o.chave === "servico_concluido" ? "Desde a data de conclusão no Bling" : "Desde que o sistema viu a OS entrar nesta situação";
   return (
     <span className={`tempo faixa-${o.faixa}`} title={titulo}>
       <i aria-hidden="true" />
@@ -44,76 +67,143 @@ function Tempo({ o }: { o: OsPainel }) {
   );
 }
 
+function Cartao({ href, ativo, cor, rotulo, valor, linha, teste, children }: {
+  href?: string; ativo?: boolean; cor: string; rotulo: string; valor: React.ReactNode; linha?: React.ReactNode; teste: string; children?: React.ReactNode;
+}) {
+  const corpo = (
+    <>
+      <span className="rotulo">{rotulo}</span>
+      <strong>{valor}</strong>
+      {linha && <span className="qtd">{linha}</span>}
+    </>
+  );
+  return (
+    <div className={`cartao-painel c-${cor}${ativo ? " ativo" : ""}`} data-teste={teste}>
+      {href ? <Link href={href} className="corpo">{corpo}</Link> : <div className="corpo">{corpo}</div>}
+      {children}
+    </div>
+  );
+}
+
 export default async function PaginaPainel({ searchParams }: { searchParams: Promise<Params> }) {
   const usuario = await usuarioAtual();
   const gestor = usuario.perfil === "gestor";
-  const p = await searchParams;
-  const dados = await carregarPainel();
-  const { vendedores } = dados;
+  const p = { ...(await searchParams) };
+  const [dados, pref] = await Promise.all([carregarPainel(), preferenciasDoUsuario(usuario.id)]);
+  const { vendedores, mes } = dados;
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
 
-  // "Minhas" (valor inicial 10): o vendedor já abre com as dele, se o gestor ligou o usuário a um código.
+  // Vendedor ligado a um código abre já com as dele (o filtro mostra "Minhas").
   const meuCodigo = [...vendedores.values()].find((v) => v.usuario_id === usuario.id)?.codigo ?? null;
-  const minhas = meuCodigo != null && (p.minhas === "1" || (p.minhas == null && !gestor && !p.vend));
+  if (p.vend == null && meuCodigo != null && !gestor) p.vend = String(meuCodigo);
+  const vend = p.vend && p.vend !== "todos" ? p.vend : "";
 
-  const grupo = GRUPOS_VALIDOS.has(p.g ?? "") ? (p.g as GrupoOp) : null;
-  const sit = SITUACOES_PAINEL.find((s) => s.chave === p.sit) ?? (p.sit === "outra" ? { chave: "outra", grupo: "outras" as GrupoOp } : null);
-  const prazo = p.prazo === "atrasadas" || p.prazo === "vencendo" ? p.prazo : "";
-  const marca = MARCAS.includes(p.marca ?? "") ? (p.marca as string) : "";
-  const vend = minhas ? String(meuCodigo) : p.vend ?? "";
-  const busca = semAcento(String(p.q ?? "")).toLowerCase().trim();
-
-  // Base dos cartões e da faixa: filtros de vendedor, marca e busca (não os de situação).
+  // Filtros gerais (valem para cartões e lista).
   const base = dados.lista.filter((o) => {
     if (vend === "sem" ? o.vendedor != null : vend && String(o.vendedor) !== vend) return false;
-    if (marca === "outras" ? o.marca === "Bosch" || o.marca === "Makita" : marca && o.marca !== marca) return false;
-    if (busca && !semAcento(`${o.numero} ${o.cliente} ${o.maquina}`).toLowerCase().includes(busca)) return false;
+    if (p.marca === "outras" ? o.marca === "Bosch" || o.marca === "Makita" : p.marca && o.marca !== p.marca) return false;
+    if (p.pf === "pf" && o.pessoa !== "fisica") return false;
+    if (p.pf === "pj" && o.pessoa !== "juridica") return false;
+    if (p.q) {
+      const q = norm(p.q);
+      if (!norm(`${o.numero} ${o.cliente} ${o.maquina}`).includes(q) && !o.textoBusca.includes(q)) return false;
+    }
     return true;
   });
-  const t = totais(base);
-  const porSit = new Map<string, { qtd: number; soma: number; atrasadas: number }>();
-  for (const o of base) {
-    const s = porSit.get(o.chave) ?? { qtd: 0, soma: 0, atrasadas: 0 };
-    s.qtd += 1;
-    s.soma += o.valor ?? 0;
-    if (o.faixa === "vermelho") s.atrasadas += 1;
-    porSit.set(o.chave, s);
-  }
 
-  // Recusadas (valor inicial 12): só na faixa, fora da lista padrão.
-  const verRecusadas = grupo === "recusadas" || sit?.grupo === "recusadas";
-  const filtradas = base.filter((o) => {
-    if (sit) return o.chave === sit.chave;
-    if (grupo) return o.grupo === grupo;
-    return o.grupo !== "recusadas" || verRecusadas;
-  }).filter((o) => (prazo === "atrasadas" ? o.faixa === "vermelho" : prazo === "vencendo" ? o.faixa === "amarelo" : true))
-    .filter((o) => (prazo === "atrasadas" && !verRecusadas ? o.grupo !== "recusadas" : true));
-  const lista = ordenar(filtradas);
+  // Lista: cartão escolhido + filtros das colunas. Recusadas só quando pedidas.
+  const sitEscolhida = SITUACOES_PAINEL.find((s) => s.chave === p.c_sit);
+  const verRecusadas = p.g === "recusadas" || p.c_sit === "recusadas" || sitEscolhida?.grupo === "recusadas";
+  const minimo = Number(String(p.c_min ?? "").replace(",", "."));
+  let lista = doCartao(p.g ?? "", base, dados, hoje).filter((o) => {
+    if (!verRecusadas && o.grupo === "recusadas") return false;
+    if (p.c_sit === "recusadas" ? o.grupo !== "recusadas" : p.c_sit && o.chave !== p.c_sit) return false;
+    if (p.c_os && !o.numero.includes(p.c_os.trim())) return false;
+    if (p.c_cli && !norm(o.cliente).includes(norm(p.c_cli))) return false;
+    if (p.c_maq && !norm(`${o.maquina} ${o.marca}`).includes(norm(p.c_maq))) return false;
+    if (p.c_prazo === "atrasadas" && o.faixa !== "vermelho") return false;
+    if (p.c_prazo === "vencendo" && o.faixa !== "amarelo") return false;
+    if (p.c_prazo === "no_prazo" && o.faixa !== "ok") return false;
+    if (Number.isFinite(minimo) && minimo > 0 && (o.falta ?? 0) < minimo) return false;
+    if (p.c_chance && norm(o.chance?.rotulo ?? "") !== norm(p.c_chance)) return false;
+    if (p.c_acao && !norm(o.acao).includes(norm(p.c_acao)) && !o.textoBusca.includes(norm(p.c_acao))) return false;
+    return true;
+  });
+  const recentes = p.ordem === "recentes";
+  lista = recentes ? [...lista].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? "") || b.bling_id - a.bling_id) : ordenar(lista);
 
-  const codigosVistos = [...new Set(dados.lista.map((o) => o.vendedor).filter((c): c is number => c != null))];
-  const codigos = [...new Set([...codigosVistos, ...vendedores.keys()])].sort(
+  // Cartões
+  const componente = doCartao("componente", base, dados, hoje);
+  const concluidas = doCartao("concluidas", base, dados, hoje);
+  const negociacao = doCartao("negociacao", base, dados, hoje);
+  const potencial = doCartao("potencial", base, dados, hoje);
+  const m = mes.metrica;
+  const numero = (v: number | null, casas = 1) => (v == null ? "—" : v.toLocaleString("pt-BR", { maximumFractionDigits: casas }));
+  const ativoG = (g: string) => p.g === g;
+  const linkG = (g: string) => url(p, { g: ativoG(g) ? "" : g });
+
+  const cartaoEscolhido = (chave: string, pos: number) => {
+    const def = CARTOES_ESCOLHA.find((c) => c.chave === chave)!;
+    const l = doCartao(chave, base, dados, hoje);
+    const ajuste = (
+      <details className="ajuste-cartao">
+        <summary title="Trocar este cartão">⚙</summary>
+        <form action={salvarCartao}>
+          <input type="hidden" name="posicao" value={pos} />
+          <input type="hidden" name="volta" value={url(p)} />
+          <select name="cartao" defaultValue={chave} aria-label="Cartão">
+            {CARTOES_ESCOLHA.map((c) => <option key={c.chave} value={c.chave}>{c.rotulo}</option>)}
+          </select>
+          <button type="submit" className="pequeno">Trocar</button>
+        </form>
+      </details>
+    );
+    if (chave === "aprovacao_mes")
+      return <Cartao key={pos} cor="escolha" rotulo={def.rotulo} valor={mes.aprovacao == null ? "—" : `${Math.round(mes.aprovacao * 100)}%`} linha="das OS do mês já decididas" teste={`cartao-escolha-${pos}`}>{ajuste}</Cartao>;
+    if (chave === "ticket_mes")
+      return <Cartao key={pos} cor="escolha" rotulo={def.rotulo} valor={reais(mes.ticket)} linha="das aprovadas que entraram no mês" teste={`cartao-escolha-${pos}`}>{ajuste}</Cartao>;
+    if (chave === "hoje")
+      return <Cartao key={pos} cor="escolha" rotulo={def.rotulo} valor={mes.hoje} linha={`${l.length} ainda abertas`} href={linkG(chave)} ativo={ativoG(chave)} teste={`cartao-escolha-${pos}`}>{ajuste}</Cartao>;
+    return (
+      <Cartao key={pos} cor={chave === "atrasadas" ? "vermelho" : "escolha"} rotulo={def.rotulo} valor={l.length}
+        linha={`${reais(soma(l, (o) => o.falta))}${chave === "atrasadas" ? " parados" : ""}`} href={linkG(chave)} ativo={ativoG(chave)} teste={`cartao-escolha-${pos}`}>
+        {ajuste}
+      </Cartao>
+    );
+  };
+
+  const codigos = [...new Set([...dados.lista.map((o) => o.vendedor).filter((c): c is number => c != null), ...vendedores.keys()])].sort(
     (a, b) => dados.lista.filter((o) => o.vendedor === b).length - dados.lista.filter((o) => o.vendedor === a).length,
   );
   const usuarios = gestor ? await usuariosDoSistema() : [];
-  const algumFiltro = Boolean(grupo || sit || prazo || marca || (vend && !minhas) || busca);
-  const recusadas = SITUACOES_PAINEL.filter((s) => s.grupo === "recusadas");
-  const outras = porSit.get("outra");
+  const filtrosAtuais = consulta(p);
+  const visaoAtual = pref.visoes.find((v) => v.filtros === filtrosAtuais);
+  const temFiltro = CAMPOS.some((k) => k !== "ordem" && p[k] && !(k === "vend" && p.vend === String(meuCodigo) && !gestor));
 
   return (
     <div className="tela-painel">
       <div className="cartao-titulo-linha">
         <div>
           <h1>Painel de OS</h1>
-          <p className="suave pequeno">
-            Visão <strong>operacional</strong>: só OS abertas, do que está mais perto do dinheiro ao que falta orçar.
-            Situações do Bling relidas a cada 5 minutos. Só leitura.
-          </p>
+          <p className="suave pequeno">Visão operacional: OS abertas, situações do Bling relidas a cada 5 minutos. Valores gerenciais. Só leitura.</p>
         </div>
-        {gestor && (
-          <div className="seg-visao" aria-label="Visão">
-            <span className="ativo">Operacional</span>
-            <span className="desligado" title="Visão gerencial: próximo pedaço">Gerencial (em breve)</span>
-          </div>
-        )}
+        <div className="visoes-painel">
+          <EscolhaVisao visoes={pref.visoes} atual={filtrosAtuais} />
+          <details className="salvar-visao">
+            <summary className="botao-link" data-teste="salvar-visao">+ Salvar</summary>
+            <form action={salvarVisao}>
+              <input type="hidden" name="filtros" value={filtrosAtuais} />
+              <input type="text" name="nome" maxLength={40} placeholder="Nome da visão" required aria-label="Nome da visão" defaultValue={visaoAtual?.nome ?? ""} />
+              <button type="submit" className="pequeno">Salvar</button>
+            </form>
+          </details>
+          {visaoAtual && (
+            <form action={apagarVisao}>
+              <input type="hidden" name="id" value={visaoAtual.id} />
+              <button type="submit" className="secundario pequeno" title={`Apagar a visão "${visaoAtual.nome}"`}>Apagar visão</button>
+            </form>
+          )}
+        </div>
       </div>
 
       {dados.semParametros && (
@@ -122,143 +212,149 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         </p>
       )}
       {p.ok === "vendedor" && <p className="mensagem sucesso pequeno">Vendedor salvo.</p>}
-      {p.erro === "vendedor" && <p className="mensagem erro pequeno" role="alert">Não consegui salvar o vendedor.</p>}
+      {p.ok === "visao" && <p className="mensagem sucesso pequeno">Visão salva.</p>}
+      {(p.erro === "vendedor" || p.erro === "visao") && <p className="mensagem erro pequeno" role="alert">Não consegui salvar.</p>}
 
       <section className="cartoes-painel" data-teste="cartoes">
-        {GRUPOS_OP.map((g) => {
-          const v = t.porGrupo.get(g.grupo) ?? { qtd: 0, soma: 0 };
-          return (
-            <Link key={g.grupo} href={url(p, { g: grupo === g.grupo ? "" : g.grupo, sit: "" })}
-              className={`cartao-painel g-${g.grupo}${grupo === g.grupo ? " ativo" : ""}`} data-teste={`cartao-${g.grupo}`} title={g.explica}>
-              <span className="rotulo">{g.rotulo}</span>
-              <strong>{reais(v.soma)}</strong>
-              <span className="qtd">{v.qtd} {v.qtd === 1 ? "OS" : "OS"}</span>
-            </Link>
-          );
-        })}
-        <Link href={url(p, { prazo: prazo === "atrasadas" ? "" : "atrasadas" })}
-          className={`cartao-painel g-atrasadas${prazo === "atrasadas" ? " ativo" : ""}`} data-teste="cartao-atrasadas"
-          title="OS que passaram do limite vermelho da situação (sem as recusadas)">
-          <span className="rotulo">Atrasadas</span>
-          <strong>{t.atrasadas}</strong>
-          <span className="qtd">{reais(t.atrasadasValor)} parados</span>
-        </Link>
+        <Cartao cor={`ritmo-${m.faixa}`} rotulo="OS novas do mês" href={linkG("mes")} ativo={ativoG("mes")} teste="cartao-mes"
+          valor={<>{m.entraram} <span className={`selo-ritmo r-${m.faixa}`} title="Comparado com o esperado até hoje">{m.faixa === "verde" ? "🟢 na curva" : m.faixa === "amarelo" ? "🟡 pouco abaixo" : m.faixa === "vermelho" ? "🔴 abaixo" : ""}</span></>}
+          linha={
+            <>
+              esperado até hoje {m.esperadoAteHoje} · projeção {m.projecao} de {m.esperadoMes}
+              <br />
+              <small title="Média de OS por dia de loja aberta (segunda a sábado, sem feriados)">por dia: {numero(m.mediaDia)} · mês ant. {numero(m.mediaMesAnterior)} · ano {numero(m.mediaAno)}</small>
+            </>
+          }
+        />
+        <Cartao cor="componente" rotulo="Aguardando componente" href={linkG("componente")} ativo={ativoG("componente")} teste="cartao-componente"
+          valor={reais(soma(componente, (o) => o.falta))} linha={`${componente.length} OS · falta receber`} />
+        <Cartao cor="concluidas" rotulo="OS concluídas" href={linkG("concluidas")} ativo={ativoG("concluidas")} teste="cartao-concluidas"
+          valor={reais(soma(concluidas, (o) => o.falta))} linha={`${concluidas.length} OS · falta receber`} />
+        <Cartao cor="negociacao" rotulo="Em negociação" href={linkG("negociacao")} ativo={ativoG("negociacao")} teste="cartao-negociacao"
+          valor={reais(soma(negociacao, (o) => o.valor))} linha={`${negociacao.length} OS`} />
+        {pref.cartoes.map((c, i) => cartaoEscolhido(c, i))}
+        <Cartao cor="potencial" rotulo="Potencial" href={linkG("potencial")} ativo={ativoG("potencial")} teste="cartao-potencial"
+          valor={reais(soma(potencial, (o) => o.falta))} linha="falta receber: concluídas + componente + aprovadas" />
       </section>
 
-      <section className="cartao" aria-label="Situações">
-        <div className="faixa-situacoes" data-teste="faixa">
-          {SITUACOES_PAINEL.map((s, i) => {
-            const v = porSit.get(s.chave);
-            if (!v) return null;
-            const primeiraRecusada = s.chave === recusadas.find((r) => porSit.has(r.chave))?.chave;
-            return (
-              <span key={s.chave} className="item-faixa">
-                {primeiraRecusada && i > 0 && <span className="divisor-faixa">Recusadas</span>}
-                <Link href={url(p, { sit: sit?.chave === s.chave ? "" : s.chave, g: "" })} className={sit?.chave === s.chave ? "ativo" : ""}>
-                  <span className={`sit ${s.selo}`}>{s.rotulo}</span>
-                  <b>{v.qtd}</b>
-                  {v.atrasadas > 0 && <em title={`${v.atrasadas} atrasada(s)`}>· 🔴 {v.atrasadas}</em>}
-                </Link>
-              </span>
-            );
-          })}
-          {outras && (
-            <span className="item-faixa">
-              <span className="divisor-faixa">Outras</span>
-              <Link href={url(p, { sit: sit?.chave === "outra" ? "" : "outra", g: "" })} className={sit?.chave === "outra" ? "ativo" : ""}>
-                <span className="sit s-aberto">Outra situação</span>
-                <b>{outras.qtd}</b>
-              </Link>
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className="cartao filtros-painel">
-        <div className="chips-link">
-          <span className="rotulo-filtro">Prazo</span>
-          <Link href={url(p, { prazo: "" })} className={!prazo ? "ativo" : ""}>Todas</Link>
-          <Link href={url(p, { prazo: "atrasadas" })} className={prazo === "atrasadas" ? "ativo" : ""}>🔴 Atrasadas</Link>
-          <Link href={url(p, { prazo: "vencendo" })} className={prazo === "vencendo" ? "ativo" : ""}>🟡 Vencendo</Link>
-          <span className="rotulo-filtro">Marca</span>
-          <Link href={url(p, { marca: "" })} className={!marca ? "ativo" : ""}>Todas</Link>
-          {MARCAS.map((m) => (
-            <Link key={m} href={url(p, { marca: m })} className={marca === m ? "ativo" : ""}>{m === "outras" ? "Outras" : m}</Link>
-          ))}
-        </div>
-        <div className="chips-link">
-          <span className="rotulo-filtro">Vendedor</span>
-          {meuCodigo != null && (
-            <Link href={url(p, { minhas: minhas ? "0" : "1", vend: "" })} className={minhas ? "ativo" : ""} data-teste="chip-minhas">Minhas</Link>
-          )}
-          <Link href={url(p, { vend: "", minhas: meuCodigo != null ? "0" : "" })} className={!vend ? "ativo" : ""}>Todos</Link>
-          {codigosVistos.length > 0 &&
-            codigos.filter((c) => codigosVistos.includes(c)).map((c) => (
-              <Link key={c} href={url(p, { vend: String(c), minhas: meuCodigo != null ? "0" : "" })} className={vend === String(c) && !minhas ? "ativo" : ""}>
-                {nomeVendedor(c, vendedores)}
-              </Link>
-            ))}
-          {dados.lista.some((o) => o.vendedor == null) && (
-            <Link href={url(p, { vend: "sem", minhas: meuCodigo != null ? "0" : "" })} className={vend === "sem" ? "ativo" : ""}>Sem vendedor</Link>
-          )}
-        </div>
-        <form className="busca-painel" action="/painel">
-          {Object.entries({ g: p.g, sit: p.sit, prazo: p.prazo, marca: p.marca, vend: p.vend, minhas: p.minhas }).map(([k, v]) =>
-            v ? <input key={k} type="hidden" name={k} value={v} /> : null,
-          )}
-          <input type="search" name="q" defaultValue={p.q ?? ""} placeholder="Nº da OS, cliente ou máquina" aria-label="Procurar" />
-          <button type="submit" className="secundario">Procurar</button>
-          {algumFiltro && <Link href={minhas ? "/painel?minhas=1" : "/painel"} className="pequeno">Limpar filtros</Link>}
-        </form>
-      </section>
+      <form id="filtros" action="/painel" className="cartao filtros-gerais">
+        {p.g && <input type="hidden" name="g" value={p.g} />}
+        {p.ordem && <input type="hidden" name="ordem" value={p.ordem} />}
+        <label>Marca
+          <AutoSelect name="marca" defaultValue={p.marca ?? ""}>
+            <option value="">Todas</option><option value="Bosch">Bosch</option><option value="Makita">Makita</option><option value="outras">Outras</option>
+          </AutoSelect>
+        </label>
+        <label>Vendedor
+          <AutoSelect name="vend" defaultValue={p.vend ?? ""} data-teste="filtro-vendedor">
+            <option value={meuCodigo != null && !gestor ? "todos" : ""}>Todos</option>
+            {codigos.map((c) => <option key={c} value={String(c)}>{c === meuCodigo ? `Minhas (${nomeVendedor(c, vendedores)})` : nomeVendedor(c, vendedores)}</option>)}
+            <option value="sem">Sem vendedor</option>
+          </AutoSelect>
+        </label>
+        <label>PF/PJ
+          <AutoSelect name="pf" defaultValue={p.pf ?? ""}>
+            <option value="">PF e PJ</option><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option>
+          </AutoSelect>
+        </label>
+        <input type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
+        <button type="submit" className="secundario">Filtrar</button>
+        {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
+      </form>
 
       <section className="cartao">
-        <h2>
-          <span className="n">{lista.length}</span>
-          {sit ? `OS em "${SITUACOES_PAINEL.find((s) => s.chave === sit.chave)?.rotulo ?? "outra situação"}"` : grupo ? GRUPOS_OP.find((g) => g.grupo === grupo)?.rotulo ?? "Recusadas" : "OS abertas"}
-          {!verRecusadas && !sit && !grupo && <span className="suave pequeno" style={{ textTransform: "none", letterSpacing: 0 }}> · sem as recusadas · atrasadas primeiro, depois valor × dias</span>}
-        </h2>
-        {lista.length === 0 ? (
-          <p className="suave">Nenhuma OS com esses filtros.</p>
-        ) : (
-          <div className="tabela-rolagem">
-            <table className="tabela-painel" data-teste="lista-painel">
-              <thead>
-                <tr>
-                  <th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo</th><th className="num">Valor</th><th>Vendedor</th><th>Próxima ação</th>
+        <div className="cartao-titulo-linha">
+          <p className="resumo-lista" data-teste="resumo">
+            <strong>{lista.length} OS</strong> · {reais(soma(lista, (o) => o.falta))} falta receber
+            {!verRecusadas && <span className="suave"> · sem as recusadas</span>}
+          </p>
+          <Link href={url(p, { ordem: recentes ? "" : "recentes" })} className="pequeno" data-teste="ordem">
+            Ordem: {recentes ? "mais recentes primeiro" : "mais atrasadas primeiro"} ⇄
+          </Link>
+        </div>
+        <div className="tabela-rolagem">
+          <table className="tabela-painel" data-teste="lista-painel">
+            <thead>
+              <tr>
+                <th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>
+              </tr>
+              <tr className="filtros-coluna">
+                <th><input form="filtros" name="c_os" defaultValue={p.c_os ?? ""} placeholder="Nº" aria-label="Filtrar nº da OS" /></th>
+                <th><input form="filtros" name="c_cli" defaultValue={p.c_cli ?? ""} placeholder="Cliente…" aria-label="Filtrar cliente" /></th>
+                <th><input form="filtros" name="c_maq" defaultValue={p.c_maq ?? ""} placeholder="Máquina…" aria-label="Filtrar máquina" /></th>
+                <th>
+                  <AutoSelect form="filtros" name="c_sit" defaultValue={p.c_sit ?? ""} aria-label="Filtrar situação" data-teste="filtro-situacao">
+                    <option value="">Todas</option>
+                    {SITUACOES_PAINEL.map((s) => <option key={s.chave} value={s.chave}>{s.rotulo}</option>)}
+                    <option value="recusadas">Todas as recusadas</option>
+                  </AutoSelect>
+                </th>
+                <th>
+                  <AutoSelect form="filtros" name="c_prazo" defaultValue={p.c_prazo ?? ""} aria-label="Filtrar prazo">
+                    <option value="">Todos</option><option value="atrasadas">🔴 Atrasadas</option><option value="vencendo">🟡 Vencendo</option><option value="no_prazo">🟢 No prazo</option>
+                  </AutoSelect>
+                </th>
+                <th><input form="filtros" name="c_min" defaultValue={p.c_min ?? ""} placeholder="mín. R$" inputMode="decimal" aria-label="Valor mínimo" /></th>
+                <th>
+                  <AutoSelect form="filtros" name="c_chance" defaultValue={p.c_chance ?? ""} aria-label="Filtrar chance">
+                    <option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Baixa</option>
+                  </AutoSelect>
+                </th>
+                <th><input form="filtros" name="c_acao" defaultValue={p.c_acao ?? ""} placeholder="Contém…" aria-label="Filtrar próxima ação e observações" /></th>
+                <th>
+                  <button type="submit" form="filtros" className="secundario pequeno">Filtrar</button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lista.length === 0 && (
+                <tr><td colSpan={9} className="suave">Nenhuma OS com esses filtros.</td></tr>
+              )}
+              {lista.slice(0, MAX_LINHAS).map((o) => (
+                <tr key={o.bling_id} className={`linha-${o.faixa}`} data-teste="linha-os">
+                  <td className="nowrap"><strong>{o.numero}</strong></td>
+                  <td>
+                    {o.cliente_id ? (
+                      <Link href={`/?cliente=${o.cliente_id}`} title="Abrir o cliente no Atendimento">{o.cliente}</Link>
+                    ) : (
+                      <span className="suave" title="A OS do Bling não está ligada a um cliente da base nova">{o.cliente}</span>
+                    )}
+                  </td>
+                  <td>{o.maquina}{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) ? <span className="suave"> · {o.marca}</span> : null}</td>
+                  <td><span className={`sit ${o.selo}`}>{o.situacao}</span></td>
+                  <td className="nowrap"><Tempo o={o} /></td>
+                  <td className="num nowrap" data-teste="valor">
+                    {o.valor == null ? (
+                      o.total != null ? <span className="suave" title="Valor de R$ 20 mil ou mais (peça marcadora): fora das somas">fora da soma</span> : "—"
+                    ) : (
+                      <>
+                        <strong>{reais(o.falta)}</strong>
+                        {o.pago > 0 && <small className="suave bloco">de {reais(o.valor)} · pago {reais(o.pago)}</small>}
+                      </>
+                    )}
+                    {o.conferirPagamento && <small className="selo selo-laranja bloco" title="As observações internas falam em pagamento sem um valor PG R$ / PAGOU R$ claro">conferir pagamento</small>}
+                  </td>
+                  <td>
+                    {o.chance ? (
+                      <span className={`chance ch-${norm(o.chance.rotulo)}`} title={`${o.chance.pct}% de aprovação em OS parecidas (máquina, valor${o.cliente_id ? " e cliente" : ""})`}>
+                        {o.chance.rotulo}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className={`acao faixa-${o.faixa}`}>{o.acao}</td>
+                  <td className="nowrap">
+                    <Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} />
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {lista.slice(0, MAX_LINHAS).map((o) => (
-                  <tr key={o.bling_id} className={`linha-${o.faixa}`} data-teste="linha-os">
-                    <td className="nowrap"><strong>{o.numero}</strong></td>
-                    <td>
-                      {o.cliente_id ? (
-                        <Link href={`/?cliente=${o.cliente_id}`} title="Abrir o cliente no Atendimento">{o.cliente}</Link>
-                      ) : (
-                        <span className="suave" title="A OS do Bling não está ligada a um cliente da base nova">{o.cliente}</span>
-                      )}
-                    </td>
-                    <td>{o.maquina}{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) ? <span className="suave"> · {o.marca}</span> : null}</td>
-                    <td><span className={`sit ${o.selo}`}>{o.situacao}</span></td>
-                    <td className="nowrap"><Tempo o={o} /></td>
-                    <td className="num nowrap">
-                      {o.valor != null ? reais(o.valor) : o.total != null ? <span className="suave" title="Valor de R$ 20 mil ou mais (peça marcadora): fora das somas">fora da soma</span> : "—"}
-                    </td>
-                    <td className="pequeno">{nomeVendedor(o.vendedor, vendedores)}</td>
-                    <td className={`acao faixa-${o.faixa}`}>{o.acao}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {lista.length > MAX_LINHAS && (
-              <p className="suave pequeno">Mostrando as {MAX_LINHAS} primeiras de {lista.length}. Use os filtros para ver as outras.</p>
-            )}
-          </div>
-        )}
+              ))}
+            </tbody>
+          </table>
+          {lista.length > MAX_LINHAS && <p className="suave pequeno">Mostrando as {MAX_LINHAS} primeiras de {lista.length}. Use os filtros para ver as outras.</p>}
+        </div>
         <p className="suave pequeno legenda-painel">
-          🔴 atrasada · 🟡 vencendo · &quot;≥&quot; = a OS já estava na situação antes de o registro de mudanças começar (11/12), então o tempo é
-          contado desde a entrada. Aprovada e Em andamento contam dias úteis desde a aprovação. Valores: total da OS no Bling.
+          🔴 atrasada · 🟡 vencendo · &quot;≥&quot; = a OS já estava na situação antes de o registro de mudanças começar (11/12), então o tempo conta desde a entrada.
+          Falta receber = total da OS menos o que está escrito como &quot;PG R$&quot; ou &quot;PAGOU R$&quot; nas Observações internas.
+          Chance = aprovação de OS parecidas nos últimos 2 anos.
         </p>
       </section>
 
@@ -284,7 +380,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                   </form>
                 );
               })}
-              <p className="suave pequeno">Ligar ao usuário faz o vendedor abrir o painel já com as OS dele (chip &quot;Minhas&quot;). Nome vazio volta a mostrar o código.</p>
+              <p className="suave pequeno">Ligar ao usuário faz o vendedor abrir o painel já com as OS dele (&quot;Minhas&quot;). Nome vazio volta a mostrar o código.</p>
             </div>
           )}
         </details>
