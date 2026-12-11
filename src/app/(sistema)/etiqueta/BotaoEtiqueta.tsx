@@ -39,7 +39,7 @@ export default function BotaoEtiqueta({ blingId, numero, compacto = false }: { b
         <span className={`estado-etiqueta ${classe}`} role="status" title={r.detalhe ?? ""} data-teste="estado-etiqueta" data-estado={r.estado}>
           {r.estado === "impressa" ? "✓ " : classe === "erro" ? "✗ " : "⏳ "}
           {esgotou ? "Ainda na fila: confira o computador da Argox. Se não sair em 10 min, o pedido vence sozinho." : r.texto}
-          {!compacto && r.detalhe && classe === "erro" ? <><br /><small>{r.detalhe}</small></> : null}
+          {r.detalhe && classe === "erro" ? <><br /><small data-teste="motivo-etiqueta">{r.detalhe}</small></> : null}
         </span>
       )}
     </span>

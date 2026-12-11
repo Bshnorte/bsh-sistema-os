@@ -44,7 +44,7 @@ export async function reimprimirEtiqueta(blingId: number): Promise<Reimpressao> 
     .insert({ bling_id: blingId, numero: String(os.numero), usuario_id: usuario.id, usuario_nome: usuario.nome })
     .select("id")
     .single();
-  if (error || !reg) return resposta(null, "falhou", "Não consegui registrar o pedido.");
+  if (error || !reg) return resposta(null, "falhou", "Não consegui registrar o pedido no banco (o SQL das etiquetas já foi rodado no Supabase?).");
 
   const fechar = async (estado: EstadoEtiqueta, detalhe: string | null, trabalho?: number | null) => {
     await admin.from("etiquetas_impressas")
