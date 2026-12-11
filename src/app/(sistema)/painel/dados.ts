@@ -1,19 +1,24 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
-import { hojeManaus } from "@/lib/atendimento";
+import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
-  desdeQuando, diasNaSituacao, faixaDe, lerEstadia, lerLimites, LIMITES_INICIAIS, ESTADIA_INICIAL, proximaAcao,
-  situacaoDoPainel, valorDaOs, type Estadia, type Faixa, type GrupoOp, type Limites, type Mudanca,
+  alocarPagamentos, cartoesValidos, chanceDeFechar, decisaoDaOs, desdeQuando, diasNaSituacao, faixaDe, lerEstadia,
+  lerLimites, LIMITES_INICIAIS, ESTADIA_INICIAL, metricaDoMes, montarBaseChance, proximaAcao, semAcento,
+  situacaoDoPainel, valorDaOs, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
+  type MetricaMes, type Mudanca,
 } from "@/lib/painel";
 
 export type OsPainel = {
   bling_id: number;
   numero: string;
+  data: string | null;
   cliente_id: string | null;
   cliente: string;
+  pessoa: "fisica" | "juridica" | null;
   maquina: string;
   marca: string;
   situacao: string;
@@ -27,23 +32,34 @@ export type OsPainel = {
   faixa: Faixa;
   valor: number | null;
   total: number | null;
+  pago: number;
+  falta: number | null;
+  conferirPagamento: boolean;
+  grupoPagamento: string[];
+  chance: Chance | null;
   vendedor: number | null;
   acao: string;
+  /** Documentos que existem para a OS (orçamento sempre). */
+  docs: { obs: boolean; tecnico: boolean; nf: boolean };
+  /** Texto livre usado pela busca (observações internas). */
+  textoBusca: string;
 };
 export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
+export type ResumoMes = { metrica: MetricaMes; aprovacao: number | null; ticket: number | null; hoje: number };
 export type DadosPainel = {
   lista: OsPainel[];
   limites: Limites;
   estadia: Estadia;
   vendedores: Map<number, Vendedor>;
+  mes: ResumoMes;
   /** Faltou a migração do pedaço 2: usa os valores iniciais e não grava nomes. */
   semParametros: boolean;
-  lidoEm: string;
 };
 
 type Linha = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; situacao_nome: string | null;
   equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null;
+  observacoes_internas: string | null; observacoes_servico: string | null;
 };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
@@ -58,20 +74,43 @@ async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>): Promis
   return todas;
 }
 
-async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resposta<T>, tolerante = false): Promise<T[] | null> {
+async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resposta<T>): Promise<T[] | null> {
   const todas: T[] = [];
   for (let i = 0; i < ids.length; i += 200) {
     const { data, error } = await ler(ids.slice(i, i + 200) as never[]);
-    if (error) {
-      if (tolerante) return null;
-      throw new Error(`Não consegui ler os dados do painel: ${error.message}`);
-    }
+    if (error) return null;
     todas.push(...(data ?? []));
   }
   return todas;
 }
 
-/** OS abertas (não finalizadas) com tempo na situação, faixa e próxima ação. */
+const grupoTexto = (equipamento: string | null) => grupoDaMaquina(primeiraLinha(equipamento)) ?? "outros";
+
+/**
+ * Histórico dos últimos 24 meses (sem itens): OS por dia de entrada (ritmo do mês) e a
+ * base da chance de fechar. Guardado por 10 minutos: é pesado e muda devagar.
+ */
+const lerHistorico = unstable_cache(
+  async (desde: string): Promise<{ porDia: [string, number][]; base: BaseChance; mes: { situacao: string | null; total: number | null; data: string }[] }> => {
+    const admin = clienteAdmin();
+    const linhas = await lerTudo<{ data: string | null; situacao_nome: string | null; total: number | string | null; equipamento: string | null; cliente_id: string | null }>(
+      (de, ate) =>
+        admin.from("os_bling").select("data, situacao_nome, total, equipamento, cliente_id").gte("data", desde).order("bling_id").range(de, ate),
+    );
+    const porDia = new Map<string, number>();
+    for (const l of linhas) if (l.data) porDia.set(l.data.slice(0, 10), (porDia.get(l.data.slice(0, 10)) ?? 0) + 1);
+    const base = montarBaseChance(linhas.map((l) => ({ situacao: l.situacao_nome, valor: valorDaOs(l.total), grupo: grupoTexto(l.equipamento), cliente: l.cliente_id })));
+    const inicioMes = `${hojeManaus().slice(0, 7)}-01`;
+    const mes = linhas
+      .filter((l) => l.data && l.data >= inicioMes)
+      .map((l) => ({ situacao: l.situacao_nome, total: valorDaOs(l.total), data: l.data!.slice(0, 10) }));
+    return { porDia: [...porDia], base, mes };
+  },
+  ["painel-historico-v1"],
+  { revalidate: 600 },
+);
+
+/** OS abertas (não finalizadas) com tempo, faixa, falta receber, chance e próxima ação. */
 export async function carregarPainel(): Promise<DadosPainel> {
   const admin = clienteAdmin();
   const sessao = await clienteDaSessao();
@@ -86,44 +125,60 @@ export async function carregarPainel(): Promise<DadosPainel> {
   const limites = semParametros ? LIMITES_INICIAIS : lerLimites(p.get("painel_limites"));
   const estadia = semParametros ? ESTADIA_INICIAL : lerEstadia(p.get("estadia"));
   const feriados = new Set(Array.isArray(p.get("feriados")) ? (p.get("feriados") as string[]).map(String) : []);
+  const fora = new Set(
+    (Array.isArray(p.get("situacoes_fora_painel")) ? (p.get("situacoes_fora_painel") as string[]) : []).map((s) => semAcento(String(s)).toLowerCase().trim()),
+  );
   const vendedores = new Map<number, Vendedor>(
     (vends ?? []).map((v) => [Number(v.codigo), { codigo: Number(v.codigo), nome: v.nome, usuario_id: v.usuario_id }]),
   );
 
-  const os = await lerTudo<Linha>((de, ate) =>
-    admin
-      .from("os_bling")
-      .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, vendedor:bruto->vendedor->id")
-      .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
-      .order("bling_id")
-      .range(de, ate) as unknown as Resposta<Linha>,
-  );
+  const os = (
+    await lerTudo<Linha>((de, ate) =>
+      admin
+        .from("os_bling")
+        .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
+        .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+        .order("bling_id")
+        .range(de, ate) as unknown as Resposta<Linha>,
+    )
+  ).filter((o) => !fora.has(semAcento(String(o.situacao_nome ?? "")).toLowerCase().trim()));
   const ids = os.map((o) => o.bling_id);
 
-  // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
-  const hist =
-    (await emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
+  const desde = `${Number(hoje.slice(0, 4)) - 2}${hoje.slice(4, 7)}-01`;
+  const [hist, historico, padroes, ordens] = await Promise.all([
+    // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
+    emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
       admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
-    true)) ?? [];
+    ),
+    lerHistorico(desde),
+    emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(ids, (lote) =>
+      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
+    ),
+    // OS abertas pelo sistema novo já ligadas ao Bling: têm NF e garantia.
+    emLotes<{ bling_os_id: number }>(ids, (lote) => sessao.from("ordens_servico").select("bling_os_id").in("bling_os_id", lote)),
+  ]);
   const porOs = new Map<number, Mudanca[]>();
-  for (const h of hist) {
+  for (const h of hist ?? []) {
     const l = porOs.get(Number(h.bling_id)) ?? [];
     l.push(h);
     porOs.set(Number(h.bling_id), l);
   }
+  const padrao = new Map((padroes ?? []).map((x) => [Number(x.os_bling_id), x]));
+  const comNf = new Set((ordens ?? []).map((x) => Number(x.bling_os_id)));
 
-  // Nome padrão da máquina (Hunter), quando já foi aplicado.
-  const padroes =
-    (await emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(ids, (lote) =>
-      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
-    true)) ?? [];
-  const padrao = new Map(padroes.map((x) => [Number(x.os_bling_id), x]));
-
-  // Nome do cliente: lido com o login de quem está vendo (RLS dos clientes).
+  // Cliente: nome e PF/PJ, com o login de quem está vendo (RLS dos clientes).
   const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
-  const clientes =
-    (await emLotes<{ id: string; nome: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome").in("id", lote), true)) ?? [];
-  const nomeCliente = new Map(clientes.map((c) => [c.id, c.nome]));
+  const clientes = (await emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote))) ?? [];
+  const cliente = new Map(clientes.map((c) => [c.id, c]));
+
+  // Pagamentos (Observações internas). OS citadas que não estão abertas entram no rateio pelo valor.
+  const abertas = new Set(os.map((o) => o.numero));
+  const citadas = [...new Set(os.flatMap((o) => [...String(o.observacoes_internas ?? "").matchAll(/\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi)].map((m) => m[1])))].filter((n) => !abertas.has(n));
+  const fora2 = (await emLotes<{ numero: string; total: number | string | null }>(citadas, (lote) => admin.from("os_bling").select("numero, total").in("numero", lote))) ?? [];
+  const pagamentos = alocarPagamentos(
+    os.map((o) => ({ numero: o.numero, valor: valorDaOs(o.total), obs: o.observacoes_internas })),
+    new Map(fora2.map((f) => [f.numero, valorDaOs(f.total) ?? 0])),
+  );
 
   const lista: OsPainel[] = os.map((o) => {
     const sit = situacaoDoPainel(o.situacao_nome);
@@ -134,11 +189,16 @@ export async function carregarPainel(): Promise<DadosPainel> {
     const texto = primeiraLinha(o.equipamento);
     const maquina = pd ? [pd.funcao, pd.modelo, pd.tensao].filter(Boolean).join(" ") : texto;
     const vend = o.vendedor == null || o.vendedor === "" || Number(o.vendedor) === 0 ? null : Number(o.vendedor);
+    const valor = valorDaOs(o.total);
+    const pg = pagamentos.get(o.numero);
+    const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
     return {
       bling_id: o.bling_id,
       numero: o.numero,
+      data: o.data,
       cliente_id: o.cliente_id,
-      cliente: (o.cliente_id && nomeCliente.get(o.cliente_id)) || "Cliente não ligado",
+      cliente: cli?.nome || "Cliente não ligado",
+      pessoa: cli?.tipo_pessoa === "juridica" ? "juridica" : cli?.tipo_pessoa === "fisica" ? "fisica" : null,
       maquina: maquina || "—",
       marca: pd?.marca || lerMarca(o.equipamento ?? "") || "",
       situacao: o.situacao_nome ?? "—",
@@ -150,14 +210,42 @@ export async function carregarPainel(): Promise<DadosPainel> {
       estimado: quando.estimado,
       inicioRegistro: quando.inicioRegistro,
       faixa: faixaDe(dias, limite),
-      valor: valorDaOs(o.total),
+      valor,
       total: o.total == null ? null : Number(o.total),
+      pago: pg?.pago ?? 0,
+      falta: pg?.falta ?? valor,
+      conferirPagamento: pg?.conferir ?? false,
+      grupoPagamento: pg?.grupo ?? [],
+      chance: sit.grupo === "negociacao" ? chanceDeFechar(historico.base, { valor, grupo: grupoTexto(o.equipamento), cliente: o.cliente_id }) : null,
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: proximaAcao(sit.chave, dias, limite, estadia),
+      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id) },
+      textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
     };
   });
 
-  return { lista, limites, estadia, vendedores, semParametros, lidoEm: new Date().toISOString() };
+  // Ritmo de entrada, aprovação e ticket do mês.
+  const metrica = metricaDoMes(new Map(historico.porDia), hoje, feriados);
+  const decididas = historico.mes.map((m) => ({ ...m, d: decisaoDaOs(m.situacao) })).filter((m) => m.d && m.total != null);
+  const aprovadas = decididas.filter((m) => m.d === "aprovada");
+  const mes: ResumoMes = {
+    metrica,
+    aprovacao: decididas.length ? aprovadas.length / decididas.length : null,
+    ticket: aprovadas.length ? aprovadas.reduce((s, m) => s + (m.total ?? 0), 0) / aprovadas.length : null,
+    hoje: historico.porDia.find(([d]) => d === hoje)?.[1] ?? 0,
+  };
+
+  return { lista, limites, estadia, vendedores, mes, semParametros };
+}
+
+/** Os 2 cartões escolhidos pelo usuário e as visões salvas dele. */
+export async function preferenciasDoUsuario(usuarioId: string): Promise<{ cartoes: string[]; visoes: { id: string; nome: string; filtros: string }[] }> {
+  const sessao = await clienteDaSessao();
+  const [{ data: pref }, { data: visoes }] = await Promise.all([
+    sessao.from("painel_preferencias").select("cartoes").eq("usuario_id", usuarioId).maybeSingle(),
+    sessao.from("painel_visoes").select("id, nome, filtros").order("nome"),
+  ]);
+  return { cartoes: cartoesValidos(pref?.cartoes), visoes: visoes ?? [] };
 }
 
 /** Usuários do sistema, para o gestor ligar cada código de vendedor a uma pessoa. */

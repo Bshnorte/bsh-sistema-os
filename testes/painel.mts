@@ -3,6 +3,7 @@
 import {
   desdeQuando, diasCorridos, diasNaSituacao, diasUteis, faixaDe, LIMITES_INICIAIS, ESTADIA_INICIAL, lerLimites,
   ordenar, proximaAcao, situacaoDoPainel, totais, valorDaOs, valorEstadia, type LinhaPainel, type Mudanca,
+  lerPagamento, lerReais, alocarPagamentos, decisaoDaOs, montarBaseChance, chanceDeFechar, metricaDoMes, lojaAberta, cartoesValidos,
 } from "../src/lib/painel.ts";
 
 let falhas = 0;
@@ -91,6 +92,67 @@ ok(t.atrasadas === 1 && t.atrasadasValor === 100, "atrasadas sem as recusadas");
 // Parâmetros vindos do banco
 const lim = lerLimites({ em_aberto: { amarelo: 2, vermelho: 3 }, orcada: { amarelo: "x" } });
 ok(lim.em_aberto.vermelho === 3 && lim.orcada.vermelho === 1 && lim.conserto.uteis === true, "limites do banco com reserva dos iniciais");
+
+// Pagamentos nas observações internas
+ok(lerReais("1.505,99") === 1505.99 && lerReais("500,00") === 500 && lerReais("500") === 500 && lerReais("500.50") === 500.5 && lerReais("1.500") === 1500, "valores em reais");
+let pg = lerPagamento("PAGOU R$ 500,00 PIX INTER 23/11/2026 OS94631/OS94632");
+ok(pg.pago === 500 && !pg.conferir && pg.osCitadas.join() === "94631,94632", "exemplo do gestor: pagou 500 e cita 2 OS");
+pg = lerPagamento("pg r$300 dinheiro 01/12 | Pagou RS 1.200,50 pix");
+ok(pg.pago === 1500.5, "soma PG e PAGOU, minúsculas, RS sem cifrão: " + pg.pago);
+pg = lerPagamento("PAGO R$150");
+ok(pg.pago === 150, "PAGO R$ colado");
+pg = lerPagamento("cliente disse que vai pagar sexta; pagou sinal");
+ok(pg.pago === 0 && pg.conferir, "fala em pagamento sem valor: conferir, não abate");
+pg = lerPagamento("orçamento enviado, aguardando");
+ok(pg.pago === 0 && !pg.conferir, "sem pagamento: nada");
+ok(lerPagamento("PAGAMENTO R$ 100,00").pago === 0, "PAGAMENTO R$ não é confirmação de pago");
+const al = alocarPagamentos([
+  { numero: "94631", valor: 300, obs: "PAGOU R$ 500,00 PIX OS94631/OS94632" },
+  { numero: "94632", valor: 700, obs: "PAGOU R$ 500,00 PIX OS94631/OS94632" },
+  { numero: "90000", valor: 200, obs: "PG R$ 50" },
+  { numero: "90001", valor: 100, obs: "pagou sinal" },
+  { numero: "90002", valor: 100, obs: "PG R$ 150" },
+]);
+ok(al.get("94631")?.pago === 150 && al.get("94632")?.pago === 350, "pagamento de 2 OS dividido pelo valor, contado uma vez só");
+ok(al.get("94632")?.falta === 350 && al.get("94631")?.grupo.length === 2, "falta receber do grupo");
+ok(al.get("90000")?.falta === 150, "abate simples");
+ok(al.get("90001")?.conferir === true && al.get("90001")?.falta === 100, "duvidoso não abate");
+ok(al.get("90002")?.conferir === true && al.get("90002")?.falta === 0, "pagou mais que o valor: conferir");
+const al2 = alocarPagamentos([{ numero: "94631", valor: 300, obs: "PAGOU R$ 500,00 OS94631/OS94632" }], new Map([["94632", 700]]));
+ok(al2.get("94631")?.pago === 150, "OS do grupo fora da lista entra no rateio pelo valor");
+
+// Chance de fechar
+ok(decisaoDaOs("Finalizada") === "aprovada" && decisaoDaOs("Finalizada sem conserto") === "recusada", "decisão: finalizada x sem conserto");
+ok(decisaoDaOs("remontado sem conserto") === "recusada" && decisaoDaOs("Orçada") === null, "decisão: remontado / ainda em negociação");
+const hist = [
+  ...Array.from({ length: 40 }, (_, i) => ({ situacao: i < 36 ? "Finalizada" : "Finalizada sem conserto", valor: 150, grupo: "martelete", cliente: null })),
+  ...Array.from({ length: 40 }, (_, i) => ({ situacao: i < 16 ? "Finalizada" : "Não aprovada", valor: 1500, grupo: "martelete", cliente: null })),
+  ...Array.from({ length: 4 }, () => ({ situacao: "Finalizada sem conserto", valor: 150, grupo: "martelete", cliente: "C1" })),
+];
+const base = montarBaseChance(hist);
+const barato = chanceDeFechar(base, { valor: 120, grupo: "martelete", cliente: null });
+const caro = chanceDeFechar(base, { valor: 1800, grupo: "martelete", cliente: null });
+ok(!!barato && !!caro && barato.pct > caro.pct, `valor baixo fecha mais (${barato?.pct}% x ${caro?.pct}%)`);
+ok(caro?.rotulo === "Baixa", "orçamento caro de martelete: chance baixa");
+const cli = chanceDeFechar(base, { valor: 120, grupo: "martelete", cliente: "C1" });
+ok(!!cli && cli.pct < barato!.pct, `cliente que sempre recusa puxa para baixo (${cli?.pct}%)`);
+ok(chanceDeFechar(montarBaseChance([]), { valor: 1, grupo: "x", cliente: null }) === null, "sem histórico: sem chance");
+
+// OS novas do mês
+const ferM = new Set(["2026-11-20"]);
+ok(!lojaAberta("2026-12-13", ferM) && lojaAberta("2026-12-12", ferM) && !lojaAberta("2026-11-20", ferM), "loja: domingo e feriado fechados, sábado aberto");
+const porDia = new Map<string, number>();
+for (let d = new Date("2025-12-01T12:00:00Z"); d <= new Date("2026-11-30T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) {
+  const k = d.toISOString().slice(0, 10);
+  if (lojaAberta(k, ferM)) porDia.set(k, 10);
+}
+for (const k of ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]) porDia.set(k, 12);
+const mm = metricaDoMes(porDia, "2026-12-05", ferM);
+ok(mm.mediaEsperada === 10 && mm.entraram === 60 && mm.esperadoAteHoje === 50, `esperado até hoje (${mm.entraram} de ${mm.esperadoAteHoje})`);
+ok(mm.faixa === "verde" && mm.projecao === 12 * 27 && mm.esperadoMes === 270, `projeção do mês (${mm.projecao} de ${mm.esperadoMes})`);
+const mm2 = metricaDoMes(new Map([...porDia].map(([k, v]) => [k, k >= "2026-12-01" ? 8 : v])), "2026-12-05", ferM);
+ok(mm2.faixa === "vermelho", "ritmo 80% do esperado: vermelho");
+ok(cartoesValidos(["hoje", "xx"]).join() === "hoje,em_aberto" && cartoesValidos(null).join() === "atrasadas,em_aberto", "cartões escolhidos com padrão");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
