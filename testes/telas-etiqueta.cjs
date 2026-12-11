@@ -62,6 +62,7 @@ const limpar = () => require('child_process').execFileSync('psql', [DB, '-qc', '
   await p.waitForFunction(() => document.querySelector('[data-teste=estado-etiqueta]')?.getAttribute('data-estado') === 'sem_conexao', null, { timeout: 15000 }).catch(() => {});
   ok(await estado.getAttribute('data-estado') === 'sem_conexao', 'Argox offline avisa: ' + (await estado.innerText()));
   ok((await trabalhos()).length === antes + 1, 'offline: nada enviado ao PrintNode');
+  ok((await linha.locator('[data-teste=motivo-etiqueta]').innerText()).includes('Ligue o computador da Argox'), 'motivo aparece escrito no painel');
   if (shots) await linha.screenshot({ path: shots + '/etiqueta-offline.png' });
 
   // PrintNode desiste (erro/validade vencida): mostra que não imprimiu.
