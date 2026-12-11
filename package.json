@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "teste:catalogo": "node --experimental-strip-types testes/catalogo-maquinas.mts",
+    "teste:painel": "node --experimental-strip-types testes/painel.mts",
     "teste:kommo": "node --experimental-strip-types testes/kommo.mts",
     "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
     "verificar": "tsc --noEmit && eslint && next build"
