@@ -3,6 +3,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { dataCurta, reais } from "@/lib/atendimento";
 import { carregarPainel } from "../dados";
 import { BotaoImprimir } from "./BotaoImprimir";
+import { BotaoResumo } from "../../resumo/ResumoOS";
 
 // Lista de conferência das OS em "Serviço concluído" (gestor, 13/12/2026): da mais
 // antiga para a mais nova, para imprimir e conferir com a prateleira no inventário.
@@ -59,7 +60,7 @@ export default async function ConferenciaConcluidas() {
           {lista.map((o, i) => (
             <tr key={o.bling_id}>
               <td className="suave">{i + 1}</td>
-              <td><strong>{o.numero}</strong></td>
+              <td><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero /></td>
               <td>{o.data ? dataCurta(o.data) : "—"}</td>
               <td>{o.cliente}</td>
               <td>{o.maquina}</td>

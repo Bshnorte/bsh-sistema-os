@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
+import { JanelaResumo } from "../resumo/ResumoOS";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
 
@@ -27,7 +26,7 @@ function lerDaTela(fixa: MaquinaAtual | null): Tela {
 
 /**
  * Atendimentos anteriores no Bling: resumo do cliente, cores da garantia e,
- * com duplo clique, a OS inteira na tela (sem sair do atendimento).
+ * com um clique, o Resumo da OS por cima da tela (sem sair do atendimento).
  */
 export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistorico[]; maquinaFixa: MaquinaAtual | null }) {
   const [aberta, setAberta] = useState<OsHistorico | null>(null);
@@ -46,13 +45,6 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
       document.removeEventListener("input", atualizar);
     };
   }, [maquinaFixa]);
-
-  useEffect(() => {
-    if (!aberta) return;
-    const fechar = (e: KeyboardEvent) => { if (e.key === "Escape") setAberta(null); };
-    window.addEventListener("keydown", fechar);
-    return () => window.removeEventListener("keydown", fechar);
-  }, [aberta]);
 
   // Qualquer garantia escolhida (loja, Bosch ou Makita) destaca as máquinas do mesmo modelo e tensão.
   const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja" }
@@ -87,11 +79,11 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
               : `${marcadas} OS do mesmo modelo e tensão (${caso.tipo === "loja" ? "garantia da loja: 90 dias da conclusão" : `garantia ${tela.fabricante === "makita" ? "Makita: 1 ano" : "Bosch: 1 ano profissional, 2 industrial"} da nota fiscal`}).`}
         </div>
       )}
-      <p className="suave pequeno" style={{ margin: "0 0 4px" }}>Dois cliques numa OS mostram ela inteira.</p>
+      <p className="suave pequeno" style={{ margin: "0 0 4px" }}>Clique numa OS para ver o resumo dela.</p>
       <ul className="lista-historico">
         {lista.map((o) => { const a = avaliar(o); return (
           <li key={o.bling_id} className={`os-historico${classe(a)}`} data-teste="os-historico" tabIndex={0}
-            onDoubleClick={() => setAberta(o)} onKeyDown={(e) => { if (e.key === "Enter") setAberta(o); }}>
+            onClick={() => setAberta(o)} onKeyDown={(e) => { if (e.key === "Enter") setAberta(o); }}>
             <strong>OS {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao_nome)}`}>{o.situacao_nome ?? ""}</span>
             {o.total === null ? "" : <span className="suave"> · {reais(Number(o.total))}</span>}<br />
             <span className="suave">Entrada {dataCurta(o.data)}{o.data_conclusao ? ` · concluída ${dataCurta(o.data_conclusao)}` : ""}</span><br />
@@ -103,40 +95,8 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
         ); })}
       </ul>
 
-      {/* Por cima da tela inteira (fora da coluna, para nada ficar na frente). */}
-      {aberta && createPortal(
-        <div className="os-sobreposta" role="dialog" aria-modal="true" aria-label={`OS ${aberta.numero}`} data-teste="os-aberta-bling">
-          <div className="cartao">
-            <button type="button" className="voltar" onClick={() => setAberta(null)} autoFocus data-teste="voltar-atendimento">← Voltar ao atendimento</button>
-            <h2 className="titulo-os">OS {aberta.numero} <span className={`sit ${classeSituacao(aberta.situacao_nome)}`}>{aberta.situacao_nome ?? ""}</span></h2>
-            <p><BotaoEtiqueta blingId={Number(aberta.bling_id)} numero={String(aberta.numero)} /></p>
-            <p className="suave">Do Bling, só leitura · entrada {dataCurta(aberta.data)}{aberta.data_conclusao ? ` · concluída ${dataCurta(aberta.data_conclusao)}` : ""}</p>
-            <div className="campos-2">
-              <p><span className="suave pequeno">Equipamento</span><br />{aberta.equipamento || "—"}</p>
-              <p><span className="suave pequeno">Série</span><br />{aberta.numero_serie || "—"}</p>
-              <p><span className="suave pequeno">Defeito relatado</span><br />{aberta.problema || "—"}</p>
-              <p><span className="suave pequeno">Observações do serviço</span><br />{aberta.observacoes_servico || "—"}</p>
-            </div>
-            {[["Serviços", aberta.servicos ?? []], ["Peças", aberta.pecas ?? []]].map(([titulo, itens]) => (
-              <div key={titulo as string}>
-                <h3>{titulo as string}</h3>
-                {(itens as OsHistorico["pecas"] & object).length === 0 ? <p className="suave pequeno">Nenhum.</p> : (
-                  <table className="tabela-historico">
-                    <thead><tr><th>Item</th><th>Qtd</th><th>Valor</th></tr></thead>
-                    <tbody>
-                      {(itens as NonNullable<OsHistorico["pecas"]>).map((i, n) => (
-                        <tr key={n}><td>{i.nome}{i.codigo ? <span className="suave"> ({i.codigo})</span> : null}</td><td>{i.quantidade ?? 1}</td><td>{i.valor == null ? "—" : reais(Number(i.valor))}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            ))}
-            <p className="total-os">Total <b>{aberta.total === null ? "—" : reais(Number(aberta.total))}</b></p>
-          </div>
-        </div>,
-        document.body,
-      )}
+      {/* Resumo da OS por cima da tela inteira (gestor, 13/12/2026). */}
+      {aberta && <JanelaResumo blingId={Number(aberta.bling_id)} onFechar={() => setAberta(null)} />}
     </>
   );
 }

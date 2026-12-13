@@ -809,3 +809,33 @@ main:has(.tela-painel) { max-width: 1360px; }
   .tabela-conferencia thead { display: table-header-group; }
   .tabela-conferencia th, .tabela-conferencia td { border-bottom: 1px solid #999; padding: 4px; }
 }
+
+/* Resumo da OS (13/12/2026): tudo da OS por cima da tela */
+.sobreposto .janela.janela-resumo { width: min(900px, 100%); }
+.resumo-topo h2 { font-size: 20px; }
+.resumo-maquina { margin: 2px 0; font-size: 16px; }
+.resumo-botoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0 4px; }
+.resumo-botoes a.botao { padding: 6px 12px; font-size: 13.5px; }
+.resumo-bloco { border-top: 1px solid var(--borda); padding-top: 10px; margin-top: 12px; }
+.resumo-bloco h3 { font-size: 15px; margin: 0 0 8px; }
+.resumo-dados { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 6px 14px; margin: 0; align-items: baseline; }
+.resumo-dados dt { font-size: 12.5px; color: var(--suave); margin: 0; }
+.resumo-dados dd { margin: 0; font-size: 14.5px; }
+.resumo-entrada { width: 100%; border-collapse: collapse; font-size: 14px; }
+.resumo-entrada th { text-align: left; font-weight: 500; color: #667085; width: 190px; vertical-align: top; padding: 5px 8px 5px 0; }
+.resumo-entrada td { padding: 5px 0; border-bottom: 1px solid #eef0f3; vertical-align: top; }
+.resumo-entrada td:last-child { width: 70px; text-align: right; }
+.fonte { font-size: 11px; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.fonte-bling { background: #eef4ff; color: #3538cd; }
+.fonte-sistema { background: #ecfdf3; color: #067647; }
+.resumo-obs { margin-bottom: 8px; }
+.resumo-obs .texto-doc { margin: 2px 0 0; max-height: 220px; overflow: auto; }
+.resumo-galeria { display: flex; flex-wrap: wrap; gap: 10px; }
+.resumo-galeria button { background: none; border: 1px solid var(--borda); border-radius: 10px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: zoom-in; }
+.resumo-galeria img { width: 130px; height: 100px; object-fit: cover; border-radius: 7px; }
+.resumo-andamento { margin: 0; padding-left: 18px; font-size: 14px; }
+.resumo-andamento li { margin-bottom: 4px; }
+.foto-grande { position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 60; display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+.foto-grande img { max-width: 94vw; max-height: 92vh; border-radius: 8px; }
+button.link-os { background: none; border: 0; padding: 0; color: var(--marca); text-decoration: underline; cursor: pointer; font-size: inherit; }
+@media print { button.link-os { color: inherit; text-decoration: none; } }

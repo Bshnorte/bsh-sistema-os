@@ -7,6 +7,7 @@ import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
 import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
 import Documentos from "./Documentos";
+import { BotaoResumo } from "../resumo/ResumoOS";
 
 // Painel de OS, visão operacional (resumo aprovado pelo gestor em 11/12/2026).
 // Só leitura: nada muda no Bling e nenhuma mensagem é enviada.
@@ -343,7 +344,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
               )}
               {lista.slice(0, MAX_LINHAS).map((o) => (
                 <tr key={o.bling_id} className={`linha-${o.faixa}`} data-teste="linha-os">
-                  <td className="nowrap"><strong>{o.numero}</strong></td>
+                  <td className="nowrap"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero /></td>
                   <td>
                     {o.cliente_id ? (
                       <Link href={`/?cliente=${o.cliente_id}`} title="Abrir o cliente no Atendimento">{o.cliente}</Link>
