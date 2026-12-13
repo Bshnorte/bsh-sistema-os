@@ -839,9 +839,6 @@ main:has(.tela-painel) { max-width: 1360px; }
 .foto-grande img { max-width: 94vw; max-height: 92vh; border-radius: 8px; }
 button.link-os { background: none; border: 0; padding: 0; color: var(--marca); text-decoration: underline; cursor: pointer; font-size: inherit; }
 @media print { button.link-os { color: inherit; text-decoration: none; } }
-.filtro-data { display: flex; gap: 6px; align-items: flex-end; }
-.filtros-gerais .filtro-data label select { min-width: 140px; }
-.filtros-gerais .filtro-data input[type="date"] { text-transform: none; font-weight: 400; letter-spacing: 0; width: 150px; }
 /* Orçamento em PDF (quadro do Painel) */
 .documentos > .botao-orc-pdf { font-size: 11px; font-weight: 700; color: #013b6b; border: 1px solid #b9cde3; background: #eef3f8; padding: 3px 5px; }
 .sobreposto .janela.janela-orc { width: min(1100px, 100%); max-height: 90vh; }
@@ -869,3 +866,32 @@ button.link-os { background: none; border: 0; padding: 0; color: var(--marca); t
 .orc-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .orc-previa iframe { width: 100%; height: 72vh; border: 1px solid var(--borda); border-radius: 9px; background: #f6f6f6; }
 @media (max-width: 860px) { .orc-grade { grid-template-columns: 1fr; } .orc-previa iframe { height: 60vh; } }
+
+/* Período da data de entrada, no estilo do Bling (13/12/2026) */
+.periodo { position: relative; display: inline-block; }
+.botao-periodo { white-space: nowrap; }
+.botao-periodo.ativo { border-color: var(--marca); color: var(--marca); font-weight: 600; }
+.periodo-quadro { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; background: #fff; border: 1px solid var(--borda); border-radius: 12px; box-shadow: 0 10px 30px rgba(16,24,40,.18); padding: 14px 16px; width: 560px; max-width: 92vw; }
+.periodo-titulo { font-weight: 700; border-bottom: 3px solid var(--marca); display: inline-block; padding: 0 18px 6px 2px; margin-bottom: 10px; }
+.periodo-corpo { display: flex; gap: 14px; }
+.periodo-calendario { flex: 1 1 290px; border-right: 1px solid var(--borda); padding-right: 14px; }
+.periodo-data { border: 1px solid var(--borda); border-radius: 9px; text-align: center; padding: 8px; margin: 4px 0 8px; font-size: 14.5px; }
+.periodo-mes { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.periodo-mes button { background: none; border: 0; font-size: 18px; padding: 2px 10px; color: var(--texto); }
+.periodo-dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.periodo-dias .cab { font-size: 12.5px; font-weight: 700; padding: 4px 0; }
+.periodo-dias button { background: none; border: 0; border-radius: 8px; padding: 7px 0; font-size: 14px; color: var(--texto); }
+.periodo-dias button:hover { background: #eef4ff; }
+.periodo-dias button.fora { color: #98a2b3; }
+.periodo-dias button.faixa { background: #e0edff; }
+.periodo-dias button.marcado { background: var(--marca); color: #fff; font-weight: 700; }
+.periodo-dias button.hoje:not(.marcado) { outline: 1px solid var(--marca); }
+.periodo-meses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.periodo-meses button { background: #fff; border: 1px solid var(--borda); border-radius: 8px; padding: 9px 0; color: var(--texto); }
+.periodo-meses button.marcado { background: var(--marca); color: #fff; border-color: var(--marca); }
+.periodo-atalhos { list-style: none; margin: 0; padding: 0; flex: 0 0 210px; display: flex; flex-direction: column; gap: 2px; }
+.periodo-atalhos button { width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; color: var(--texto); }
+.periodo-atalhos button:hover { background: #f2f4f7; }
+.periodo-atalhos button.marcado { background: #e0edff; color: var(--marca); }
+.periodo-atalhos button.limpar { font-weight: 400; color: var(--suave); }
+.periodo-botoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
