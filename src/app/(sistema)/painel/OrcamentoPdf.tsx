@@ -1,0 +1,193 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { abrirQuadroOrcamento, registrarOrcamento, salvarEmailsOrcamento, type EmailOrc, type Quadro } from "./orcamento-acoes";
+
+const reais = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const urlPdf = (id: number, baixar = false) => `/api/orcamento-pdf/${id}${baixar ? "?baixar=1" : ""}`;
+
+/**
+ * Botão "Orçamento PDF" da coluna Documentos (pedaço 1).
+ * Abre um quadro com as OS abertas do mesmo cliente (as "Orçada" já marcadas),
+ * um PDF por máquina, e-mails guardados por empresa, Imprimir e Baixar.
+ * Envio por e-mail (365) e WhatsApp (Kommo) chegam nos pedaços 2 e 3.
+ */
+export default function OrcamentoPdf({ blingId, numero }: { blingId: number; numero: string }) {
+  const [aberto, setAberto] = useState(false);
+  const [q, setQ] = useState<Quadro | null>(null);
+  const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
+  const [previa, setPrevia] = useState<number | null>(null);
+  const [emails, setEmails] = useState<EmailOrc[]>([]);
+  const [novo, setNovo] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [carregando, iniciar] = useTransition();
+  const quadroPrevia = useRef<HTMLIFrameElement>(null);
+
+  const abrir = () => {
+    setAberto(true);
+    setQ(null);
+    setAviso("");
+    iniciar(async () => {
+      const r = await abrirQuadroOrcamento(blingId);
+      setQ(r);
+      if (r.ok) {
+        const m = new Set(r.lista.filter((o) => o.marcada).map((o) => o.blingId));
+        setMarcadas(m);
+        setPrevia(m.has(blingId) ? blingId : [...m][0] ?? null);
+        setEmails(r.emails);
+      }
+    });
+  };
+  const fechar = () => setAberto(false);
+  useEffect(() => {
+    if (!aberto) return;
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setAberto(false);
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [aberto]);
+
+  const ok = q?.ok ? q : null;
+  const escolhidas = ok ? ok.lista.filter((o) => marcadas.has(o.blingId)) : [];
+
+  const alternar = (id: number) => {
+    const m = new Set(marcadas);
+    if (m.has(id)) m.delete(id); else m.add(id);
+    setMarcadas(m);
+    if (!m.has(previa ?? -1)) setPrevia([...m][0] ?? null);
+    else if (!marcadas.has(id)) setPrevia(id);
+  };
+
+  const guardar = (lista: EmailOrc[]) => {
+    setEmails(lista);
+    if (!ok) return;
+    iniciar(async () => {
+      const r = await salvarEmailsOrcamento(ok.contatoId, lista);
+      setAviso(r.ok ? "E-mails guardados para a próxima vez." : r.mensagem ?? "Não consegui guardar.");
+    });
+  };
+  const adicionar = (texto: string) => {
+    const achados = texto.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL.test(e));
+    const ruins = texto.split(/[\s,;]+/).filter((e) => e.trim() && !EMAIL.test(e.trim()));
+    if (!achados.length) { setAviso(ruins.length ? `E-mail inválido: ${ruins.join(", ")}` : ""); return; }
+    const ja = new Set(emails.map((e) => e.email));
+    guardar([...emails, ...achados.filter((e) => !ja.has(e)).map((email) => ({ email, papel: "para" as const }))]);
+    setNovo(ruins.join(" "));
+  };
+
+  const imprimir = () => {
+    if (!previa) return;
+    try {
+      quadroPrevia.current?.contentWindow?.print();
+    } catch {
+      window.open(urlPdf(previa), "_blank");
+    }
+    registrarOrcamento([previa], "impresso");
+  };
+  const baixar = () => {
+    escolhidas.forEach((o, i) => {
+      setTimeout(() => {
+        const a = document.createElement("a");
+        a.href = urlPdf(o.blingId, true);
+        a.download = o.arquivo;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, i * 600);
+    });
+    registrarOrcamento(escolhidas.map((o) => o.blingId), "baixado");
+  };
+
+  return (
+    <>
+      <button type="button" className="botao-orc-pdf" title="Orçamento em PDF (empresas)" onClick={abrir} data-teste="doc-orcamento-pdf">PDF</button>
+      {aberto && (
+        <div className="sobreposto" role="dialog" aria-modal="true" aria-label={`Orçamento em PDF da OS ${numero}`} onClick={fechar}>
+          <div className="janela janela-orc" onClick={(e) => e.stopPropagation()} data-teste="quadro-orcamento-pdf">
+            <button type="button" className="fechar" onClick={fechar} aria-label="Fechar">✕</button>
+            {!q ? (
+              <p className="suave">Carregando…</p>
+            ) : !q.ok ? (
+              <p className="mensagem aviso">{q.mensagem}</p>
+            ) : (
+              <>
+                <h2>Orçamento em PDF · {q.cliente}</h2>
+                <p className="suave pequeno">Um PDF por máquina, lido do Bling na hora. O que estiver na OS do Bling é o que sai no PDF.</p>
+                {q.excecao && <p className="mensagem aviso pequeno">Empresa da lista de exceção: só e-mail (sem WhatsApp).</p>}
+                {q.semTabela && <p className="mensagem aviso pequeno">Falta rodar a migração do orçamento em PDF: os e-mails não ficam guardados.</p>}
+
+                <div className="orc-grade">
+                  <section>
+                    <h3>Máquinas deste cliente</h3>
+                    <ul className="orc-lista">
+                      {q.lista.map((o) => (
+                        <li key={o.blingId} className={marcadas.has(o.blingId) ? "marcada" : ""}>
+                          <label>
+                            <input type="checkbox" checked={marcadas.has(o.blingId)} onChange={() => alternar(o.blingId)} />
+                            <span>
+                              <strong>OS {o.numero}</strong> · {o.maquina || "máquina"}
+                              <br />
+                              <span className="suave pequeno">{o.situacao} · {reais(o.total)}{o.remessa ? ` · remessa ${o.remessa}` : ""}</span>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="suave pequeno">Já vêm marcadas as OS em &quot;Orçada&quot;.</p>
+
+                    <h3>Arquivos ({escolhidas.length})</h3>
+                    <div className="chips-link orc-arquivos">
+                      {escolhidas.map((o) => (
+                        <a key={o.blingId} href="#" className={previa === o.blingId ? "ativo" : ""} onClick={(e) => { e.preventDefault(); setPrevia(o.blingId); }}>{o.arquivo}</a>
+                      ))}
+                      {!escolhidas.length && <span className="suave pequeno">Marque ao menos uma máquina.</span>}
+                    </div>
+
+                    <h3>E-mails da empresa</h3>
+                    <div className="orc-emails">
+                      {emails.map((e) => (
+                        <span key={e.email} className={`orc-email ${e.papel}`}>
+                          <button type="button" title="Trocar entre Para e Cópia" onClick={() => guardar(emails.map((x) => x.email === e.email ? { ...x, papel: x.papel === "para" ? "copia" : "para" } : x))}>
+                            {e.papel === "para" ? "Para" : "Cópia"}
+                          </button>
+                          {e.email}
+                          <button type="button" aria-label={`Tirar ${e.email}`} onClick={() => guardar(emails.filter((x) => x.email !== e.email))}>✕</button>
+                        </span>
+                      ))}
+                      {!emails.length && <span className="suave pequeno">Nenhum e-mail ainda.</span>}
+                    </div>
+                    <form className="orc-novo" onSubmit={(e) => { e.preventDefault(); adicionar(novo); }}>
+                      <input value={novo} onChange={(e) => setNovo(e.target.value)} onPaste={(e) => { e.preventDefault(); adicionar(e.clipboardData.getData("text")); }} placeholder="Cole um ou vários e-mails" />
+                      <button type="submit">Adicionar</button>
+                    </form>
+                    <p className="suave pequeno">Clique em Para/Cópia para trocar. {q.emailsSalvos ? "" : "Sugestão do cadastro do Bling; "}ficam guardados para a próxima vez.</p>
+
+                    <h3>Enviar</h3>
+                    <div className="orc-envio">
+                      <label className="apagado"><input type="checkbox" disabled /> E-mail (chega na parte 2, com o Microsoft 365)</label>
+                      <label className="apagado"><input type="checkbox" disabled /> {q.excecao ? "WhatsApp travado: empresa só e-mail" : "WhatsApp (chega na parte 3)"}</label>
+                    </div>
+                    <div className="orc-botoes">
+                      <button type="button" className="primario" disabled title="Chega na parte 2">Enviar</button>
+                      <button type="button" onClick={imprimir} disabled={!previa}>🖨️ Imprimir</button>
+                      <button type="button" onClick={baixar} disabled={!escolhidas.length}>⬇️ Baixar PDF{escolhidas.length > 1 ? `s (${escolhidas.length})` : ""}</button>
+                    </div>
+                    {(aviso || carregando) && <p className="suave pequeno" data-teste="aviso-orc">{carregando ? "Guardando…" : aviso}</p>}
+                  </section>
+
+                  <section className="orc-previa">
+                    {previa ? (
+                      <iframe ref={quadroPrevia} key={previa} src={urlPdf(previa)} title="Prévia do orçamento" />
+                    ) : (
+                      <p className="suave">Marque uma máquina para ver a prévia.</p>
+                    )}
+                  </section>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
