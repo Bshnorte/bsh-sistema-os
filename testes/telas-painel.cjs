@@ -159,6 +159,18 @@ const itens = [
   ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
   await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
   ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
+  // Filtro pela data de entrada (13/12): atalho, um dia só ou período
+  await p.goto(B + '/painel');
+  await p.selectOption('[data-teste=filtro-periodo]', 'hoje'); await p.waitForURL(/per=hoje/); await pronto();
+  ok((await nums()).join() === '97008', 'atalho Hoje: só a OS que entrou hoje (' + (await nums()).join() + ')');
+  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Entrada: Hoje'), '"Filtrando por" mostra Entrada: Hoje');
+  await p.fill('[data-teste=filtro-de]', dataHa(3)); await p.waitForURL((u) => /de=\d/.test(u.search) && !/per=\w/.test(u.search)); await pronto();
+  ok((await nums()).sort().join() === '97004,97009', 'só "de" = aquele dia (atalho sai): ' + (await nums()).sort().join());
+  await p.fill('[data-teste=filtro-de]', dataHa(9)); await p.waitForURL(new RegExp('de=' + dataHa(9))); await pronto();
+  await p.fill('[data-teste=filtro-ate]', dataHa(6)); await p.waitForURL(/ate=\d/); await pronto();
+  ok((await nums()).sort().join() === '97002,97003,97006', 'período de/até: ' + (await nums()).sort().join());
+  if (shots) await p.screenshot({ path: shots + '/painel-filtro-data.png' });
+  await p.selectOption('[data-teste=filtro-periodo]', ''); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
   // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
   await p.goto(B + '/painel');
   await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');

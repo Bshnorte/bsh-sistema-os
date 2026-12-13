@@ -5,7 +5,7 @@ import { dataCurta, reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
 import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
-import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
+import { Atualizando, AutoSelect, AutoTexto, DataEntrada, EscolhaVisao } from "./Controles";
 import Documentos from "./Documentos";
 import { BotaoResumo } from "../resumo/ResumoOS";
 
@@ -15,7 +15,7 @@ import { BotaoResumo } from "../resumo/ResumoOS";
 type Params = Record<string, string | undefined>;
 
 const MAX_LINHAS = 300;
-const CAMPOS = ["g", "marca", "vend", "pf", "q", "ordem", "c_os", "c_cli", "c_maq", "c_sit", "c_prazo", "c_min", "c_chance", "c_acao"];
+const CAMPOS = ["g", "marca", "vend", "pf", "per", "de", "ate", "q", "ordem", "c_os", "c_cli", "c_maq", "c_sit", "c_prazo", "c_min", "c_chance", "c_acao"];
 const APROVADAS = new Set(["aprovada", "em_andamento", "aguardando_peca"]);
 
 function consulta(p: Params, muda: Params = {}): string {
@@ -33,6 +33,30 @@ const url = (p: Params, muda: Params = {}) => {
 const norm = (t: string) => semAcento(t).toLowerCase().trim();
 const soma = (l: OsPainel[], f: (o: OsPainel) => number | null) => l.reduce((s, o) => s + (f(o) ?? 0), 0);
 const nomeVendedor = (codigo: number, vendedores: Map<number, Vendedor>) => vendedores.get(codigo)?.nome ?? `Vendedor ${codigo}`;
+
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+const somarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const ROTULOS_PER: Record<string, string> = { hoje: "Hoje", ontem: "Ontem", "7d": "Últimos 7 dias", mes: "Este mês", mes_ant: "Mês passado" };
+
+/** Período da data de entrada: atalho (per) ou datas (de/até). Só "de" = aquele dia. */
+function periodoEntrada(p: Params, hoje: string): { de: string; ate: string } | null {
+  switch (p.per) {
+    case "hoje": return { de: hoje, ate: hoje };
+    case "ontem": return { de: somarDias(hoje, -1), ate: somarDias(hoje, -1) };
+    case "7d": return { de: somarDias(hoje, -6), ate: hoje };
+    case "mes": return { de: `${hoje.slice(0, 7)}-01`, ate: hoje };
+    case "mes_ant": {
+      const fim = somarDias(`${hoje.slice(0, 7)}-01`, -1);
+      return { de: `${fim.slice(0, 7)}-01`, ate: fim };
+    }
+  }
+  const de = DIA.test(p.de ?? "") ? p.de! : "";
+  const ate = DIA.test(p.ate ?? "") ? p.ate! : "";
+  if (!de && !ate) return null;
+  if (de && !ate) return { de, ate: de };
+  if (!de) return { de: "0000-01-01", ate };
+  return de <= ate ? { de, ate } : { de: ate, ate: de };
+}
 
 /** OS de cada cartão (clicar no cartão filtra a lista por ele). */
 function doCartao(g: string, l: OsPainel[], d: DadosPainel, hoje: string): OsPainel[] {
@@ -101,7 +125,12 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const vend = p.vend && p.vend !== "todos" ? p.vend : "";
 
   // Filtros gerais (valem para cartões e lista).
+  const periodo = periodoEntrada(p, hoje);
   const base = dados.lista.filter((o) => {
+    if (periodo) {
+      const d = (o.data ?? "").slice(0, 10);
+      if (!d || d < periodo.de || d > periodo.ate) return false;
+    }
     if (vend === "sem" ? o.vendedor != null : vend && String(o.vendedor) !== vend) return false;
     if (p.marca === "outras" ? o.marca === "Bosch" || o.marca === "Makita" : p.marca && o.marca !== p.marca) return false;
     if (p.pf === "pf" && o.pessoa !== "fisica") return false;
@@ -183,13 +212,16 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   // Muda a cada filtro: as listas e campos voltam a mostrar o que está valendo de verdade
   // (o navegador não "lembra" uma escolha que não foi aplicada).
   const chaveFiltros = CAMPOS.map((k) => p[k] ?? "").join("|");
-  const ROTULOS: Record<string, string> = { g: "Cartão", marca: "Marca", vend: "Vendedor", pf: "PF/PJ", q: "Procurar", c_os: "Nº", c_cli: "Cliente", c_maq: "Máquina", c_sit: "Situação", c_prazo: "Prazo", c_min: "Mín. R$", c_chance: "Chance", c_acao: "Próxima ação" };
+  const ROTULOS: Record<string, string> = { g: "Cartão", marca: "Marca", vend: "Vendedor", pf: "PF/PJ", per: "Entrada", de: "Entrada de", ate: "Entrada até", q: "Procurar", c_os: "Nº", c_cli: "Cliente", c_maq: "Máquina", c_sit: "Situação", c_prazo: "Prazo", c_min: "Mín. R$", c_chance: "Chance", c_acao: "Próxima ação" };
   const rotuloCartao: Record<string, string> = { mes: "OS novas do mês", componente: "Aguardando componente", concluidas: "OS concluídas", negociacao: "Em negociação", potencial: "Potencial", ...Object.fromEntries(CARTOES_ESCOLHA.map((c) => [c.chave, c.rotulo])) };
   const valorAtivo = (k: string, v: string): string => {
     if (k === "g") return rotuloCartao[v] ?? v;
     if (k === "vend") return v === "sem" ? "Sem vendedor" : Number(v) === meuCodigo ? "Minhas" : nomeVendedor(Number(v), vendedores);
     if (k === "pf") return v === "pj" ? "Pessoa jurídica" : "Pessoa física";
     if (k === "marca") return v === "outras" ? "Outras" : v;
+    if (k === "per") return ROTULOS_PER[v] ?? v;
+    if (k === "de" && !p.per) return p.ate ? dataCurta(v) : `${dataCurta(v)} (só este dia)`;
+    if (k === "de" || k === "ate") return dataCurta(v);
     if (k === "c_sit") return v === "recusadas" ? "Todas as recusadas" : SITUACOES_PAINEL.find((s) => s.chave === v)?.rotulo ?? v;
     if (k === "c_prazo") return ({ atrasadas: "Atrasadas", vencendo: "Vencendo", no_prazo: "No prazo" } as Record<string, string>)[v] ?? v;
     if (k === "c_chance") return ({ alta: "Alta", media: "Média", baixa: "Baixa" } as Record<string, string>)[v] ?? v;
@@ -279,6 +311,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
             <option value="">PF e PJ</option><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option>
           </AutoSelect>
         </label>
+        <DataEntrada per={p.per ?? ""} de={p.per ? "" : p.de ?? ""} ate={p.per ? "" : p.ate ?? ""} />
         <AutoTexto type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}

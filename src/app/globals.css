@@ -839,3 +839,6 @@ main:has(.tela-painel) { max-width: 1360px; }
 .foto-grande img { max-width: 94vw; max-height: 92vh; border-radius: 8px; }
 button.link-os { background: none; border: 0; padding: 0; color: var(--marca); text-decoration: underline; cursor: pointer; font-size: inherit; }
 @media print { button.link-os { color: inherit; text-decoration: none; } }
+.filtro-data { display: flex; gap: 6px; align-items: flex-end; }
+.filtros-gerais .filtro-data label select { min-width: 140px; }
+.filtros-gerais .filtro-data input[type="date"] { text-transform: none; font-weight: 400; letter-spacing: 0; width: 150px; }
