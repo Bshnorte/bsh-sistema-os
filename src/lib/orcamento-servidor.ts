@@ -1,0 +1,106 @@
+import "server-only";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { blingGet } from "@/lib/bling";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { hojeManaus } from "@/lib/atendimento";
+import type { DadosOrcamento, ItemOrc, Loja } from "@/lib/orcamento";
+
+// Dados do orçamento em PDF, lidos do Bling NA HORA (não da cópia de 5 min):
+// o PDF tem de mostrar exatamente o que está na OS do Bling. Só GET.
+
+/** Dados da loja no cabeçalho do PDF. Valores provisórios: Marcus confirma CNPJ, endereço e telefone. */
+export const LOJA_PADRAO: Loja = {
+  nome: "BSH Norte",
+  documento: "",
+  endereco: "Manaus/AM",
+  contato: "comercial@bshnorte.com",
+  validadeDias: 15,
+  condicoes: [
+    "Prazo: 4 dias úteis após a aprovação.",
+    "Garantia do serviço: 90 dias a partir da conclusão.",
+    "Máquina pronta e não retirada: estadia de R$ 2,00 por dia após 7 dias.",
+  ],
+};
+
+type ItemApi = { produto?: { nome?: string; codigo?: string }; quantidade?: number; horas?: number; valorUnitario?: number; valorTotal?: number; desconto?: number };
+type OsApi = {
+  id: number; numero?: string | number; data?: string; situacao?: { id?: number; nome?: string };
+  equipamento?: string; numeroSerieEquipamento?: string; descricaoProblema?: string;
+  desconto?: { valor?: number; unidade?: string } | number; total?: number; totalPecas?: number; totalServicos?: number;
+  contato?: { id?: number; nome?: string; numeroDocumento?: string };
+  servicos?: ItemApi[]; pecas?: ItemApi[];
+};
+type ContatoApi = { id: number; nome?: string; fantasia?: string; tipo?: string; numeroDocumento?: string; celular?: string; telefone?: string; email?: string; emailNotaFiscal?: string };
+
+const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+const cent = (v: number) => Math.round(v * 100) / 100;
+
+function itemDaApi(i: ItemApi, servico: boolean): ItemOrc {
+  const qtd = n(servico ? (i.horas ?? i.quantidade ?? 1) : (i.quantidade ?? 1)) || 1;
+  const unit = n(i.valorUnitario);
+  const desc = n(i.desconto); // percentual no Bling
+  const bruto = i.valorTotal != null ? n(i.valorTotal) : qtd * unit * (1 - desc / 100);
+  return { codigo: (i.produto?.codigo ?? "").trim(), nome: (i.produto?.nome ?? "").trim(), quantidade: qtd, unitario: unit, total: cent(bruto) };
+}
+
+/** Contatos da lista de exceção (só e-mail, sem WhatsApp): IDs do Bling guardados em parametros_loja. */
+export async function listaExcecao(): Promise<Set<number>> {
+  const { data } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", "lista_excecao").maybeSingle();
+  const ids = Array.isArray(data?.valor) ? (data!.valor as unknown[]) : [];
+  return new Set(ids.map((x) => Number(x)).filter(Number.isSafeInteger));
+}
+
+export async function lerDadosOrcamento(blingId: number, excecao?: Set<number>): Promise<DadosOrcamento> {
+  const os = (await blingGet<{ data?: OsApi }>(`/ordens/servico/${blingId}`)).data;
+  if (!os) throw new Error("OS não encontrada no Bling.");
+  const contatoId = n(os.contato?.id);
+  let contato: ContatoApi | undefined;
+  if (contatoId) contato = (await blingGet<{ data?: ContatoApi }>(`/contatos/${contatoId}`).catch(() => ({ data: undefined }))).data;
+  const lista = excecao ?? (await listaExcecao());
+  const { data: nossa } = await clienteAdmin().from("ordens_servico").select("nota_fiscal").eq("bling_os_id", blingId).maybeSingle();
+  const pecas = (os.pecas ?? []).map((i) => itemDaApi(i, false));
+  const servicos = (os.servicos ?? []).map((i) => itemDaApi(i, true));
+  const soma = cent(pecas.reduce((a, p) => a + p.total, 0) + servicos.reduce((a, s) => a + s.total, 0));
+  const total = os.total != null ? cent(n(os.total)) : soma;
+  return {
+    blingId,
+    numero: String(os.numero ?? blingId),
+    situacao: os.situacao?.nome ?? "",
+    emitidoEm: hojeManaus(),
+    cliente: {
+      nome: (contato?.nome || os.contato?.nome || "").trim(),
+      documento: formatarDocumento(contato?.numeroDocumento || os.contato?.numeroDocumento || ""),
+      tipo: contato?.tipo ?? "",
+      celular: contato?.celular || contato?.telefone || "",
+      email: contato?.email || "",
+    },
+    equipamento: (os.equipamento ?? "").split(/\r?\n/)[0].trim(),
+    serie: (os.numeroSerieEquipamento ?? "").trim(),
+    defeito: (os.descricaoProblema ?? "").trim(),
+    remessa: (nossa?.nota_fiscal ?? "").trim(),
+    pecas,
+    servicos,
+    desconto: soma - total > 0.009 ? cent(soma - total) : 0,
+    total,
+    excecao: lista.has(contatoId),
+  };
+}
+
+function formatarDocumento(d: string): string {
+  const s = d.replace(/\D/g, "");
+  if (s.length === 14) return s.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  if (s.length === 11) return s.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+  return d;
+}
+
+let logoCache: Uint8Array | null | undefined;
+export async function logoDaLoja(): Promise<Uint8Array | null> {
+  if (logoCache !== undefined) return logoCache;
+  try {
+    logoCache = new Uint8Array(await readFile(path.join(process.cwd(), "public", "logo-bshnorte.png")));
+  } catch {
+    logoCache = null;
+  }
+  return logoCache;
+}

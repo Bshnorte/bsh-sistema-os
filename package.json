@@ -10,6 +10,7 @@
     "teste:catalogo": "node --experimental-strip-types testes/catalogo-maquinas.mts",
     "teste:painel": "node --experimental-strip-types testes/painel.mts",
     "teste:etiqueta": "node --experimental-strip-types testes/etiqueta.mts",
+    "teste:orcamento": "node --experimental-strip-types testes/orcamento.mts",
     "teste:kommo": "node --experimental-strip-types testes/kommo.mts",
     "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
     "verificar": "tsc --noEmit && eslint && next build"
@@ -18,6 +19,7 @@
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "next": "16.5.0",
+    "pdf-lib": "^1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1"
