@@ -5,7 +5,8 @@ import { dataCurta, reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
 import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
-import { Atualizando, AutoSelect, AutoTexto, DataEntrada, EscolhaVisao } from "./Controles";
+import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
+import PeriodoEntrada from "./Periodo";
 import Documentos from "./Documentos";
 import { BotaoResumo } from "../resumo/ResumoOS";
 
@@ -36,7 +37,7 @@ const nomeVendedor = (codigo: number, vendedores: Map<number, Vendedor>) => vend
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const somarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
-const ROTULOS_PER: Record<string, string> = { hoje: "Hoje", ontem: "Ontem", "7d": "Últimos 7 dias", mes: "Este mês", mes_ant: "Mês passado" };
+const ROTULOS_PER: Record<string, string> = { hoje: "Hoje", ontem: "Ontem", "7d": "Últimos 7 dias", semana: "Esta semana", semana_ant: "Semana passada", mes: "Este mês", mes_ant: "Mês passado" };
 
 /** Período da data de entrada: atalho (per) ou datas (de/até). Só "de" = aquele dia. */
 function periodoEntrada(p: Params, hoje: string): { de: string; ate: string } | null {
@@ -44,6 +45,8 @@ function periodoEntrada(p: Params, hoje: string): { de: string; ate: string } | 
     case "hoje": return { de: hoje, ate: hoje };
     case "ontem": return { de: somarDias(hoje, -1), ate: somarDias(hoje, -1) };
     case "7d": return { de: somarDias(hoje, -6), ate: hoje };
+    case "semana": { const de = somarDias(hoje, -new Date(`${hoje}T12:00:00Z`).getUTCDay()); return { de, ate: somarDias(de, 6) }; }
+    case "semana_ant": { const de = somarDias(hoje, -new Date(`${hoje}T12:00:00Z`).getUTCDay() - 7); return { de, ate: somarDias(de, 6) }; }
     case "mes": return { de: `${hoje.slice(0, 7)}-01`, ate: hoje };
     case "mes_ant": {
       const fim = somarDias(`${hoje.slice(0, 7)}-01`, -1);
@@ -227,8 +230,13 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     if (k === "c_chance") return ({ alta: "Alta", media: "Média", baixa: "Baixa" } as Record<string, string>)[v] ?? v;
     return v;
   };
-  const ativos = CAMPOS.filter((k) => k !== "ordem" && p[k] && !(k === "vend" && (p.vend === "todos" || (p.vend === String(meuCodigo) && !gestor))))
+  const ativos = CAMPOS.filter((k) => k !== "ordem" && k !== "per" && k !== "de" && k !== "ate" && p[k] && !(k === "vend" && (p.vend === "todos" || (p.vend === String(meuCodigo) && !gestor))))
     .map((k) => ({ k, rotulo: ROTULOS[k] ?? k, valor: valorAtivo(k, p[k]!) }));
+  const rotuloPeriodo = p.per
+    ? `Entrada: ${ROTULOS_PER[p.per] ?? p.per}`
+    : periodo
+      ? `Entrada: ${periodo.de === periodo.ate ? dataCurta(periodo.de) : periodo.de === "0000-01-01" ? `até ${dataCurta(periodo.ate)}` : `${dataCurta(periodo.de)} a ${dataCurta(periodo.ate)}`}`
+      : "";
   const temFiltro = CAMPOS.some((k) => k !== "ordem" && p[k] && !(k === "vend" && p.vend === String(meuCodigo) && !gestor));
 
   return (
@@ -311,12 +319,12 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
             <option value="">PF e PJ</option><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option>
           </AutoSelect>
         </label>
-        <DataEntrada per={p.per ?? ""} de={p.per ? "" : p.de ?? ""} ate={p.per ? "" : p.ate ?? ""} />
         <AutoTexto type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
+        <PeriodoEntrada key={`per-${p.per ?? ""}-${p.de ?? ""}-${p.ate ?? ""}`} per={p.per ?? ""} de={p.per ? "" : p.de ?? ""} ate={p.per ? "" : p.ate ?? ""} hoje={hoje} rotulo={rotuloPeriodo} />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
       </Form>
-      {ativos.length > 0 && (
+      {(ativos.length > 0 || rotuloPeriodo) && (
         <p className="filtros-ativos" data-teste="filtros-ativos">
           <span className="suave">Filtrando por:</span>
           {ativos.map((a) => (
@@ -324,6 +332,11 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
               {a.rotulo}: <strong>{a.valor}</strong> ✕
             </Link>
           ))}
+          {rotuloPeriodo && (
+            <Link href={url(p, { per: "", de: "", ate: "" })} className="filtro-ativo" title="Tirar este filtro" data-teste="chip-periodo">
+              Entrada: <strong>{rotuloPeriodo.replace(/^Entrada: /, "")}</strong> ✕
+            </Link>
+          )}
         </p>
       )}
 

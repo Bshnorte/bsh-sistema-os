@@ -159,18 +159,31 @@ const itens = [
   ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
   await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
   ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
-  // Filtro pela data de entrada (13/12): atalho, um dia só ou período
+  // Filtro pela data de entrada (13/12): botão 📅 no estilo do Bling (calendário + atalhos)
   await p.goto(B + '/painel');
-  await p.selectOption('[data-teste=filtro-periodo]', 'hoje'); await p.waitForURL(/per=hoje/); await pronto();
+  const abrirPeriodo = async () => { await p.click('[data-teste=botao-periodo]'); await p.waitForSelector('[data-teste=quadro-periodo]'); };
+  await abrirPeriodo();
+  ok(await p.locator('.periodo-atalhos button').count() === 8 && await p.locator('.periodo-dias button').count() === 42, 'quadro do período: calendário do mês e atalhos');
+  if (shots) await p.screenshot({ path: shots + '/painel-periodo.png' });
+  await p.click('[data-teste=atalho-hoje]'); await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL(/per=hoje/); await pronto();
   ok((await nums()).join() === '97008', 'atalho Hoje: só a OS que entrou hoje (' + (await nums()).join() + ')');
-  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Entrada: Hoje'), '"Filtrando por" mostra Entrada: Hoje');
-  await p.fill('[data-teste=filtro-de]', dataHa(3)); await p.waitForURL((u) => /de=\d/.test(u.search) && !/per=\w/.test(u.search)); await pronto();
-  ok((await nums()).sort().join() === '97004,97009', 'só "de" = aquele dia (atalho sai): ' + (await nums()).sort().join());
-  await p.fill('[data-teste=filtro-de]', dataHa(9)); await p.waitForURL(new RegExp('de=' + dataHa(9))); await pronto();
-  await p.fill('[data-teste=filtro-ate]', dataHa(6)); await p.waitForURL(/ate=\d/); await pronto();
-  ok((await nums()).sort().join() === '97002,97003,97006', 'período de/até: ' + (await nums()).sort().join());
-  if (shots) await p.screenshot({ path: shots + '/painel-filtro-data.png' });
-  await p.selectOption('[data-teste=filtro-periodo]', ''); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
+  ok((await p.textContent('[data-teste=botao-periodo]')).includes('Entrada: Hoje') && (await p.textContent('[data-teste=chip-periodo]')).includes('Hoje'), 'botão e "Filtrando por" mostram Entrada: Hoje');
+  // Um dia: clicar no dia do calendário
+  const d3 = dataHa(3), d9 = dataHa(9), d6 = dataHa(6);
+  const irAteMes = async (d) => { for (let i = 0; i < 3 && !(await p.$(`.periodo-dias button[data-dia="${d}"]:not(.fora)`)); i++) await p.click('.periodo-mes button[aria-label=Anterior]'); };
+  await abrirPeriodo(); await irAteMes(d3); await p.click(`.periodo-dias button[data-dia="${d3}"]`);
+  await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL((u) => u.search.includes('de=' + d3) && !/per=\w/.test(u.search)); await pronto();
+  ok((await nums()).sort().join() === '97004,97009', 'clicar num dia filtra só aquele dia: ' + (await nums()).sort().join());
+  // Período customizado: início e fim no calendário
+  await abrirPeriodo(); await p.click('[data-teste=atalho-custom]');
+  await irAteMes(d9); await p.click(`.periodo-dias button[data-dia="${d9}"]`);
+  await irAteMes(d6); if (!(await p.$(`.periodo-dias button[data-dia="${d6}"]:not(.fora)`))) await p.click('.periodo-mes button[aria-label=Próximo]');
+  await p.click(`.periodo-dias button[data-dia="${d6}"]`);
+  ok((await p.textContent('[data-teste=periodo-escolhido]')).includes(' a '), 'período customizado mostra início a fim');
+  await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL(/ate=\d/); await pronto();
+  ok((await nums()).sort().join() === '97002,97003,97006', 'período customizado: ' + (await nums()).sort().join());
+  await p.click('[data-teste=chip-periodo]'); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
+  ok((await nums()).length > 3, 'tirar o período no ✕ volta a lista completa');
   // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
   await p.goto(B + '/painel');
   await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
