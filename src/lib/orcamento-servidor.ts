@@ -11,10 +11,11 @@ import type { DadosOrcamento, ItemOrc, Loja } from "@/lib/orcamento";
 
 /** Dados da loja no cabeçalho do PDF. Valores provisórios: Marcus confirma CNPJ, endereço e telefone. */
 export const LOJA_PADRAO: Loja = {
-  nome: "BSH Norte",
-  documento: "",
-  endereco: "Manaus/AM",
-  contato: "comercial@bshnorte.com",
+  // Dados da ficha cadastral da loja (Marcus, 13/12/2026). Validade 15 dias confirmada.
+  nome: "P P OLYMPIO (BSH Norte)",
+  documento: "CNPJ 20.783.554/0001-10",
+  endereco: "Rua Barão do Rio Branco, 1021, Loja 05, Flores, Manaus/AM, CEP 69058-581",
+  contato: "(92) 3342-9945 · WhatsApp (92) 98273-3819 · comercial@bshnorte.com",
   validadeDias: 15,
   condicoes: [
     "Prazo: 4 dias úteis após a aprovação.",

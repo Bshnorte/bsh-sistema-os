@@ -192,8 +192,8 @@ export async function gerarPdfOrcamento(d: DadosOrcamento, loja: Loja, logoPng?:
     c.page.drawImage(logo, { x: M, y: A4[1] - altTopo / 2 - h / 2, width: w, height: h });
   } else escrever(c, loja.nome, M, A4[1] - 38, 16, { negrito: true, cor: rgb(1, 1, 1) });
   const branco = rgb(0.85, 0.9, 0.96);
-  [loja.nome + (loja.documento ? ` · ${loja.documento}` : ""), loja.endereco, loja.contato].filter(Boolean).forEach((t, i) =>
-    escrever(c, t, 0, A4[1] - 22 - i * 11, 8.5, { cor: branco, direita: A4[0] - M }),
+  [loja.nome + (loja.documento ? ` · ${loja.documento}` : ""), ...loja.endereco.split("\n"), loja.contato].filter(Boolean).slice(0, 4).forEach((t, i) =>
+    escrever(c, t, 0, A4[1] - 17 - i * 11, 8.5, { cor: branco, direita: A4[0] - M }),
   );
   c.y = A4[1] - altTopo - 26;
 

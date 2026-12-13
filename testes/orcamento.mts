@@ -27,7 +27,7 @@ ok(nomeDoArquivo("94969", "Remessa nº 7") === "Orcamento_OS_94969_Remessan7.pdf
 ok(textoPdf("Ação → ok ✓") .startsWith("Ação"), "texto mantém acentos do português");
 
 // Geração do PDF (dados fictícios).
-const loja: Loja = { nome: "BSH Norte", documento: "", endereco: "Manaus/AM", contato: "comercial@bshnorte.com", validadeDias: 15, condicoes: ["Prazo: 4 dias úteis após a aprovação."] };
+const loja: Loja = { nome: "P P OLYMPIO (BSH Norte)", documento: "CNPJ 20.783.554/0001-10", endereco: "Rua Barão do Rio Branco, 1021, Loja 05, Flores, Manaus/AM, CEP 69058-581", contato: "(92) 3342-9945 · WhatsApp (92) 98273-3819 · comercial@bshnorte.com", validadeDias: 15, condicoes: ["Prazo: 4 dias úteis após a aprovação."] };
 const base: DadosOrcamento = {
   blingId: 1, numero: "99999", situacao: "Orçada", emitidoEm: "2026-12-13",
   cliente: { nome: "EMPRESA FICTÍCIA LTDA", documento: "00.000.000/0001-00", tipo: "J", celular: "", email: "compras@exemplo.com" },
