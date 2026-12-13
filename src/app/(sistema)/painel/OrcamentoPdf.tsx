@@ -5,6 +5,9 @@ import { abrirQuadroOrcamento, registrarOrcamento, salvarEmailsOrcamento, type E
 
 const reais = (v: number | null) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Chave da situação sem acento/maiúscula ("Orçada" e "orcada" são a mesma).
+const chaveSit = (s: string) => (s || "(sem situação)").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+const ORCADA = "orcada";
 const urlPdf = (id: number, baixar = false) => `/api/orcamento-pdf/${id}${baixar ? "?baixar=1" : ""}`;
 
 /**
@@ -17,7 +20,7 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
   const [aberto, setAberto] = useState(false);
   const [q, setQ] = useState<Quadro | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
-  const [filtro, setFiltro] = useState<string>("todas"); // "todas" ou o nome da situação
+  const [filtro, setFiltro] = useState<string>(ORCADA); // "todas" ou a chave da situação; padrão sempre Orçada
   const [previa, setPrevia] = useState<number | null>(null);
   const [emails, setEmails] = useState<EmailOrc[]>([]);
   const [novo, setNovo] = useState("");
@@ -33,11 +36,9 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
       const r = await abrirQuadroOrcamento(blingId);
       setQ(r);
       if (r.ok) {
-        const m = new Set(r.lista.filter((o) => o.marcada).map((o) => o.blingId));
-        setMarcadas(m);
-        // Abre no filtro "Orçada" quando há OS orçadas; senão mostra todas.
-        const orcada = r.lista.find((o) => o.situacao.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "orcada");
-        setFiltro(orcada ? orcada.situacao : "todas");
+        // Padrão sempre "Orçada" (decisão do Marcus): marca para envio só as OS orçadas.
+        setFiltro(ORCADA);
+        setMarcadas(new Set(r.lista.filter((o) => chaveSit(o.situacao) === ORCADA).map((o) => o.blingId)));
         setPrevia(blingId); // abre vendo a OS em que clicou; "Ver" troca.
         setEmails(r.emails);
       }
@@ -54,13 +55,19 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
   const ok = q?.ok ? q : null;
   const escolhidas = ok ? ok.lista.filter((o) => marcadas.has(o.blingId)) : [];
 
-  const situacoes = ok ? [...ok.lista.reduce((acc, o) => acc.set(o.situacao || "(sem situação)", (acc.get(o.situacao || "(sem situação)") ?? 0) + 1), new Map<string, number>())] : [];
-  const visiveis = ok ? ok.lista.filter((o) => filtro === "todas" || (o.situacao || "(sem situação)") === filtro) : [];
+  // Opções da lista Status: Orçada sempre (mesmo com 0), depois as situações que o cliente tem.
+  const situacoes = new Map<string, { nome: string; n: number }>([[ORCADA, { nome: "Orçada", n: 0 }]]);
+  for (const o of ok?.lista ?? []) {
+    const k = chaveSit(o.situacao);
+    const atual = situacoes.get(k);
+    situacoes.set(k, { nome: k === ORCADA ? "Orçada" : o.situacao || "(sem situação)", n: (atual?.n ?? 0) + 1 });
+  }
+  const visiveis = ok ? ok.lista.filter((o) => filtro === "todas" || chaveSit(o.situacao) === filtro) : [];
   // Escolher uma situação mostra só as OS dela e já marca todas para envio (dá para desmarcar).
   const escolherFiltro = (f: string) => {
     if (!ok) return;
     setFiltro(f);
-    const vis = ok.lista.filter((o) => f === "todas" || (o.situacao || "(sem situação)") === f);
+    const vis = ok.lista.filter((o) => f === "todas" || chaveSit(o.situacao) === f);
     setMarcadas(new Set(vis.map((o) => o.blingId)));
     if (vis.length && !vis.some((o) => o.blingId === previa)) setPrevia(vis[0].blingId);
   };
@@ -132,19 +139,22 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                 <div className="orc-grade">
                   <section>
                     <h3>Máquinas deste cliente</h3>
-                    <div className="chips-link orc-situacoes" data-teste="filtro-situacao">
-                      <a href="#" className={filtro === "todas" ? "ativo" : ""} onClick={(e) => { e.preventDefault(); escolherFiltro("todas"); }}>Todas ({q.lista.length})</a>
-                      {situacoes.map(([nome, n]) => (
-                        <a key={nome} href="#" className={filtro === nome ? "ativo" : ""} onClick={(e) => { e.preventDefault(); escolherFiltro(nome); }}>{nome} ({n})</a>
-                      ))}
-                    </div>
+                    <label className="orc-status">
+                      Status
+                      <select value={filtro} onChange={(e) => escolherFiltro(e.target.value)} data-teste="filtro-situacao">
+                        {[...situacoes].map(([k, v]) => <option key={k} value={k}>{v.nome} ({v.n})</option>)}
+                        <option value="todas">Todas ({q.lista.length})</option>
+                      </select>
+                    </label>
                     <table className="orc-tabela">
                       <thead>
                         <tr><th className="orc-col-check">Enviar por e-mail</th><th>OS · máquina</th><th className="orc-col-ver">Orçamento</th></tr>
                       </thead>
                       <tbody>
                         {visiveis.length === 0 && (
-                          <tr><td colSpan={3} className="suave pequeno">Nenhuma OS aberta com valor para este cliente.</td></tr>
+                          <tr><td colSpan={3} className="suave pequeno">
+                            {filtro === "todas" ? "Nenhuma OS aberta com valor para este cliente." : `Nenhuma OS em "${situacoes.get(filtro)?.nome ?? filtro}" para este cliente. Escolha outro status acima.`}
+                          </td></tr>
                         )}
                         {visiveis.map((o) => (
                           <tr key={o.blingId} className={`${marcadas.has(o.blingId) ? "marcada" : ""} ${previa === o.blingId ? "vendo" : ""}`}>
@@ -166,7 +176,7 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                       </tbody>
                     </table>
                     <p className="suave pequeno">
-                      Escolher uma situação acima marca todas as OS dela para envio. {escolhidas.length} marcada{escolhidas.length === 1 ? "" : "s"} para enviar
+                      Escolher um status marca todas as OS dele para envio. {escolhidas.length} marcada{escolhidas.length === 1 ? "" : "s"} para enviar
                       {escolhidas.length ? `: ${escolhidas.map((o) => o.arquivo).join(", ")}` : "."}
                     </p>
 

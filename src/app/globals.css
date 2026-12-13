@@ -895,6 +895,9 @@ button.link-os { background: none; border: 0; padding: 0; color: var(--marca); t
 .periodo-atalhos button.marcado { background: #e0edff; color: var(--marca); }
 .periodo-atalhos button.limpar { font-weight: 400; color: var(--suave); }
 .periodo-botoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+
+.orc-status { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-weight: 600; font-size: 13px; color: #013b6b; }
+.orc-status select { width: auto; min-width: 220px; padding: 7px 10px; font-size: 14px; }
 .periodo-de-ate { display: flex; gap: 8px; align-items: stretch; margin: 4px 0 8px; }
 .periodo-campo { position: relative; flex: 1; border: 1px solid var(--borda); border-radius: 9px; padding: 5px 26px 6px 10px; cursor: pointer; display: flex; flex-direction: column; }
 .periodo-campo strong { font-size: 14.5px; font-weight: 600; }
