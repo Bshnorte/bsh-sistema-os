@@ -248,7 +248,9 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         <Cartao cor="componente" rotulo="Aguardando componente" href={linkG("componente")} ativo={ativoG("componente")} teste="cartao-componente"
           valor={reais(soma(componente, (o) => o.falta))} linha={`${componente.length} OS · falta receber`} />
         <Cartao cor="concluidas" rotulo="OS concluídas" href={linkG("concluidas")} ativo={ativoG("concluidas")} teste="cartao-concluidas"
-          valor={reais(soma(concluidas, (o) => o.falta))} linha={`${concluidas.length} OS · falta receber`} />
+          valor={reais(soma(concluidas, (o) => o.falta))} linha={`${concluidas.length} OS · falta receber`}>
+          <Link href="/painel/conferencia" className="link-conferencia" data-teste="link-conferencia">🖨️ Lista para conferir</Link>
+        </Cartao>
         <Cartao cor="negociacao" rotulo="Em negociação" href={linkG("negociacao")} ativo={ativoG("negociacao")} teste="cartao-negociacao"
           valor={reais(soma(negociacao, (o) => o.valor))} linha={`${negociacao.length} OS`} />
         {pref.cartoes.map((c, i) => cartaoEscolhido(c, i))}

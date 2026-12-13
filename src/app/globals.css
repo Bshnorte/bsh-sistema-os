@@ -789,3 +789,23 @@ main:has(.tela-painel) { max-width: 1360px; }
 .filtros-ativos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; font-size: 0.9rem; }
 .filtro-ativo { background: #e8f0fe; color: #1a3e8c; border-radius: 999px; padding: 2px 10px; text-decoration: none; }
 .filtro-ativo:hover { background: #d2e0fc; }
+
+/* Lista de conferência das OS concluídas (inventário): tela e impressão */
+.tela-conferencia h1 { margin: 8px 0 4px; font-size: 1.4rem; }
+.resumo-faixas { display: flex; flex-wrap: wrap; gap: 16px; margin: 6px 0 12px; }
+.tabela-conferencia { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.tabela-conferencia th, .tabela-conferencia td { border-bottom: 1px solid #d9dde3; padding: 5px 6px; text-align: left; vertical-align: top; }
+.tabela-conferencia .num { text-align: right; white-space: nowrap; }
+.tabela-conferencia .caixas { white-space: nowrap; }
+.tabela-conferencia .anotacao { min-width: 160px; }
+.link-conferencia { display: inline-block; margin: 0 12px 10px; font-size: 0.85rem; }
+@media print {
+  html, body { background: #fff !important; }
+  .topo, .so-tela { display: none !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  .tela-conferencia { font-size: 10pt; }
+  .tabela-conferencia { font-size: 9pt; }
+  .tabela-conferencia tr { break-inside: avoid; }
+  .tabela-conferencia thead { display: table-header-group; }
+  .tabela-conferencia th, .tabela-conferencia td { border-bottom: 1px solid #999; padding: 4px; }
+}

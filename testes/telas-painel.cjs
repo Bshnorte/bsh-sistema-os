@@ -143,6 +143,15 @@ const itens = [
   ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
   await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
   ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
+  // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
+  await p.goto(B + '/painel');
+  await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
+  const conf = await p.$$eval('[data-teste=lista-conferencia] tbody tr', (trs) => trs.map((t) => [...t.querySelectorAll('td')].map((td) => td.textContent.trim())));
+  const diasConf = conf.map((r) => Number(r[6]));
+  ok(conf.length >= 1 && conf.some((r) => r[1] === '97001') && diasConf.every((d, i) => i === 0 || d <= diasConf[i - 1]),
+    'lista de conferência: só concluídas, da mais parada para a mais nova (' + conf.map((r) => r[1] + ':' + r[6]).join(', ') + ')');
+  ok(/até 30 dias/.test(await p.textContent('[data-teste=faixas-idade]')) && await p.$('[data-teste=imprimir]'), 'conferência mostra faixas de idade e botão Imprimir');
+  if (shots) { await p.emulateMedia({ media: 'print' }); await p.screenshot({ path: shots + '/conferencia-impressao.png', fullPage: true }); await p.emulateMedia({ media: 'screen' }); }
   await p.goto(B + '/painel?marca=Makita');
   await p.click('[data-teste=salvar-visao]'); await p.fill('.salvar-visao input[name=nome]', 'Makita abertas'); await p.click('.salvar-visao button');
   await p.waitForURL(/ok=visao/);
