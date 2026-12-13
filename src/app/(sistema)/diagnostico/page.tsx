@@ -281,7 +281,7 @@ export default async function Diagnostico({
               <tbody>
                 <tr><td>Automática</td><td><span className={`etiqueta ${a.ligada ? "sim" : "nao"}`} data-teste="atualizacao-ligada">{a.ligada ? "Ligada, a cada 5 minutos" : "Desligada"}</span>{a.em_execucao_desde && <span className="suave"> · rodando agora</span>}</td></tr>
                 <tr><td>Última atualização</td><td><strong data-teste="ultima-atualizacao">{a.ultima_ok_em ? dataHora(a.ultima_ok_em) : "ainda não rodou"}</strong></td></tr>
-                {u && <tr><td>Na última rodada</td><td data-teste="resultado-atualizacao">{num(u.novas)} OS nova(s) · {num(u.mudaram + u.sumiram)} mudaram de situação · {num(u.conferidas)} conferidas · {num(u.chamadas)} pedidos ao Bling · {num(u.ms / 1000, 1)} s</td></tr>}
+                {u && <tr><td>Na última rodada</td><td data-teste="resultado-atualizacao">{num(u.novas)} OS nova(s) · {num(u.mudaram + u.sumiram)} mudaram de situação · {num(u.relidas ?? 0)} relidas no rodízio · {num(u.conferidas)} conferidas · {num(u.chamadas)} pedidos ao Bling · {num(u.ms / 1000, 1)} s</td></tr>}
                 {osAbertas !== null && <tr><td>OS que ainda podem mudar</td><td>{num(osAbertas)}</td></tr>}
                 {historico && (
                   <tr data-teste="historico-situacoes">
