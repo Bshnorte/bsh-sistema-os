@@ -72,6 +72,14 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
     if (vis.length && !vis.some((o) => o.blingId === previa)) setPrevia(vis[0].blingId);
   };
 
+  const todasVisiveisMarcadas = visiveis.length > 0 && visiveis.every((o) => marcadas.has(o.blingId));
+  // Marca ou desmarca de uma vez todas as OS que estão na lista (do status escolhido).
+  const alternarTodas = () => {
+    const m = new Set(marcadas);
+    for (const o of visiveis) { if (todasVisiveisMarcadas) m.delete(o.blingId); else m.add(o.blingId); }
+    setMarcadas(m);
+  };
+
   const alternar = (id: number) => {
     const m = new Set(marcadas);
     if (m.has(id)) m.delete(id); else m.add(id);
@@ -148,7 +156,13 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                     </label>
                     <table className="orc-tabela">
                       <thead>
-                        <tr><th className="orc-col-check">Enviar por e-mail</th><th>OS · máquina</th><th className="orc-col-ver">Orçamento</th></tr>
+                        <tr><th className="orc-col-check">
+                            Enviar por e-mail
+                            <label className="orc-todas">
+                              <input type="checkbox" checked={todasVisiveisMarcadas} disabled={!visiveis.length} onChange={alternarTodas} data-teste="marcar-todas" />
+                              {todasVisiveisMarcadas ? "Desmarcar todas" : "Marcar todas"}
+                            </label>
+                          </th><th>OS · máquina</th><th className="orc-col-ver">Orçamento</th></tr>
                       </thead>
                       <tbody>
                         {visiveis.length === 0 && (
