@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { lerDocumento, type Documento } from "./documentos";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
+import OrcamentoPdf from "./OrcamentoPdf";
 
 const reais = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -45,6 +46,7 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
       {docs.nf && <button type="button" title="Nota fiscal da máquina e garantia" onClick={() => abrir("nf")} data-teste="doc-nf">🧾</button>}
       <button type="button" className="apagado" disabled title="Análise da IA: entra na 2ª etapa">🤖</button>
       <BotaoEtiqueta blingId={blingId} numero={numero} compacto />
+      <OrcamentoPdf blingId={blingId} numero={numero} />
 
       {aberto && (
         <div className="sobreposto" role="dialog" aria-modal="true" aria-label={`Documento da OS ${numero}`} onClick={fechar}>

@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 // pré-gerado nem guardado em cache entre pessoas.
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // O logo entra no PDF do orçamento: garante que o arquivo vá junto para a Vercel.
+  outputFileTracingIncludes: { "/api/orcamento-pdf/[blingId]": ["./public/logo-bshnorte.png"] },
   async headers() {
     return [
       {
@@ -14,6 +16,11 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
         ],
+      },
+      {
+        // Prévia do orçamento em PDF dentro do quadro do Painel (mesmo site só).
+        source: "/api/orcamento-pdf/:path*",
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
     ];
   },
