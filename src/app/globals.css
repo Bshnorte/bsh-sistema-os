@@ -895,3 +895,9 @@ button.link-os { background: none; border: 0; padding: 0; color: var(--marca); t
 .periodo-atalhos button.marcado { background: #e0edff; color: var(--marca); }
 .periodo-atalhos button.limpar { font-weight: 400; color: var(--suave); }
 .periodo-botoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.periodo-de-ate { display: flex; gap: 8px; align-items: stretch; margin: 4px 0 8px; }
+.periodo-campo { position: relative; flex: 1; border: 1px solid var(--borda); border-radius: 9px; padding: 5px 26px 6px 10px; cursor: pointer; display: flex; flex-direction: column; }
+.periodo-campo strong { font-size: 14.5px; font-weight: 600; }
+.periodo-campo.ativo { border: 2px solid var(--marca); padding: 4px 25px 5px 9px; background: #f5f9ff; }
+.periodo-campo .limpar-campo { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); background: none; border: 0; padding: 2px 6px; font-size: 13px; color: var(--suave); }
+.periodo-de-ate .botao-link { background: none; border: 0; color: var(--marca); text-decoration: underline; padding: 0 2px; align-self: center; }

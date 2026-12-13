@@ -52,7 +52,8 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
   };
   const [sel, setSel] = useState(inicial);
   const [mes, setMes] = useState((sel.de || hoje).slice(0, 7));
-  const [escolhendoFim, setEscolhendoFim] = useState(false);
+  // Período customizado: qual campo (De ou Até) o próximo clique no calendário preenche.
+  const [alvo, setAlvo] = useState<"de" | "ate">("de");
 
   useEffect(() => {
     if (!aberto) return;
@@ -67,11 +68,11 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
     const s = inicial();
     setSel(s);
     setMes((s.de || hoje).slice(0, 7));
-    setEscolhendoFim(false);
+    setAlvo("de");
     setAberto((a) => !a);
   };
   const atalho = (modo: Modo) => {
-    setEscolhendoFim(false);
+    setAlvo("de");
     if (modo === "custom") { setSel({ modo, de: "", ate: "" }); return; }
     if (modo === "mes_sel") { setSel({ modo, de: `${mes}-01`, ate: ultimoDia(mes) }); return; }
     const r = periodoDoAtalho(modo, hoje)!;
@@ -80,9 +81,13 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
   };
   const clicarDia = (d: string) => {
     if (sel.modo === "custom") {
-      if (!escolhendoFim || !sel.de) { setSel({ modo: "custom", de: d, ate: "" }); setEscolhendoFim(true); return; }
-      setSel({ modo: "custom", de: d < sel.de ? d : sel.de, ate: d < sel.de ? sel.de : d });
-      setEscolhendoFim(false);
+      if (alvo === "de" || !sel.de) {
+        // Novo "De": se passar do "Até", o "Até" é apagado para escolher de novo.
+        setSel({ modo: "custom", de: d, ate: sel.ate && sel.ate >= d ? sel.ate : "" });
+        setAlvo("ate");
+        return;
+      }
+      setSel(d < sel.de ? { modo: "custom", de: d, ate: sel.de } : { modo: "custom", de: sel.de, ate: d });
       return;
     }
     setSel({ modo: "dia", de: d, ate: d });
@@ -101,11 +106,15 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
     f.requestSubmit();
   };
   const limpar = () => { setSel({ modo: "", de: "", ate: "" }); };
+  const limparCampo = (c: "de" | "ate") => {
+    setSel((x) => (c === "de" ? { modo: "custom", de: "", ate: "" } : { modo: "custom", de: x.de, ate: "" }));
+    setAlvo(c);
+  };
 
   // Dias do mês mostrado (6 linhas, começando no domingo).
   const inicio = somar(`${mes}-01`, -diaSemana(`${mes}-01`));
   const dias = Array.from({ length: 42 }, (_, i) => somar(inicio, i));
-  const dentro = (d: string) => sel.de && d >= sel.de && d <= (sel.ate || sel.de);
+  const dentro = (d: string) => Boolean(sel.de && d >= sel.de && d <= (sel.ate || sel.de));
   const ponta = (d: string) => d === sel.de || d === sel.ate;
   const ano = Number(mes.slice(0, 4));
 
@@ -122,12 +131,28 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
           <div className="periodo-titulo">Período <span className="suave pequeno">(data de entrada da OS)</span></div>
           <div className="periodo-corpo">
             <div className="periodo-calendario">
-              <span className="suave pequeno">
-                {sel.modo === "custom" ? (escolhendoFim ? "Fim do período" : "Início do período") : sel.modo === "mes_sel" ? "Mês" : "Início do período"}
-              </span>
-              <div className="periodo-data" data-teste="periodo-escolhido">
-                {sel.de ? (sel.ate && sel.ate !== sel.de ? `${br(sel.de)} a ${br(sel.ate)}` : br(sel.de)) : "Qualquer data"}
-              </div>
+              {sel.modo === "custom" ? (
+                <div className="periodo-de-ate" data-teste="periodo-de-ate">
+                  {(["de", "ate"] as const).map((c) => (
+                    <div key={c} className={`periodo-campo${alvo === c ? " ativo" : ""}`} onClick={() => setAlvo(c)} data-teste={`campo-${c}`}>
+                      <span className="suave pequeno">{c === "de" ? "De" : "Até"}</span>
+                      <strong>{sel[c] ? br(sel[c]) : alvo === c ? "clique no dia" : "—"}</strong>
+                      {sel[c] && (
+                        <button type="button" className="limpar-campo" title={`Apagar a data ${c === "de" ? "De" : "Até"}`} aria-label={`Apagar ${c === "de" ? "De" : "Até"}`}
+                          onClick={(e) => { e.stopPropagation(); limparCampo(c); }} data-teste={`limpar-${c}`}>✕</button>
+                      )}
+                    </div>
+                  ))}
+                  <button type="button" className="botao-link pequeno" onClick={() => limparCampo("de")} data-teste="limpar-periodo">Limpar</button>
+                </div>
+              ) : (
+                <>
+                  <span className="suave pequeno">{sel.modo === "mes_sel" ? "Mês" : "Início do período"}</span>
+                  <div className="periodo-data" data-teste="periodo-escolhido">
+                    {sel.de ? (sel.ate && sel.ate !== sel.de ? `${br(sel.de)} a ${br(sel.ate)}` : br(sel.de)) : "Qualquer data"}
+                  </div>
+                </>
+              )}
               <div className="periodo-mes">
                 <button type="button" onClick={() => setMes(sel.modo === "mes_sel" ? `${ano - 1}${mes.slice(4)}` : proximoMes(mes, -1))} aria-label="Anterior">«</button>
                 <strong>{sel.modo === "mes_sel" ? ano : `${MESES[Number(mes.slice(5)) - 1]} ${ano}`}</strong>

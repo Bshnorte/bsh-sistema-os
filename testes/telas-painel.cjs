@@ -179,7 +179,18 @@ const itens = [
   await irAteMes(d9); await p.click(`.periodo-dias button[data-dia="${d9}"]`);
   await irAteMes(d6); if (!(await p.$(`.periodo-dias button[data-dia="${d6}"]:not(.fora)`))) await p.click('.periodo-mes button[aria-label=Próximo]');
   await p.click(`.periodo-dias button[data-dia="${d6}"]`);
-  ok((await p.textContent('[data-teste=periodo-escolhido]')).includes(' a '), 'período customizado mostra início a fim');
+  const brD = (d) => d.split('-').reverse().join('/');
+  ok((await p.textContent('[data-teste=campo-de]')).includes(brD(d9)) && (await p.textContent('[data-teste=campo-ate]')).includes(brD(d6)),
+    'período customizado mostra De e Até escolhidos');
+  // Errou? ✕ no Até apaga só ele; Limpar apaga os dois
+  await p.click('[data-teste=limpar-ate]');
+  ok(!(await p.textContent('[data-teste=campo-ate]')).includes('/') && (await p.textContent('[data-teste=campo-de]')).includes(brD(d9)), '✕ no Até apaga só o Até');
+  await p.click('[data-teste=limpar-periodo]');
+  ok(!(await p.textContent('[data-teste=periodo-de-ate]')).includes('/'), 'Limpar apaga De e Até');
+  await irAteMes(d9); await p.click(`.periodo-dias button[data-dia="${d9}"]`);
+  await irAteMes(d6); if (!(await p.$(`.periodo-dias button[data-dia="${d6}"]:not(.fora)`))) await p.click('.periodo-mes button[aria-label=Próximo]');
+  await p.click(`.periodo-dias button[data-dia="${d6}"]`);
+  if (shots) await p.screenshot({ path: shots + '/painel-periodo-custom.png' });
   await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL(/ate=\d/); await pronto();
   ok((await nums()).sort().join() === '97002,97003,97006', 'período customizado: ' + (await nums()).sort().join());
   await p.click('[data-teste=chip-periodo]'); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
