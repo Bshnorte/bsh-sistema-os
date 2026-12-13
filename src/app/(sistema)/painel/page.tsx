@@ -5,7 +5,7 @@ import { dataCurta, reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
 import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
-import { Atualizando, AutoSelect, EscolhaVisao } from "./Controles";
+import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
 import Documentos from "./Documentos";
 
 // Painel de OS, visão operacional (resumo aprovado pelo gestor em 11/12/2026).
@@ -182,6 +182,20 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   // Muda a cada filtro: as listas e campos voltam a mostrar o que está valendo de verdade
   // (o navegador não "lembra" uma escolha que não foi aplicada).
   const chaveFiltros = CAMPOS.map((k) => p[k] ?? "").join("|");
+  const ROTULOS: Record<string, string> = { g: "Cartão", marca: "Marca", vend: "Vendedor", pf: "PF/PJ", q: "Procurar", c_os: "Nº", c_cli: "Cliente", c_maq: "Máquina", c_sit: "Situação", c_prazo: "Prazo", c_min: "Mín. R$", c_chance: "Chance", c_acao: "Próxima ação" };
+  const rotuloCartao: Record<string, string> = { mes: "OS novas do mês", componente: "Aguardando componente", concluidas: "OS concluídas", negociacao: "Em negociação", potencial: "Potencial", ...Object.fromEntries(CARTOES_ESCOLHA.map((c) => [c.chave, c.rotulo])) };
+  const valorAtivo = (k: string, v: string): string => {
+    if (k === "g") return rotuloCartao[v] ?? v;
+    if (k === "vend") return v === "sem" ? "Sem vendedor" : Number(v) === meuCodigo ? "Minhas" : nomeVendedor(Number(v), vendedores);
+    if (k === "pf") return v === "pj" ? "Pessoa jurídica" : "Pessoa física";
+    if (k === "marca") return v === "outras" ? "Outras" : v;
+    if (k === "c_sit") return v === "recusadas" ? "Todas as recusadas" : SITUACOES_PAINEL.find((s) => s.chave === v)?.rotulo ?? v;
+    if (k === "c_prazo") return ({ atrasadas: "Atrasadas", vencendo: "Vencendo", no_prazo: "No prazo" } as Record<string, string>)[v] ?? v;
+    if (k === "c_chance") return ({ alta: "Alta", media: "Média", baixa: "Baixa" } as Record<string, string>)[v] ?? v;
+    return v;
+  };
+  const ativos = CAMPOS.filter((k) => k !== "ordem" && p[k] && !(k === "vend" && (p.vend === "todos" || (p.vend === String(meuCodigo) && !gestor))))
+    .map((k) => ({ k, rotulo: ROTULOS[k] ?? k, valor: valorAtivo(k, p[k]!) }));
   const temFiltro = CAMPOS.some((k) => k !== "ordem" && p[k] && !(k === "vend" && p.vend === String(meuCodigo) && !gestor));
 
   return (
@@ -190,7 +204,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
       <div className="cartao-titulo-linha">
         <div>
           <h1>Painel de OS</h1>
-          <p className="suave pequeno">Visão operacional: OS abertas, situações do Bling relidas a cada 5 minutos. Valores gerenciais. Só leitura.</p>
+          <p className="suave pequeno">Visão operacional: OS abertas, situações do Bling conferidas a cada 5 minutos e cada OS aberta relida em até ~45 min. Valores gerenciais. Só leitura.</p>
         </div>
         <div className="visoes-painel">
           <EscolhaVisao visoes={pref.visoes} atual={filtrosAtuais} />
@@ -262,10 +276,20 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
             <option value="">PF e PJ</option><option value="pf">Pessoa física</option><option value="pj">Pessoa jurídica</option>
           </AutoSelect>
         </label>
-        <input type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
+        <AutoTexto type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
       </Form>
+      {ativos.length > 0 && (
+        <p className="filtros-ativos" data-teste="filtros-ativos">
+          <span className="suave">Filtrando por:</span>
+          {ativos.map((a) => (
+            <Link key={a.k} href={url(p, { [a.k]: a.k === "vend" && meuCodigo != null && !gestor ? "todos" : "" })} className="filtro-ativo" title="Tirar este filtro">
+              {a.rotulo}: <strong>{a.valor}</strong> ✕
+            </Link>
+          ))}
+        </p>
+      )}
 
       <section className="cartao">
         <div className="cartao-titulo-linha">
@@ -284,9 +308,9 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                 <th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>
               </tr>
               <tr className="filtros-coluna">
-                <th><input form="filtros" name="c_os" defaultValue={p.c_os ?? ""} placeholder="Nº" aria-label="Filtrar nº da OS" /></th>
-                <th><input form="filtros" name="c_cli" defaultValue={p.c_cli ?? ""} placeholder="Cliente…" aria-label="Filtrar cliente" /></th>
-                <th><input form="filtros" name="c_maq" defaultValue={p.c_maq ?? ""} placeholder="Máquina…" aria-label="Filtrar máquina" /></th>
+                <th><AutoTexto form="filtros" name="c_os" defaultValue={p.c_os ?? ""} placeholder="Nº" aria-label="Filtrar nº da OS" /></th>
+                <th><AutoTexto form="filtros" name="c_cli" defaultValue={p.c_cli ?? ""} placeholder="Cliente…" aria-label="Filtrar cliente" /></th>
+                <th><AutoTexto form="filtros" name="c_maq" defaultValue={p.c_maq ?? ""} placeholder="Máquina…" aria-label="Filtrar máquina" /></th>
                 <th>
                   <AutoSelect form="filtros" name="c_sit" defaultValue={p.c_sit ?? ""} aria-label="Filtrar situação" data-teste="filtro-situacao">
                     <option value="">Todas</option>
@@ -299,13 +323,13 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                     <option value="">Todos</option><option value="atrasadas">🔴 Atrasadas</option><option value="vencendo">🟡 Vencendo</option><option value="no_prazo">🟢 No prazo</option>
                   </AutoSelect>
                 </th>
-                <th><input form="filtros" name="c_min" defaultValue={p.c_min ?? ""} placeholder="mín. R$" inputMode="decimal" aria-label="Valor mínimo" /></th>
+                <th><AutoTexto form="filtros" name="c_min" defaultValue={p.c_min ?? ""} placeholder="mín. R$" inputMode="decimal" aria-label="Valor mínimo" /></th>
                 <th>
                   <AutoSelect form="filtros" name="c_chance" defaultValue={p.c_chance ?? ""} aria-label="Filtrar chance">
                     <option value="">Todas</option><option value="alta">Alta</option><option value="media">Média</option><option value="baixa">Baixa</option>
                   </AutoSelect>
                 </th>
-                <th><input form="filtros" name="c_acao" defaultValue={p.c_acao ?? ""} placeholder="Contém…" aria-label="Filtrar próxima ação e observações" /></th>
+                <th><AutoTexto form="filtros" name="c_acao" defaultValue={p.c_acao ?? ""} placeholder="Contém…" aria-label="Filtrar próxima ação e observações" /></th>
                 <th>
                   <button type="submit" form="filtros" className="secundario pequeno">Filtrar</button>
                 </th>

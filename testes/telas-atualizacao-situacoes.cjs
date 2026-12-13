@@ -53,11 +53,17 @@ const temRotina = () => execSync(`docker exec supabase_db_bsh-sistema-os psql -U
     'Diagnóstico mostra a data da última atualização e o resultado');
   const pedidos1 = c.ultimo_resultado.chamadas;
 
-  // Nada mudou: não relê detalhe nenhum.
+  ok(c.ultimo_resultado.relidas === 0, 'rodízio não relê as OS que a própria rodada acabou de ler');
+
+  // Situação igual, mas alguém anotou o pagamento nas Observações internas: o rodízio pega.
+  await sim('/__teste/os-campos', { id: 5001, observacoesInternas: 'PAGOU R$ 50,00 PIX 12/12' });
   await atualizarAgora(p);
   c = await cfg();
-  ok(c.ultimo_resultado.novas === 0 && c.ultimo_resultado.mudaram + c.ultimo_resultado.sumiram === 0 && c.ultimo_resultado.chamadas <= 2,
-    'sem mudança no Bling: só 2 pedidos (lista de novas + lista das abertas), nenhum detalhe (' + c.ultimo_resultado.chamadas + ' de ' + pedidos1 + ')');
+  ok(c.ultimo_resultado.novas === 0 && c.ultimo_resultado.mudaram + c.ultimo_resultado.sumiram === 0 && c.ultimo_resultado.relidas === 3 && c.ultimo_resultado.chamadas <= 2 + 3,
+    'sem mudança de situação: 2 listas + rodízio relê as 3 abertas (' + c.ultimo_resultado.chamadas + ' de ' + pedidos1 + ' pedidos)');
+  ok((await admin.from('os_bling').select('observacoes_internas').eq('bling_id', 5001).single()).data.observacoes_internas === 'PAGOU R$ 50,00 PIX 12/12',
+    'pagamento anotado sem mudar a situação chega à cópia pelo rodízio');
+  ok(/relidas no rodízio/.test(await cartao.locator('[data-teste=resultado-atualizacao]').innerText()), 'Diagnóstico mostra quantas foram relidas no rodízio');
 
   // No Bling: 5003 foi finalizada, 5001 voltou para "Em aberto", entrou a OS 5004.
   await sim('/__teste/os-situacao', { id: 5003, situacao: { id: 641, valor: 3, nome: 'Finalizada' } });

@@ -10,7 +10,10 @@ import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 //      e compara com a cópia: só as que mudaram têm o detalhe relido;
 //   3. as que estavam abertas na cópia e sumiram da lista mudaram para uma
 //      situação final: o detalhe delas é relido também.
-//   4. OS sem cliente (contato novo no Bling): lê o contato e liga ou cria o cliente
+//   4. rodízio: relê o detalhe das RELEITURA_POR_RODADA OS abertas lidas há mais tempo,
+//      para pegar o que muda sem mudar a situação (ex.: "PAGOU R$ 300" nas
+//      Observações internas). ~530 abertas / 60 por rodada = ciclo de ~45 min (gestor, 13/12/2026).
+//   5. OS sem cliente (contato novo no Bling): lê o contato e liga ou cria o cliente
 //      na base (gestor, 11/12/2026). Até CLIENTES_POR_RODADA contatos por rodada.
 // Gasta ~8 pedidos por rodada quando nada muda (o Bling permite 120 mil/dia).
 
@@ -28,12 +31,14 @@ const MAX_PAGINAS_NOVAS = 5;
 const MAX_PAGINAS_ABERTAS = 30;
 const FATAIS = ["DESCONECTADO", "RECONECTAR", "TOKEN", "BANCO"];
 const CLIENTES_POR_RODADA = 10;
+const RELEITURA_POR_RODADA = 60;
 
 export type ResultadoAtualizacao = {
   novas: number;
   mudaram: number;
   conferidas: number;
   sumiram: number;
+  relidas?: number;
   clientes?: number;
   chamadas: number;
   limites429: number;
@@ -113,6 +118,7 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
         if (await ler({ id })) r.sumiram++;
       }
     }
+    r.relidas = await rodizio(admin, gravadas, ler);
     await completarOs(admin, gravadas);
     r.clientes = await trazerClientes(admin);
   } catch (e) {
@@ -123,6 +129,23 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
   r.limites429 = medidorBling.limites429;
   r.ms = Date.now() - inicio;
   return r;
+}
+
+/**
+ * Relê o detalhe das OS abertas lidas há mais tempo (lido_em mais antigo), menos as
+ * que esta rodada já releu. Assim observações internas, valor e itens ficam em dia.
+ */
+async function rodizio(admin: Admin, jaLidas: number[], ler: (o: OsLista) => Promise<boolean>): Promise<number> {
+  const { data, error } = await admin.from("os_bling").select("bling_id")
+    .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+    .order("lido_em", { ascending: true, nullsFirst: true })
+    .limit(RELEITURA_POR_RODADA + jaLidas.length);
+  if (error) return 0;
+  const pular = new Set(jaLidas);
+  const ids = (data ?? []).map((x) => Number(x.bling_id)).filter((id) => !pular.has(id)).slice(0, RELEITURA_POR_RODADA);
+  let n = 0;
+  for (const id of ids) if (await ler({ id })) n++;
+  return n;
 }
 
 /**
@@ -189,7 +212,7 @@ export async function atualizacaoPelaRotina(segredo: string): Promise<{ status: 
   if (!cfg.ligada) return { status: 200, msg: "desligada" };
   const r = await rodarComTrava(admin);
   if (!r) return { status: 202, msg: "rodada em andamento" };
-  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}, clientes ${r.clientes ?? 0}` };
+  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}, relidas ${r.relidas ?? 0}, clientes ${r.clientes ?? 0}` };
 }
 
 /** Botão "Atualizar agora" (gestor). Devolve null se já há uma rodada em andamento. */

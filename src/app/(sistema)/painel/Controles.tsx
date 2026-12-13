@@ -16,6 +16,26 @@ export function AutoSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>)
   );
 }
 
+/**
+ * Campo de texto dos filtros: apagar o texto já vale como filtro novo
+ * (envia na hora); ao sair do campo ou apertar Enter com texto mudado, também envia.
+ */
+export function AutoTexto(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      onInput={(e) => {
+        const c = e.currentTarget;
+        if (c.value.trim() === "" && c.defaultValue.trim() !== "") c.form?.requestSubmit();
+      }}
+      onBlur={(e) => {
+        const c = e.currentTarget;
+        if (c.value.trim() !== c.defaultValue.trim()) c.form?.requestSubmit();
+      }}
+    />
+  );
+}
+
 /** Escolher uma visão salva abre o painel com os filtros dela. */
 export function EscolhaVisao({ visoes, atual }: { visoes: { id: string; nome: string; filtros: string }[]; atual: string }) {
   const router = useRouter();

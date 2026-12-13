@@ -60,6 +60,13 @@ const servidor = http.createServer((req, res) => {
       if (o) o.situacao = situacao;
       return json(res, o ? 200 : 404, { ok: Boolean(o) });
     }
+    // Só no simulador: muda campos de uma OS sem mudar a situação (ex.: observações internas).
+    if (req.method === "POST" && u.pathname === "/__teste/os-campos") {
+      const { id, ...campos } = JSON.parse(corpo);
+      const o = OS.find((x) => x.id === id);
+      if (o) Object.assign(o, campos);
+      return json(res, o ? 200 : 404, { ok: Boolean(o) });
+    }
     if (req.method === "POST" && u.pathname === "/__teste/os") {
       const nova = JSON.parse(corpo);
       if (!OS.some((x) => x.id === nova.id)) OS.unshift({ servicos: [], pecas: [], total: 0, ...nova });

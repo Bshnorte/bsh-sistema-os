@@ -784,3 +784,8 @@ main:has(.tela-painel) { max-width: 1360px; }
 /* Painel: aviso enquanto o filtro é aplicado */
 .atualizando-painel { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 60; background: #013b6b; color: #fff; padding: 8px 18px; border-radius: 999px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .tela-painel:has(.atualizando-painel) .tabela-painel { opacity: .45; transition: opacity .15s; }
+
+/* Filtros ativos: mostra tudo o que está filtrando a lista, cada um com ✕ */
+.filtros-ativos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; font-size: 0.9rem; }
+.filtro-ativo { background: #e8f0fe; color: #1a3e8c; border-radius: 999px; padding: 2px 10px; text-decoration: none; }
+.filtro-ativo:hover { background: #d2e0fc; }
