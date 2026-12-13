@@ -2,7 +2,7 @@
 // Uso: node --experimental-strip-types testes/orcamento.mts
 import { writeFileSync, readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
-import { remessaDoTexto, formatoDoPdf, gerarPdfOrcamento, nomeDoArquivo, textoPdf, type DadosOrcamento, type Loja } from "../src/lib/orcamento.ts";
+import { serieLimpa, remessaDoTexto, formatoDoPdf, gerarPdfOrcamento, nomeDoArquivo, textoPdf, type DadosOrcamento, type Loja } from "../src/lib/orcamento.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -34,6 +34,16 @@ ok(remessaDoTexto("nf remessa 55/2026") === "55/2026", "nf remessa 55/2026");
 ok(remessaDoTexto(null, "", "obs sem nada", "REMESSA: A1") === "", "precisa começar com número");
 ok(remessaDoTexto(null, "x", "REMESSA 777") === "777", "procura em vários campos");
 ok(remessaDoTexto("NF 123 da máquina") === "", "NF solta (da máquina) não é remessa");
+
+// Exemplo real do Bling (Marcus, 13/12): remessa na 2ª linha do Equipamento e no campo série.
+const eqReal = "ESMERILHADEIRA GWS 9-125 S 220V Nº 218 BOSCH\nREMESSA 8134";
+const serieReal = "ESMERILHADEIRA GWS 9-125 S 220V Nº 218 BOSCH REMESSA 8134";
+ok(remessaDoTexto(eqReal) === "8134", "remessa na 2ª linha do Equipamento");
+ok(remessaDoTexto("", serieReal) === "8134", "remessa no campo Número de série");
+ok(serieLimpa(serieReal, eqReal) === "", "série que repete a máquina + remessa não aparece como série");
+ok(serieLimpa("218 REMESSA 8134", eqReal) === "218", "série tira a remessa");
+ok(serieLimpa("123456789", eqReal) === "123456789", "série normal fica");
+ok(nomeDoArquivo("94969", remessaDoTexto(eqReal)) === "Orcamento_OS_94969_8134.pdf", "nome do arquivo com a remessa 8134");
 
 // Geração do PDF (dados fictícios).
 const loja: Loja = { nome: "P P OLYMPIO (BSH Norte)", documento: "CNPJ 20.783.554/0001-10", endereco: "Rua Barão do Rio Branco, 1021, Loja 05, Flores, Manaus/AM, CEP 69058-581", contato: "(92) 3342-9945 · WhatsApp (92) 98273-3819 · comercial@bshnorte.com", validadeDias: 15, condicoes: ["Prazo: 4 dias úteis após a aprovação."] };

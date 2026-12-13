@@ -29,7 +29,7 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
   const contatoId = Number(base.contato_bling_id);
   const { data: linhas } = await admin
     .from("os_bling")
-    .select("bling_id, numero, equipamento, situacao_id, situacao_nome, total, observacoes_internas, observacoes_servico")
+    .select("bling_id, numero, equipamento, situacao_id, situacao_nome, total, observacoes_internas, observacoes_servico, serie:bruto->>numeroSerieEquipamento")
     .eq("contato_bling_id", contatoId)
     .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
     .order("bling_id", { ascending: true })
@@ -39,7 +39,7 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
   const { data: nossas } = ids.length ? await admin.from("ordens_servico").select("bling_os_id, nota_fiscal").in("bling_os_id", ids) : { data: [] };
   const remessa = new Map((nossas ?? []).map((x) => [Number(x.bling_os_id), String(x.nota_fiscal ?? "").trim()]));
   const lista: OsDoQuadro[] = abertas.map((o) => {
-    const r = remessa.get(Number(o.bling_id)) || remessaDoTexto(o.observacoes_internas, o.observacoes_servico, o.equipamento);
+    const r = remessa.get(Number(o.bling_id)) || remessaDoTexto(o.equipamento, o.serie as string | null, o.observacoes_internas, o.observacoes_servico);
     return {
       blingId: Number(o.bling_id), numero: String(o.numero), maquina: String(o.equipamento ?? "").split(/\r?\n/)[0],
       situacao: String(o.situacao_nome ?? ""), total: o.total == null ? null : Number(o.total), remessa: r,

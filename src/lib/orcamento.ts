@@ -62,6 +62,21 @@ export function remessaDoTexto(...textos: (string | null | undefined)[]): string
   return "";
 }
 
+/**
+ * Número de série para o PDF: tira o "REMESSA 123" e não repete a descrição da
+ * máquina (na loja o campo série às vezes leva a descrição inteira + remessa).
+ */
+export function serieLimpa(serie: string | null | undefined, equipamento: string | null | undefined): string {
+  const tirar = (t: string) => t.replace(/(?:\bremessa|\bnf\s*(?:de\s*)?(?:envio|remessa))\b\s*(?:n[º°o]?\.?\s*)?[:#=\-]?\s*[0-9][0-9A-Za-z.\/\-]*/gi, " ");
+  const norm = (t: string) => tirar(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^0-9a-z]/gi, "").toLowerCase();
+  const s = tirar(String(serie ?? "")).replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  const eq = String(equipamento ?? "").split(/\r?\n/).map(norm).filter(Boolean);
+  const ns = norm(s);
+  if (eq.some((l) => l === ns || (ns.length > 8 && l.includes(ns)) || (l.length > 8 && ns.includes(l)))) return "";
+  return s;
+}
+
 export function reais(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/ /g, " ");
 }

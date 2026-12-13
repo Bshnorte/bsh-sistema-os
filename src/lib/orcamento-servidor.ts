@@ -4,7 +4,7 @@ import path from "node:path";
 import { blingGet } from "@/lib/bling";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { hojeManaus } from "@/lib/atendimento";
-import { remessaDoTexto, type DadosOrcamento, type ItemOrc, type Loja } from "@/lib/orcamento";
+import { remessaDoTexto, serieLimpa, type DadosOrcamento, type ItemOrc, type Loja } from "@/lib/orcamento";
 
 // Dados do orçamento em PDF, lidos do Bling NA HORA (não da cópia de 5 min):
 // o PDF tem de mostrar exatamente o que está na OS do Bling. Só GET.
@@ -78,10 +78,10 @@ export async function lerDadosOrcamento(blingId: number, excecao?: Set<number>):
       email: contato?.email || "",
     },
     equipamento: (os.equipamento ?? "").split(/\r?\n/)[0].trim(),
-    serie: (os.numeroSerieEquipamento ?? "").trim(),
+    serie: serieLimpa(os.numeroSerieEquipamento, os.equipamento),
     defeito: (os.descricaoProblema ?? "").trim(),
     // 1º o campo "Nº da NF / remessa" do sistema novo; senão, "REMESSA 123" escrito na OS do Bling.
-    remessa: (nossa?.nota_fiscal ?? "").trim() || remessaDoTexto(os.observacoes, os.observacoesInternas, os.observacoesServico, os.equipamento, os.descricaoProblema),
+    remessa: (nossa?.nota_fiscal ?? "").trim() || remessaDoTexto(os.equipamento, os.numeroSerieEquipamento, os.observacoes, os.observacoesInternas, os.observacoesServico, os.descricaoProblema),
     pecas,
     servicos,
     desconto: soma - total > 0.009 ? cent(soma - total) : 0,
