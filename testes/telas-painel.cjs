@@ -133,6 +133,16 @@ const itens = [
   await p.goto(B + '/painel');
   await p.fill('input[name=c_maq]', 'makita'); await p.press('input[name=c_maq]', 'Enter'); await p.waitForURL(/c_maq=makita/); await pronto();
   ok((await nums()).sort().join() === '97002,97006', 'filtro na coluna Máquina: ' + (await nums()).sort().join());
+  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Máquina: makita'), 'faixa "Filtrando por" mostra o filtro da coluna');
+  const total = async () => (await p.textContent('[data-teste=resumo]')).match(/(\d+) OS/)[1];
+  await p.fill('input[name=c_maq]', ''); await p.waitForURL((u) => !/c_maq=\w/.test(u.search)); await pronto();
+  ok((await nums()).length > 2 && !(await p.$('[data-teste=filtros-ativos]')), 'apagar o texto do filtro já volta a lista sem filtro (' + (await total()) + ' OS)');
+  await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
+  await p.selectOption('select[name=marca]', 'Makita'); await p.waitForURL(/marca=Makita/); await pronto();
+  await p.selectOption('select[name=marca]', ''); await p.waitForURL((u) => !/marca=\w/.test(u.search)); await pronto();
+  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
+  await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
+  ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
   await p.goto(B + '/painel?marca=Makita');
   await p.click('[data-teste=salvar-visao]'); await p.fill('.salvar-visao input[name=nome]', 'Makita abertas'); await p.click('.salvar-visao button');
   await p.waitForURL(/ok=visao/);
