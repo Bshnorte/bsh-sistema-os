@@ -904,6 +904,14 @@ button.link-os { background: none; border: 0; padding: 0; color: var(--marca); t
 .periodo-campo.ativo { border: 2px solid var(--marca); padding: 4px 25px 5px 9px; background: #f5f9ff; }
 .periodo-campo .limpar-campo { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); background: none; border: 0; padding: 2px 6px; font-size: 13px; color: var(--suave); }
 .periodo-de-ate .botao-link { background: none; border: 0; color: var(--marca); text-decoration: underline; padding: 0 2px; align-self: center; }
+.quadro-situacoes { width: 380px; right: auto; left: 0; }
+.atalhos-situacoes { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.atalhos-situacoes .botao-link { background: none; border: 0; color: var(--marca); text-decoration: underline; padding: 0; }
+.lista-situacoes { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+.lista-situacoes label { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 8px; cursor: pointer; font-size: 14.5px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--texto); flex-direction: row; }
+.lista-situacoes label:hover { background: #f2f4f7; }
+.lista-situacoes label span:nth-of-type(1) { flex: 1; }
+.lista-situacoes input { width: 18px; height: 18px; }
 
 .orc-tabela .orc-todas { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 6px 0 0; font-size: 10.5px; font-weight: 600; color: #0b5cad; text-transform: none; cursor: pointer; }
 .orc-tabela .orc-todas input { width: 20px; height: 20px; padding: 0; margin: 0; cursor: pointer; }

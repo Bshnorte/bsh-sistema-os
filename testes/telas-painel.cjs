@@ -144,8 +144,19 @@ const itens = [
   await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
   ok((await nums()).sort().join() === '97014,97015', 'clicar no cartão filtra a lista');
   await p.goto(B + '/painel');
-  await p.selectOption('[data-teste=filtro-situacao]', 'nao_aprovada'); await p.waitForURL(/c_sit=nao_aprovada/); await pronto();
-  ok((await nums()).join() === '97010', 'filtro de situação mostra a recusada');
+  // Situações que carregam (13/12): marcar uma ou várias; fica guardado para a próxima abertura
+  await p.click('[data-teste=botao-situacoes]'); await p.waitForSelector('[data-teste=quadro-situacoes]');
+  if (shots) await p.screenshot({ path: shots + '/painel-situacoes.png' });
+  await p.click('[data-teste=sit-nenhuma]');
+  ok(await p.isDisabled('[data-teste=sit-filtrar]'), 'sem nenhuma situação marcada não filtra');
+  await p.check('input[data-sit="Não aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/sits=/); await pronto();
+  ok((await nums()).join() === '97010', 'só a situação marcada (recusada) carrega: ' + (await nums()).join());
+  await p.goto(B + '/painel'); await pronto();
+  ok((await nums()).join() === '97010' && (await p.textContent('[data-teste=botao-situacoes]')).includes('Não aprovada'), 'a escolha vale na próxima abertura do Painel');
+  await p.click('[data-teste=botao-situacoes]'); await p.check('input[data-sit="Aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Aprovada/); await pronto();
+  ok((await nums()).sort().join() === '97003,97010' && (await p.textContent('[data-teste=cartao-negociacao]')).includes('0 OS'), 'várias situações: lista e cartões só com as marcadas');
+  await p.click('[data-teste=chip-situacoes]'); await p.waitForURL(/sits=padrao/); await pronto();
+  ok(!(await nums()).includes('97010') && (await nums()).length > 3, '✕ volta ao padrão (todas menos as recusadas)');
   await p.goto(B + '/painel');
   await p.fill('input[name=c_maq]', 'makita'); await p.press('input[name=c_maq]', 'Enter'); await p.waitForURL(/c_maq=makita/); await pronto();
   ok((await nums()).sort().join() === '97002,97006', 'filtro na coluna Máquina: ' + (await nums()).sort().join());

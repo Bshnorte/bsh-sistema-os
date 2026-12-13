@@ -7,6 +7,8 @@ import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
 import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
 import PeriodoEntrada from "./Periodo";
+import FiltroSituacoes, { type OpcaoSituacao } from "./Situacoes";
+import { cookies } from "next/headers";
 import Documentos from "./Documentos";
 import { BotaoResumo } from "../resumo/ResumoOS";
 
@@ -16,7 +18,7 @@ import { BotaoResumo } from "../resumo/ResumoOS";
 type Params = Record<string, string | undefined>;
 
 const MAX_LINHAS = 300;
-const CAMPOS = ["g", "marca", "vend", "pf", "per", "de", "ate", "q", "ordem", "c_os", "c_cli", "c_maq", "c_sit", "c_prazo", "c_min", "c_chance", "c_acao"];
+const CAMPOS = ["g", "marca", "vend", "pf", "per", "de", "ate", "sits", "q", "ordem", "c_os", "c_cli", "c_maq", "c_sit", "c_prazo", "c_min", "c_chance", "c_acao"];
 const APROVADAS = new Set(["aprovada", "em_andamento", "aguardando_peca"]);
 
 function consulta(p: Params, muda: Params = {}): string {
@@ -127,9 +129,23 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   if (p.vend == null && meuCodigo != null && !gestor) p.vend = String(meuCodigo);
   const vend = p.vend && p.vend !== "todos" ? p.vend : "";
 
+  // Situações que o Painel carrega (marcadas pelo usuário; guardadas no cookie deste computador).
+  const ordemSit = (nome: string) => { const i = SITUACOES_PAINEL.findIndex((x) => x.re.test(norm(nome))); return i < 0 ? 99 : i; };
+  const contagem = new Map<string, OpcaoSituacao>();
+  for (const o of dados.lista) {
+    const c = contagem.get(o.situacao) ?? { nome: o.situacao, qtd: 0, recusada: o.grupo === "recusadas" };
+    c.qtd++;
+    contagem.set(o.situacao, c);
+  }
+  const opcoesSit = [...contagem.values()].sort((a, b) => ordemSit(a.nome) - ordemSit(b.nome) || a.nome.localeCompare(b.nome));
+  const sitsDaUrl = Boolean(p.sits);
+  const sits = p.sits || decodeURIComponent((await cookies()).get("painel_sits")?.value ?? "") || "padrao";
+  const sitsMarcadas = sits === "padrao" || sits === "todas" ? null : new Set(sits.split("|"));
+
   // Filtros gerais (valem para cartões e lista).
   const periodo = periodoEntrada(p, hoje);
   const base = dados.lista.filter((o) => {
+    if (sitsMarcadas && !sitsMarcadas.has(o.situacao)) return false;
     if (periodo) {
       const d = (o.data ?? "").slice(0, 10);
       if (!d || d < periodo.de || d > periodo.ate) return false;
@@ -147,7 +163,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
 
   // Lista: cartão escolhido + filtros das colunas. Recusadas só quando pedidas.
   const sitEscolhida = SITUACOES_PAINEL.find((s) => s.chave === p.c_sit);
-  const verRecusadas = p.g === "recusadas" || p.c_sit === "recusadas" || sitEscolhida?.grupo === "recusadas";
+  const verRecusadas = sits !== "padrao" || p.g === "recusadas" || p.c_sit === "recusadas" || sitEscolhida?.grupo === "recusadas";
   const minimo = Number(String(p.c_min ?? "").replace(",", "."));
   let lista = doCartao(p.g ?? "", base, dados, hoje).filter((o) => {
     if (!verRecusadas && o.grupo === "recusadas") return false;
@@ -230,7 +246,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     if (k === "c_chance") return ({ alta: "Alta", media: "Média", baixa: "Baixa" } as Record<string, string>)[v] ?? v;
     return v;
   };
-  const ativos = CAMPOS.filter((k) => k !== "ordem" && k !== "per" && k !== "de" && k !== "ate" && p[k] && !(k === "vend" && (p.vend === "todos" || (p.vend === String(meuCodigo) && !gestor))))
+  const ativos = CAMPOS.filter((k) => k !== "ordem" && k !== "per" && k !== "de" && k !== "ate" && k !== "sits" && p[k] && !(k === "vend" && (p.vend === "todos" || (p.vend === String(meuCodigo) && !gestor))))
     .map((k) => ({ k, rotulo: ROTULOS[k] ?? k, valor: valorAtivo(k, p[k]!) }));
   const rotuloPeriodo = p.per
     ? `Entrada: ${ROTULOS_PER[p.per] ?? p.per}`
@@ -320,11 +336,12 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           </AutoSelect>
         </label>
         <AutoTexto type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
+        <FiltroSituacoes key={`sit-${sits}`} opcoes={opcoesSit} valor={sits} daUrl={sitsDaUrl} />
         <PeriodoEntrada key={`per-${p.per ?? ""}-${p.de ?? ""}-${p.ate ?? ""}`} per={p.per ?? ""} de={p.per ? "" : p.de ?? ""} ate={p.per ? "" : p.ate ?? ""} hoje={hoje} rotulo={rotuloPeriodo} />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
       </Form>
-      {(ativos.length > 0 || rotuloPeriodo) && (
+      {(ativos.length > 0 || rotuloPeriodo || sits !== "padrao") && (
         <p className="filtros-ativos" data-teste="filtros-ativos">
           <span className="suave">Filtrando por:</span>
           {ativos.map((a) => (
@@ -332,6 +349,11 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
               {a.rotulo}: <strong>{a.valor}</strong> ✕
             </Link>
           ))}
+          {sits !== "padrao" && (
+            <Link href={url(p, { sits: "padrao" })} className="filtro-ativo" title="Voltar ao padrão (todas menos as recusadas)" data-teste="chip-situacoes">
+              Situação: <strong>{sits === "todas" ? "todas" : sitsMarcadas!.size === 1 ? [...sitsMarcadas!][0] : `${sitsMarcadas!.size} marcadas`}</strong> ✕
+            </Link>
+          )}
           {rotuloPeriodo && (
             <Link href={url(p, { per: "", de: "", ate: "" })} className="filtro-ativo" title="Tirar este filtro" data-teste="chip-periodo">
               Entrada: <strong>{rotuloPeriodo.replace(/^Entrada: /, "")}</strong> ✕
@@ -360,13 +382,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                 <th><AutoTexto form="filtros" name="c_os" defaultValue={p.c_os ?? ""} placeholder="Nº" aria-label="Filtrar nº da OS" /></th>
                 <th><AutoTexto form="filtros" name="c_cli" defaultValue={p.c_cli ?? ""} placeholder="Cliente…" aria-label="Filtrar cliente" /></th>
                 <th><AutoTexto form="filtros" name="c_maq" defaultValue={p.c_maq ?? ""} placeholder="Máquina…" aria-label="Filtrar máquina" /></th>
-                <th>
-                  <AutoSelect form="filtros" name="c_sit" defaultValue={p.c_sit ?? ""} aria-label="Filtrar situação" data-teste="filtro-situacao">
-                    <option value="">Todas</option>
-                    {SITUACOES_PAINEL.map((s) => <option key={s.chave} value={s.chave}>{s.rotulo}</option>)}
-                    <option value="recusadas">Todas as recusadas</option>
-                  </AutoSelect>
-                </th>
+                <th className="suave pequeno">use ☑ Situação</th>
                 <th>
                   <AutoSelect form="filtros" name="c_prazo" defaultValue={p.c_prazo ?? ""} aria-label="Filtrar prazo">
                     <option value="">Todos</option><option value="atrasadas">🔴 Atrasadas</option><option value="vencendo">🟡 Vencendo</option><option value="no_prazo">🟢 No prazo</option>
