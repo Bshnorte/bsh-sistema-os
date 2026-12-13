@@ -31,7 +31,7 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
     .from("os_bling")
     .select("bling_id, numero, equipamento, situacao_id, situacao_nome, total, observacoes_internas, observacoes_servico, serie:bruto->>numeroSerieEquipamento")
     .eq("contato_bling_id", contatoId)
-    .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+    .or(`situacao_id.is.null,situacao_id.not.in.(${SITUACOES_FINAIS.join(",")})`)
     .order("bling_id", { ascending: true })
     .limit(60);
   const abertas = (linhas ?? []).filter((o) => Number(o.total ?? 0) > 0 || Number(o.bling_id) === blingId);
