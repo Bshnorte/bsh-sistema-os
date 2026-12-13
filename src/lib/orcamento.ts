@@ -48,6 +48,20 @@ export function nomeDoArquivo(numero: string, remessa?: string | null): string {
   return `Orcamento_OS_${n}${r ? `_${r}` : ""}.pdf`;
 }
 
+/**
+ * Remessa / NF de envio escrita em texto livre na OS do Bling (o Bling não tem
+ * campo próprio). Aceita "REMESSA 12345", "Remessa nº 12.345", "NF DE ENVIO: 987",
+ * "NF REMESSA 55". O número precisa começar com dígito.
+ */
+export function remessaDoTexto(...textos: (string | null | undefined)[]): string {
+  const re = /(?:\bremessa|\bnf\s*(?:de\s*)?(?:envio|remessa))\b\s*(?:n[º°o]?\.?\s*)?[:#=\-]?\s*([0-9][0-9A-Za-z.\/\-]{0,29})/i;
+  for (const t of textos) {
+    const m = re.exec(String(t ?? "").normalize("NFC"));
+    if (m) return m[1].replace(/[.\-\/]+$/, "");
+  }
+  return "";
+}
+
 export function reais(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/ /g, " ");
 }

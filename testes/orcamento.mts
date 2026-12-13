@@ -2,7 +2,7 @@
 // Uso: node --experimental-strip-types testes/orcamento.mts
 import { writeFileSync, readFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
-import { formatoDoPdf, gerarPdfOrcamento, nomeDoArquivo, textoPdf, type DadosOrcamento, type Loja } from "../src/lib/orcamento.ts";
+import { remessaDoTexto, formatoDoPdf, gerarPdfOrcamento, nomeDoArquivo, textoPdf, type DadosOrcamento, type Loja } from "../src/lib/orcamento.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -25,6 +25,15 @@ ok(nomeDoArquivo("94969", "NF 12.345") === "Orcamento_OS_94969_NF12345.pdf", "no
 ok(nomeDoArquivo("94969", "") === "Orcamento_OS_94969.pdf", "nome sem remessa");
 ok(nomeDoArquivo("94969", "Remessa nº 7") === "Orcamento_OS_94969_Remessan7.pdf", "acentos e símbolos saem do nome");
 ok(textoPdf("Ação → ok ✓") .startsWith("Ação"), "texto mantém acentos do português");
+
+// Remessa escrita na OS do Bling.
+ok(remessaDoTexto("cliente pediu urgência\nREMESSA 12345") === "12345", "REMESSA 12345");
+ok(remessaDoTexto("Remessa nº 12.345.") === "12.345", "Remessa nº 12.345");
+ok(remessaDoTexto("NF DE ENVIO: 987") === "987", "NF DE ENVIO: 987");
+ok(remessaDoTexto("nf remessa 55/2026") === "55/2026", "nf remessa 55/2026");
+ok(remessaDoTexto(null, "", "obs sem nada", "REMESSA: A1") === "", "precisa começar com número");
+ok(remessaDoTexto(null, "x", "REMESSA 777") === "777", "procura em vários campos");
+ok(remessaDoTexto("NF 123 da máquina") === "", "NF solta (da máquina) não é remessa");
 
 // Geração do PDF (dados fictícios).
 const loja: Loja = { nome: "P P OLYMPIO (BSH Norte)", documento: "CNPJ 20.783.554/0001-10", endereco: "Rua Barão do Rio Branco, 1021, Loja 05, Flores, Manaus/AM, CEP 69058-581", contato: "(92) 3342-9945 · WhatsApp (92) 98273-3819 · comercial@bshnorte.com", validadeDias: 15, condicoes: ["Prazo: 4 dias úteis após a aprovação."] };
