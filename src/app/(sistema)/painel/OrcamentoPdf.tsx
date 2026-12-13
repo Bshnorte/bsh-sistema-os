@@ -34,7 +34,7 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
       if (r.ok) {
         const m = new Set(r.lista.filter((o) => o.marcada).map((o) => o.blingId));
         setMarcadas(m);
-        setPrevia(m.has(blingId) ? blingId : [...m][0] ?? null);
+        setPrevia(blingId); // abre vendo a OS em que clicou; "Ver" troca.
         setEmails(r.emails);
       }
     });
@@ -54,8 +54,6 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
     const m = new Set(marcadas);
     if (m.has(id)) m.delete(id); else m.add(id);
     setMarcadas(m);
-    if (!m.has(previa ?? -1)) setPrevia([...m][0] ?? null);
-    else if (!marcadas.has(id)) setPrevia(id);
   };
 
   const guardar = (lista: EmailOrc[]) => {
@@ -119,29 +117,34 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                 <div className="orc-grade">
                   <section>
                     <h3>Máquinas deste cliente</h3>
-                    <ul className="orc-lista">
-                      {q.lista.map((o) => (
-                        <li key={o.blingId} className={marcadas.has(o.blingId) ? "marcada" : ""}>
-                          <label>
-                            <input type="checkbox" checked={marcadas.has(o.blingId)} onChange={() => alternar(o.blingId)} />
-                            <span>
+                    <table className="orc-tabela">
+                      <thead>
+                        <tr><th className="orc-col-check">Enviar por e-mail</th><th>OS · máquina</th><th className="orc-col-ver">Orçamento</th></tr>
+                      </thead>
+                      <tbody>
+                        {q.lista.map((o) => (
+                          <tr key={o.blingId} className={`${marcadas.has(o.blingId) ? "marcada" : ""} ${previa === o.blingId ? "vendo" : ""}`}>
+                            <td className="orc-col-check">
+                              <input type="checkbox" aria-label={`Enviar a OS ${o.numero} por e-mail`} checked={marcadas.has(o.blingId)} onChange={() => alternar(o.blingId)} />
+                            </td>
+                            <td>
                               <strong>OS {o.numero}</strong> · {o.maquina || "máquina"}
                               <br />
                               <span className="suave pequeno">{o.situacao} · {reais(o.total)}{o.remessa ? ` · remessa ${o.remessa}` : ""}</span>
-                            </span>
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="suave pequeno">Já vêm marcadas as OS em &quot;Orçada&quot;.</p>
-
-                    <h3>Arquivos ({escolhidas.length})</h3>
-                    <div className="chips-link orc-arquivos">
-                      {escolhidas.map((o) => (
-                        <a key={o.blingId} href="#" className={previa === o.blingId ? "ativo" : ""} onClick={(e) => { e.preventDefault(); setPrevia(o.blingId); }}>{o.arquivo}</a>
-                      ))}
-                      {!escolhidas.length && <span className="suave pequeno">Marque ao menos uma máquina.</span>}
-                    </div>
+                            </td>
+                            <td className="orc-col-ver">
+                              <button type="button" className={previa === o.blingId ? "ativo" : ""} onClick={() => setPrevia(o.blingId)} data-teste="ver-orcamento">
+                                {previa === o.blingId ? "👁️ Vendo" : "👁️ Ver"}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="suave pequeno">
+                      Já vêm marcadas para envio as OS em &quot;Orçada&quot;. {escolhidas.length} marcada{escolhidas.length === 1 ? "" : "s"} para enviar
+                      {escolhidas.length ? `: ${escolhidas.map((o) => o.arquivo).join(", ")}` : "."}
+                    </p>
 
                     <h3>E-mails da empresa</h3>
                     <div className="orc-emails">
@@ -169,8 +172,8 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                     </div>
                     <div className="orc-botoes">
                       <button type="button" className="primario" disabled title="Chega na parte 2">Enviar</button>
-                      <button type="button" onClick={imprimir} disabled={!previa}>🖨️ Imprimir</button>
-                      <button type="button" onClick={baixar} disabled={!escolhidas.length}>⬇️ Baixar PDF{escolhidas.length > 1 ? `s (${escolhidas.length})` : ""}</button>
+                      <button type="button" onClick={imprimir} disabled={!previa}>🖨️ Imprimir o que estou vendo</button>
+                      <button type="button" onClick={baixar} disabled={!escolhidas.length}>⬇️ Baixar marcadas ({escolhidas.length})</button>
                     </div>
                     {(aviso || carregando) && <p className="suave pequeno" data-teste="aviso-orc">{carregando ? "Guardando…" : aviso}</p>}
                   </section>
@@ -179,7 +182,7 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
                     {previa ? (
                       <iframe ref={quadroPrevia} key={previa} src={urlPdf(previa)} title="Prévia do orçamento" />
                     ) : (
-                      <p className="suave">Marque uma máquina para ver a prévia.</p>
+                      <p className="suave">Aperte &quot;Ver&quot; em uma máquina para ler o orçamento.</p>
                     )}
                   </section>
                 </div>
