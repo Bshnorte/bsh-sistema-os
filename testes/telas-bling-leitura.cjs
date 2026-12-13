@@ -76,15 +76,17 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
     && (await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('sem nota fiscal desta máquina'),
     'garantia Bosch: mesma máquina sem nota no histórico não fica verde e explica o motivo');
   await p.check('input[name=tipo_atendimento][value=retorno]');
-  await p.locator('li.os-historico:has-text("OS 1201")').dblclick();
-  await p.waitForSelector('[data-teste=os-aberta-bling]');
-  ok(await p.isVisible('[data-teste=os-aberta-bling] >> text=Interruptor GSB') && await p.isVisible('[data-teste=os-aberta-bling] >> text=trocado interruptor'),
-    'dois cliques mostram a OS do Bling inteira (peças, observações)');
-  ok(await p.isVisible('[data-teste=os-aberta-bling] [data-teste=reimprimir-etiqueta]'), 'OS aberta no Atendimento tem o botão Reimprimir etiqueta');
-  if (shots) await p.locator('[data-teste=os-aberta-bling] .cartao').screenshot({ path: shots + '/etiqueta-atendimento.png' });
-  await p.click('[data-teste=voltar-atendimento]');
-  ok(await p.locator('[data-teste=os-aberta-bling]').count() === 0 && await p.isChecked('input[name=tipo_atendimento][value=retorno]'),
-    '"Voltar ao atendimento" volta sem perder o que estava na tela');
+  await p.locator('li.os-historico:has-text("OS 1201")').click();
+  await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
+  ok(await p.isVisible('[data-teste=resumo-os] >> text=Interruptor GSB') && await p.isVisible('[data-teste=resumo-os] >> text=trocado interruptor'),
+    'um clique abre o Resumo da OS (peças, observações)');
+  ok(await p.isVisible('[data-teste=resumo-os] [data-teste=reimprimir-etiqueta]'), 'Resumo da OS no Atendimento tem o botão Reimprimir etiqueta');
+  ok(await p.isVisible('[data-teste=resumo-os] [data-teste=aviso-so-bling]') && await p.isVisible('[data-teste=resumo-os] [data-teste=resumo-andamento]'),
+    'OS aberta direto no Bling: aviso de sem fotos/lista de entrada e andamento da OS');
+  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-atendimento.png' });
+  await p.keyboard.press('Escape');
+  ok(await p.locator('[data-teste=resumo-os]').count() === 0 && await p.isChecked('input[name=tipo_atendimento][value=retorno]'),
+    'fechar o Resumo volta ao atendimento sem perder o que estava na tela');
   await p.click('[data-teste=ver-tudo-os]');
   ok(await lista.locator('text=OS nº 1100').isVisible() && !(await lista.locator('text=OS nº 1250').count()),
     '"Ver tudo o que o cliente já trouxe" mostra as demais OS deste cliente (e só dele)');

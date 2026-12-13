@@ -254,3 +254,10 @@ export async function usuariosDoSistema(): Promise<{ id: string; nome: string }[
   const { data } = await sessao.from("usuarios").select("id, nome, ativo").order("nome");
   return (data ?? []).filter((u) => u.ativo).map((u) => ({ id: u.id, nome: u.nome }));
 }
+
+/** Chance de fechar de uma OS só (Resumo da OS), pela mesma base guardada do painel. */
+export async function chanceDaOs(o: { valor: number | null; equipamento: string | null; cliente: string | null }): Promise<Chance | null> {
+  const hoje = hojeManaus();
+  const historico = await lerHistorico(`${Number(hoje.slice(0, 4)) - 2}${hoje.slice(4, 7)}-01`);
+  return chanceDeFechar(historico.base, { valor: o.valor, grupo: grupoTexto(o.equipamento), cliente: o.cliente });
+}

@@ -124,6 +124,22 @@ const itens = [
   await p.locator('.sobreposto .fechar').click();
   ok(await linha('97005').locator('[data-teste=doc-obs]').count() === 0 && await linha('97001').locator('[data-teste=doc-obs]').count() === 1, '📝 só quando há observação interna');
 
+  // Resumo da OS (13/12): nº da OS clicável e 📋 em Documentos abrem tudo da OS por cima
+  await linha('97001').locator('[data-teste=numero-resumo]').click();
+  await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
+  const res = (await p.locator('[data-teste=resumo-os]').innerText()).replace(/\s+/g, ' ');
+  ok(res.includes('OS 97001') && res.includes('INDUZIDO GBH 2-24') && /Falta receber R\$ 280,00/.test(res) && /Pago R\$ 200,00/.test(res),
+    'Resumo pelo nº da OS: dados, peças e pagamento (' + res.slice(0, 160) + ')');
+  ok(await p.isVisible('[data-teste=resumo-os] [data-teste=resumo-entrada]') && await p.isVisible('[data-teste=resumo-os] [data-teste=resumo-andamento]')
+    && await p.isVisible('[data-teste=resumo-os] [data-teste=reimprimir-etiqueta]'), 'Resumo tem Entrada da máquina, Andamento e Etiqueta');
+  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-os.png' });
+  await p.keyboard.press('Escape');
+  ok(await p.locator('[data-teste=resumo-os]').count() === 0, 'Esc fecha o Resumo');
+  await linha('97003').locator('[data-teste=doc-resumo]').click();
+  await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
+  ok((await p.locator('[data-teste=resumo-os]').innerText()).includes('Induzido em curto'), '📋 em Documentos abre o Resumo (observação do técnico)');
+  await p.click('[data-teste=fechar-resumo]');
+
   // Cartões, filtros e ordem
   await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
   ok((await nums()).sort().join() === '97014,97015', 'clicar no cartão filtra a lista');
@@ -143,6 +159,18 @@ const itens = [
   ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
   await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
   ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
+  // Filtro pela data de entrada (13/12): atalho, um dia só ou período
+  await p.goto(B + '/painel');
+  await p.selectOption('[data-teste=filtro-periodo]', 'hoje'); await p.waitForURL(/per=hoje/); await pronto();
+  ok((await nums()).join() === '97008', 'atalho Hoje: só a OS que entrou hoje (' + (await nums()).join() + ')');
+  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Entrada: Hoje'), '"Filtrando por" mostra Entrada: Hoje');
+  await p.fill('[data-teste=filtro-de]', dataHa(3)); await p.waitForURL((u) => /de=\d/.test(u.search) && !/per=\w/.test(u.search)); await pronto();
+  ok((await nums()).sort().join() === '97004,97009', 'só "de" = aquele dia (atalho sai): ' + (await nums()).sort().join());
+  await p.fill('[data-teste=filtro-de]', dataHa(9)); await p.waitForURL(new RegExp('de=' + dataHa(9))); await pronto();
+  await p.fill('[data-teste=filtro-ate]', dataHa(6)); await p.waitForURL(/ate=\d/); await pronto();
+  ok((await nums()).sort().join() === '97002,97003,97006', 'período de/até: ' + (await nums()).sort().join());
+  if (shots) await p.screenshot({ path: shots + '/painel-filtro-data.png' });
+  await p.selectOption('[data-teste=filtro-periodo]', ''); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
   // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
   await p.goto(B + '/painel');
   await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
@@ -150,6 +178,10 @@ const itens = [
   const diasConf = conf.map((r) => Number(r[6]));
   ok(conf.length >= 1 && conf.some((r) => r[1] === '97001') && diasConf.every((d, i) => i === 0 || d <= diasConf[i - 1]),
     'lista de conferência: só concluídas, da mais parada para a mais nova (' + conf.map((r) => r[1] + ':' + r[6]).join(', ') + ')');
+  await p.locator('[data-teste=lista-conferencia] [data-teste=numero-resumo]').first().click();
+  await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
+  ok(await p.isVisible('[data-teste=resumo-os]'), 'nº da OS na lista de conferência abre o Resumo');
+  await p.keyboard.press('Escape');
   ok(/até 30 dias/.test(await p.textContent('[data-teste=faixas-idade]')) && await p.$('[data-teste=imprimir]'), 'conferência mostra faixas de idade e botão Imprimir');
   if (shots) { await p.emulateMedia({ media: 'print' }); await p.screenshot({ path: shots + '/conferencia-impressao.png', fullPage: true }); await p.emulateMedia({ media: 'screen' }); }
   await p.goto(B + '/painel?marca=Makita');

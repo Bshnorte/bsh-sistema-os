@@ -86,3 +86,51 @@ export function Atualizando() {
   if (pendente === null || pendente !== busca) return null;
   return <div className="atualizando-painel" role="status" data-teste="atualizando">Atualizando a lista…</div>;
 }
+
+/**
+ * Filtro pela data de entrada da OS (gestor, 13/12/2026): atalhos ou um dia/período.
+ * Escolher um atalho limpa as datas; mexer numa data limpa o atalho. Só "De" = aquele dia.
+ */
+export function DataEntrada({ per, de, ate }: { per: string; de: string; ate: string }) {
+  const enviar = (f: HTMLFormElement | null) => f?.requestSubmit();
+  return (
+    <span className="filtro-data" data-teste="filtro-data">
+      <label>Entrada
+        <select
+          name="per"
+          defaultValue={per}
+          data-teste="filtro-periodo"
+          onChange={(e) => {
+            const f = e.currentTarget.form;
+            f?.querySelectorAll<HTMLInputElement>(".filtro-data input[type=date]").forEach((i) => { i.value = ""; });
+            enviar(f);
+          }}
+        >
+          <option value="">Qualquer data</option>
+          <option value="hoje">Hoje</option>
+          <option value="ontem">Ontem</option>
+          <option value="7d">Últimos 7 dias</option>
+          <option value="mes">Este mês</option>
+          <option value="mes_ant">Mês passado</option>
+        </select>
+      </label>
+      {(["de", "ate"] as const).map((n) => (
+        <label key={n} className="pequeno">{n === "de" ? "de" : "até"}
+          <input
+            type="date"
+            name={n}
+            defaultValue={n === "de" ? de : ate}
+            data-teste={`filtro-${n}`}
+            onChange={(e) => {
+              const c = e.currentTarget;
+              if (c.value && !/^\d{4}-\d{2}-\d{2}$/.test(c.value)) return;
+              const s = c.form?.querySelector<HTMLSelectElement>("select[name=per]");
+              if (s) s.value = "";
+              enviar(c.form);
+            }}
+          />
+        </label>
+      ))}
+    </span>
+  );
+}

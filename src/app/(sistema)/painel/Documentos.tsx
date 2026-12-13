@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { lerDocumento, type Documento } from "./documentos";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
+import { BotaoResumo } from "../resumo/ResumoOS";
 import OrcamentoPdf from "./OrcamentoPdf";
 
 const reais = (v: number | null | undefined) =>
@@ -40,6 +41,7 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
 
   return (
     <span className="documentos" data-teste="documentos">
+      <BotaoResumo blingId={blingId} numero={numero} />
       <button type="button" title="Orçamento" onClick={() => abrir("orcamento")} data-teste="doc-orcamento">📄</button>
       {docs.obs && <button type="button" title="Observações internas" onClick={() => abrir("obs")} data-teste="doc-obs">📝</button>}
       {docs.tecnico && <button type="button" title="Observação do técnico" onClick={() => abrir("tecnico")} data-teste="doc-tecnico">🔧</button>}

@@ -1,0 +1,215 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+import Link from "next/link";
+import { lerResumo, type Resumo } from "./acoes";
+import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
+import { classeSituacao } from "@/lib/atendimento";
+
+const reais = (v: number | null | undefined) =>
+  v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const dataBr = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().join("/") : "—");
+
+/** Botão (ou nº da OS clicável) que abre o Resumo da OS por cima da tela. */
+export function BotaoResumo({ blingId, numero, comoNumero }: { blingId: number; numero: string; comoNumero?: boolean }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <>
+      {comoNumero ? (
+        <button type="button" className="link-os" onClick={() => setAberto(true)} title="Abrir o resumo da OS" data-teste="numero-resumo">
+          <strong>{numero}</strong>
+        </button>
+      ) : (
+        <button type="button" title="Resumo da OS" onClick={() => setAberto(true)} data-teste="doc-resumo">📋</button>
+      )}
+      {aberto && <JanelaResumo blingId={blingId} onFechar={() => setAberto(false)} />}
+    </>
+  );
+}
+
+/** Resumo da OS: ênfase na OS (todos os dados dela); do cliente só nome e celular. */
+export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar: () => void }) {
+  const [r, setR] = useState<Resumo | null>(null);
+  const [, iniciar] = useTransition();
+  const [foto, setFoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    iniciar(async () => setR(await lerResumo(blingId)));
+  }, [blingId]);
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (foto) setFoto(null);
+      else onFechar();
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [onFechar, foto]);
+
+  return createPortal(
+    <div className="sobreposto" role="dialog" aria-modal="true" aria-label="Resumo da OS" onClick={onFechar}>
+      <div className="janela janela-resumo" onClick={(e) => e.stopPropagation()} data-teste="resumo-os">
+        <button type="button" className="fechar" onClick={onFechar} aria-label="Fechar" data-teste="fechar-resumo">✕</button>
+        {!r ? (
+          <p className="suave">Carregando o resumo…</p>
+        ) : r.tipo === "erro" ? (
+          <p className="mensagem aviso">{r.mensagem}</p>
+        ) : (
+          <Conteudo r={r} abrirFoto={setFoto} />
+        )}
+      </div>
+      {foto && (
+        <div className="foto-grande" onClick={(e) => { e.stopPropagation(); setFoto(null); }} data-teste="foto-grande">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={foto} alt="Foto da entrada ampliada" />
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+function Conteudo({ r, abrirFoto }: { r: Extract<Resumo, { tipo: "ok" }>; abrirFoto: (u: string) => void }) {
+  const d = r.dados;
+  const pecas = r.itens.filter((i) => i.tipo === "peca");
+  const servicos = r.itens.filter((i) => i.tipo === "servico");
+  return (
+    <>
+      <div className="resumo-topo">
+        <h2>
+          OS {r.numero} <span className={`sit ${classeSituacao(r.situacao)}`}>{r.situacao}</span>
+        </h2>
+        <p className="resumo-maquina"><strong>{r.maquina}</strong></p>
+        <p className="suave">
+          {r.cliente.nome}{r.cliente.celular ? ` · ${r.cliente.celular}` : ""}
+        </p>
+        <p className="resumo-botoes">
+          <BotaoEtiqueta blingId={r.blingId} numero={r.numero} />
+          {r.cliente.id && <Link href={`/?cliente=${r.cliente.id}`} className="botao secundario pequeno">Abrir no Atendimento</Link>}
+        </p>
+      </div>
+
+      {!r.sistema && (
+        <p className="mensagem aviso pequeno" data-teste="aviso-so-bling">
+          OS aberta direto no Bling: não tem fotos nem a lista de entrada (acessórios, condição) do sistema novo.
+        </p>
+      )}
+
+      <section className="resumo-bloco">
+        <h3>Dados da OS</h3>
+        <dl className="resumo-dados" data-teste="resumo-dados">
+          <dt>Entrada</dt><dd>{dataBr(d.entrada)}</dd>
+          {r.aberta && (
+            <>
+              <dt>Tempo na situação</dt>
+              <dd className={`faixa-${d.faixa}`}>
+                {d.dias == null ? "—" : `${d.estimado ? "≥ " : ""}${d.dias} ${d.uteis ? "dias úteis" : "dias"}`}
+              </dd>
+            </>
+          )}
+          <dt>Data prevista</dt><dd>{dataBr(d.prevista)}</dd>
+          {d.conclusao && <><dt>Conclusão</dt><dd>{dataBr(d.conclusao)}</dd></>}
+          <dt>Vendedor</dt><dd>{d.vendedor ?? "—"}</dd>
+          <dt>Total</dt><dd><strong>{reais(d.total)}</strong></dd>
+          {r.aberta && (
+            <>
+              <dt>Pago</dt><dd>{reais(d.pago)}{d.grupo.length > 1 ? ` · rateado entre ${d.grupo.map((g) => `OS ${g}`).join(", ")}` : ""}</dd>
+              <dt>Falta receber</dt><dd><strong>{reais(d.falta)}</strong></dd>
+            </>
+          )}
+          {d.chance && <><dt>Chance de fechar</dt><dd>{d.chance.rotulo} ({d.chance.pct}%)</dd></>}
+        </dl>
+        {r.aberta && d.conferir && <p className="mensagem aviso pequeno">Conferir pagamento: as observações falam em pagamento sem um valor &quot;PG R$&quot; ou &quot;PAGOU R$&quot; claro.</p>}
+      </section>
+
+      <section className="resumo-bloco">
+        <h3>Entrada da máquina{r.sistema ? ` · ${r.sistema.codigo}` : ""}</h3>
+        <table className="resumo-entrada" data-teste="resumo-entrada">
+          <tbody>
+            {r.entrada.map((l, i) => (
+              <tr key={i}>
+                <th>{l.rotulo}</th>
+                <td>{l.valor}</td>
+                <td><span className={`fonte fonte-${l.fonte === "Bling" ? "bling" : "sistema"}`}>{l.fonte}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      {r.itens.length > 0 && (
+        <section className="resumo-bloco" data-teste="resumo-itens">
+          <h3>Peças e serviço</h3>
+          <table className="tabela-orcamento">
+            <thead>
+              <tr><th>Item</th><th className="num">Qtd</th><th className="num">Unitário</th><th className="num">Total</th></tr>
+            </thead>
+            <tbody>
+              {[...servicos, ...pecas].map((i, k) => (
+                <tr key={k}>
+                  <td>
+                    <span className="suave pequeno">{i.tipo === "servico" ? "Serviço" : "Peça"}{i.codigo ? ` · ${i.codigo}` : ""}</span>
+                    <br />
+                    {i.nome}
+                    {i.desconto > 0 && <span className="suave pequeno"> · desconto {i.desconto}</span>}
+                  </td>
+                  <td className="num">{i.quantidade.toLocaleString("pt-BR")}</td>
+                  <td className="num">{reais(i.valor_unitario)}</td>
+                  <td className="num">{reais(i.quantidade * i.valor_unitario)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {r.desconto && <p className="pequeno">Desconto da OS: {r.desconto}</p>}
+        </section>
+      )}
+
+      <section className="resumo-bloco">
+        <h3>Observações</h3>
+        {[["Da OS", r.obs.os], ["Internas", r.obs.internas], ["Do técnico", r.obs.tecnico]].map(([t, v]) => (
+          <div key={t} className="resumo-obs">
+            <span className="suave pequeno">{t}</span>
+            <pre className="texto-doc">{v || "(vazio)"}</pre>
+          </div>
+        ))}
+      </section>
+
+      {r.sistema && (
+        <section className="resumo-bloco" data-teste="resumo-fotos">
+          <h3>Fotos da entrada</h3>
+          {r.fotos.length === 0 ? (
+            <p className="suave pequeno">Nenhuma foto.</p>
+          ) : (
+            <div className="resumo-galeria">
+              {r.fotos.map((f) => (
+                <button type="button" key={f.url} onClick={() => abrirFoto(f.url)} title={f.categoria}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={f.url} alt={f.categoria} />
+                  <span className="pequeno">{f.categoria}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="resumo-bloco">
+        <h3>Andamento da OS</h3>
+        {r.andamento.length === 0 ? (
+          <p className="suave pequeno">Nada registrado ainda.</p>
+        ) : (
+          <ol className="resumo-andamento" data-teste="resumo-andamento">
+            {r.andamento.map((a, i) => (
+              <li key={i}>
+                <span className="suave pequeno">{a.quando}</span> {a.texto}{" "}
+                <span className={`fonte fonte-${a.fonte === "Bling" ? "bling" : "sistema"}`}>{a.fonte}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="suave pequeno">Mudanças de situação aparecem como o sistema viu na leitura do Bling (a cada 5 minutos).</p>
+      </section>
+    </>
+  );
+}
