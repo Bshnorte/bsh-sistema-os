@@ -145,7 +145,9 @@ const itens = [
   ok((await nums()).sort().join() === '97014,97015', 'clicar no cartão filtra a lista');
   await p.goto(B + '/painel');
   // Situações que carregam (13/12): marcar uma ou várias; fica guardado para a próxima abertura
+  ok(await p.locator('[data-teste=lista-painel] thead [data-teste=botao-situacoes]').isVisible(), 'escolha de situações fica no cabeçalho da coluna Situação');
   await p.click('[data-teste=botao-situacoes]'); await p.waitForSelector('[data-teste=quadro-situacoes]');
+  ok(await p.locator('[data-teste=quadro-situacoes] input[data-sit]').first().isVisible(), 'quadro de situações aparece inteiro por cima da lista');
   if (shots) await p.screenshot({ path: shots + '/painel-situacoes.png' });
   await p.click('[data-teste=sit-nenhuma]');
   ok(await p.isDisabled('[data-teste=sit-filtrar]'), 'sem nenhuma situação marcada não filtra');
@@ -155,6 +157,15 @@ const itens = [
   ok((await nums()).join() === '97010' && (await p.textContent('[data-teste=botao-situacoes]')).includes('Não aprovada'), 'a escolha vale na próxima abertura do Painel');
   await p.click('[data-teste=botao-situacoes]'); await p.check('input[data-sit="Aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Aprovada/); await pronto();
   ok((await nums()).sort().join() === '97003,97010' && (await p.textContent('[data-teste=cartao-negociacao]')).includes('0 OS'), 'várias situações: lista e cartões só com as marcadas');
+  ok((await p.textContent('[data-teste=resumo]')).includes('2 situações marcadas'), 'o resumo da lista diz quais situações estão carregadas');
+  // Encerradas aparecem para marcar e só carregam quando marcadas
+  await p.click('[data-teste=botao-situacoes]');
+  ok(await p.locator('input[data-sit="Finalizada sem conserto"]').isVisible() && !(await p.isChecked('input[data-sit="Finalizada"]')), 'encerradas aparecem na lista de situações, desmarcadas');
+  if (shots) { await p.locator('input[data-sit="Finalizada"]').scrollIntoViewIfNeeded(); await p.screenshot({ path: shots + '/painel-situacoes-encerradas.png' }); }
+  await p.click('[data-teste=sit-nenhuma]'); await p.check('input[data-sit="Finalizada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Finalizada/); await pronto();
+  const fin = await nums();
+  ok(fin.includes('97012') && fin.some((x) => x.startsWith('980')) && fin.every((x) => x === '97012' || x.startsWith('980')), 'marcar Finalizada carrega as finalizadas: ' + fin.length + ' OS');
+  ok((await p.textContent('[data-teste=lista-painel]')).includes('total R$'), 'encerrada mostra o total da OS');
   await p.click('[data-teste=chip-situacoes]'); await p.waitForURL(/sits=padrao/); await pronto();
   ok(!(await nums()).includes('97010') && (await nums()).length > 3, '✕ volta ao padrão (todas menos as recusadas)');
   await p.goto(B + '/painel');

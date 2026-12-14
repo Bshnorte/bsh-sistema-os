@@ -915,3 +915,6 @@ button.link-os { background: none; border: 0; padding: 0; color: var(--marca); t
 
 .orc-tabela .orc-todas { display: flex; flex-direction: column; align-items: center; gap: 3px; margin: 6px 0 0; font-size: 10.5px; font-weight: 600; color: #0b5cad; text-transform: none; cursor: pointer; }
 .orc-tabela .orc-todas input { width: 20px; height: 20px; padding: 0; margin: 0; cursor: pointer; }
+.th-situacoes .botao-periodo { text-transform: none; letter-spacing: 0; font-size: 12.5px; padding: 5px 10px; border-color: var(--marca); color: var(--marca); font-weight: 600; background: #fff; }
+.quadro-situacoes .lista-situacoes { max-height: min(360px, calc(100vh - 190px)); }
+.lista-situacoes .titulo-encerradas { border-top: 1px solid var(--borda); margin-top: 6px; padding: 8px 0 2px; }
