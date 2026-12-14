@@ -35,6 +35,15 @@ const OS = [
   { id: 5003, numero: "1250", data: diasAtras(5), dataPrevista: diasAtras(1), dataConclusao: "0000-00-00", situacao: { id: 632, valor: 0, nome: "Em aberto" }, contato: { id: 9003 }, equipamento: "Serra Makita", descricaoProblema: "trava", total: 0, servicos: [], pecas: [] },
 ];
 
+// Produtos fictícios para a aba Makita / Bling (códigos de teste ZT-).
+const PRODUTOS = [
+  { id: 6001, codigo: "ZT100Z", nome: "Parafusadeira teste ZT100 18V", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 3, localizacao: "LOJA A1" }, depositos: [{ id: 1, saldoFisico: 3, saldoVirtual: 3 }] },
+  { id: 6002, codigo: "ZT-0001-1", nome: "Rotor teste ZT100", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 1, localizacao: "GAVETA 7" }, depositos: [{ id: 1, saldoFisico: 1, saldoVirtual: 1 }] },
+  // Cadastrado no Bling sem o traço.
+  { id: 6003, codigo: "ZT00022", nome: "Escova teste", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 5, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }, { id: 2, saldoFisico: 1, saldoVirtual: 1 }] },
+];
+const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1 }, { id: 2, descricao: "Oficina", situacao: 1 }];
+
 function json(res, status, corpo) {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(corpo));
@@ -101,6 +110,19 @@ const servidor = http.createServer((req, res) => {
     }
     let m = u.pathname.match(/^\/contatos\/(\d+)$/);
     if (m) { const c = CONTATOS.find((x) => x.id === Number(m[1])); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }
+    if (u.pathname === "/produtos" && q.getAll("codigos[]").length) {
+      const cs = q.getAll("codigos[]");
+      const l = PRODUTOS.filter((p) => cs.includes(p.codigo)).map(({ id, codigo, nome, tipo, situacao, formato, estoque }) => ({ id, codigo, nome, tipo, situacao, formato, estoque: { saldoVirtualTotal: estoque.saldoVirtualTotal } }));
+      return json(res, 200, { data: l });
+    }
+    m = u.pathname.match(/^\/produtos\/(\d+)$/);
+    if (m) { const p = PRODUTOS.find((x) => x.id === Number(m[1])); return p ? json(res, 200, { data: { id: p.id, codigo: p.codigo, nome: p.nome, estoque: p.estoque } }) : json(res, 404, {}); }
+    if (u.pathname === "/estoques/saldos") {
+      const ids = q.getAll("idsProdutos[]").map(Number);
+      const l = PRODUTOS.filter((p) => ids.includes(p.id)).map((p) => ({ produto: { id: p.id, codigo: p.codigo }, saldoFisicoTotal: p.depositos.reduce((s, d) => s + d.saldoFisico, 0), saldoVirtualTotal: p.estoque.saldoVirtualTotal, depositos: p.depositos }));
+      return json(res, 200, { data: l });
+    }
+    if (u.pathname === "/depositos") return json(res, 200, { data: DEPOSITOS });
     if (u.pathname === "/produtos") {
       const l = SERVICOS.filter((s) => !q.get("tipo") || s.tipo === q.get("tipo"));
       return json(res, 200, { data: paginar(l) });

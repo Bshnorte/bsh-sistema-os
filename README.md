@@ -68,6 +68,16 @@ Tudo que se cadastra ou altera vira **evento** (quem, quando, antes e depois) na
 
 Sem login, qualquer endereço volta para `/login` (`src/proxy.ts`). Cada tela e ação confere de novo, no servidor, se a pessoa está ativa e qual o perfil (`src/lib/usuario.ts`).
 
+### Aba Makita / Bling (14/12/2026)
+
+| Tela | O que faz |
+| --- | --- |
+| `/makita` | Busca única (código, modelo, descrição, part number) nas tabelas da Makita, com filtros Tudo/Máquinas/Acessórios/Peças, Só com estoque e Só divergências. Cada item mostra o **preço à vista antecipado** (com impostos; 4% em máquinas e acessórios, 2,5% em peças, que é o que a tabela de peças traz), o saldo do **Bling agora** e o saldo da **planilha Makita**, com localização. Saldo diferente = laranja; sem saldo na Makita = vermelho leve. Peça mostra "Serve em" (coluna APLICAÇÃO) com o modelo buscado em destaque; máquina mostra uma linha por configuração. "Várias peças de uma vez": cola código + quantidade (ou envia planilha) e mostra Tem / Falta / Saldo diferente / Não encontrado, com total, copiar e baixar planilha. |
+| Quadros de planilha | Saldo de estoque e Máquinas/acessórios (toda segunda; aviso com mais de 7 dias) e Peças (a cada ~6 meses). **Só o gestor envia**; o navegador lê o arquivo (.xlsx, inclusive o zip fora do padrão da Makita, ou .xlsb) e, depois de confirmar, troca a tabela **inteira**. |
+
+- O Bling é só lido: lista pede o saldo de até 50 códigos por pedido (`/produtos?codigos[]`, código com e sem traço); localização e saldo por depósito só no item escolhido. Respostas ficam 60 s guardadas.
+- Tabelas `makita_lotes`, `makita_itens`, `makita_estoque` (migração `20261214010000_makita_bling.sql`).
+
 ## Banco de dados
 
 - Migração 0005 (`20261207020000_bling_leitura.sql`): cópias `servicos_bling`, `contatos_bling`, `os_bling`; colunas `servico_bling_id`, `os_anterior_bling_id`, `os_anterior_conclusao`, `retorno_prazo_fonte` em `ordens_servico`; funções `importar_cliente_bling`, `ligar_cliente_bling`, `vincular_os_anterior`, `desvincular_os_anterior`; `preparar_os` passa a pôr o valor do serviço do Bling e a contar os 90 dias.
@@ -106,6 +116,8 @@ npm run dev
 ```
 
 ## Testes
+
+- `node --env-file=.env.local --experimental-strip-types testes/telas-makita.mts [pasta-prints]`: aba Makita / Bling com planilhas fictícias e Bling simulado (envio só gestor, troca inteira, preço, divergência, "Serve em", lista de várias peças, vendedor bloqueado). Com `MAKITA_REAIS=estoque,maquinas,pecas` envia também as planilhas reais (não versionadas).
 
 - `npm run verificar`: tipos, lint e build.
 - `npm run teste:seguranca`: confere o RLS, o login e as regras de cliente e máquina pela chave pública (13 + 27 + 32 verificações). Só roda contra o banco local; cria e apaga contas temporárias. Antes, rode `testes/limpar-clientes-local.sh`.
