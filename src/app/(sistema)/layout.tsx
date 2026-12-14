@@ -26,11 +26,12 @@ export default async function LayoutSistema({ children }: { children: React.Reac
             ...(gestor ? [{ href: "/hunter", rotulo: "Hunter" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
             { href: "/conta", rotulo: "Minha conta" },
           ]}
-        />
-        <span className="quem">{usuario.nome} · {NOME_PERFIL[usuario.perfil]}</span>
-        <form action={sair}>
-          <button type="submit">Sair</button>
-        </form>
+        >
+          <span className="quem" title={`${usuario.nome} · ${NOME_PERFIL[usuario.perfil]}`}>{usuario.nome} · {NOME_PERFIL[usuario.perfil]}</span>
+          <form action={sair}>
+            <button type="submit" title={`Sair (${usuario.nome})`}>Sair</button>
+          </form>
+        </MenuPrincipal>
       </header>
       <main>{children}</main>
     </>

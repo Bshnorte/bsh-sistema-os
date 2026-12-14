@@ -10,7 +10,8 @@ type Item = { href: string; rotulo: string };
 // Abas do topo no estilo do protótipo aprovado: a aba da tela atual fica destacada.
 // Gestor, 10/12: o cliente em atendimento fica lembrado entre Atendimento e
 // Clientes; o topo mostra quem é e tem o botão para limpar e buscar outro.
-export function MenuPrincipal({ itens }: { itens: Item[] }) {
+// Gestor, 14/12: cliente, usuário e Sair ficam juntos à direita (nada se sobrepõe às abas).
+export function MenuPrincipal({ itens, children }: { itens: Item[]; children?: React.ReactNode }) {
   const caminho = usePathname();
   const router = useRouter();
   const [cliente, setCliente] = useState<ClienteLembrado | null>(null);
@@ -43,13 +44,16 @@ export function MenuPrincipal({ itens }: { itens: Item[] }) {
           </Link>
         ))}
       </nav>
-      {cliente && (
-        <span className="cliente-atual" data-teste="cliente-atual">
-          <span className="rotulo">Cliente:</span>
-          <Link href={`/clientes/${cliente.id}`} title="Abrir a ficha deste cliente">{cliente.nome}</Link>
-          <button type="button" onClick={limpar} title="Limpar o cliente e buscar outro" data-teste="limpar-cliente">✕ Limpar</button>
-        </span>
-      )}
+      <div className="topo-direita">
+        {cliente && (
+          <span className="cliente-atual" data-teste="cliente-atual">
+            <span className="rotulo">Cliente:</span>
+            <Link href={`/clientes/${cliente.id}`} title={`${cliente.nome} (abrir a ficha)`}>{cliente.nome}</Link>
+            <button type="button" onClick={limpar} title="Limpar o cliente e buscar outro" data-teste="limpar-cliente">✕ Limpar</button>
+          </span>
+        )}
+        {children}
+      </div>
     </>
   );
 }
