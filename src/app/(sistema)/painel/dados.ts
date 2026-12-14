@@ -110,6 +110,87 @@ const lerHistorico = unstable_cache(
   { revalidate: 600 },
 );
 
+/** Máximo de OS encerradas trazidas de uma vez (as mais recentes pela data de entrada). */
+export const MAX_ENCERRADAS = 500;
+export type SituacaoEncerrada = { id: number; nome: string; qtd: number };
+
+/** Situações encerradas (Finalizada, sem conserto, Sucata...) com a quantidade de OS de cada uma. Guardado por 10 min. */
+export const contarEncerradas = unstable_cache(async (): Promise<SituacaoEncerrada[]> => {
+  const admin = clienteAdmin();
+  const r = await Promise.all(
+    SITUACOES_FINAIS.map(async (id) => {
+      const { data, count, error } = await admin.from("os_bling").select("situacao_nome", { count: "exact" }).eq("situacao_id", id).limit(1);
+      if (error || !count || !data?.[0]?.situacao_nome) return null;
+      return { id, nome: String(data[0].situacao_nome), qtd: count };
+    }),
+  );
+  return r.filter((x): x is SituacaoEncerrada => x != null);
+}, ["painel-encerradas-v1"], { revalidate: 600 });
+
+/**
+ * OS encerradas das situações marcadas (só quando o usuário marca alguma): as mais recentes
+ * pela data de entrada, dentro do período se houver. Sem prazo, pagamento nem chance.
+ */
+export async function carregarEncerradas(ids: number[], periodo: { de: string; ate: string } | null): Promise<OsPainel[]> {
+  if (!ids.length) return [];
+  const admin = clienteAdmin();
+  const sessao = await clienteDaSessao();
+  let q = admin
+    .from("os_bling")
+    .select("bling_id, numero, data, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
+    .in("situacao_id", ids);
+  if (periodo) q = q.gte("data", periodo.de).lte("data", `${periodo.ate}T23:59:59`);
+  const { data, error } = await q.order("data", { ascending: false }).limit(MAX_ENCERRADAS);
+  if (error) throw new Error(`Não consegui ler as OS encerradas: ${error.message}`);
+  const os = (data ?? []) as unknown as Linha[];
+  const blingIds = os.map((o) => o.bling_id);
+  const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
+  const [padroes, clientes] = await Promise.all([
+    emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(blingIds, (lote) =>
+      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
+    ),
+    emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote)),
+  ]);
+  const padrao = new Map((padroes ?? []).map((x) => [Number(x.os_bling_id), x]));
+  const cliente = new Map((clientes ?? []).map((c) => [c.id, c]));
+  return os.map((o) => {
+    const pd = padrao.get(o.bling_id);
+    const maquina = pd ? [pd.funcao, pd.modelo, pd.tensao].filter(Boolean).join(" ") : primeiraLinha(o.equipamento);
+    const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
+    const vend = o.vendedor == null || o.vendedor === "" || Number(o.vendedor) === 0 ? null : Number(o.vendedor);
+    return {
+      bling_id: o.bling_id,
+      numero: o.numero,
+      data: o.data,
+      cliente_id: o.cliente_id,
+      cliente: cli?.nome || "Cliente não ligado",
+      pessoa: cli?.tipo_pessoa === "juridica" ? "juridica" : cli?.tipo_pessoa === "fisica" ? "fisica" : null,
+      maquina: maquina || "—",
+      marca: pd?.marca || lerMarca(o.equipamento ?? "") || "",
+      situacao: o.situacao_nome ?? "—",
+      chave: "encerrada",
+      grupo: "encerradas",
+      selo: "s-final",
+      dias: null,
+      uteis: false,
+      estimado: false,
+      inicioRegistro: null,
+      faixa: "sem",
+      valor: valorDaOs(o.total),
+      total: o.total == null ? null : Number(o.total),
+      pago: 0,
+      falta: null,
+      conferirPagamento: false,
+      grupoPagamento: [],
+      chance: null,
+      vendedor: Number.isFinite(vend) ? vend : null,
+      acao: "Encerrada",
+      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: false },
+      textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
+    } satisfies OsPainel;
+  });
+}
+
 /** OS abertas (não finalizadas) com tempo, faixa, falta receber, chance e próxima ação. */
 export async function carregarPainel(): Promise<DadosPainel> {
   const admin = clienteAdmin();

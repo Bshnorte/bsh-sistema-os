@@ -2,7 +2,7 @@
 // aprovados pelo gestor em 11/12/2026). Só contas: sem banco e sem tela, para testar.
 // Uso nos testes: node --experimental-strip-types testes/painel.mts
 
-export type GrupoOp = "receber" | "faturar" | "negociacao" | "orcar" | "recusadas" | "outras";
+export type GrupoOp = "receber" | "faturar" | "negociacao" | "orcar" | "recusadas" | "outras" | "encerradas";
 export type ChaveLimite =
   | "em_aberto" | "orcada" | "aguardando_aprovacao" | "conserto" | "aguardando_peca"
   | "aguardando_componentes" | "servico_concluido" | "nao_aprovada" | "remontado";

@@ -3,7 +3,7 @@ import Form from "next/form";
 import { usuarioAtual } from "@/lib/usuario";
 import { dataCurta, reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, SITUACOES_PAINEL, ordenar, semAcento } from "@/lib/painel";
-import { carregarPainel, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
+import { carregarEncerradas, carregarPainel, contarEncerradas, MAX_ENCERRADAS, preferenciasDoUsuario, usuariosDoSistema, type OsPainel, type Vendedor, type DadosPainel } from "./dados";
 import { apagarVisao, salvarCartao, salvarVendedor, salvarVisao } from "./acoes";
 import { Atualizando, AutoSelect, AutoTexto, EscolhaVisao } from "./Controles";
 import PeriodoEntrada from "./Periodo";
@@ -120,7 +120,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const usuario = await usuarioAtual();
   const gestor = usuario.perfil === "gestor";
   const p = { ...(await searchParams) };
-  const [dados, pref] = await Promise.all([carregarPainel(), preferenciasDoUsuario(usuario.id)]);
+  const [dados, pref, encerradas] = await Promise.all([carregarPainel(), preferenciasDoUsuario(usuario.id), contarEncerradas()]);
   const { vendedores, mes } = dados;
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
 
@@ -137,14 +137,21 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     c.qtd++;
     contagem.set(o.situacao, c);
   }
-  const opcoesSit = [...contagem.values()].sort((a, b) => ordemSit(a.nome) - ordemSit(b.nome) || a.nome.localeCompare(b.nome));
+  const opcoesSit = [
+    ...[...contagem.values()].sort((a, b) => ordemSit(a.nome) - ordemSit(b.nome) || a.nome.localeCompare(b.nome)),
+    // Encerradas (Finalizada, sem conserto, Sucata...): só carregam quando marcadas.
+    ...encerradas.filter((e) => !contagem.has(e.nome)).map((e) => ({ nome: e.nome, qtd: e.qtd, recusada: false, encerrada: true })),
+  ];
   const sitsDaUrl = Boolean(p.sits);
   const sits = p.sits || decodeURIComponent((await cookies()).get("painel_sits")?.value ?? "") || "padrao";
   const sitsMarcadas = sits === "padrao" || sits === "todas" ? null : new Set(sits.split("|"));
 
   // Filtros gerais (valem para cartões e lista).
   const periodo = periodoEntrada(p, hoje);
-  const base = dados.lista.filter((o) => {
+  const encMarcadas = sitsMarcadas ? encerradas.filter((e) => sitsMarcadas.has(e.nome) && !contagem.has(e.nome)) : [];
+  const listaEnc = await carregarEncerradas(encMarcadas.map((e) => e.id), periodo);
+  const limitouEnc = listaEnc.length >= MAX_ENCERRADAS;
+  const base = [...dados.lista, ...listaEnc].filter((o) => {
     if (sitsMarcadas && !sitsMarcadas.has(o.situacao)) return false;
     if (periodo) {
       const d = (o.data ?? "").slice(0, 10);
@@ -365,7 +372,8 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         <div className="cartao-titulo-linha">
           <p className="resumo-lista" data-teste="resumo">
             <strong>{lista.length} OS</strong> · {reais(soma(lista, (o) => o.falta))} falta receber
-            {!(sits === "padrao" && verRecusadas) && <span className="suave"> · {sits === "todas" ? "todas as situações" : sitsMarcadas ? (sitsMarcadas.size === 1 ? [...sitsMarcadas][0] : `${sitsMarcadas.size} situações marcadas`) : verRecusadas ? "" : "todas as situações, menos as recusadas"}</span>}
+            {!(sits === "padrao" && verRecusadas) && <span className="suave"> · {sits === "todas" ? "todas as abertas" : sitsMarcadas ? (sitsMarcadas.size === 1 ? [...sitsMarcadas][0] : `${sitsMarcadas.size} situações marcadas`) : verRecusadas ? "" : "todas as situações, menos as recusadas"}</span>}
+            {limitouEnc && <span className="selo selo-laranja" data-teste="aviso-encerradas" title="Use 📅 Período para ver outras datas"> · encerradas: só as {MAX_ENCERRADAS} mais recentes (use 📅 Período)</span>}
           </p>
           <Link href={url(p, { ordem: recentes ? "" : "recentes" })} className="pequeno" data-teste="ordem">
             Ordem: {recentes ? "mais recentes primeiro" : "mais atrasadas primeiro"} ⇄
@@ -417,7 +425,9 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                   <td><span className={`sit ${o.selo}`}>{o.situacao}</span></td>
                   <td className="nowrap"><Tempo o={o} /></td>
                   <td className="num nowrap" data-teste="valor">
-                    {o.valor == null ? (
+                    {o.grupo === "encerradas" ? (
+                      o.total != null ? <span className="suave" title="OS encerrada: valor total da OS">total {reais(o.total)}</span> : "—"
+                    ) : o.valor == null ? (
                       o.total != null ? <span className="suave" title="Valor de R$ 20 mil ou mais (peça marcadora): fora das somas">fora da soma</span> : "—"
                     ) : (
                       <>

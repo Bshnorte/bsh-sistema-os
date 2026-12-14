@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 // marcadas entram nos cartões, na lista e nos totais. A escolha fica guardada neste
 // computador (cookie) e vale nas próximas aberturas, até mudar de novo.
 
-export type OpcaoSituacao = { nome: string; qtd: number; recusada: boolean };
+export type OpcaoSituacao = { nome: string; qtd: number; recusada: boolean; encerrada?: boolean };
 const COOKIE = "painel_sits";
 const UM_ANO = 60 * 60 * 24 * 365;
 
@@ -18,9 +18,10 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
   // O botão fica no cabeçalho da coluna Situação, dentro de uma área com rolagem:
   // o quadro abre por cima de tudo (posição fixa), junto ao botão.
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  const padrao = () => new Set(opcoes.filter((o) => !o.recusada).map((o) => o.nome));
+  const padrao = () => new Set(opcoes.filter((o) => !o.recusada && !o.encerrada).map((o) => o.nome));
+  const abertas = opcoes.filter((o) => !o.encerrada);
   const doValor = () =>
-    valor === "todas" ? new Set(opcoes.map((o) => o.nome)) : valor && valor !== "padrao" ? new Set(valor.split("|")) : padrao();
+    valor === "todas" ? new Set(abertas.map((o) => o.nome)) : valor && valor !== "padrao" ? new Set(valor.split("|")) : padrao();
   const [marcadas, setMarcadas] = useState<Set<string>>(doValor);
 
   // A escolha que veio na URL (Filtrar, visão salva, ✕) fica guardada para as próximas aberturas.
@@ -56,7 +57,7 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
     const f = document.getElementById("filtros") as HTMLFormElement | null;
     if (!f || marcadas.size === 0) return;
     const p = padrao();
-    const todas = opcoes.every((o) => marcadas.has(o.nome));
+    const todas = abertas.every((o) => marcadas.has(o.nome)) && opcoes.every((o) => !o.encerrada || !marcadas.has(o.nome));
     const igualPadrao = p.size === marcadas.size && [...p].every((n) => marcadas.has(n));
     const v = todas ? "todas" : igualPadrao ? "padrao" : [...marcadas].join("|");
     document.querySelector<HTMLInputElement>("input[name=sits][form=filtros]")!.value = v;
@@ -67,7 +68,7 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
 
   const atuais = doValor();
   const rotulo =
-    valor === "todas" ? "todas" : !valor || valor === "padrao" ? "padrão" : atuais.size === 1 ? [...atuais][0] : `${atuais.size} marcadas`;
+    valor === "todas" ? "todas as abertas" : !valor || valor === "padrao" ? "padrão" : atuais.size === 1 ? [...atuais][0] : `${atuais.size} marcadas`;
   const total = opcoes.filter((o) => marcadas.has(o.nome)).reduce((s, o) => s + o.qtd, 0);
 
   return (
@@ -85,13 +86,14 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
         <div ref={quadro} className="periodo-quadro quadro-situacoes" style={{ position: "fixed", top: pos.top, left: pos.left, right: "auto" }} role="dialog" aria-label="Situações que o Painel carrega" data-teste="quadro-situacoes">
           <div className="periodo-titulo">Situações <span className="suave pequeno">(marque as que quer ver)</span></div>
           <div className="atalhos-situacoes">
-            <button type="button" className="botao-link pequeno" onClick={() => setMarcadas(new Set(opcoes.map((o) => o.nome)))} data-teste="sit-todas">Marcar todas</button>
+            <button type="button" className="botao-link pequeno" onClick={() => setMarcadas(new Set(abertas.map((o) => o.nome)))} data-teste="sit-todas">Marcar todas as abertas</button>
             <button type="button" className="botao-link pequeno" onClick={() => setMarcadas(new Set())} data-teste="sit-nenhuma">Desmarcar todas</button>
             <button type="button" className="botao-link pequeno" onClick={() => setMarcadas(padrao())} data-teste="sit-padrao">Padrão (sem as recusadas)</button>
           </div>
           <ul className="lista-situacoes">
-            {opcoes.map((o) => (
-              <li key={o.nome}>
+            {opcoes.map((o, i) => (
+              <li key={o.nome} className={o.encerrada ? "sit-encerrada" : undefined}>
+                {o.encerrada && !opcoes[i - 1]?.encerrada && <div className="suave pequeno titulo-encerradas">Encerradas (carregam só se marcadas; até as 500 mais recentes)</div>}
                 <label>
                   <input type="checkbox" checked={marcadas.has(o.nome)} onChange={() => trocar(o.nome)} data-sit={o.nome} />
                   <span>{o.nome}</span>

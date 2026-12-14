@@ -158,6 +158,14 @@ const itens = [
   await p.click('[data-teste=botao-situacoes]'); await p.check('input[data-sit="Aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Aprovada/); await pronto();
   ok((await nums()).sort().join() === '97003,97010' && (await p.textContent('[data-teste=cartao-negociacao]')).includes('0 OS'), 'várias situações: lista e cartões só com as marcadas');
   ok((await p.textContent('[data-teste=resumo]')).includes('2 situações marcadas'), 'o resumo da lista diz quais situações estão carregadas');
+  // Encerradas aparecem para marcar e só carregam quando marcadas
+  await p.click('[data-teste=botao-situacoes]');
+  ok(await p.locator('input[data-sit="Finalizada sem conserto"]').isVisible() && !(await p.isChecked('input[data-sit="Finalizada"]')), 'encerradas aparecem na lista de situações, desmarcadas');
+  if (shots) { await p.locator('input[data-sit="Finalizada"]').scrollIntoViewIfNeeded(); await p.screenshot({ path: shots + '/painel-situacoes-encerradas.png' }); }
+  await p.click('[data-teste=sit-nenhuma]'); await p.check('input[data-sit="Finalizada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Finalizada/); await pronto();
+  const fin = await nums();
+  ok(fin.includes('97012') && fin.some((x) => x.startsWith('980')) && fin.every((x) => x === '97012' || x.startsWith('980')), 'marcar Finalizada carrega as finalizadas: ' + fin.length + ' OS');
+  ok((await p.textContent('[data-teste=lista-painel]')).includes('total R$'), 'encerrada mostra o total da OS');
   await p.click('[data-teste=chip-situacoes]'); await p.waitForURL(/sits=padrao/); await pronto();
   ok(!(await nums()).includes('97010') && (await nums()).length > 3, '✕ volta ao padrão (todas menos as recusadas)');
   await p.goto(B + '/painel');
