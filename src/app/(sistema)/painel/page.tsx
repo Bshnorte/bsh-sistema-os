@@ -336,7 +336,6 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           </AutoSelect>
         </label>
         <AutoTexto type="search" name="q" defaultValue={p.q ?? ""} placeholder="Procurar (nº, cliente, máquina, observações)" aria-label="Procurar" />
-        <FiltroSituacoes key={`sit-${sits}`} opcoes={opcoesSit} valor={sits} daUrl={sitsDaUrl} />
         <PeriodoEntrada key={`per-${p.per ?? ""}-${p.de ?? ""}-${p.ate ?? ""}`} per={p.per ?? ""} de={p.per ? "" : p.de ?? ""} ate={p.per ? "" : p.ate ?? ""} hoje={hoje} rotulo={rotuloPeriodo} />
         <button type="submit" className="secundario">Filtrar</button>
         {temFiltro && <Link href={meuCodigo != null && !gestor ? "/painel?vend=todos" : "/painel"} className="pequeno" data-teste="limpar">Limpar tudo</Link>}
@@ -366,7 +365,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         <div className="cartao-titulo-linha">
           <p className="resumo-lista" data-teste="resumo">
             <strong>{lista.length} OS</strong> · {reais(soma(lista, (o) => o.falta))} falta receber
-            {!verRecusadas && <span className="suave"> · sem as recusadas</span>}
+            {!(sits === "padrao" && verRecusadas) && <span className="suave"> · {sits === "todas" ? "todas as situações" : sitsMarcadas ? (sitsMarcadas.size === 1 ? [...sitsMarcadas][0] : `${sitsMarcadas.size} situações marcadas`) : verRecusadas ? "" : "todas as situações, menos as recusadas"}</span>}
           </p>
           <Link href={url(p, { ordem: recentes ? "" : "recentes" })} className="pequeno" data-teste="ordem">
             Ordem: {recentes ? "mais recentes primeiro" : "mais atrasadas primeiro"} ⇄
@@ -382,7 +381,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                 <th><AutoTexto form="filtros" name="c_os" defaultValue={p.c_os ?? ""} placeholder="Nº" aria-label="Filtrar nº da OS" /></th>
                 <th><AutoTexto form="filtros" name="c_cli" defaultValue={p.c_cli ?? ""} placeholder="Cliente…" aria-label="Filtrar cliente" /></th>
                 <th><AutoTexto form="filtros" name="c_maq" defaultValue={p.c_maq ?? ""} placeholder="Máquina…" aria-label="Filtrar máquina" /></th>
-                <th className="suave pequeno">use ☑ Situação</th>
+                <th className="th-situacoes"><FiltroSituacoes key={`sit-${sits}`} opcoes={opcoesSit} valor={sits} daUrl={sitsDaUrl} /></th>
                 <th>
                   <AutoSelect form="filtros" name="c_prazo" defaultValue={p.c_prazo ?? ""} aria-label="Filtrar prazo">
                     <option value="">Todos</option><option value="atrasadas">🔴 Atrasadas</option><option value="vencendo">🟡 Vencendo</option><option value="no_prazo">🟢 No prazo</option>

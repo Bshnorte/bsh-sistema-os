@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 // Situações que o Painel carrega (gestor, 13/12/2026): marcar uma ou várias; só as
 // marcadas entram nos cartões, na lista e nos totais. A escolha fica guardada neste
@@ -13,6 +14,10 @@ const UM_ANO = 60 * 60 * 24 * 365;
 export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: OpcaoSituacao[]; valor: string; daUrl: boolean }) {
   const [aberto, setAberto] = useState(false);
   const caixa = useRef<HTMLSpanElement>(null);
+  const quadro = useRef<HTMLDivElement>(null);
+  // O botão fica no cabeçalho da coluna Situação, dentro de uma área com rolagem:
+  // o quadro abre por cima de tudo (posição fixa), junto ao botão.
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const padrao = () => new Set(opcoes.filter((o) => !o.recusada).map((o) => o.nome));
   const doValor = () =>
     valor === "todas" ? new Set(opcoes.map((o) => o.nome)) : valor && valor !== "padrao" ? new Set(valor.split("|")) : padrao();
@@ -25,23 +30,36 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
 
   useEffect(() => {
     if (!aberto) return;
-    const fora = (e: MouseEvent) => { if (caixa.current && !caixa.current.contains(e.target as Node)) setAberto(false); };
+    const fora = (e: MouseEvent) => {
+      const alvo = e.target as Node;
+      if (!caixa.current?.contains(alvo) && !quadro.current?.contains(alvo)) setAberto(false);
+    };
+    const mover = () => setAberto(false);
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") setAberto(false); };
     document.addEventListener("mousedown", fora);
     window.addEventListener("keydown", tecla);
-    return () => { document.removeEventListener("mousedown", fora); window.removeEventListener("keydown", tecla); };
+    window.addEventListener("resize", mover);
+    return () => { document.removeEventListener("mousedown", fora); window.removeEventListener("keydown", tecla); window.removeEventListener("resize", mover); };
   }, [aberto]);
+
+  // Se não couber abaixo do botão, sobe o quadro até caber na tela.
+  useLayoutEffect(() => {
+    if (!aberto || !pos || !quadro.current) return;
+    const h = quadro.current.offsetHeight;
+    const top = Math.max(8, Math.min(pos.top, window.innerHeight - h - 8));
+    if (top !== pos.top) setPos({ ...pos, top });
+  }, [aberto, pos]);
 
   const trocar = (nome: string) =>
     setMarcadas((m) => { const n = new Set(m); if (n.has(nome)) n.delete(nome); else n.add(nome); return n; });
   const filtrar = () => {
-    const f = caixa.current?.closest("form");
+    const f = document.getElementById("filtros") as HTMLFormElement | null;
     if (!f || marcadas.size === 0) return;
     const p = padrao();
     const todas = opcoes.every((o) => marcadas.has(o.nome));
     const igualPadrao = p.size === marcadas.size && [...p].every((n) => marcadas.has(n));
     const v = todas ? "todas" : igualPadrao ? "padrao" : [...marcadas].join("|");
-    f.querySelector<HTMLInputElement>("input[name=sits]")!.value = v;
+    document.querySelector<HTMLInputElement>("input[name=sits][form=filtros]")!.value = v;
     document.cookie = `${COOKIE}=${encodeURIComponent(v)}; path=/; max-age=${UM_ANO}; samesite=lax`;
     setAberto(false);
     f.requestSubmit();
@@ -54,13 +72,17 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
 
   return (
     <span className="periodo" ref={caixa}>
-      <input type="hidden" name="sits" defaultValue={daUrl ? valor : ""} />
-      <button type="button" className={`secundario botao-periodo${valor && valor !== "padrao" ? " ativo" : ""}`} onClick={() => { setMarcadas(doValor()); setAberto((a) => !a); }}
+      <input type="hidden" name="sits" form="filtros" defaultValue={daUrl ? valor : ""} />
+      <button type="button" className={`secundario botao-periodo${valor && valor !== "padrao" ? " ativo" : ""}`} onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 396)) });
+          setMarcadas(doValor()); setAberto((a) => !a);
+        }}
         title="Escolher as situações que o Painel carrega" aria-expanded={aberto} data-teste="botao-situacoes">
-        ☑ Situação: {rotulo}
+        ☑ {rotulo === "padrão" ? "Todas (sem recusadas)" : rotulo} ▾
       </button>
-      {aberto && (
-        <div className="periodo-quadro quadro-situacoes" role="dialog" aria-label="Situações que o Painel carrega" data-teste="quadro-situacoes">
+      {aberto && pos && createPortal(
+        <div ref={quadro} className="periodo-quadro quadro-situacoes" style={{ position: "fixed", top: pos.top, left: pos.left, right: "auto" }} role="dialog" aria-label="Situações que o Painel carrega" data-teste="quadro-situacoes">
           <div className="periodo-titulo">Situações <span className="suave pequeno">(marque as que quer ver)</span></div>
           <div className="atalhos-situacoes">
             <button type="button" className="botao-link pequeno" onClick={() => setMarcadas(new Set(opcoes.map((o) => o.nome)))} data-teste="sit-todas">Marcar todas</button>
@@ -83,7 +105,8 @@ export default function FiltroSituacoes({ opcoes, valor, daUrl }: { opcoes: Opca
             <button type="button" className="secundario" onClick={() => setAberto(false)}>Cancelar</button>
             <button type="button" onClick={filtrar} disabled={marcadas.size === 0} data-teste="sit-filtrar">Filtrar</button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </span>
   );
