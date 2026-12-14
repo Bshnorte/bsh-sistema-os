@@ -41,6 +41,7 @@ const fMaquinas = arq("maquinas.xlsx", [
   CAB_M,
   ["MAQ", "ZT100Z", "BATERIA 18V", "ZT100", "PARAFUSADEIRA TESTE ZT100", "Comercial", 2000, 0, 0, 0, "84672100", 0, 1000, 950, 999, 960.5, 999],
   ["MAQ", "ZT100RTE", "BATERIA 18V", "ZT100", "PARAFUSADEIRA TESTE ZT100", "Comercial", 4000, 0, 0, 0, "84672100", 0, 2000, 1900, 1999, 1920, 1999],
+  ["MAQ", "ZT200-220V", "ESMERILHADEIRAS", "ZT200", "ESMERILHADEIRA TESTE ZT200 220V", "Comercial", 800, 0, 0, 0, "84672910", 0, 400, 380, 399, 384, 399],
   ["ACE", "ZT-ACE-1", "ACESSORIOS", "", "MALETA TESTE", "Descontinuado", 100, 0, 0, 14, "42029200", 30, 60, 50, 35, 57.6, 40.32],
 ]);
 const CAB_P = ["FAM", "CÓDIGO MAKITA", "DESCRIÇÃO RESUMIDA", "APLICAÇÃO", "STATUS", "ALTERNATIVO", "LINHA", "NCM", "PREÇO LISTA Dez/2026", "IPI", "ST",
@@ -85,7 +86,7 @@ try {
   await p.waitForSelector("[data-teste=planilha-pecas] [role=alert]");
   ok((await p.textContent("[data-teste=planilha-pecas] [role=alert]"))!.includes("saldo de estoque"), "planilha de saldo no quadro de peças é recusada");
 
-  for (const [tipo, f, n] of [["estoque", fEstoque, 4], ["maquinas", fMaquinas, 3], ["pecas", fPecas, 3]] as const) {
+  for (const [tipo, f, n] of [["estoque", fEstoque, 4], ["maquinas", fMaquinas, 4], ["pecas", fPecas, 3]] as const) {
     await p.setInputFiles(`[data-teste=arquivo-${tipo}]`, f);
     await p.waitForSelector("[data-teste=confirmar-troca]");
     ok((await p.textContent("[data-teste=confirmar-troca]"))!.includes(`${n} itens`), `${tipo}: pede confirmação com ${n} itens`);
@@ -128,6 +129,12 @@ try {
   await p.waitForSelector("[data-teste=saldo-bling]");
   ok((await p.textContent("[data-teste=saldo-bling]")) === "5", "acha no Bling cadastrado sem traço (ZT00022)");
   ok((await p.textContent("[data-teste=detalhe-makita]"))!.includes("Oficina"), "mostra saldo por depósito do Bling");
+
+  // Máquina com tensão: no Bling o código tem espaço ("ZT200 220V").
+  await p.fill("[data-teste=busca-makita]", "ZT200-220V");
+  await p.waitForSelector('[data-codigo="ZT200-220V"]');
+  await p.waitForSelector("[data-teste=saldo-bling]");
+  ok((await p.textContent("[data-teste=saldo-bling]")) === "2", "acha no Bling a máquina cadastrada com espaço antes da tensão (ZT200 220V)");
 
   // Filtro Máquinas = configurações; promoção do acessório.
   await p.fill("[data-teste=busca-makita]", "ZT100");

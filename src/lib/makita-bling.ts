@@ -4,7 +4,7 @@ import { chaveCodigo } from "@/lib/makita";
 
 // Saldo do Bling para a aba Makita / Bling: SOMENTE LEITURA, na hora.
 // Para respeitar o limite de 3 pedidos/s dividido com o Make:
-//  - a lista pede o saldo de até 50 códigos por pedido (/produtos?codigos[]);
+//  - a lista pede o saldo de até 33 códigos por pedido (3 formas de cada) (/produtos?codigos[]);
 //  - localização e saldo por depósito só no item escolhido (2 pedidos);
 //  - respostas ficam guardadas 60 s (nomes dos depósitos, 1 h).
 
@@ -36,10 +36,11 @@ export async function saldosBling(codigos: string[]): Promise<Record<string, Sal
     if (g && agora - g.em < TTL) out[k] = g.v;
     else faltam.push(c);
   }
-  for (let i = 0; i < faltam.length; i += 50) {
-    const parte = faltam.slice(i, i + 50);
-    // Pede o código como está e sem traço (o cadastro do Bling pode ter qualquer dos dois).
-    const variantes = [...new Set(parte.flatMap((c) => [c, c.replace(/[^0-9A-Za-z]/g, "")]))];
+  for (let i = 0; i < faltam.length; i += 33) {
+    const parte = faltam.slice(i, i + 33);
+    // Pede o código como está, sem traço e com espaço antes da tensão: o Bling
+    // da loja tem "636408-6" (igual à Makita), mas máquina como "GA4630 220V".
+    const variantes = [...new Set(parte.flatMap((c) => [c, c.replace(/[^0-9A-Za-z]/g, ""), c.replace(/-(\d{3}V)$/i, " $1")]))];
     const r = await blingGet<Lista<ProdutoLista>>("/produtos", { "codigos[]": variantes, limite: 100, pagina: 1 });
     const achou = new Map<string, SaldoBling>();
     for (const p of r.data ?? []) {
