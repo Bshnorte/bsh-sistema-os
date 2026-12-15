@@ -226,3 +226,119 @@ export async function abrirBiblioteca(versaoId: string): Promise<BibliotecaAbert
     verPreco,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Etiqueta de versão e foto de referência (gestor, 15/12/2026): a plaqueta
+// costuma estar apagada, então quem atende escolhe a versão pela etiqueta
+// ("Mais recente" / "Mais antiga") e comparando com a foto.
+// ---------------------------------------------------------------------------
+
+const UUID = /^[0-9a-f-]{36}$/i;
+const FALTA_SQL = "Aplique antes o SQL da etiqueta e foto (20261215020000) no Supabase.";
+const semColuna = (m?: string) => /column|coluna|schema cache|PGRST204|42703/i.test(m ?? "");
+
+/** Gestor marca a versão como mais recente / mais antiga (ou tira a etiqueta). */
+export async function definirEtiqueta(versaoId: string, etiqueta: string): Promise<ResultadoGravacao> {
+  await exigirGestor();
+  if (!UUID.test(versaoId)) return { erro: "Versão inválida." };
+  const valor = etiqueta === "mais_recente" || etiqueta === "mais_antiga" ? etiqueta : null;
+  const { error } = await clienteAdmin().from("biblioteca_versoes").update({ etiqueta: valor }).eq("id", versaoId);
+  if (error) return { erro: semColuna(error.message) ? FALTA_SQL : `Não foi possível gravar a etiqueta: ${error.message}` };
+  revalidatePath("/biblioteca");
+  return { ok: "Etiqueta gravada." };
+}
+
+/** Endereço da internet aceito para baixar a foto: https, sem endereço interno. */
+function enderecoAceito(texto: string): URL | null {
+  try {
+    const u = new URL(texto.trim());
+    if (u.protocol !== "https:") return null;
+    const h = u.hostname.toLowerCase();
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || /^[\d.]+$/.test(h) || h.includes(":")) return null;
+    return u;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Gestor guarda a foto de referência de uma versão. FormData: "versao_id" e
+ * "arquivo" (imagem enviada ou colada) OU "endereco" (https da internet: o
+ * servidor baixa e guarda uma cópia). A origem fica registrada.
+ */
+export async function gravarFotoReferencia(fd: FormData): Promise<ResultadoGravacao> {
+  const eu = await exigirGestor();
+  const versaoId = String(fd.get("versao_id") ?? "");
+  if (!UUID.test(versaoId)) return { erro: "Versão inválida." };
+  const admin = clienteAdmin();
+  const { data: v } = await admin.from("biblioteca_versoes").select("codigo_produto").eq("id", versaoId).maybeSingle();
+  if (!v) return { erro: "Versão não encontrada." };
+
+  let corpo: Buffer;
+  let tipo: string;
+  let origem: string;
+  const arq = fd.get("arquivo");
+  const endereco = String(fd.get("endereco") ?? "").trim();
+  if (arq instanceof Blob && arq.size > 0) {
+    tipo = arq.type;
+    corpo = Buffer.from(await arq.arrayBuffer());
+    origem = `arquivo enviado${"name" in arq && arq.name ? `: ${String(arq.name).slice(0, 200)}` : ""}`;
+  } else if (endereco) {
+    const u = enderecoAceito(endereco);
+    if (!u) return { erro: "Endereço da foto não aceito (precisa começar com https://)." };
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(15000), headers: { accept: "image/*" } });
+      if (!r.ok) return { erro: `O site da foto respondeu ${r.status}.` };
+      tipo = (r.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (!TIPOS_IMAGEM[tipo]) return { erro: "Esse endereço não é de uma imagem (use o endereço da própria foto: botão direito → Copiar endereço da imagem)." };
+      corpo = Buffer.from(await r.arrayBuffer());
+    } catch {
+      return { erro: "Não foi possível baixar a foto desse endereço." };
+    }
+    origem = u.toString().slice(0, 1000);
+  } else {
+    return { erro: "Escolha um arquivo, cole a imagem ou cole o endereço da foto." };
+  }
+  const ext = TIPOS_IMAGEM[tipo];
+  if (!ext) return { erro: `Formato não aceito (${tipo || "sem tipo"}). Use JPG, PNG, WEBP ou GIF.` };
+  if (corpo.length > 8 * 1024 * 1024) return { erro: "Foto grande demais (máximo 8 MB)." };
+
+  const carimbo = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const caminho = `referencia/${v.codigo_produto}/${carimbo}.${ext}`;
+  const { error: erroUp } = await admin.storage.from(BUCKET).upload(caminho, corpo, { contentType: tipo, upsert: false });
+  if (erroUp) return { erro: `Não foi possível guardar a foto: ${erroUp.message}` };
+  const { error } = await admin.from("biblioteca_versoes")
+    .update({ foto_caminho: caminho, foto_origem: origem, foto_em: new Date().toISOString(), foto_por: eu.id })
+    .eq("id", versaoId);
+  if (error) return { erro: semColuna(error.message) ? FALTA_SQL : `Não foi possível gravar a foto: ${error.message}` };
+  revalidatePath("/biblioteca");
+  return { ok: "Foto guardada." };
+}
+
+/** Endereços temporários (1 hora) das fotos de referência, por versão. */
+export async function fotosDasVersoes(versaoIds: string[]): Promise<Record<string, string>> {
+  await usuarioAtual();
+  const ids = versaoIds.filter((i) => UUID.test(i)).slice(0, 20);
+  if (!ids.length) return {};
+  const supabase = await clienteDaSessao();
+  const { data, error } = await supabase.from("biblioteca_versoes").select("id, foto_caminho").in("id", ids);
+  if (error) return {};
+  const comFoto = (data ?? []).filter((d) => d.foto_caminho) as { id: string; foto_caminho: string }[];
+  if (!comFoto.length) return {};
+  const { data: assinadas } = await supabase.storage.from(BUCKET).createSignedUrls(comFoto.map((d) => d.foto_caminho), 3600);
+  const porCaminho = new Map((assinadas ?? []).filter((a) => a.signedUrl && a.path).map((a) => [a.path as string, a.signedUrl as string]));
+  return Object.fromEntries(comFoto.flatMap((d) => (porCaminho.has(d.foto_caminho) ? [[d.id, porCaminho.get(d.foto_caminho)!]] : [])));
+}
+
+/**
+ * Versão escolhida para uma máquina já gravada (um toque). Grava pelo login de
+ * quem trocou: a linha do tempo da máquina registra quem e quando.
+ */
+export async function escolherVersaoDaMaquina(maquinaId: string, versaoId: string): Promise<ResultadoGravacao> {
+  const eu = await usuarioAtual();
+  if (!UUID.test(maquinaId) || !UUID.test(versaoId)) return { erro: "Máquina ou versão inválida." };
+  const supabase = await clienteDaSessao();
+  const { error } = await supabase.from("maquinas").update({ biblioteca_versao_id: versaoId, atualizado_por: eu.id }).eq("id", maquinaId);
+  if (error) return { erro: semColuna(error.message) ? FALTA_SQL : `Não foi possível gravar a versão: ${error.message}` };
+  return { ok: "Versão gravada nesta máquina." };
+}

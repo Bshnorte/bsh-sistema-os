@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import { compararPosicao, type VersaoResumo } from "@/lib/biblioteca";
-import { abrirBiblioteca, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
+import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
 
-export type Achado = { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean };
+export type Achado = { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean; maquinaId?: string | null; escolhida?: string | null };
 
 const tensaoTela = (t: string) => t.replace(/V$/, " V");
 const rotuloVersao = (v: VersaoResumo) => `${v.modelo} ${tensaoTela(v.tensao)} (${v.codigo_formatado || v.codigo_produto})`;
@@ -14,19 +14,51 @@ const rotuloVersao = (v: VersaoResumo) => `${v.modelo} ${tensaoTela(v.tensao)} (
  * Botão "Biblioteca técnica" da máquina (gestor, 15/12): ligado à versão
  * certa pelo modelo + tensão (ou pelo código da plaqueta). Abre ali mesmo,
  * sem sair da tela: desenho à esquerda, lista de peças à direita.
+ * Mais de uma versão (plaqueta apagada): cartões com etiqueta e foto para
+ * comparar; a mais recente já vem marcada e a troca é um toque (na máquina
+ * gravada fica na linha do tempo, com quem e quando).
  */
 export default function BibliotecaTecnica({ achado, buscando = false, mostrarVazio = true }: { achado: Achado | null; buscando?: boolean; mostrarVazio?: boolean }) {
   const [escolhida, setAberta] = useState<string | null>(null);
-  const opcoes = achado ? (achado.certas.length ? achado.certas : achado.parecidas) : [];
+  const opcoes = useMemo(() => (achado ? (achado.certas.length ? achado.certas : achado.parecidas) : []), [achado]);
   const certeza = Boolean(achado && achado.certas.length === 1);
   // Máquina mudou e a versão aberta não serve mais: fica fechada.
   const aberta = escolhida && opcoes.some((o) => o.id === escolhida) ? escolhida : null;
+  const varias = opcoes.length > 1;
+
+  // Versão marcada para esta máquina (escolha da pessoa > gravada > mais recente).
+  const [marcadaAgora, setMarcadaAgora] = useState<string | null>(null);
+  const marcada = marcadaAgora && opcoes.some((o) => o.id === marcadaAgora) ? marcadaAgora : versaoPadrao(opcoes, achado?.escolhida);
+  const [aviso, setAviso] = useState("");
+  const [gravando, iniciarGravar] = useTransition();
+  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [fotoGrande, setFotoGrande] = useState<string | null>(null);
+  const chaveFotos = varias ? opcoes.filter((o) => o.foto_caminho).map((o) => o.id).join(",") : "";
+  useEffect(() => {
+    if (!chaveFotos) return;
+    let vivo = true;
+    fotosDasVersoes(chaveFotos.split(",")).then((f) => { if (vivo) setFotos(f); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [chaveFotos]);
+
+  const escolher = (id: string) => {
+    if (id === marcada) return;
+    setMarcadaAgora(id);
+    setAviso("");
+    if (achado?.maquinaId) {
+      const maquinaId = achado.maquinaId;
+      iniciarGravar(async () => {
+        const r = await escolherVersaoDaMaquina(maquinaId, id);
+        setAviso(r.erro ?? "Versão gravada nesta máquina.");
+      });
+    }
+  };
 
   if (!achado || opcoes.length === 0) {
     if (!mostrarVazio || !achado) return buscando ? <p className="biblio-linha pequeno suave">Biblioteca técnica: procurando…</p> : null;
     return (
       <p className="biblio-linha pequeno suave" data-teste="biblioteca-sem-versao">
-        📘 Biblioteca técnica: este modelo ainda não está na biblioteca (piloto com GBH 2-24 D e GWS 850).
+        📘 Biblioteca técnica: este modelo ainda não está na biblioteca.
       </p>
     );
   }
@@ -37,10 +69,10 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
         <span className="biblio-titulo">📘 Biblioteca técnica</span>
         {!certeza && (
           <span className="pequeno aviso-texto">
-            {achado.certas.length > 1 ? "mais de uma versão: " : "confira a plaqueta: "}
+            {achado.certas.length > 1 ? "mais de uma versão: compare a etiqueta e a foto" : "confira a plaqueta: "}
           </span>
         )}
-        {opcoes.map((v) => (
+        {!varias && opcoes.map((v) => (
           <button key={v.id} type="button" className={`secundario biblio-botao${aberta === v.id ? " ativo" : ""}`}
             onClick={() => setAberta(aberta === v.id ? null : v.id)} data-teste="abrir-biblioteca">
             {aberta === v.id ? "✕ Fechar " : ""}{rotuloVersao(v)}
@@ -48,6 +80,42 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
         ))}
         {achado.porCodigo && <span className="pequeno suave">ligada pelo código da plaqueta</span>}
       </div>
+      {varias && (
+        <div className="biblio-versoes" role="radiogroup" aria-label="Versão da máquina" data-teste="versoes-biblioteca">
+          {opcoes.map((v) => (
+            <div key={v.id} role="radio" aria-checked={marcada === v.id} tabIndex={0}
+              className={`biblio-versao${marcada === v.id ? " escolhida" : ""}`}
+              onClick={() => escolher(v.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolher(v.id); } }}
+              data-teste="versao-biblioteca">
+              {fotos[v.id] ? (
+                // eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado
+                <img src={fotos[v.id]} alt={`Foto de referência ${rotuloVersao(v)}`} className="biblio-foto"
+                  onClick={(e) => { e.stopPropagation(); setFotoGrande(fotos[v.id]); }} title="Ver a foto maior" />
+              ) : (
+                <span className="biblio-foto vazia">sem foto</span>
+              )}
+              <span className="biblio-versao-texto">
+                {v.etiqueta && ETIQUETAS[v.etiqueta] && <span className={`biblio-etiqueta ${v.etiqueta}`}>{ETIQUETAS[v.etiqueta]}</span>}
+                <strong>{v.modelo} {tensaoTela(v.tensao)}</strong>
+                <span className="pequeno suave">{v.codigo_formatado || v.codigo_produto}</span>
+                {marcada === v.id && <span className="pequeno ok-texto">✓ é esta</span>}
+              </span>
+              <button type="button" className={`secundario biblio-botao${aberta === v.id ? " ativo" : ""}`} data-teste="abrir-biblioteca"
+                onClick={(e) => { e.stopPropagation(); escolher(v.id); setAberta(aberta === v.id ? null : v.id); }}>
+                {aberta === v.id ? "✕ Fechar" : "Abrir vista"}
+              </button>
+            </div>
+          ))}
+          {(gravando || aviso) && <span className="pequeno suave">{gravando ? "Gravando…" : aviso}</span>}
+        </div>
+      )}
+      {fotoGrande && (
+        <div className="biblio-foto-tela" onClick={() => setFotoGrande(null)} role="dialog" aria-label="Foto de referência">
+          {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
+          <img src={fotoGrande} alt="Foto de referência ampliada" />
+          <span className="pequeno">Toque para fechar</span>
+        </div>
+      )}
       {aberta && <VistaExplodida key={aberta} versaoId={aberta} />}
     </div>
   );

@@ -1105,3 +1105,21 @@ main:has(.tela-makita) { max-width: 1320px; }
 .biblio-painel.grande .biblio-tabela table { font-size: 1rem; }
 .biblio-painel.grande .biblio-tabela td, .biblio-painel.grande .biblio-tabela th { padding: 0.45rem 0.5rem; }
 @media (max-width: 900px) { .biblio-painel.grande .biblio-corpo { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } }
+
+/* Biblioteca: escolha da versão com etiqueta e foto (gestor, 15/12) */
+.biblio-versoes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; align-items: stretch; }
+.biblio-versao { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--borda); border-radius: 10px; background: #fff; cursor: pointer; min-width: 260px; }
+.biblio-versao:hover { border-color: var(--marca); }
+.biblio-versao.escolhida { background: var(--marca-clara); border: 2px solid var(--marca); }
+.biblio-versao-texto { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
+.biblio-foto { width: 84px; height: 64px; object-fit: contain; border-radius: 6px; background: #f4f5f7; border: 1px solid var(--borda); flex: none; cursor: zoom-in; }
+.biblio-foto.vazia { display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; color: #8a93a3; cursor: default; }
+.biblio-etiqueta { align-self: flex-start; font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.5rem; border-radius: 999px; }
+.biblio-etiqueta.mais_recente { background: #e3f4e8; color: #1a7f37; }
+.biblio-etiqueta.mais_antiga { background: #fff4e0; color: #9a6700; }
+.ok-texto { color: #1a7f37; font-weight: 600; }
+.biblio-foto-tela { position: fixed; inset: 0; z-index: 1100; background: rgba(16, 24, 40, 0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; color: #fff; cursor: zoom-out; }
+.biblio-foto-tela img { max-width: 92vw; max-height: 85vh; background: #fff; border-radius: 8px; }
+.biblio-tabela-versoes select { min-width: 9rem; }
+.biblio-foto-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.biblio-foto-editor input[type="url"] { width: 15rem; }

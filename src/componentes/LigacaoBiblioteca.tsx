@@ -5,11 +5,14 @@ import BibliotecaTecnica, { type Achado } from "./BibliotecaTecnica";
 import { procurarNaBiblioteca } from "@/app/(sistema)/biblioteca/acoes";
 
 /** Máquina que está na tela de entrada agora (escolhida com um toque ou digitada). */
-function maquinaDaTela(): { modelo: string; tensao: string; codigo: string } {
+function maquinaDaTela(): { modelo: string; tensao: string; codigo: string; id?: string; versao?: string } {
   const v = (sel: string) => (document.querySelector<HTMLInputElement>(sel)?.value ?? "").trim();
   const escolhida = document.querySelector<HTMLInputElement>('input[name="maquina_id"]:checked');
   if (escolhida && escolhida.value !== "nova") {
-    return { modelo: escolhida.dataset.modelo ?? "", tensao: escolhida.dataset.tensao ?? "", codigo: escolhida.dataset.codigo ?? "" };
+    return {
+      modelo: escolhida.dataset.modelo ?? "", tensao: escolhida.dataset.tensao ?? "", codigo: escolhida.dataset.codigo ?? "",
+      id: escolhida.value, versao: escolhida.dataset.versao ?? "",
+    };
   }
   return { modelo: v('input[name="modelo"]'), tensao: v('input[name="tensao"]:checked'), codigo: v('input[name="codigo_produto"]') };
 }
@@ -40,8 +43,9 @@ export default function LigacaoBiblioteca() {
         }
         setBuscando(true);
         try {
-          const r = await procurarNaBiblioteca(m);
-          if (vivo && ultima.current === chave) setAchado(r);
+          const r = await procurarNaBiblioteca({ modelo: m.modelo, tensao: m.tensao, codigo: m.codigo });
+          // Máquina que já existe: a troca de versão fica gravada nela.
+          if (vivo && ultima.current === chave) setAchado({ ...r, maquinaId: m.id ?? null, escolhida: m.versao || null });
         } catch {
           if (vivo) setAchado(null);
         } finally {

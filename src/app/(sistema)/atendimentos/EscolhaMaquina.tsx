@@ -20,6 +20,7 @@ export type MaquinaDoCliente = {
   servico_bling_id: number | null;
   /** Código da plaqueta (opcional; liga à biblioteca técnica). */
   codigo_produto?: string | null;
+  biblioteca_versao_id?: string | null;
 };
 
 /**
@@ -71,7 +72,7 @@ export default function EscolhaMaquina({
           <span className="rotulo-atalho suave pequeno">Já trouxe antes (toque para usar):</span>
           {maquinas.map((m) => (
             <label key={m.id}>
-              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""}
+              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""} data-versao={m.biblioteca_versao_id ?? ""}
                 onChange={() => escolher(m.id, m.servico_bling_id)} />{" "}
               {m.marca} {m.modelo}
               <span className="suave">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
