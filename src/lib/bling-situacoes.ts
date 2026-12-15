@@ -48,8 +48,14 @@ export const VIGIADAS: { nome: string; ids: number[]; minutos: number }[] = [
 ];
 const FECHADAS_DIAS = 30;
 const FECHADAS_POR_RODADA = 15;
-/** Depois deste tempo a rodada não começa releituras novas (a trava é de 4 min; a função vai até 5). */
-const TEMPO_MAX_MS = 200_000;
+/**
+ * Depois deste tempo a rodada não começa releituras novas. Curto de propósito (gestor,
+ * 15/12/2026): o limite do Bling (3 pedidos/s) é dividido com o Make, e o robô de
+ * orçamento do Make toma erro 429 e fica pausado 20 min quando roda junto com a gente.
+ * A rotina roda nos minutos 3, 8, 13... (migração 20261215030000) e termina em ~1,5 min,
+ * deixando livre o começo de cada bloco de 5 min, quando o Make costuma rodar.
+ */
+const TEMPO_MAX_MS = 90_000;
 
 export type ResultadoAtualizacao = {
   novas: number;
