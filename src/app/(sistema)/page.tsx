@@ -70,7 +70,7 @@ export default async function TelaAtendimento({
     ? await supabase.from("maquinas").select("*").eq("id", osAtual.maquina_id).maybeSingle()
     : { data: null };
   const bibliotecaDaOs = osAtual && maquinaAtual
-    ? await versoesDaMaquina(supabase, { modelo: maquinaAtual.modelo, tensao: maquinaAtual.tensao, codigo_produto: maquinaAtual.codigo_produto ?? null })
+    ? await versoesDaMaquina(supabase, { id: maquinaAtual.id as string, modelo: maquinaAtual.modelo, tensao: maquinaAtual.tensao, codigo_produto: maquinaAtual.codigo_produto ?? null, biblioteca_versao_id: maquinaAtual.biblioteca_versao_id ?? null })
     : null;
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
