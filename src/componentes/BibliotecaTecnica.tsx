@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
-import CompararVersoes from "./CompararVersoes";
 
 export type Achado = { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean; maquinaId?: string | null; escolhida?: string | null };
 
@@ -253,7 +252,6 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
             <p className="mensagem aviso">Desenho não disponível agora.</p>
           )}
           {/* Comparar com outra máquina/versão (gestor, 15/12): sem IA, sem preço. */}
-          {!grande && <CompararVersoes versao={dados.versao} />}
         </div>
         <div className="biblio-lista">
           <input type="search" placeholder="Procurar peça (nome, código ou posição)" value={filtro} aria-label="Procurar peça"
