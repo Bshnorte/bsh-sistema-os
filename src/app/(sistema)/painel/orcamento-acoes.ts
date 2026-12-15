@@ -3,6 +3,7 @@
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { blingGet } from "@/lib/bling";
+import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { semAcento } from "@/lib/painel";
 import { nomeDoArquivo, remessaDoTexto } from "@/lib/orcamento";
@@ -14,7 +15,7 @@ import { listaExcecao } from "@/lib/orcamento-servidor";
 export type OsDoQuadro = { blingId: number; numero: string; maquina: string; situacao: string; total: number | null; remessa: string; arquivo: string; marcada: boolean };
 export type EmailOrc = { email: string; papel: "para" | "copia" };
 export type Quadro =
-  | { ok: true; contatoId: number; cliente: string; celular: string; excecao: boolean; lista: OsDoQuadro[]; emails: EmailOrc[]; emailsSalvos: boolean; semTabela: boolean }
+  | { ok: true; contatoId: number; cliente: string; celular: string; excecao: boolean; lista: OsDoQuadro[]; emails: EmailOrc[]; emailsSalvos: boolean; semTabela: boolean; aviso?: string | null }
   | { ok: false; mensagem: string };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -27,6 +28,19 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
   const { data: base } = await admin.from("os_bling").select("contato_bling_id, cliente_id").eq("bling_id", blingId).maybeSingle();
   if (!base?.contato_bling_id) return { ok: false, mensagem: "Esta OS não tem cliente ligado no Bling." };
   const contatoId = Number(base.contato_bling_id);
+  // Ao abrir (gestor, 15/12/2026): relê do Bling a OS clicada e as Orçadas do cliente
+  // lidas há mais de 1 minuto, para o PDF sair igual ao Bling. Falhou: usa a cópia e avisa.
+  const { data: candidatas } = await admin
+    .from("os_bling").select("bling_id, situacao_nome")
+    .eq("contato_bling_id", contatoId)
+    .or(`situacao_id.is.null,situacao_id.not.in.(${SITUACOES_FINAIS.join(",")})`)
+    .limit(60);
+  const reler = [blingId, ...(candidatas ?? []).filter((o) => ehOrcada(o.situacao_nome) && Number(o.bling_id) !== blingId).map((o) => Number(o.bling_id))].slice(0, 10);
+  let aviso: string | null = null;
+  for (const id of reler) {
+    const r = await relerSeAntiga(id);
+    if (r.erro) { aviso = `Não consegui atualizar do Bling agora: ${r.erro} Mostrando a última cópia.`; break; }
+  }
   const { data: linhas } = await admin
     .from("os_bling")
     .select("bling_id, numero, equipamento, situacao_id, situacao_nome, total, observacoes_internas, observacoes_servico, serie:bruto->>numeroSerieEquipamento")
@@ -79,7 +93,7 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
       }
     } catch { /* sem Bling: segue sem sugestão */ }
   }
-  return { ok: true, contatoId, cliente: cliente || "(sem nome)", celular, excecao, lista, emails, emailsSalvos, semTabela };
+  return { ok: true, contatoId, cliente: cliente || "(sem nome)", celular, excecao, lista, emails, emailsSalvos, semTabela, aviso };
 }
 
 /** Guarda a lista de e-mails da empresa (substitui a anterior). */

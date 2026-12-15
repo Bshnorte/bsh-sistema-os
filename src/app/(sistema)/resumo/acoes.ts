@@ -3,7 +3,7 @@
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { relerSeAntiga, relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
@@ -26,7 +26,7 @@ export type Resumo =
       situacao: string;
       aberta: boolean;
       /** Quando o sistema leu esta OS do Bling pela última vez, já em texto (hora de Manaus). */
-      lido: { texto: string; antiga: boolean } | null;
+      lido: { texto: string; antiga: boolean; segundos: number } | null;
       maquina: string;
       cliente: { id: string | null; nome: string; celular: string | null };
       dados: {
@@ -56,7 +56,7 @@ const horaManaus = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** "Atualizada do Bling às 20:35 (há 3 min)"; antiga = mais de 1 hora. */
-function textoLido(iso: string | null): { texto: string; antiga: boolean } | null {
+function textoLido(iso: string | null): { texto: string; antiga: boolean; segundos: number } | null {
   if (!iso) return null;
   const quando = new Date(iso);
   const min = Math.max(0, Math.round((Date.now() - quando.getTime()) / 60_000));
@@ -64,7 +64,8 @@ function textoLido(iso: string | null): { texto: string; antiga: boolean } | nul
   const hora = quando.toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
   const ha = min < 1 ? "agora" : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${Math.floor(min / 1440)} dia(s)`;
   const quandoTxt = dia(quando) === dia(new Date()) ? `às ${hora}` : `em ${dia(quando)} às ${hora}`;
-  return { texto: `Atualizada do Bling ${quandoTxt} (${ha})`, antiga: min > 60 };
+  const segundos = Math.max(0, Math.round((Date.now() - quando.getTime()) / 1000));
+  return { texto: `Atualizada do Bling ${quandoTxt} (${ha})`, antiga: min > 60, segundos };
 }
 
 type LinhaOs = {
@@ -281,4 +282,16 @@ export async function relerResumo(blingId: number): Promise<Resumo> {
     return { tipo: "erro", mensagem: `Não consegui reler do Bling: ${mensagemErroBling(e)}` };
   }
   return lerResumo(blingId);
+}
+
+/**
+ * Ao abrir o Resumo (gestor, 15/12/2026): a tela mostra a cópia na hora e chama esta
+ * função em seguida. Relê do Bling se a última leitura tem mais de 1 minuto. Se o Bling
+ * falhar, devolve a cópia com um aviso discreto.
+ */
+export async function atualizarResumoAoAbrir(blingId: number): Promise<{ resumo: Resumo; aviso: string | null }> {
+  await usuarioAtual();
+  if (!Number.isSafeInteger(blingId)) return { resumo: { tipo: "erro", mensagem: "OS inválida." }, aviso: null };
+  const r = await relerSeAntiga(blingId);
+  return { resumo: await lerResumo(blingId), aviso: r.erro ? `Não consegui atualizar do Bling agora: ${r.erro} Mostrando a última cópia.` : null };
 }

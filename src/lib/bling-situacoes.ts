@@ -263,6 +263,25 @@ async function trazerClientes(admin: Admin): Promise<number> {
   return feitos;
 }
 
+/**
+ * Ao abrir a OS (resumo, orçamento, PDF): relê do Bling se a última leitura tem mais de
+ * `segundos` (gestor, 15/12/2026). Nunca lança erro: se o Bling falhar, a tela usa a cópia.
+ */
+export async function relerSeAntiga(blingId: number, segundos = 60): Promise<{ relida: boolean; erro: string | null }> {
+  try {
+    const admin = clienteAdmin();
+    const { data } = await admin.from("os_bling").select("lido_em").eq("bling_id", blingId).maybeSingle();
+    const lido = data?.lido_em ? new Date(data.lido_em as string).getTime() : 0;
+    if (Date.now() - lido < segundos * 1000) return { relida: false, erro: null };
+    const achou = await relerUmaOs(blingId);
+    return achou ? { relida: true, erro: null } : { relida: false, erro: "O Bling não encontrou esta OS." };
+  } catch (e) {
+    if (e instanceof ErroBling && (e.codigo === "DESCONECTADO" || e.codigo === "RECONECTAR")) return { relida: false, erro: "O sistema não está conectado ao Bling." };
+    if (e instanceof ErroBling && e.codigo === "NAO_ENCONTRADO") return { relida: false, erro: "O Bling não encontrou esta OS." };
+    return { relida: false, erro: "O Bling não respondeu agora." };
+  }
+}
+
 /** Pega a trava (uma rodada por vez) e roda; grava o resultado. */
 async function rodarComTrava(admin: Admin): Promise<ResultadoAtualizacao | null> {
   const limite = new Date(Date.now() - 4 * 60_000).toISOString();
