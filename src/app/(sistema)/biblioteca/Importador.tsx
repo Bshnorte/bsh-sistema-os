@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, type VersaoLida } from "@/lib/biblioteca";
-import { gravarVersaoBosch } from "./acoes";
+import { ORIGEM_MAKITA, TIPO_MENSAGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
+import { gravarVersaoBosch, gravarVersaoMakita, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
 
 type Recebido = {
+  fabricante: "Bosch" | "Makita";
   bruto: unknown;
   origemUrl: string;
   imagens: { pagina: number; url: string; arquivo: Blob }[];
@@ -16,6 +18,29 @@ type Recebido = {
 };
 
 const PAGINA_BOSCH = `${ORIGEM_BOSCH}/br/pt/bosch-pt/spareparts`;
+const PAGINA_MAKITA = `${ORIGEM_MAKITA}/diagram-parts-where-used-search`;
+
+type ItemMakita = { modelo?: string; imagens?: { pagina: number; url: string; arquivo: Blob }[]; origemUrl?: string } & Record<string, unknown>;
+
+/** Um modelo Makita vira uma linha por versão (127V / 220V, ou uma só). */
+function recebidosMakita(bruto: ItemMakita): Recebido[] {
+  const { imagens: brutas, ...coleta } = bruto;
+  const imagens = (brutas ?? []).filter((i) => i && i.arquivo instanceof Blob);
+  try {
+    return lerColetaMakita(coleta).map((lida) => ({
+      fabricante: "Makita" as const,
+      bruto: coleta,
+      origemUrl: String(bruto.origemUrl ?? ""),
+      imagens,
+      lida,
+      erro: "",
+      apelidos: lida.modelo,
+      marcado: true,
+    }));
+  } catch (x) {
+    return [{ fabricante: "Makita", bruto: coleta, origemUrl: "", imagens, lida: null, erro: x instanceof Error ? x.message : "Dados ilegíveis.", apelidos: "", marcado: false }];
+  }
+}
 
 /**
  * Recebe as versões copiadas do site da Bosch. O site não deixa outro site
@@ -27,9 +52,23 @@ export default function Importador() {
   const [recebidos, setRecebidos] = useState<Recebido[]>([]);
   const [gravando, setGravando] = useState(false);
   const janela = useRef<Window | null>(null);
+  const [frequentes, setFrequentes] = useState<{ modelos?: ModeloFrequente[]; totalOs?: number; erro?: string } | null>(null);
+  const [contando, setContando] = useState(false);
+  // Abre a vista do modelo na MESMA aba do site da Makita (fica ligada a esta tela).
+  const abrirMakita = (modelo?: string) => {
+    janela.current = window.open(modelo ? `${ORIGEM_MAKITA}/diagram-parts-list/${encodeURIComponent(modelo)}/BR?discriminationCodes=` : PAGINA_MAKITA, "makita-coleta");
+  };
 
   useEffect(() => {
     function aoReceber(e: MessageEvent) {
+      if (e.origin === ORIGEM_MAKITA) {
+        const m = e.data as { tipo?: string; itens?: unknown[] } | null;
+        if (!m || m.tipo !== TIPO_MENSAGEM_MAKITA || !Array.isArray(m.itens)) return;
+        const novos = m.itens.slice(0, 20).flatMap((b) => recebidosMakita(b as ItemMakita));
+        setRecebidos((r) => [...r, ...novos]);
+        (e.source as Window | null)?.postMessage({ tipo: "bsh-biblioteca-recebido", quantidade: novos.length }, ORIGEM_MAKITA);
+        return;
+      }
       if (e.origin !== ORIGEM_BOSCH) return;
       const m = e.data as { tipo?: string; itens?: unknown[] } | null;
       if (!m || m.tipo !== TIPO_MENSAGEM_BOSCH || !Array.isArray(m.itens)) return;
@@ -44,6 +83,7 @@ export default function Importador() {
         }
         const imagens = (it.imagens ?? []).filter((i) => i && i.arquivo instanceof Blob);
         return {
+          fabricante: "Bosch" as const,
           bruto: it.diagrama,
           origemUrl: String(it.origemUrl ?? ""),
           imagens,
@@ -69,6 +109,7 @@ export default function Importador() {
       try {
         const fd = new FormData();
         fd.set("dados", JSON.stringify(r.bruto));
+        if (r.fabricante === "Makita") fd.set("codigo", r.lida.codigo);
         fd.set("origem_url", r.origemUrl);
         fd.set("apelidos", r.apelidos);
         for (const im of r.imagens) {
@@ -78,7 +119,7 @@ export default function Importador() {
           fd.set(`altura_${im.pagina}`, String(bm.height));
           bm.close();
         }
-        const res = await gravarVersaoBosch(fd);
+        const res = r.fabricante === "Makita" ? await gravarVersaoMakita(fd) : await gravarVersaoBosch(fd);
         lista[i] = { ...r, resultado: res.ok ? `✓ ${res.ok}` : `✗ ${res.erro}` };
       } catch (x) {
         lista[i] = { ...r, resultado: `✗ ${x instanceof Error ? x.message : "falhou"}` };
@@ -92,13 +133,38 @@ export default function Importador() {
 
   return (
     <section className="cartao" data-teste="importador-biblioteca">
-      <h2><span className="n">⇩</span>Receber do site da Bosch</h2>
+      <h2><span className="n">⇩</span>Receber do site da Bosch ou da Makita</h2>
       <p className="pequeno">
         1. <button type="button" className="secundario" onClick={() => { janela.current = window.open(PAGINA_BOSCH, "bosch-coleta"); }} data-teste="abrir-bosch">
           Abrir o site da Bosch
         </button>{" "}
-        2. Na página da Bosch o coletor copia as versões escolhidas e manda para esta tela. 3. Confira e grave.
+        <button type="button" className="secundario" onClick={() => abrirMakita()} data-teste="abrir-makita">
+          Abrir o site da Makita
+        </button>{" "}
+        2. Na página do fabricante o coletor copia as vistas escolhidas e manda para esta tela (Makita: com o login do site). 3. Confira e grave.
       </p>
+      <div className="pequeno">
+        <button type="button" className="secundario" disabled={contando} data-teste="makita-frequentes"
+          onClick={async () => { setContando(true); setFrequentes(await modelosMakitaFrequentes()); setContando(false); }}>
+          {contando ? "Contando…" : "Makita mais frequentes nas OS"}
+        </button>
+        {frequentes?.erro && <span className="erro-texto"> {frequentes.erro}</span>}
+        {frequentes?.modelos && (
+          <table className="tabela-simples" data-teste="tabela-makita-frequentes">
+            <thead><tr><th>#</th><th>Modelo</th><th>OS</th><th>127V</th><th>220V</th><th>Na biblioteca</th><th></th></tr></thead>
+            <tbody>
+              {frequentes.modelos.map((m, i) => (
+                <tr key={m.modelo}>
+                  <td>{i + 1}</td><td><strong>{m.modelo}</strong></td><td>{m.total}</td><td>{m.v127 || ""}</td><td>{m.v220 || ""}</td>
+                  <td>{m.naBiblioteca.length ? `✓ ${m.naBiblioteca.join(", ")}` : ""}</td>
+                  <td><button type="button" className="secundario" onClick={() => abrirMakita(m.modelo)}>Abrir no site</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {frequentes?.totalOs !== undefined && <span className="suave"> {frequentes.totalOs} OS com Makita no equipamento (histórico do Bling no sistema).</span>}
+      </div>
       {recebidos.length === 0 ? (
         <p className="suave pequeno">Nada recebido ainda.</p>
       ) : (
@@ -109,7 +175,7 @@ export default function Importador() {
               {recebidos.map((r, i) => (
                 <tr key={i}>
                   <td><input type="checkbox" checked={r.marcado} disabled={!r.lida} onChange={(e) => mudar(i, { marcado: e.target.checked })} aria-label="Gravar esta versão" /></td>
-                  <td>{r.lida ? <><strong>{r.lida.modelo}</strong> {r.lida.tensao} · {r.lida.codigoFormatado} · {r.lida.pais}</> : <span className="erro-texto">{r.erro}</span>}</td>
+                  <td>{r.lida ? <><span className="suave">{r.fabricante}</span> <strong>{r.lida.modelo}</strong> {r.lida.tensao} · {r.lida.codigoFormatado} · {r.lida.pais}</> : <span className="erro-texto">{r.erro}</span>}</td>
                   <td>{r.imagens.length}/{r.lida?.paginas.length ?? "?"}</td>
                   <td>{r.lida?.paginas.reduce((s, p) => s + p.pecas.length, 0) ?? ""}</td>
                   <td><input value={r.apelidos} onChange={(e) => mudar(i, { apelidos: e.target.value })} aria-label="Como o modelo aparece no cadastro" /></td>

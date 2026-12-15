@@ -12,7 +12,7 @@ export function chaveModelo(texto: string | null | undefined): string {
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toUpperCase()
-    .replace(/\bBOSCH\b/g, " ")
+    .replace(/\b(BOSCH|MAKITA)\b/g, " ")
     .replace(/[^A-Z0-9]/g, "");
 }
 

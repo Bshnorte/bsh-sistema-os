@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 // pré-gerado nem guardado em cache entre pessoas.
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Desenho da Makita (PNG ~0,5 a 1,5 MB) vai junto na gravação da biblioteca.
+  experimental: { serverActions: { bodySizeLimit: "4mb" } },
   // O logo entra no PDF do orçamento: garante que o arquivo vá junto para a Vercel.
   outputFileTracingIncludes: { "/api/orcamento-pdf/[blingId]": ["./public/logo-bshnorte.png"] },
   async headers() {
