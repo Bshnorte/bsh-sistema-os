@@ -1,0 +1,58 @@
+// Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
+// Uso: node --experimental-strip-types testes/biblioteca.mts
+import { acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, type VersaoResumo } from "../src/lib/biblioteca.ts";
+
+let falhas = 0;
+function igual(nome: string, obtido: unknown, esperado: unknown) {
+  const ok = JSON.stringify(obtido) === JSON.stringify(esperado);
+  if (!ok) falhas++;
+  console.log(`${ok ? "OK    " : "FALHA "}${nome}${ok ? "" : ` => ${JSON.stringify(obtido)} (esperado ${JSON.stringify(esperado)})`}`);
+}
+
+igual("chave do modelo", chaveModelo("Bosch GBH 2-24 D"), "GBH224D");
+igual("chave sem espaço igual", chaveModelo("gbh 2-24d"), "GBH224D");
+igual("chave do código", chaveCodigo("3 601 C77 5D0"), "3601C775D0");
+igual("preço", [lerPreco(" 5,43"), lerPreco("1.234,56"), lerPreco("")], [5.43, 1234.56, null]);
+igual("apelidos", lerApelidos("GWS 850, gws850", "GWS 850 BT"), ["GWS850BT", "GWS850"]);
+
+// Formato real (resumido) da vista explodida da Bosch.
+const bosch = {
+  productId: "23116",
+  productName: "GWS 850 BT",
+  productDetails: { productNumber: "3 601 C77 5D0", tradingDescription: "GWS 850 BT", voltage_1: "127 V", countryId: "BR", description: "Esmerilhadeira" },
+  spareParts: [{
+    page: 1,
+    imagePath: "https://www.boschtoolservice.com/resource/public/images/3601C775.E01.gif",
+    list: [
+      { illustrationNumber: "1", partName: "Induzido", partNumber: "1604010B9P", partNumberFormatted: "1 604 010 B9P", quantity: 1, posxmin: 10, posxmax: 20, posymin: 30, posymax: 40, price: " 210,50" },
+      { illustrationNumber: "87", partName: "Anel", partNumber: "160460102X", partNumberFormatted: "1 604 601 02X", quantity: 4, posxmin: 1, posxmax: 2, posymin: 3, posymax: 4, price: "",
+        hasSubstitution: true, substitutePart: { partNumber: "160460102S", partNumberFormatted: "1 604 601 02S", partName: "Anel de retenção" } },
+    ],
+  }],
+};
+const v = lerDiagramaBosch(bosch);
+igual("versão lida", [v.modelo, v.codigo, v.tensao, v.pais, v.paginas.length, v.paginas[0].pecas.length], ["GWS 850 BT", "3601C775D0", "127V", "BR", 1, 2]);
+igual("peça com substituto", [v.paginas[0].pecas[1].substitutoCodigo, v.paginas[0].pecas[1].quantidade, v.paginas[0].pecas[1].precoReferencia], ["160460102S", 4, null]);
+let recusou = false;
+try { lerDiagramaBosch({ ...bosch, spareParts: [{ ...bosch.spareParts[0], imagePath: "https://outro.site/x.gif" }] }); } catch { recusou = true; }
+igual("recusa desenho fora da Bosch", recusou, true);
+igual("comparar listas", compararListas([{ posicao: "1", codigo: "1604010B9P", substituto_codigo: null }, { posicao: "9", codigo: "VELHO", substituto_codigo: null }], v.paginas[0].pecas),
+  { novas: ["160460102X"], sairam: ["VELHO"], substituidas: ["160460102X>160460102S"] });
+
+const versoes: VersaoResumo[] = [
+  { id: "a", fabricante: "Bosch", modelo: "GWS 850 BT", codigo_produto: "3601C775D0", codigo_formatado: "3 601 C77 5D0", tensao: "127V", pais: "BR", apelidos: ["GWS850BT", "GWS850"] },
+  { id: "b", fabricante: "Bosch", modelo: "GWS 850 BT", codigo_produto: "3601C775E0", codigo_formatado: "3 601 C77 5E0", tensao: "220V", pais: "BR", apelidos: ["GWS850BT", "GWS850"] },
+  { id: "c", fabricante: "Bosch", modelo: "GBH2-24 D", codigo_produto: "3611BA02D0", codigo_formatado: "3 611 BA0 2D0", tensao: "127V", pais: "BR", apelidos: ["GBH224D"] },
+];
+const ids = (r: ReturnType<typeof acharVersoes>) => ({ certas: r.certas.map((x) => x.id), parecidas: r.parecidas.map((x) => x.id), porCodigo: r.porCodigo });
+igual("GWS 850 127V liga direto", ids(acharVersoes(versoes, { modelo: "GWS 850", tensao: "127V" })), { certas: ["a"], parecidas: [], porCodigo: false });
+igual("GWS 850 220V liga direto", ids(acharVersoes(versoes, { modelo: "gws 850", tensao: "220V" })), { certas: ["b"], parecidas: [], porCodigo: false });
+igual("sem tensão mostra as duas", ids(acharVersoes(versoes, { modelo: "GWS 850", tensao: "" })), { certas: [], parecidas: ["a", "b"], porCodigo: false });
+igual("plaqueta manda", ids(acharVersoes(versoes, { modelo: "qualquer", tensao: "127V", codigo: "3 601 C77 5E0" })), { certas: ["b"], parecidas: [], porCodigo: true });
+igual("GBH 2-24 D 127V", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensao: "127V" })), { certas: ["c"], parecidas: [], porCodigo: false });
+igual("GBH 2-24 D 220V sem versão: mostra a 127V só como parecida", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensao: "220V" })), { certas: [], parecidas: ["c"], porCodigo: false });
+igual("GWS 850 CE não liga direto (só \"confira a plaqueta\")", ids(acharVersoes(versoes, { modelo: "GWS 850 CE", tensao: "127V" })), { certas: [], parecidas: ["a"], porCodigo: false });
+igual("modelo fora da biblioteca", ids(acharVersoes(versoes, { modelo: "HR2470", tensao: "127V" })), { certas: [], parecidas: [], porCodigo: false });
+
+console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);

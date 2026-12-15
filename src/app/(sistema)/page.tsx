@@ -14,6 +14,8 @@ import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, 
 import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
+import BibliotecaTecnica from "@/componentes/BibliotecaTecnica";
+import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import PerfilCliente, { type NotaCliente } from "./atendimentos/PerfilCliente";
 import PerfilNovo from "./atendimentos/PerfilNovo";
 import { TENSOES } from "@/lib/formatos";
@@ -65,8 +67,11 @@ export default async function TelaAtendimento({
     ? await supabase.from("ordens_servico").select("id, cliente_id, maquina_id").eq("id", osParam).maybeSingle()
     : { data: null };
   const { data: maquinaAtual } = osAtual
-    ? await supabase.from("maquinas").select("tipo, marca, modelo, numero_serie, sem_serie, tensao").eq("id", osAtual.maquina_id).maybeSingle()
+    ? await supabase.from("maquinas").select("*").eq("id", osAtual.maquina_id).maybeSingle()
     : { data: null };
+  const bibliotecaDaOs = osAtual && maquinaAtual
+    ? await versoesDaMaquina(supabase, { modelo: maquinaAtual.modelo, tensao: maquinaAtual.tensao, codigo_produto: maquinaAtual.codigo_produto ?? null })
+    : null;
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
   const { data: cliente } = clienteId
@@ -122,7 +127,7 @@ export default async function TelaAtendimento({
     historicoBling = (hb ?? []) as OsDoBling[];
     historicoLocal = (hl ?? []) as OsLocal[];
     const [{ data: lista }, cat] = await Promise.all([
-      supabase.from("maquinas").select("id, marca, modelo, tipo, tensao, numero_serie, sem_serie, servico_bling_id").eq("cliente_id", cliente.id).order("criado_em"),
+      supabase.from("maquinas").select("*").eq("cliente_id", cliente.id).order("criado_em"),
       carregarCatalogo(),
     ]);
     maquinas = (lista ?? []) as Maquina[];
@@ -391,6 +396,8 @@ export default async function TelaAtendimento({
               </span>
               <span className="pequeno"><Link href={`/?cliente=${cliente.id}`}>Outra máquina deste cliente</Link></span>
             </div>
+            {/* Biblioteca técnica da máquina da OS (gestor, 15/12). */}
+            <BibliotecaTecnica achado={bibliotecaDaOs} mostrarVazio />
           </section>
         )}
         {entradaNova && (

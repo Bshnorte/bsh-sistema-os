@@ -1062,3 +1062,32 @@ main:has(.tela-makita) { max-width: 1320px; }
 @media (max-width: 1180px) {
   .topo .abas { order: 3; flex-basis: 100%; }
 }
+
+/* ---------- Biblioteca técnica (gestor, 15/12): desenho | lista, na própria tela ---------- */
+.biblio { margin-top: 0.6rem; }
+.biblio-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0.5rem 0 0; }
+.biblio-titulo { font-weight: 600; color: var(--marca-escura); }
+.biblio-botao.ativo, .biblio-paginas button.ativo { background: var(--marca-clara); border-color: var(--marca); }
+.aviso-texto { color: #9a6700; }
+.erro-texto { color: var(--perigo); }
+.biblio-painel { margin-top: 0.6rem; border: 1px solid var(--borda); border-radius: var(--raio); padding: 0.6rem; background: #fbfcfe; }
+.biblio-cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; }
+.biblio-paginas { display: inline-flex; gap: 0.3rem; margin-left: auto; }
+.biblio-corpo { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0.8rem; align-items: start; }
+@media (max-width: 900px) { .biblio-corpo { grid-template-columns: 1fr; } }
+.biblio-quadro { position: relative; width: 100%; background: #fff; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; }
+.biblio-quadro img { display: block; width: 100%; height: auto; }
+.biblio-ponto { position: absolute; padding: 0; margin: 0; min-width: 0; min-height: 0; background: transparent; border: 2px solid transparent; border-radius: 4px; cursor: pointer; }
+.biblio-ponto:hover { border-color: rgba(11, 92, 173, 0.5); background: rgba(11, 92, 173, 0.08); }
+.biblio-ponto.marcado { border-color: #d92d20; background: rgba(217, 45, 32, 0.15); box-shadow: 0 0 0 3px rgba(217, 45, 32, 0.25); }
+.biblio-lista input[type="search"] { width: 100%; margin-bottom: 0.4rem; }
+.biblio-tabela { max-height: 560px; overflow: auto; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+.biblio-tabela table { font-size: 0.85rem; }
+.biblio-tabela th { position: sticky; top: 0; background: #f1f4f9; z-index: 1; }
+.biblio-tabela td, .biblio-tabela th { padding: 0.3rem 0.4rem; }
+.biblio-tabela tr { cursor: pointer; }
+.biblio-tabela tr:hover td { background: #f5f8fd; }
+.biblio-tabela tr.marcada td { background: #fdecea; }
+.biblio-tabela .nowrap { white-space: nowrap; }
+.tabela-simples { font-size: 0.9rem; margin: 0.4rem 0; }
+.tabela-simples input { width: 100%; }

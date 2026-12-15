@@ -1,0 +1,200 @@
+// Biblioteca técnica (vistas explodidas). Funções puras: valem no navegador,
+// no servidor e nos testes (testes/biblioteca.mts).
+
+/** Origem aceita para receber dados da Bosch na tela de importação. */
+export const ORIGEM_BOSCH = "https://www.boschtoolservice.com";
+/** Tipo da mensagem que o coletor (scripts/coletor-bosch.js) manda à tela de importação. */
+export const TIPO_MENSAGEM_BOSCH = "bsh-biblioteca-bosch";
+
+/** Modelo só com letras e números, em maiúsculas, sem a marca: "GWS 850 BT" → "GWS850BT". */
+export function chaveModelo(texto: string | null | undefined): string {
+  return String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/\bBOSCH\b/g, " ")
+    .replace(/[^A-Z0-9]/g, "");
+}
+
+/** Código da plaqueta só com letras e números: "3 601 C77 5D0" → "3601C775D0". */
+export function chaveCodigo(texto: string | null | undefined): string {
+  return String(texto ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** "127 V" → "127V". Outras tensões ficam como vieram, sem espaços. */
+export function tensaoDaBosch(texto: string | null | undefined): string {
+  return String(texto ?? "").toUpperCase().replace(/\s+/g, "").slice(0, 20);
+}
+
+/** Preço no formato do site (" 5,43", "1.234,56") → número. Vazio → null. */
+export function lerPreco(texto: unknown): number | null {
+  const t = String(texto ?? "").replace(/[^\d,.-]/g, "");
+  if (!t) return null;
+  const n = Number(t.replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+}
+
+export type PecaLida = {
+  pagina: number;
+  ordem: number;
+  posicao: string;
+  codigo: string;
+  codigoFormatado: string;
+  nome: string;
+  quantidade: number | null;
+  xMin: number | null;
+  xMax: number | null;
+  yMin: number | null;
+  yMax: number | null;
+  substitutoCodigo: string | null;
+  substitutoFormatado: string | null;
+  substitutoNome: string | null;
+  observacao: string;
+  precoReferencia: number | null;
+};
+
+export type VersaoLida = {
+  origemId: string;
+  modelo: string;
+  codigo: string;
+  codigoFormatado: string;
+  tensao: string;
+  pais: string;
+  descricao: string;
+  paginas: { pagina: number; imagemUrl: string; pecas: PecaLida[] }[];
+};
+
+const txt = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const inteiro = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n) : null;
+};
+
+/**
+ * Lê o JSON da vista explodida do site da Bosch
+ * (/spareparts/api/product/explosionDiagram/{id} → campo "data").
+ * Lança erro com mensagem simples se o formato não for o esperado.
+ */
+export function lerDiagramaBosch(dados: unknown): VersaoLida {
+  if (!dados || typeof dados !== "object") throw new Error("Dados da Bosch vazios.");
+  const d = dados as Record<string, unknown>;
+  const det = (d.productDetails ?? {}) as Record<string, unknown>;
+  const codigo = chaveCodigo(String(det.productNumber ?? ""));
+  if (!/^[A-Z0-9]{4,20}$/.test(codigo)) throw new Error("Código da máquina não veio nos dados da Bosch.");
+  const paginasBrutas = Array.isArray(d.spareParts) ? (d.spareParts as Record<string, unknown>[]) : [];
+  if (paginasBrutas.length === 0 || paginasBrutas.length > 50) throw new Error(`Vista explodida sem páginas (${codigo}).`);
+
+  const paginas = paginasBrutas.map((p, i) => {
+    const pagina = inteiro(p.page) ?? i + 1;
+    const imagemUrl = String(p.imagePath ?? "");
+    if (!imagemUrl.startsWith(`${ORIGEM_BOSCH}/`)) throw new Error(`Endereço do desenho fora do site da Bosch (${codigo}, página ${pagina}).`);
+    const lista = Array.isArray(p.list) ? (p.list as Record<string, unknown>[]) : [];
+    if (lista.length > 2000) throw new Error("Lista de peças grande demais.");
+    const pecas: PecaLida[] = lista.map((it, j) => {
+      const sub = (it.substitutePart ?? null) as Record<string, unknown> | null;
+      const subCodigo = sub ? chaveCodigo(String(sub.partNumber ?? "")) : chaveCodigo(String(it.sparePartSubstitutionNumber ?? ""));
+      const qtd = Number(it.quantity);
+      return {
+        pagina,
+        ordem: j + 1,
+        posicao: txt(it.illustrationNumber, 20),
+        codigo: chaveCodigo(String(it.partNumber ?? "")).slice(0, 40),
+        codigoFormatado: txt(it.partNumberFormatted, 40),
+        nome: txt(it.partName, 200),
+        quantidade: Number.isFinite(qtd) && qtd > 0 ? qtd : null,
+        xMin: inteiro(it.posxmin),
+        xMax: inteiro(it.posxmax),
+        yMin: inteiro(it.posymin),
+        yMax: inteiro(it.posymax),
+        substitutoCodigo: subCodigo ? subCodigo.slice(0, 40) : null,
+        substitutoFormatado: sub ? txt(sub.partNumberFormatted, 40) || null : null,
+        substitutoNome: sub ? txt(sub.partName, 200) || null : null,
+        observacao: txt([it.textExt, it.dinText].filter(Boolean).join(" · "), 300),
+        precoReferencia: lerPreco(it.price),
+      };
+    }).filter((x) => x.codigo.length > 0);
+    return { pagina, imagemUrl, pecas };
+  });
+
+  return {
+    origemId: txt(d.productId, 40),
+    modelo: txt(det.tradingDescription ?? d.productName, 120) || codigo,
+    codigo,
+    codigoFormatado: txt(det.productNumber, 40),
+    tensao: tensaoDaBosch(String(det.voltage_1 ?? "")),
+    pais: txt(det.countryId, 10),
+    descricao: txt(det.description ?? d.category, 200),
+    paginas,
+  };
+}
+
+/** Apelidos digitados (separados por vírgula) → chaves sem repetição, sempre com o próprio modelo. */
+export function lerApelidos(texto: string, modelo: string): string[] {
+  const todos = [modelo, ...texto.split(/[,;\n]/)].map(chaveModelo).filter((c) => c.length >= 3);
+  return [...new Set(todos)].slice(0, 20);
+}
+
+/** Assinatura da lista (para saber se mudou entre coletas). */
+export function assinaturaLista(pecas: PecaLida[]): string {
+  return pecas
+    .map((p) => `${p.pagina}|${p.posicao}|${p.codigo}|${p.quantidade ?? ""}|${p.substitutoCodigo ?? ""}`)
+    .sort()
+    .join("\n");
+}
+
+/** O que mudou entre a lista anterior e a nova (códigos por posição). */
+export function compararListas(
+  antes: { posicao: string; codigo: string; substituto_codigo: string | null }[],
+  depois: PecaLida[],
+): { novas: string[]; sairam: string[]; substituidas: string[] } {
+  const a = new Set(antes.map((p) => p.codigo));
+  const d = new Set(depois.map((p) => p.codigo));
+  const subAntes = new Set(antes.filter((p) => p.substituto_codigo).map((p) => p.codigo));
+  return {
+    novas: [...d].filter((c) => !a.has(c)).slice(0, 200),
+    sairam: [...a].filter((c) => !d.has(c)).slice(0, 200),
+    substituidas: depois.filter((p) => p.substitutoCodigo && !subAntes.has(p.codigo)).map((p) => `${p.codigo}>${p.substitutoCodigo}`).slice(0, 200),
+  };
+}
+
+export type VersaoResumo = {
+  id: string;
+  fabricante: string;
+  modelo: string;
+  codigo_produto: string;
+  codigo_formatado: string;
+  tensao: string;
+  pais: string;
+  apelidos: string[];
+};
+
+/**
+ * Acha a versão da biblioteca para a máquina da tela.
+ * - Código da plaqueta digitado e conhecido: só aquela versão (certeza).
+ * - Senão, modelo igual a um apelido e mesma tensão: "certas".
+ * - Modelo parecido (um começa com o outro) ou tensão não escolhida: "parecidas" (conferir a plaqueta).
+ */
+export function acharVersoes(
+  versoes: VersaoResumo[],
+  maquina: { modelo?: string | null; tensao?: string | null; codigo?: string | null },
+): { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean } {
+  const codigo = chaveCodigo(maquina.codigo);
+  if (codigo.length >= 4) {
+    const v = versoes.filter((x) => x.codigo_produto === codigo);
+    if (v.length) return { certas: v, parecidas: [], porCodigo: true };
+  }
+  const chave = chaveModelo(maquina.modelo);
+  if (chave.length < 3) return { certas: [], parecidas: [], porCodigo: false };
+  const tensao = tensaoDaBosch(maquina.tensao);
+  const tensaoConhecida = tensao === "127V" || tensao === "220V";
+  const mesmoModelo = versoes.filter((v) => v.apelidos.includes(chave));
+  const certas = tensaoConhecida ? mesmoModelo.filter((v) => v.tensao === tensao) : [];
+  const parecidasModelo = versoes.filter(
+    (v) => !v.apelidos.includes(chave) && chave.length >= 4 && v.apelidos.some((a) => a.length >= 4 && (a.startsWith(chave) || chave.startsWith(a))),
+  );
+  const parecidas = [
+    ...mesmoModelo.filter((v) => !certas.includes(v) && (!tensaoConhecida || certas.length === 0)),
+    ...parecidasModelo.filter((v) => !tensaoConhecida || v.tensao === tensao),
+  ];
+  return { certas, parecidas: certas.length ? [] : parecidas.slice(0, 6), porCodigo: false };
+}

@@ -16,6 +16,8 @@ export type DadosMaquina = {
   tensao: string;
   /** Serviço do Bling escolhido no catálogo (preço de orçamento da máquina). */
   servico_bling_id: number | null;
+  /** Código da máquina na plaqueta (opcional; liga à biblioteca técnica). */
+  codigo_produto: string;
 };
 
 export type MaquinaResumo = {
@@ -61,7 +63,16 @@ function lerMaquina(form: FormData): DadosMaquina {
       const t = String(form.get("maquina_servico_bling_id") ?? form.get("servico_bling_id") ?? "");
       return /^\d{1,15}$/.test(t) ? Number(t) : null;
     })(),
+    codigo_produto: String(form.get("codigo_produto") ?? "").toUpperCase().replace(/\s+/g, " ").trim().slice(0, 40),
   };
+}
+
+/**
+ * Coluna codigo_produto só existe depois do SQL da biblioteca técnica (15/12).
+ * Antes disso, grava sem ela em vez de falhar o atendimento.
+ */
+function semColunaCodigo(e: { code?: string; message?: string } | null): boolean {
+  return Boolean(e && (e.code === "42703" || e.code === "PGRST204" || /codigo_produto/.test(e.message ?? "")));
 }
 
 function validarMaquina(v: DadosMaquina): string | null {
@@ -146,21 +157,25 @@ export async function gravarMaquinaNova(form: FormData, clienteId: string): Prom
     }
   }
 
-  const { data, error } = await supabase
+  const linha: Record<string, unknown> = {
+    cliente_id: clienteId,
+    marca: valores.marca,
+    modelo: valores.modelo,
+    modelo_a_conferir: valores.modelo_a_conferir,
+    tipo: valores.tipo,
+    sem_serie: valores.sem_serie,
+    numero_serie: valores.sem_serie ? null : valores.numero_serie,
+    tensao: valores.tensao,
+    servico_bling_id: valores.servico_bling_id,
+  };
+  let { data, error } = await supabase
     .from("maquinas")
-    .insert({
-      cliente_id: clienteId,
-      marca: valores.marca,
-      modelo: valores.modelo,
-      modelo_a_conferir: valores.modelo_a_conferir,
-      tipo: valores.tipo,
-      sem_serie: valores.sem_serie,
-      numero_serie: valores.sem_serie ? null : valores.numero_serie,
-      tensao: valores.tensao,
-      servico_bling_id: valores.servico_bling_id,
-    })
+    .insert(valores.codigo_produto ? { ...linha, codigo_produto: valores.codigo_produto } : linha)
     .select("id")
     .single();
+  if (valores.codigo_produto && semColunaCodigo(error)) {
+    ({ data, error } = await supabase.from("maquinas").insert(linha).select("id").single());
+  }
   if (error || !data) {
     if (error?.code === "23505") return { erro: "Essa marca + série acabou de ser registrada. Busque de novo.", valores };
     return { erro: "Não foi possível cadastrar a máquina.", valores };
@@ -184,20 +199,19 @@ export async function editarMaquina(_a: EstadoMaquina, form: FormData): Promise<
   if (erro) return { erro, valores };
 
   const supabase = await clienteDaSessao();
-  const { error } = await supabase
-    .from("maquinas")
-    .update({
-      marca: valores.marca,
-      modelo: valores.modelo,
-      modelo_a_conferir: valores.modelo_a_conferir,
-      tipo: valores.tipo,
-      sem_serie: valores.sem_serie,
-      numero_serie: valores.sem_serie ? null : valores.numero_serie,
-      tensao: valores.tensao,
-      servico_bling_id: valores.servico_bling_id,
-      atualizado_por: eu.id,
-    })
-    .eq("id", id);
+  const mudancas = {
+    marca: valores.marca,
+    modelo: valores.modelo,
+    modelo_a_conferir: valores.modelo_a_conferir,
+    tipo: valores.tipo,
+    sem_serie: valores.sem_serie,
+    numero_serie: valores.sem_serie ? null : valores.numero_serie,
+    tensao: valores.tensao,
+    servico_bling_id: valores.servico_bling_id,
+    atualizado_por: eu.id,
+  };
+  let { error } = await supabase.from("maquinas").update({ ...mudancas, codigo_produto: valores.codigo_produto || null }).eq("id", id);
+  if (semColunaCodigo(error)) ({ error } = await supabase.from("maquinas").update(mudancas).eq("id", id));
   if (error) {
     if (error.code === "23505") return { erro: "Já existe outra máquina com essa marca + série.", valores };
     return { erro: "Não foi possível salvar.", valores };
