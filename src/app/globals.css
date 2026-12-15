@@ -816,6 +816,7 @@ main:has(.tela-painel) { max-width: 1360px; }
 .resumo-maquina { margin: 2px 0; font-size: 16px; }
 .resumo-botoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0 4px; }
 .resumo-botoes a.botao { padding: 6px 12px; font-size: 13.5px; }
+.resumo-botoes .texto-atencao { color: #b45309; font-weight: 600; }
 .resumo-bloco { border-top: 1px solid var(--borda); padding-top: 10px; margin-top: 12px; }
 .resumo-bloco h3 { font-size: 15px; margin: 0 0 8px; }
 .resumo-dados { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 6px 14px; margin: 0; align-items: baseline; }

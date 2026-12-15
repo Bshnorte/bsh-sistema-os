@@ -13,6 +13,11 @@ import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 //   4. rodízio: relê o detalhe das RELEITURA_POR_RODADA OS abertas lidas há mais tempo,
 //      para pegar o que muda sem mudar a situação (ex.: "PAGOU R$ 300" nas
 //      Observações internas). ~530 abertas / 60 por rodada = ciclo de ~45 min (gestor, 13/12/2026).
+//   4a. vigia (gestor, 15/12/2026): as OS em negociação, onde mudam peças e valores,
+//      são relidas inteiras com prioridade: Orçada e Liberado para negociação a cada
+//      rodada (5 min), Aguardando aprovação a cada 10 min.
+//   4b. OS fechadas (situação final) nos últimos 30 dias: relidas uma vez por dia,
+//      até FECHADAS_POR_RODADA por rodada, para pegar correções feitas depois de fechar.
 //   5. OS sem cliente (contato novo no Bling): lê o contato e liga ou cria o cliente
 //      na base (gestor, 11/12/2026). Até CLIENTES_POR_RODADA contatos por rodada.
 // Gasta ~8 pedidos por rodada quando nada muda (o Bling permite 120 mil/dia).
@@ -33,12 +38,27 @@ const FATAIS = ["DESCONECTADO", "RECONECTAR", "TOKEN", "BANCO"];
 const CLIENTES_POR_RODADA = 10;
 const RELEITURA_POR_RODADA = 60;
 
+/**
+ * Situações vigiadas de perto (IDs da conta BSH): a OS é relida quando a última
+ * leitura tem mais de `minutos`. Com a rotina de 5 em 5 min, 4 = toda rodada e 9 = a cada 10 min.
+ */
+export const VIGIADAS: { nome: string; ids: number[]; minutos: number }[] = [
+  { nome: "Orçada e Liberado para negociação", ids: [635, 449531], minutos: 4 },
+  { nome: "Aguardando aprovação", ids: [42609], minutos: 9 },
+];
+const FECHADAS_DIAS = 30;
+const FECHADAS_POR_RODADA = 15;
+/** Depois deste tempo a rodada não começa releituras novas (a trava é de 4 min; a função vai até 5). */
+const TEMPO_MAX_MS = 200_000;
+
 export type ResultadoAtualizacao = {
   novas: number;
   mudaram: number;
   conferidas: number;
   sumiram: number;
   relidas?: number;
+  vigiadas?: number;
+  fechadas?: number;
   clientes?: number;
   chamadas: number;
   limites429: number;
@@ -118,7 +138,10 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
         if (await ler({ id })) r.sumiram++;
       }
     }
-    r.relidas = await rodizio(admin, gravadas, ler);
+    const cedo = () => Date.now() - inicio < TEMPO_MAX_MS;
+    r.vigiadas = await vigia(admin, gravadas, ler, cedo);
+    r.fechadas = await fechadasRecentes(admin, ler, cedo);
+    r.relidas = await rodizio(admin, gravadas, ler, cedo);
     await completarOs(admin, gravadas);
     r.clientes = await trazerClientes(admin);
   } catch (e) {
@@ -135,7 +158,7 @@ async function rodada(admin: Admin): Promise<ResultadoAtualizacao> {
  * Relê o detalhe das OS abertas lidas há mais tempo (lido_em mais antigo), menos as
  * que esta rodada já releu. Assim observações internas, valor e itens ficam em dia.
  */
-async function rodizio(admin: Admin, jaLidas: number[], ler: (o: OsLista) => Promise<boolean>): Promise<number> {
+async function rodizio(admin: Admin, jaLidas: number[], ler: (o: OsLista) => Promise<boolean>, cedo: () => boolean): Promise<number> {
   const { data, error } = await admin.from("os_bling").select("bling_id")
     .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
     .order("lido_em", { ascending: true, nullsFirst: true })
@@ -144,8 +167,70 @@ async function rodizio(admin: Admin, jaLidas: number[], ler: (o: OsLista) => Pro
   const pular = new Set(jaLidas);
   const ids = (data ?? []).map((x) => Number(x.bling_id)).filter((id) => !pular.has(id)).slice(0, RELEITURA_POR_RODADA);
   let n = 0;
-  for (const id of ids) if (await ler({ id })) n++;
+  for (const id of ids) {
+    if (!cedo()) break;
+    if (await ler({ id })) n++;
+  }
   return n;
+}
+
+/**
+ * Vigia das OS em negociação: relê inteiras (peças, valores, observações) as que estão
+ * nas situações de VIGIADAS e foram lidas há mais tempo que o intervalo de cada grupo.
+ */
+async function vigia(admin: Admin, jaLidas: number[], ler: (o: OsLista) => Promise<boolean>, cedo: () => boolean): Promise<number> {
+  const pular = new Set(jaLidas);
+  let n = 0;
+  for (const g of VIGIADAS) {
+    const antes = new Date(Date.now() - g.minutos * 60_000).toISOString();
+    const { data, error } = await admin.from("os_bling").select("bling_id")
+      .in("situacao_id", g.ids)
+      .lt("lido_em", antes)
+      .order("lido_em", { ascending: true })
+      .limit(300);
+    if (error) continue;
+    for (const x of data ?? []) {
+      const id = Number(x.bling_id);
+      if (pular.has(id)) continue;
+      if (!cedo()) return n;
+      if (await ler({ id })) { n++; pular.add(id); }
+    }
+  }
+  return n;
+}
+
+/**
+ * OS em situação final com conclusão (ou entrada) nos últimos FECHADAS_DIAS dias e lidas
+ * há mais de 1 dia: relidas aos poucos, para uma correção feita depois de fechar chegar.
+ */
+async function fechadasRecentes(admin: Admin, ler: (o: OsLista) => Promise<boolean>, cedo: () => boolean): Promise<number> {
+  const desde = new Date(Date.now() - FECHADAS_DIAS * 86_400_000).toISOString().slice(0, 10);
+  const ontem = new Date(Date.now() - 86_400_000).toISOString();
+  const { data, error } = await admin.from("os_bling").select("bling_id")
+    .in("situacao_id", SITUACOES_FINAIS)
+    .or(`data_conclusao.gte.${desde},data.gte.${desde}`)
+    .lt("lido_em", ontem)
+    .order("lido_em", { ascending: true })
+    .limit(FECHADAS_POR_RODADA);
+  if (error) return 0;
+  let n = 0;
+  for (const x of data ?? []) {
+    if (!cedo()) break;
+    if (await ler({ id: Number(x.bling_id) })) n++;
+  }
+  return n;
+}
+
+/**
+ * Botão "Reler do Bling" (gestor, 15/12/2026): relê uma OS inteira agora (1 pedido ao Bling).
+ * Só leitura no Bling. Devolve false se a OS não existe mais no Bling.
+ */
+export async function relerUmaOs(blingId: number): Promise<boolean> {
+  const admin = clienteAdmin();
+  const id = await importarUmaOs(admin, { id: blingId });
+  if (id === null) return false;
+  await completarOs(admin, [id]);
+  return true;
 }
 
 /**
@@ -212,7 +297,7 @@ export async function atualizacaoPelaRotina(segredo: string): Promise<{ status: 
   if (!cfg.ligada) return { status: 200, msg: "desligada" };
   const r = await rodarComTrava(admin);
   if (!r) return { status: 202, msg: "rodada em andamento" };
-  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}, relidas ${r.relidas ?? 0}, clientes ${r.clientes ?? 0}` };
+  return { status: 200, msg: `novas ${r.novas}, mudaram ${r.mudaram + r.sumiram}, conferidas ${r.conferidas}, relidas ${r.relidas ?? 0}, vigiadas ${r.vigiadas ?? 0}, fechadas ${r.fechadas ?? 0}, clientes ${r.clientes ?? 0}` };
 }
 
 /** Botão "Atualizar agora" (gestor). Devolve null se já há uma rodada em andamento. */

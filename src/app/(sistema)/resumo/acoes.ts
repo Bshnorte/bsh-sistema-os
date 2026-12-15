@@ -3,7 +3,8 @@
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { mensagemErroBling } from "@/lib/bling-leitura";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
   alocarPagamentos, desdeQuando, diasNaSituacao, faixaDe, lerLimites, LIMITES_INICIAIS, situacaoDoPainel,
@@ -24,6 +25,8 @@ export type Resumo =
       numero: string;
       situacao: string;
       aberta: boolean;
+      /** Quando o sistema leu esta OS do Bling pela última vez, já em texto (hora de Manaus). */
+      lido: { texto: string; antiga: boolean } | null;
       maquina: string;
       cliente: { id: string | null; nome: string; celular: string | null };
       dados: {
@@ -52,11 +55,23 @@ const celularBr = (c: string | null | undefined) => {
 const horaManaus = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/** "Atualizada do Bling às 20:35 (há 3 min)"; antiga = mais de 1 hora. */
+function textoLido(iso: string | null): { texto: string; antiga: boolean } | null {
+  if (!iso) return null;
+  const quando = new Date(iso);
+  const min = Math.max(0, Math.round((Date.now() - quando.getTime()) / 60_000));
+  const dia = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit" });
+  const hora = quando.toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
+  const ha = min < 1 ? "agora" : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${Math.floor(min / 1440)} dia(s)`;
+  const quandoTxt = dia(quando) === dia(new Date()) ? `às ${hora}` : `em ${dia(quando)} às ${hora}`;
+  return { texto: `Atualizada do Bling ${quandoTxt} (${ha})`, antiga: min > 60 };
+}
+
 type LinhaOs = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; data_prevista: string | null;
   situacao_id: number | null; situacao_nome: string | null; equipamento: string | null; numero_serie: string | null;
   problema: string | null; observacoes: string | null; observacoes_internas: string | null; observacoes_servico: string | null;
-  total: number | string | null; cliente_id: string | null; vendedor: number | string | null; contato: string | null;
+  total: number | string | null; cliente_id: string | null; lido_em: string | null; vendedor: number | string | null; contato: string | null;
   desconto: { valor?: number; unidade?: string } | null;
   servicos: { nome?: string; codigo?: string; quantidade?: number; valor?: number | null }[] | null;
   pecas: { nome?: string; codigo?: string; quantidade?: number; valor?: number | null }[] | null;
@@ -71,7 +86,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
   const { data: os, error } = (await admin
     .from("os_bling")
     .select(
-      "bling_id, numero, data, data_conclusao, data_prevista, situacao_id, situacao_nome, equipamento, numero_serie, problema, observacoes, observacoes_internas, observacoes_servico, total, cliente_id, servicos, pecas, vendedor:bruto->vendedor->id, contato:bruto->contato->>nome, desconto:bruto->desconto",
+      "bling_id, numero, data, data_conclusao, data_prevista, situacao_id, situacao_nome, equipamento, numero_serie, problema, observacoes, observacoes_internas, observacoes_servico, total, cliente_id, lido_em, servicos, pecas, vendedor:bruto->vendedor->id, contato:bruto->contato->>nome, desconto:bruto->desconto",
     )
     .eq("bling_id", blingId)
     .maybeSingle()) as unknown as { data: LinhaOs | null; error: unknown };
@@ -223,6 +238,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
     numero: os.numero,
     situacao: os.situacao_nome ?? "—",
     aberta,
+    lido: textoLido(os.lido_em),
     maquina: String(os.equipamento ?? "").split(/\r?\n/)[0] || "—",
     cliente: { id: c?.id ?? null, nome: c?.nome || os.contato || "Cliente não ligado", celular: celularBr(c?.celular) },
     dados: {
@@ -249,4 +265,20 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
     fotos,
     andamento: andamento.map((a) => ({ quando: a.quando, texto: a.texto, fonte: a.fonte })),
   };
+}
+
+/**
+ * Botão "Reler do Bling" no Resumo (gestor, 15/12/2026): traz a OS inteira de novo do
+ * Bling agora (1 pedido, só leitura) e devolve o Resumo atualizado.
+ */
+export async function relerResumo(blingId: number): Promise<Resumo> {
+  await usuarioAtual();
+  if (!Number.isSafeInteger(blingId)) return { tipo: "erro", mensagem: "OS inválida." };
+  try {
+    const achou = await relerUmaOs(blingId);
+    if (!achou) return { tipo: "erro", mensagem: "O Bling não encontrou esta OS (pode ter sido excluída)." };
+  } catch (e) {
+    return { tipo: "erro", mensagem: `Não consegui reler do Bling: ${mensagemErroBling(e)}` };
+  }
+  return lerResumo(blingId);
 }

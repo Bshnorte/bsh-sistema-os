@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { lerResumo, type Resumo } from "./acoes";
+import { lerResumo, relerResumo, type Resumo } from "./acoes";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao } from "@/lib/atendimento";
 
@@ -33,10 +33,27 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
   const [r, setR] = useState<Resumo | null>(null);
   const [, iniciar] = useTransition();
   const [foto, setFoto] = useState<string | null>(null);
+  const [relendo, setRelendo] = useState(false);
+  const [erroReler, setErroReler] = useState<string | null>(null);
 
   useEffect(() => {
     iniciar(async () => setR(await lerResumo(blingId)));
   }, [blingId]);
+
+  // "Reler do Bling": traz a OS de novo na hora; se falhar, mantém o que já estava na tela.
+  const reler = async () => {
+    setRelendo(true);
+    setErroReler(null);
+    try {
+      const novo = await relerResumo(blingId);
+      if (novo.tipo === "ok") setR(novo);
+      else setErroReler(novo.mensagem);
+    } catch {
+      setErroReler("Não consegui reler do Bling agora.");
+    } finally {
+      setRelendo(false);
+    }
+  };
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -56,7 +73,7 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
         ) : r.tipo === "erro" ? (
           <p className="mensagem aviso">{r.mensagem}</p>
         ) : (
-          <Conteudo r={r} abrirFoto={setFoto} />
+          <Conteudo r={r} abrirFoto={setFoto} reler={reler} relendo={relendo} erroReler={erroReler} />
         )}
       </div>
       {foto && (
@@ -70,7 +87,19 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
   );
 }
 
-function Conteudo({ r, abrirFoto }: { r: Extract<Resumo, { tipo: "ok" }>; abrirFoto: (u: string) => void }) {
+/** "Atualizada do Bling às 20:35 (há 3 min)": quando o sistema leu a OS do Bling pela última vez. */
+function LidoEm({ lido }: { lido: Extract<Resumo, { tipo: "ok" }>["lido"] }) {
+  if (!lido) return <span className="suave pequeno">sem horário de leitura</span>;
+  return (
+    <span className={`pequeno ${lido.antiga ? "texto-atencao" : "suave"}`} title="Última vez que o sistema leu esta OS do Bling" data-teste="lido-em">
+      {lido.texto}
+    </span>
+  );
+}
+
+function Conteudo({ r, abrirFoto, reler, relendo, erroReler }: {
+  r: Extract<Resumo, { tipo: "ok" }>; abrirFoto: (u: string) => void; reler: () => void; relendo: boolean; erroReler: string | null;
+}) {
   const d = r.dados;
   const pecas = r.itens.filter((i) => i.tipo === "peca");
   const servicos = r.itens.filter((i) => i.tipo === "servico");
@@ -87,7 +116,12 @@ function Conteudo({ r, abrirFoto }: { r: Extract<Resumo, { tipo: "ok" }>; abrirF
         <p className="resumo-botoes">
           <BotaoEtiqueta blingId={r.blingId} numero={r.numero} />
           {r.cliente.id && <Link href={`/?cliente=${r.cliente.id}`} className="botao secundario pequeno">Abrir no Atendimento</Link>}
+          <button type="button" className="secundario pequeno" onClick={reler} disabled={relendo} title="Trazer agora tudo desta OS do Bling (peças, valores, situação e observações)" data-teste="reler-bling">
+            {relendo ? "Relendo…" : "↻ Reler do Bling"}
+          </button>
+          <LidoEm lido={r.lido} />
         </p>
+        {erroReler && <p className="mensagem aviso pequeno" data-teste="erro-reler">{erroReler}</p>}
       </div>
 
       {!r.sistema && (
