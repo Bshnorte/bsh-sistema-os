@@ -8,13 +8,17 @@ import Importador from "./Importador";
 export default async function PaginaBiblioteca() {
   await exigirGestor();
   const supabase = await clienteDaSessao();
-  const [{ data: versoes, error }, { data: pecas }, { data: coletas }] = await Promise.all([
+  const [{ data: versoes, error }, { data: coletas }] = await Promise.all([
     supabase.from("biblioteca_versoes").select("id, modelo, codigo_formatado, tensao, pais, apelidos, coletado_em").order("modelo").order("tensao"),
-    supabase.from("biblioteca_pecas").select("versao_id"),
     supabase.from("biblioteca_coletas").select("versao_id, coletado_em, mudancas").order("coletado_em", { ascending: false }).limit(50),
   ]);
+  // Contagem por versão (uma consulta de contagem cada): ler todas as peças de
+  // uma vez esbarrava no limite de 1.000 linhas do Supabase e zerava as últimas.
   const contagem = new Map<string, number>();
-  for (const p of pecas ?? []) contagem.set(p.versao_id as string, (contagem.get(p.versao_id as string) ?? 0) + 1);
+  await Promise.all((versoes ?? []).map(async (v) => {
+    const { count } = await supabase.from("biblioteca_pecas").select("id", { count: "exact", head: true }).eq("versao_id", v.id as string);
+    contagem.set(v.id as string, count ?? 0);
+  }));
 
   return (
     <div className="tela-biblioteca">
