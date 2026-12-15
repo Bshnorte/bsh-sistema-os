@@ -60,6 +60,18 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
   const [pagina, setPagina] = useState(1);
   const [marcada, setMarcada] = useState<string | null>(null);
   const [filtro, setFiltro] = useState("");
+  // Ampliar (gestor, 15/12): tela cheia com zoom no desenho e lista maior.
+  const [grande, setGrande] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const ampliar = (v: boolean) => { setGrande(v); setZoom(1); };
+  useEffect(() => {
+    if (!grande) return;
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") ampliar(false); };
+    document.addEventListener("keydown", tecla);
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = antes; };
+  }, [grande]);
   const lista = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -75,7 +87,9 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
   useEffect(() => {
     if (!marcada || !lista.current) return;
     lista.current.querySelector<HTMLElement>(`[data-chave="${marcada}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [marcada]);
+    // Desenho ampliado: leva o número marcado para o meio da área visível.
+    lista.current.closest(".biblio-painel")?.querySelector<HTMLElement>(".biblio-ponto.marcado")?.scrollIntoView({ block: "center", inline: "center" });
+  }, [marcada, zoom, pagina]);
 
   if (erro) return <p className="mensagem erro">{erro}</p>;
   if (!dados) return <p className="pequeno suave">{carregando ? "Abrindo a biblioteca…" : ""}</p>;
@@ -95,10 +109,23 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
   const coletado = new Date(dados.versao.coletado_em).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
 
   return (
-    <div className="biblio-painel" data-teste="vista-explodida">
+    <div className={`biblio-painel${grande ? " grande" : ""}`} data-teste="vista-explodida">
       <div className="biblio-cabeca pequeno">
         <strong>{dados.versao.modelo}</strong> · {tensaoTela(dados.versao.tensao)} · código {dados.versao.codigo_formatado} · {dados.versao.pais}
         <span className="suave"> · copiado do site da Bosch em {coletado} (consulta interna)</span>
+        <span className="biblio-acoes">
+          {grande && (
+            <span className="biblio-zoom" role="group" aria-label="Zoom do desenho">
+              <button type="button" className="secundario" onClick={() => setZoom((z) => Math.max(1, Math.round((z - 0.5) * 10) / 10))} disabled={zoom <= 1} aria-label="Diminuir">−</button>
+              <span className="pequeno">{Math.round(zoom * 100)}%</span>
+              <button type="button" className="secundario" onClick={() => setZoom((z) => Math.min(4, z + 0.5))} disabled={zoom >= 4} aria-label="Aumentar">+</button>
+              {zoom > 1 && <button type="button" className="secundario" onClick={() => setZoom(1)}>Caber na tela</button>}
+            </span>
+          )}
+          <button type="button" className={grande ? "" : "secundario"} onClick={() => ampliar(!grande)} data-teste="ampliar-biblioteca">
+            {grande ? "✕ Fechar tela cheia" : "⛶ Ampliar"}
+          </button>
+        </span>
         {dados.paginas.length > 1 && (
           <span className="biblio-paginas">
             {dados.paginas.map((p) => (
@@ -113,7 +140,10 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
       <div className="biblio-corpo">
         <div className="biblio-desenho">
           {desenho?.url ? (
-            <div className="biblio-quadro">
+            <div className="biblio-quadro" style={!grande ? undefined : zoom === 1
+              // Tela cheia sem zoom: o desenho inteiro cabe na altura da tela.
+              ? { width: `min(100%, calc((100vh - 7rem) * ${desenho.largura / desenho.altura}))`, margin: "0 auto" }
+              : { width: `${zoom * 100}%` }}>
               {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
               <img src={desenho.url} alt={`Vista explodida ${dados.versao.modelo}, desenho ${desenho.pagina}`} width={desenho.largura} height={desenho.altura} />
               {dados.pecas.filter((p) => p.pagina === desenho.pagina && p.caixa).map((p) => {
