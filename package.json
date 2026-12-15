@@ -14,7 +14,8 @@
     "teste:biblioteca": "node --experimental-strip-types testes/biblioteca.mts",
     "teste:kommo": "node --experimental-strip-types testes/kommo.mts",
     "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
-    "verificar": "tsc --noEmit && eslint && next build"
+    "verificar": "tsc --noEmit && eslint && next build",
+    "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

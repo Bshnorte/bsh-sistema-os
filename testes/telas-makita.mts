@@ -149,7 +149,7 @@ try {
   await p.waitForSelector("[data-teste=linha-lote]");
   const sits = await p.locator("[data-teste=linha-lote] .mk-sit").allTextContents();
   ok(sits.join("|") === "Saldo diferente|Tem|Sem estoque|Não encontrado|Falta 1", `situações da lista (${sits.join("|")})`);
-  ok((await p.textContent("[data-teste=totais-lote]"))!.includes("4.078,93"), "total à vista da lista (2×87,75 + 17,55 + 43,88 + 4×960,50)");
+  ok((await p.textContent("[data-teste=totais-lote]"))!.includes("3.984,56"), "total à vista da lista (2×52,80 + 10,56 + 26,40 + 4×960,50; peças com desconto flat)");
   if (prints) await p.screenshot({ path: `${prints}/makita-varias-pecas.png`, fullPage: true });
 
   // Troca a tabela de estoque: a antiga some.
