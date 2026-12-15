@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useState, type ReactNode } from "react";
+import { marcarBaseEntrada, zerarBaseEntrada } from "./SairDoAtendimento";
 import {
   GRUPOS_MAQUINA,
   acessoriosParaTela,
@@ -157,6 +158,12 @@ export default function FormAtendimento({
   const estado = novo ? estadoNovo : estadoSalvo;
   const [subindoFotos, setSubindoFotos] = useState(false);
   const enviando = novo ? ocupado : enviandoAcao || subindoFotos;
+  // Entrada nova montada (atendimento novo): ninguém mexeu ainda.
+  useEffect(() => {
+    if (!novo) return;
+    zerarBaseEntrada();
+    return zerarBaseEntrada;
+  }, [novo]);
 
   async function enviarEntrada(fd: FormData) {
     setOcupado(true);
@@ -338,7 +345,11 @@ export default function FormAtendimento({
       };
 
   return (
-    <form {...propsForm} id={novo ? "form-entrada" : undefined}>
+    <form {...propsForm} id={novo ? "form-entrada" : undefined}
+      // Entrada nova: guarda como a tela estava antes do primeiro toque, para
+      // saber depois se há algo preenchido ("Sair e perder tudo?", gestor 15/12).
+      onPointerDownCapture={novo ? marcarBaseEntrada : undefined}
+      onKeyDownCapture={novo ? marcarBaseEntrada : undefined}>
       <input type="hidden" name="id" value={d.id} />
       {antes ? antes(estado, blocoAcessorios) : <div className="cartao acessorios-os">{blocoAcessorios}</div>}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}

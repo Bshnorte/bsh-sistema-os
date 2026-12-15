@@ -39,8 +39,8 @@ async function subirFoto(ordemId: string, blob: Blob, origem: "camera" | "upload
 // no navegador, e só sobem quando o atendente salva (gestor, 07/12).
 type Pendente = { blob: Blob; origem: "camera" | "upload"; categoria: string; url: string };
 let pendentes: Pendente[] = [];
-/** De qual tela são as fotos esperando ("novo" ou o id do rascunho): não misturar atendimentos. */
-let donoPendentes = "novo";
+/** De qual atendimento são as fotos esperando (entrada nova ou id da OS): não misturar atendimentos. */
+let donoPendentes = "";
 
 /** Há fotos esperando para subir? */
 export function temFotosPendentes(): boolean {
@@ -80,11 +80,15 @@ export async function enviarFotosPendentes(ordemId: string, manter = false): Pro
  * Sem mínimo de fotos. Uma vez enviada, a foto não se apaga nem se troca.
  * Fica dentro do formulário da tela, então todos os botões são type="button".
  */
-export default function Fotos({ ordemId, fotos, aberta }: { ordemId: string | null; fotos: FotoTela[]; aberta: boolean }) {
+export default function Fotos({ ordemId, fotos, aberta, entrada }: {
+  ordemId: string | null; fotos: FotoTela[]; aberta: boolean;
+  /** Entrada nova: qual atendimento é (cliente + vez). Outro atendimento = fotos esperando descartadas. */
+  entrada?: string;
+}) {
   // OS já aberta: foto nova sobe na hora (fica marcada como "adicionada depois").
   const sobeNaHora = Boolean(ordemId) && aberta;
   const [esperando, setEsperando] = useState<Pendente[]>(() => {
-    const dono = ordemId ?? "novo";
+    const dono = ordemId ?? `novo:${entrada ?? ""}`;
     if (donoPendentes !== dono) { limparFotosPendentes(); donoPendentes = dono; }
     return sobeNaHora ? [] : pendentes;
   });
