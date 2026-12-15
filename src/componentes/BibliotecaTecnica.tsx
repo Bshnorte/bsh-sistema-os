@@ -195,13 +195,15 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     setMarcada(chave(p));
     setPagina(p.pagina);
   };
+  // Coluna de preço de referência só quando o site do fabricante traz preço (a Makita não traz).
+  const comPreco = dados.verPreco && dados.pecas.some((p) => p.precoReferencia !== null);
   const coletado = new Date(dados.versao.coletado_em).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
 
   return (
     <div className={`biblio-painel${grande ? " grande" : ""}`} data-teste="vista-explodida">
       <div className="biblio-cabeca pequeno">
         <strong>{dados.versao.modelo}</strong> · {tensaoTela(dados.versao.tensao)} · código {dados.versao.codigo_formatado} · {dados.versao.pais}
-        <span className="suave"> · copiado do site da Bosch em {coletado} (consulta interna)</span>
+        <span className="suave"> · copiado do site da {dados.versao.fabricante} em {coletado} (consulta interna)</span>
         <span className="biblio-acoes">
           {grande && (
             <span className="biblio-zoom" role="group" aria-label="Zoom do desenho">
@@ -259,7 +261,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
           <div className="biblio-tabela" ref={lista}>
             <table>
               <thead>
-                <tr><th>Pos.</th><th>Código</th><th>Peça</th><th>Qtd</th>{dados.verPreco && <th title="Preço sugerido no site da Bosch: só referência">Ref. Bosch</th>}</tr>
+                <tr><th>Pos.</th><th>Código</th><th>Peça</th><th>Qtd</th>{comPreco && <th title="Preço sugerido no site do fabricante: só referência">Ref. {dados.versao.fabricante}</th>}</tr>
               </thead>
               <tbody>
                 {pecas.map((p) => (
@@ -270,14 +272,14 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
                     </td>
                     <td>{p.nome}{p.observacao && <span className="suave pequeno"> · {p.observacao}</span>}{termo && dados.paginas.length > 1 && <span className="suave pequeno"> · desenho {p.pagina}</span>}</td>
                     <td>{p.quantidade ?? ""}</td>
-                    {dados.verPreco && <td className="nowrap suave">{p.precoReferencia === null ? "" : reais(p.precoReferencia)}</td>}
+                    {comPreco && <td className="nowrap suave">{p.precoReferencia === null ? "" : reais(p.precoReferencia)}</td>}
                   </tr>
                 ))}
                 {pecas.length === 0 && <tr><td colSpan={5} className="suave">Nenhuma peça encontrada.</td></tr>}
               </tbody>
             </table>
           </div>
-          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para marcar.{dados.verPreco && " Ref. Bosch = preço sugerido no site, só referência (não é o nosso preço)."}</p>
+          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para marcar.{comPreco && ` Ref. ${dados.versao.fabricante} = preço sugerido no site, só referência (não é o nosso preço).`}</p>
         </div>
       </div>
     </div>

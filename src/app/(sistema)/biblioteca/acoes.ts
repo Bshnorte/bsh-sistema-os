@@ -12,8 +12,10 @@ import {
   compararListas,
   lerApelidos,
   lerDiagramaBosch,
+  type VersaoLida,
   type VersaoResumo,
 } from "@/lib/biblioteca";
+import { ORIGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
 
 const BUCKET = "biblioteca-tecnica";
@@ -39,6 +41,40 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
   const origemUrl = String(fd.get("origem_url") ?? "");
   if (origemUrl && !origemUrl.startsWith(`${ORIGEM_BOSCH}/`)) return { erro: "Origem fora do site da Bosch." };
   const apelidos = lerApelidos(String(fd.get("apelidos") ?? ""), versao.modelo);
+  return gravarVersaoLida("Bosch", versao, origemUrl, apelidos, fd, eu.id);
+}
+
+/**
+ * Grava UMA versão (127V, 220V ou única) de um modelo vindo do site da Makita. Só gestor.
+ * FormData: "dados" = coleta do modelo (scripts/coletor-makita.js), "codigo" = qual
+ * versão gravar (ex.: HR2470127V), "apelidos" e os desenhos como na Bosch.
+ * O mesmo desenho do modelo é guardado em cada versão.
+ */
+export async function gravarVersaoMakita(fd: FormData): Promise<ResultadoGravacao> {
+  const eu = await exigirGestor();
+  let versao;
+  try {
+    const todas = lerColetaMakita(JSON.parse(String(fd.get("dados") ?? "")));
+    versao = todas.find((v) => v.codigo === String(fd.get("codigo") ?? ""));
+  } catch (e) {
+    return { erro: e instanceof Error ? e.message : "Dados da Makita ilegíveis." };
+  }
+  if (!versao) return { erro: "Versão não encontrada nos dados da Makita." };
+  const origemUrl = String(fd.get("origem_url") ?? "");
+  if (origemUrl && !origemUrl.startsWith(`${ORIGEM_MAKITA}/`)) return { erro: "Origem fora do site da Makita." };
+  const apelidos = lerApelidos(String(fd.get("apelidos") ?? ""), versao.modelo);
+  return gravarVersaoLida("Makita", versao, origemUrl, apelidos, fd, eu.id);
+}
+
+async function gravarVersaoLida(
+  fabricante: "Bosch" | "Makita",
+  versao: VersaoLida,
+  origemUrl: string,
+  apelidos: string[],
+  fd: FormData,
+  usuarioId: string,
+): Promise<ResultadoGravacao> {
+  const pasta = fabricante.toLowerCase();
 
   // Confere e prepara os desenhos antes de gravar qualquer coisa.
   const agora = new Date();
@@ -56,7 +92,7 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
     const corpo = Buffer.from(await arq.arrayBuffer());
     imagens.push({
       pagina: p.pagina,
-      caminho: `bosch/${versao.codigo}/${carimbo}-p${p.pagina}.${ext}`,
+      caminho: `${pasta}/${versao.codigo}/${carimbo}-p${p.pagina}.${ext}`,
       origem: p.imagemUrl,
       largura: Math.round(largura),
       altura: Math.round(altura),
@@ -76,12 +112,12 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
   const { data: existente } = await admin
     .from("biblioteca_versoes")
     .select("id")
-    .eq("fabricante", "Bosch")
+    .eq("fabricante", fabricante)
     .eq("codigo_produto", versao.codigo)
     .maybeSingle();
 
   const linhaVersao = {
-    fabricante: "Bosch",
+    fabricante,
     modelo: versao.modelo,
     codigo_produto: versao.codigo,
     codigo_formatado: versao.codigoFormatado,
@@ -93,7 +129,7 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
     origem_url: origemUrl,
     ativa: true,
     coletado_em: agora.toISOString(),
-    coletado_por: eu.id,
+    coletado_por: usuarioId,
   };
   const { data: gravada, error: erroVersao } = existente
     ? await admin.from("biblioteca_versoes").update(linhaVersao).eq("id", existente.id).select("id").single()
@@ -137,7 +173,7 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
   await admin.from("biblioteca_coletas").insert({
     versao_id: versaoId,
     coletado_em: agora.toISOString(),
-    coletado_por: eu.id,
+    coletado_por: usuarioId,
     origem_url: origemUrl,
     paginas: imagens.length,
     pecas: todas.length,

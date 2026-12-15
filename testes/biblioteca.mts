@@ -1,6 +1,7 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
 import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
+import { lerColetaMakita, tensaoDaLinhaMakita } from "../src/lib/biblioteca-makita.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -80,6 +81,39 @@ const cmp = compararVersoesPecas(
 igual("comparação: iguais (com substituto e sem repetir)", cmp.iguais.map((x) => x.a.codigo), ["NOVO", "PORTA"]);
 igual("comparação: induzido muda de código", cmp.mudam.map((x) => `${x.a.codigo}>${x.b.codigo}`), ["IND127>IND220"]);
 igual("comparação: só numa", [cmp.soA.map((x) => x.codigo), cmp.soB.map((x) => x.codigo)], [["CAIXA"], ["SO-B"]]);
+
+// ---------- Makita (tabela lida da tela do Web-MSI) ----------
+const L = (item: string, codigo: string, descricao: string, extra: Record<string, string> = {}) => ({ item, codigo, descricao, quantidade: "1", ...extra });
+const coletaMk = {
+  modelo: "HR2470", descricao: "MARTELETE COMBINADO 24MM", pais: "BR", origemUrl: "https://makita-msi.com/diagram-parts-list/HR2470/BR",
+  paginas: [{ pagina: 1, imagemUrl: "https://contents.makmate.com/models/HR2470/WW/1/layer1.png", largura: 3570, altura: 5052,
+    numeros: [{ n: "1", x1: 10, y1: 10, x2: 30, y2: 30 }, { n: "8", x1: 100, y1: 100, x2: 120, y2: 120 }, { n: "14", x1: 200, y1: 200, x2: 220, y2: 220 }] }],
+  linhas: [
+    L("001", "621706-3", "Estator 115V", { observacao: "127V" }),
+    L("001", "621708-9", "Estator 220-240V", { observacao: "220-240V" }),
+    L("008", "345360-6", "Guia da mola", { novoAntigo: "*" }),
+    L("008-1", "346677-0", "Guia da mola", { intercambiabilidade: "<" }),
+    L("C10", "263005-3", "Pino de borracha 6"),
+    L("014", "619899-8", "Rotor", { novoAntigo: "*" }),
+    L("014-1", "619899-8", "Rotor"),
+    L("F05", "1918R1-4", "Tampa de vedação", { cor: "-" }),
+  ],
+};
+const mk = lerColetaMakita(coletaMk);
+igual("makita: uma versão por tensão", mk.map((v) => `${v.codigo}|${v.tensao}|${v.codigoFormatado}`), ["HR2470127V|127V|HR2470 127V", "HR2470220V|220V|HR2470 220V"]);
+const p127 = mk[0].paginas[0].pecas;
+igual("makita: peças da 127V", p127.map((p) => `${p.posicao} ${p.codigoFormatado}${p.substitutoFormatado ? ">" + p.substitutoFormatado : ""}`), ["1 621706-3", "8 345360-6>346677-0", "8 346677-0", "C10 263005-3", "14 619899-8", "F05 1918R1-4"]);
+igual("makita: ponto no desenho só na linha atual", p127.filter((p) => p.xMin !== null).map((p) => p.codigoFormatado), ["621706-3", "346677-0", "619899-8"]);
+igual("makita: conjunto aponta a posição", p127[3].observacao, "vem no conjunto da posição 8 (346677-0)");
+igual("makita: tensão da linha", ["127V", "115V", "220-240V", "230V", "", "PRETO"].map(tensaoDaLinhaMakita), ["127V", "127V", "220V", "220V", "", ""]);
+const mkBat = lerColetaMakita({ ...coletaMk, modelo: "DHP490", descricao: "Parafusadeira/ Furadeira de Impacto a Bateria", linhas: [L("001", "251468-5", "Parafuso")] });
+igual("makita bateria: versão única", mkBat.map((v) => `${v.codigo}|${v.tensao}`), ["DHP490|Bateria"]);
+let recusouMk = false;
+try { lerColetaMakita({ ...coletaMk, paginas: [{ ...coletaMk.paginas[0], imagemUrl: "https://outro.site/x.png" }] }); } catch { recusouMk = true; }
+igual("makita: desenho fora do site recusado", recusouMk, true);
+const vMk: VersaoResumo[] = mk.map((v, i) => ({ id: `m${i}`, fabricante: "Makita", modelo: v.modelo, codigo_produto: v.codigo, codigo_formatado: v.codigoFormatado, tensao: v.tensao, pais: "BR", apelidos: ["HR2470"] }));
+igual("makita: liga pelo texto do Bling", ids(acharVersoes(vMk, { modelo: "MARTELETE HR2470 220V MAKITA" })).certas, ["m1"]);
+igual("makita: chave sem a marca", chaveModelo("Makita HR2470"), "HR2470");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
