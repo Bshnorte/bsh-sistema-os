@@ -3,19 +3,23 @@
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { relerSeAntiga } from "@/lib/bling-situacoes";
 
 // Documentos da OS que abrem por cima do painel (coluna Documentos). Só leitura.
 export type ItemOrcamento = { tipo: "peca" | "servico"; codigo: string | null; nome: string | null; quantidade: number; valor_unitario: number; desconto: number };
 export type Documento =
-  | { tipo: "orcamento"; numero: string; situacao: string | null; equipamento: string | null; problema: string | null; data: string | null; total: number | null; desconto: unknown; itens: ItemOrcamento[] }
-  | { tipo: "obs"; numero: string; texto: string }
-  | { tipo: "tecnico"; numero: string; texto: string }
+  | { tipo: "orcamento"; numero: string; situacao: string | null; equipamento: string | null; problema: string | null; data: string | null; total: number | null; desconto: unknown; itens: ItemOrcamento[]; aviso: string | null }
+  | { tipo: "obs"; numero: string; texto: string; aviso: string | null }
+  | { tipo: "tecnico"; numero: string; texto: string; aviso: string | null }
   | { tipo: "nf"; numero: string; nota: string | null; garantia: string | null; linha: string | null; compra: string | null; atendimento: string; fotos: string[] }
   | { tipo: "erro"; mensagem: string };
 
 export async function lerDocumento(blingId: number, tipo: string): Promise<Documento> {
   await usuarioAtual();
   if (!Number.isSafeInteger(blingId)) return { tipo: "erro", mensagem: "OS inválida." };
+  // Ao abrir (gestor, 15/12/2026): relê do Bling se a cópia tem mais de 1 minuto.
+  const releitura = tipo === "nf" ? { erro: null } : await relerSeAntiga(blingId);
+  const aviso = releitura.erro ? `Não consegui atualizar do Bling agora: ${releitura.erro} Mostrando a última cópia.` : null;
   const admin = clienteAdmin();
   const { data: os, error } = await admin
     .from("os_bling")
@@ -23,8 +27,8 @@ export async function lerDocumento(blingId: number, tipo: string): Promise<Docum
     .eq("bling_id", blingId)
     .maybeSingle();
   if (error || !os) return { tipo: "erro", mensagem: "Não achei a OS." };
-  if (tipo === "obs") return { tipo: "obs", numero: os.numero, texto: os.observacoes_internas ?? "" };
-  if (tipo === "tecnico") return { tipo: "tecnico", numero: os.numero, texto: os.observacoes_servico ?? "" };
+  if (tipo === "obs") return { tipo: "obs", numero: os.numero, texto: os.observacoes_internas ?? "", aviso };
+  if (tipo === "tecnico") return { tipo: "tecnico", numero: os.numero, texto: os.observacoes_servico ?? "", aviso };
   if (tipo === "nf") {
     const sessao = await clienteDaSessao();
     const { data: o } = await sessao
@@ -49,7 +53,7 @@ export async function lerDocumento(blingId: number, tipo: string): Promise<Docum
     .order("ordem");
   return {
     tipo: "orcamento", numero: os.numero, situacao: os.situacao_nome, equipamento: os.equipamento, problema: os.problema, data: os.data,
-    total: os.total == null ? null : Number(os.total), desconto: os.desconto,
+    total: os.total == null ? null : Number(os.total), desconto: os.desconto, aviso,
     itens: (itens ?? []).map((i) => ({
       tipo: i.tipo as "peca" | "servico", codigo: i.codigo, nome: i.nome, quantidade: Number(i.quantidade ?? 0),
       valor_unitario: Number(i.valor_unitario ?? 0), desconto: Number(i.desconto ?? 0),

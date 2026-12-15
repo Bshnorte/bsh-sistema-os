@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { lerResumo, relerResumo, type Resumo } from "./acoes";
+import { atualizarResumoAoAbrir, lerResumo, relerResumo, type Resumo } from "./acoes";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao } from "@/lib/atendimento";
 
@@ -36,8 +36,27 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
   const [relendo, setRelendo] = useState(false);
   const [erroReler, setErroReler] = useState<string | null>(null);
 
+  // Ao abrir: mostra a cópia na hora e, se ela tem mais de 1 minuto, relê do Bling sozinho.
   useEffect(() => {
-    iniciar(async () => setR(await lerResumo(blingId)));
+    let vivo = true;
+    iniciar(async () => {
+      const copia = await lerResumo(blingId);
+      if (!vivo) return;
+      setR(copia);
+      if (copia.tipo !== "ok" || (copia.lido && copia.lido.segundos < 60)) return;
+      setRelendo(true);
+      try {
+        const { resumo, aviso } = await atualizarResumoAoAbrir(blingId);
+        if (!vivo) return;
+        if (resumo.tipo === "ok") setR(resumo);
+        setErroReler(aviso);
+      } catch {
+        if (vivo) setErroReler("Não consegui atualizar do Bling agora. Mostrando a última cópia.");
+      } finally {
+        if (vivo) setRelendo(false);
+      }
+    });
+    return () => { vivo = false; };
   }, [blingId]);
 
   // "Reler do Bling": traz a OS de novo na hora; se falhar, mantém o que já estava na tela.
@@ -119,9 +138,9 @@ function Conteudo({ r, abrirFoto, reler, relendo, erroReler }: {
           <button type="button" className="secundario pequeno" onClick={reler} disabled={relendo} title="Trazer agora tudo desta OS do Bling (peças, valores, situação e observações)" data-teste="reler-bling">
             {relendo ? "Relendo…" : "↻ Reler do Bling"}
           </button>
-          <LidoEm lido={r.lido} />
+          {relendo ? <span className="suave pequeno" data-teste="atualizando">atualizando do Bling…</span> : <LidoEm lido={r.lido} />}
         </p>
-        {erroReler && <p className="mensagem aviso pequeno" data-teste="erro-reler">{erroReler}</p>}
+        {erroReler && <p className="suave pequeno texto-atencao" data-teste="erro-reler">{erroReler}</p>}
       </div>
 
       {!r.sistema && (

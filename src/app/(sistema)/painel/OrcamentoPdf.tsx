@@ -134,13 +134,14 @@ export default function OrcamentoPdf({ blingId, numero }: { blingId: number; num
           <div className="janela janela-orc" onClick={(e) => e.stopPropagation()} data-teste="quadro-orcamento-pdf">
             <button type="button" className="fechar" onClick={fechar} aria-label="Fechar">✕</button>
             {!q ? (
-              <p className="suave">Carregando…</p>
+              <p className="suave">Atualizando do Bling…</p>
             ) : !q.ok ? (
               <p className="mensagem aviso">{q.mensagem}</p>
             ) : (
               <>
                 <h2>Orçamento em PDF · {q.cliente}</h2>
                 <p className="suave pequeno">Um PDF por máquina, lido do Bling na hora. O que estiver na OS do Bling é o que sai no PDF.</p>
+                {q.aviso && <p className="suave pequeno texto-atencao" data-teste="aviso-releitura">{q.aviso}</p>}
                 {q.excecao && <p className="mensagem aviso pequeno">Empresa da lista de exceção: só e-mail (sem WhatsApp).</p>}
                 {q.semTabela && <p className="mensagem aviso pequeno">Falta rodar a migração do orçamento em PDF: os e-mails não ficam guardados.</p>}
 

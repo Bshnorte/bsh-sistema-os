@@ -64,23 +64,54 @@ const lidoEm = async (ids, min) => { for (const id of ids) await admin.from('os_
   await p.goto(B + '/diagnostico?ver=x#atualizacao');
   ok(/em negociação relidas/.test(await p.locator('[data-teste=resultado-atualizacao]').innerText()), 'Diagnóstico mostra quantas em negociação e fechadas foram relidas');
 
-  // Botão "Reler do Bling" no Resumo da OS.
+  // Ao abrir o Resumo, relê sozinho se a cópia tem mais de 1 minuto (gestor, 15/12/2026).
+  const abrirResumo = async (numero) => {
+    await p.goto(B + '/painel?sits=todas&c_os=' + numero + '&v=' + Date.now());
+    await p.locator('[data-teste=linha-os]').first().locator('[data-teste=numero-resumo]').click();
+    await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
+  };
+  const textoResumo = async () => (await p.locator('[data-teste=resumo-os]').innerText());
   await lidoEm([5101], 90);
   await sim('/__teste/os-campos', { id: 5101, pecas: [peca(8102, 'ROTOR-220', 'Rotor 220V', 246.6), peca(8103, 'ESCOVA-1', 'Escova', 45.9)] });
-  await p.goto(B + '/painel?sits=todas&c_os=2101');
-  await p.locator('[data-teste=linha-os]').first().locator('[data-teste=numero-resumo]').click();
-  await p.waitForSelector('[data-teste=resumo-os] [data-teste=lido-em]');
-  const antes = await p.locator('[data-teste=lido-em]').innerText();
-  ok(/Atualizada do Bling .*\(há 1 h\)/.test(antes) && await p.locator('[data-teste=lido-em].texto-atencao').count() === 1,
-    'Resumo mostra quando a OS foi lida do Bling, em destaque se passou de 1 hora (' + antes + ')');
-  ok(!(await p.locator('[data-teste=resumo-os]').innerText()).includes('ESCOVA-1'), 'antes de reler, a peça nova ainda não aparece');
-  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-antes-reler.png' });
+  await abrirResumo('2101');
+  await p.waitForFunction(() => /\(agora\)/.test(document.querySelector('[data-teste=lido-em]')?.textContent ?? ''), null, { timeout: 15000 });
+  ok((await textoResumo()).includes('ESCOVA-1') && await itens(5101) === 'ROTOR-220,ESCOVA-1', 'abrir o Resumo relê sozinho do Bling (sem clicar) e traz a peça nova');
+  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-releu-ao-abrir.png' });
+  await p.keyboard.press('Escape');
+
+  // Aberto de novo em menos de 1 minuto: não gasta pedido; o botão continua trazendo na hora.
+  await sim('/__teste/os-campos', { id: 5101, pecas: [peca(8102, 'ROTOR-220', 'Rotor 220V', 246.6), peca(8103, 'ESCOVA-1', 'Escova', 45.9), peca(8104, 'ANEL-9', 'Anel', 3)] });
+  await abrirResumo('2101');
+  await p.waitForTimeout(1500);
+  ok(!(await textoResumo()).includes('ANEL-9') && await p.locator('[data-teste=atualizando]').count() === 0, 'lida há menos de 1 minuto: abrir não relê de novo');
   await p.click('[data-teste=reler-bling]');
-  await p.waitForFunction(() => /\(agora\)/.test(document.querySelector('[data-teste=lido-em]')?.textContent ?? ''));
-  ok((await p.locator('[data-teste=resumo-os]').innerText()).includes('ESCOVA-1') && await itens(5101) === 'ROTOR-220,ESCOVA-1',
-    '"Reler do Bling" traz a peça nova na hora e grava na cópia');
-  ok(/\(agora\)/.test(await p.locator('[data-teste=lido-em]').innerText()) && await p.locator('[data-teste=lido-em].texto-atencao').count() === 0, 'depois de reler: "agora", sem destaque');
-  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-depois-reler.png' });
+  await p.waitForFunction(() => document.querySelector('[data-teste=resumo-os]')?.textContent?.includes('ANEL-9'), null, { timeout: 15000 });
+  ok(await itens(5101) === 'ROTOR-220,ESCOVA-1,ANEL-9', '"Reler do Bling" continua trazendo na hora');
+  await p.keyboard.press('Escape');
+
+  // Orçamento (📄) e Orçamento em PDF também releem ao abrir.
+  await lidoEm([5101], 5);
+  await sim('/__teste/os-campos', { id: 5101, pecas: [peca(8105, 'MOLA-2', 'Mola', 8)] });
+  await p.goto(B + '/painel?sits=todas&c_os=2101&v=' + Date.now());
+  await p.locator('[data-teste=linha-os]').first().locator('[data-teste=doc-orcamento]').click();
+  await p.waitForSelector('[data-teste=janela-documento] h2');
+  ok((await p.locator('[data-teste=janela-documento]').innerText()).includes('MOLA-2'), 'abrir o Orçamento (📄) relê do Bling e mostra a peça nova');
+  await p.keyboard.press('Escape');
+  await lidoEm([5101], 5);
+  await sim('/__teste/os-campos', { id: 5101, pecas: [peca(8106, 'GATILHO-3', 'Gatilho', 30)] });
+  await p.locator('[data-teste=linha-os]').first().locator('[data-teste=doc-orcamento-pdf]').click();
+  await p.waitForSelector('[data-teste=quadro-orcamento-pdf] h2');
+  ok(await itens(5101) === 'GATILHO-3', 'abrir o Orçamento em PDF relê do Bling a OS clicada');
+  await p.keyboard.press('Escape');
+
+  // Bling falhou (OS que o Bling não tem): mostra a cópia com aviso discreto.
+  await admin.from('os_bling').insert({ bling_id: 5999, numero: '2999', data: hoje, situacao_id: 635, situacao_nome: 'Orçada', contato_bling_id: 9001, equipamento: 'Lixadeira', total: 10, lido_em: atras(30) });
+  await abrirResumo('2999');
+  await p.waitForSelector('[data-teste=erro-reler]', { timeout: 15000 });
+  ok(/Não consegui atualizar do Bling agora/.test(await p.locator('[data-teste=erro-reler]').innerText()) && (await textoResumo()).includes('Lixadeira'),
+    'se o Bling falhar, o Resumo mostra a cópia com um aviso discreto');
+  if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-aviso-falha.png' });
+  await admin.from('os_bling').delete().eq('bling_id', 5999);
 
   await browser.close();
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');

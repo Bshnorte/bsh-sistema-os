@@ -55,7 +55,7 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
           <div className="janela" onClick={(e) => e.stopPropagation()} data-teste="janela-documento">
             <button type="button" className="fechar" onClick={fechar} aria-label="Fechar">✕</button>
             {carregando || !doc ? (
-              <p className="suave">Carregando…</p>
+              <p className="suave">Atualizando do Bling…</p>
             ) : doc.tipo === "erro" ? (
               <p className="mensagem aviso">{doc.mensagem}</p>
             ) : doc.tipo === "orcamento" ? (
@@ -77,6 +77,7 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
             ) : (
               <>
                 <h2>OS {doc.numero} · {doc.tipo === "obs" ? "Observações internas" : "Observação do técnico"}</h2>
+                {doc.aviso && <p className="suave pequeno texto-atencao" data-teste="aviso-releitura">{doc.aviso}</p>}
                 <pre className="texto-doc">{doc.texto || "(vazio)"}</pre>
               </>
             )}
@@ -93,6 +94,7 @@ function Orcamento({ doc, pago, falta, conferir, grupo }: { doc: Extract<Documen
   return (
     <>
       <h2>OS {doc.numero} · Orçamento</h2>
+      {doc.aviso && <p className="suave pequeno texto-atencao" data-teste="aviso-releitura">{doc.aviso}</p>}
       <p className="suave pequeno">
         Entrada {dataBr(doc.data)} · {doc.situacao ?? "—"} · montado pelo painel com os dados do Bling
       </p>
