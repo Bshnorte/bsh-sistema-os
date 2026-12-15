@@ -1,6 +1,6 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
-import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
+import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -72,6 +72,14 @@ igual("padrão = escolhida, senão mais recente", [
 ], ["b", "a", null]);
 versoes.push({ id: "e", fabricante: "Bosch", modelo: "GWS 700", codigo_produto: "3601CA30E1", codigo_formatado: "3 601 CA3 0E1", tensao: "230V", pais: "BR", apelidos: ["GWS700"] });
 igual("230 V da Bosch liga com 220 V", ids(acharVersoes(versoes, { modelo: "GWS 700", tensao: "220V" })).certas, ["e"]);
+const pc = (posicao: string, codigo: string, nome: string, extra: Record<string, unknown> = {}) => ({ posicao, codigo, codigoFormatado: codigo, nome, quantidade: 1, ...extra });
+const cmp = compararVersoesPecas(
+  [pc("3", "IND127", "Induzido"), pc("16", "PORTA", "Porta-Escovas"), pc("16", "PORTA", "Porta-Escovas"), pc("21", "CAIXA", "Caixa"), pc("9", "VELHO", "Letreiro", { substitutoCodigo: "NOVO", substitutoFormatado: "NOVO" })],
+  [pc("3", "IND220", "Induzido"), pc("16", "PORTA", "Porta-Escovas"), pc("40", "SO-B", "Punho"), pc("9", "NOVO", "Letreiro")],
+);
+igual("comparação: iguais (com substituto e sem repetir)", cmp.iguais.map((x) => x.a.codigo), ["NOVO", "PORTA"]);
+igual("comparação: induzido muda de código", cmp.mudam.map((x) => `${x.a.codigo}>${x.b.codigo}`), ["IND127>IND220"]);
+igual("comparação: só numa", [cmp.soA.map((x) => x.codigo), cmp.soB.map((x) => x.codigo)], [["CAIXA"], ["SO-B"]]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

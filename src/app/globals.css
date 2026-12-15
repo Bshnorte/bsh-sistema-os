@@ -1123,3 +1123,13 @@ main:has(.tela-makita) { max-width: 1320px; }
 .biblio-tabela-versoes select { min-width: 9rem; }
 .biblio-foto-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .biblio-foto-editor input[type="url"] { width: 15rem; }
+
+/* Biblioteca: comparar duas versões (gestor, 15/12) */
+.biblio-comparar { margin-top: 0.7rem; padding: 0.6rem 0.7rem; border: 1px solid var(--borda); border-radius: 10px; background: #fff; }
+.biblio-comparar-escolha { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.biblio-comparar-escolha select { flex: 1; min-width: 14rem; }
+.biblio-comparacao details { margin-top: 0.45rem; border-top: 1px solid var(--borda); padding-top: 0.35rem; }
+.biblio-comparacao summary { cursor: pointer; font-weight: 600; color: var(--marca-escura); }
+.biblio-comparacao table { width: 100%; font-size: 0.85rem; margin-top: 0.3rem; }
+.biblio-comparacao td, .biblio-comparacao th { padding: 0.25rem 0.4rem; text-align: left; }
+.biblio-comparacao .nowrap { white-space: nowrap; }

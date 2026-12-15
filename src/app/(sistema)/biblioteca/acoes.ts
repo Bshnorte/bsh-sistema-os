@@ -10,6 +10,8 @@ import {
   acharVersoes,
   assinaturaLista,
   compararListas,
+  compararVersoesPecas,
+  type Comparacao,
   lerApelidos,
   lerDiagramaBosch,
   type VersaoResumo,
@@ -341,4 +343,42 @@ export async function escolherVersaoDaMaquina(maquinaId: string, versaoId: strin
   const { error } = await supabase.from("maquinas").update({ biblioteca_versao_id: versaoId, atualizado_por: eu.id }).eq("id", maquinaId);
   if (error) return { erro: semColuna(error.message) ? FALTA_SQL : `Não foi possível gravar a versão: ${error.message}` };
   return { ok: "Versão gravada nesta máquina." };
+}
+
+/** Versões para escolher na comparação (todas as ativas, sem preço). */
+export async function listarVersoesBiblioteca(): Promise<VersaoResumo[]> {
+  await usuarioAtual();
+  return versoesAtivas(await clienteDaSessao());
+}
+
+export type ResultadoComparacao =
+  | { a: VersaoResumo; b: VersaoResumo; comparacao: Comparacao }
+  | { erro: string };
+
+/** Compara as peças de duas versões cruzando os códigos (sem IA, sem preço). */
+export async function compararBiblioteca(aId: string, bId: string): Promise<ResultadoComparacao> {
+  await usuarioAtual();
+  if (!/^[0-9a-f-]{36}$/i.test(aId) || !/^[0-9a-f-]{36}$/i.test(bId)) return { erro: "Escolha as duas versões." };
+  if (aId === bId) return { erro: "Escolha uma versão diferente para comparar." };
+  const supabase = await clienteDaSessao();
+  const colunasVersao = "id, fabricante, modelo, codigo_produto, codigo_formatado, tensao, pais, apelidos";
+  const colunasPeca = "versao_id, posicao, codigo, codigo_formatado, nome, quantidade, substituto_codigo, substituto_formatado";
+  const [{ data: versoes }, { data: pecas, error }] = await Promise.all([
+    supabase.from("biblioteca_versoes").select(colunasVersao).in("id", [aId, bId]),
+    supabase.from("biblioteca_pecas").select(colunasPeca).in("versao_id", [aId, bId]).limit(5000),
+  ]);
+  const a = (versoes ?? []).find((v) => v.id === aId) as VersaoResumo | undefined;
+  const b = (versoes ?? []).find((v) => v.id === bId) as VersaoResumo | undefined;
+  if (!a || !b || error) return { erro: "Não foi possível ler as duas versões." };
+  const lista = (id: string) =>
+    ((pecas ?? []) as Record<string, unknown>[]).filter((p) => p.versao_id === id).map((p) => ({
+      posicao: String(p.posicao ?? ""),
+      codigo: String(p.codigo),
+      codigoFormatado: String(p.codigo_formatado || p.codigo),
+      nome: String(p.nome ?? ""),
+      quantidade: p.quantidade === null ? null : Number(p.quantidade),
+      substitutoCodigo: (p.substituto_codigo as string | null) ?? null,
+      substitutoFormatado: (p.substituto_formatado as string | null) ?? null,
+    }));
+  return { a, b, comparacao: compararVersoesPecas(lista(aId), lista(bId)) };
 }

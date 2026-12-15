@@ -293,3 +293,103 @@ export function acharVersoes(
   ];
   return { certas: ordenarPorEtiqueta(certas), parecidas: certas.length ? [] : ordenarPorEtiqueta(parecidas.slice(0, 6)), porCodigo: false };
 }
+
+// ---------------------------------------------------------------------------
+// Comparação entre duas versões (gestor, 15/12/2026): o sistema cruza os
+// códigos, sem IA. Vale o código novo quando a Bosch indica substituto.
+// ---------------------------------------------------------------------------
+
+export type PecaComparada = {
+  codigo: string;
+  codigoFormatado: string;
+  nome: string;
+  posicoes: string[];
+  quantidade: number | null;
+};
+
+export type LinhaQueMuda = { nome: string; a: PecaComparada; b: PecaComparada };
+
+export type Comparacao = {
+  iguais: { a: PecaComparada; b: PecaComparada }[];
+  mudam: LinhaQueMuda[];
+  soA: PecaComparada[];
+  soB: PecaComparada[];
+};
+
+type PecaEntrada = {
+  posicao: string;
+  codigo: string;
+  codigoFormatado: string;
+  nome: string;
+  quantidade: number | null;
+  substitutoCodigo?: string | null;
+  substitutoFormatado?: string | null;
+};
+
+const nomeChave = (n: string) =>
+  n.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+
+/** Uma linha por código (a Bosch repete a mesma peça em vários pontos do desenho). */
+function porCodigo(lista: PecaEntrada[]): Map<string, PecaComparada> {
+  const m = new Map<string, PecaComparada>();
+  for (const p of lista) {
+    const codigo = p.substitutoCodigo || p.codigo;
+    if (!codigo) continue;
+    const atual = m.get(codigo);
+    if (atual) {
+      if (p.posicao && !atual.posicoes.includes(p.posicao)) atual.posicoes.push(p.posicao);
+      continue;
+    }
+    m.set(codigo, {
+      codigo,
+      codigoFormatado: (p.substitutoCodigo ? p.substitutoFormatado : p.codigoFormatado) || codigo,
+      nome: p.nome,
+      posicoes: p.posicao ? [p.posicao] : [],
+      quantidade: p.quantidade,
+    });
+  }
+  for (const p of m.values()) p.posicoes.sort(compararPosicao);
+  return m;
+}
+
+const primeiraPosicao = (p: PecaComparada) => p.posicoes[0] ?? "";
+const ordenar = <T>(lista: T[], pos: (x: T) => string) => lista.sort((x, y) => compararPosicao(pos(x), pos(y)));
+
+/**
+ * Compara as peças de duas versões: iguais (mesmo código), que mudam (mesmo
+ * nome de peça com código diferente, ex. induzido 127 V x 220 V) e as que
+ * existem só numa delas.
+ */
+export function compararVersoesPecas(listaA: PecaEntrada[], listaB: PecaEntrada[]): Comparacao {
+  const a = porCodigo(listaA);
+  const b = porCodigo(listaB);
+  const iguais: Comparacao["iguais"] = [];
+  const restoA: PecaComparada[] = [];
+  for (const [codigo, pa] of a) {
+    const pb = b.get(codigo);
+    if (pb) iguais.push({ a: pa, b: pb });
+    else restoA.push(pa);
+  }
+  const restoB = [...b.values()].filter((p) => !a.has(p.codigo));
+
+  // Mesmo nome de peça dos dois lados = a peça muda de código.
+  // Preferência pela mesma posição no desenho quando há várias com o mesmo nome.
+  const mudam: LinhaQueMuda[] = [];
+  const usadosB = new Set<string>();
+  const soA: PecaComparada[] = [];
+  for (const pa of restoA) {
+    const candidatas = restoB.filter((pb) => !usadosB.has(pb.codigo) && nomeChave(pb.nome) === nomeChave(pa.nome) && nomeChave(pa.nome));
+    const pb = candidatas.find((x) => x.posicoes.some((p) => pa.posicoes.includes(p))) ?? (candidatas.length === 1 ? candidatas[0] : undefined);
+    if (pb) {
+      usadosB.add(pb.codigo);
+      mudam.push({ nome: pa.nome, a: pa, b: pb });
+    } else soA.push(pa);
+  }
+  const soB = restoB.filter((p) => !usadosB.has(p.codigo));
+  return {
+    iguais: ordenar(iguais, (x) => primeiraPosicao(x.a)),
+    mudam: ordenar(mudam, (x) => primeiraPosicao(x.a)),
+    soA: ordenar(soA, primeiraPosicao),
+    soB: ordenar(soB, primeiraPosicao),
+  };
+}
