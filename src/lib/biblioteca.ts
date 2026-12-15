@@ -236,6 +236,14 @@ export function apelidoNoTexto(texto: string | null | undefined, versoes: Versao
   return sufixo ? melhor.chave + depois : melhor.chave;
 }
 
+/** Faixa da tensão para ligar a máquina: 230 V da Bosch conta como 220 V; 110/120 V como 127 V. */
+export function classeTensao(t: string | null | undefined): string {
+  const v = tensaoDaBosch(t);
+  if (v === "230V") return "220V";
+  if (v === "110V" || v === "120V") return "127V";
+  return v;
+}
+
 /** Tensão escrita no texto do modelo: 110/127 V → "127V", 220 V → "220V". */
 export function tensaoNoTexto(texto: string | null | undefined): string | null {
   const p = palavras(texto);
@@ -274,14 +282,14 @@ export function acharVersoes(
   const mesmoModelo = versoes.filter((v) => v.apelidos.includes(chave));
   // Máquina de bateria (ou sem tensão) com uma versão só daquele modelo: é ela.
   const certas = tensaoConhecida
-    ? mesmoModelo.filter((v) => v.tensao === tensao)
-    : mesmoModelo.length === 1 && (tensao === "BATERIA" || !/^(127|220)V$/.test(mesmoModelo[0].tensao)) ? mesmoModelo : [];
+    ? mesmoModelo.filter((v) => classeTensao(v.tensao) === tensao)
+    : mesmoModelo.length === 1 && (tensao === "BATERIA" || !/^(127|220)V$/.test(classeTensao(mesmoModelo[0].tensao))) ? mesmoModelo : [];
   const parecidasModelo = versoes.filter(
     (v) => !v.apelidos.includes(chave) && chave.length >= 4 && v.apelidos.some((a) => a.length >= 4 && (a.startsWith(chave) || chave.startsWith(a))),
   );
   const parecidas = [
     ...mesmoModelo.filter((v) => !certas.includes(v) && (!tensaoConhecida || certas.length === 0)),
-    ...parecidasModelo.filter((v) => !tensaoConhecida || v.tensao === tensao),
+    ...parecidasModelo.filter((v) => !tensaoConhecida || classeTensao(v.tensao) === tensao),
   ];
   return { certas: ordenarPorEtiqueta(certas), parecidas: certas.length ? [] : ordenarPorEtiqueta(parecidas.slice(0, 6)), porCodigo: false };
 }

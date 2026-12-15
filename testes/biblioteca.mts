@@ -70,6 +70,8 @@ igual("padrão = escolhida, senão mais recente", [
   versaoPadrao([{ ...versoes[0], etiqueta: "mais_antiga" }, { ...versoes[1], etiqueta: "mais_recente" }], "a"),
   versaoPadrao([versoes[0], versoes[1]], null),
 ], ["b", "a", null]);
+versoes.push({ id: "e", fabricante: "Bosch", modelo: "GWS 700", codigo_produto: "3601CA30E1", codigo_formatado: "3 601 CA3 0E1", tensao: "230V", pais: "BR", apelidos: ["GWS700"] });
+igual("230 V da Bosch liga com 220 V", ids(acharVersoes(versoes, { modelo: "GWS 700", tensao: "220V" })).certas, ["e"]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
