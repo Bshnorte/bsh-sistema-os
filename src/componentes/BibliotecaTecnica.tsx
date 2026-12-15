@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import VisorDesenho from "./VisorDesenho";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
@@ -144,10 +145,10 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
   const [pagina, setPagina] = useState(1);
   const [marcada, setMarcada] = useState<string | null>(null);
   const [filtro, setFiltro] = useState("");
-  // Ampliar (gestor, 15/12): tela cheia com zoom no desenho e lista maior.
+  // Ampliar (gestor, 15/12): tela cheia com o desenho e a lista maiores.
+  // O zoom e o arraste ficam no VisorDesenho (funciona dentro e fora da tela cheia).
   const [grande, setGrande] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const ampliar = (v: boolean) => { setGrande(v); setZoom(1); };
+  const ampliar = (v: boolean) => setGrande(v);
   useEffect(() => {
     if (!grande) return;
     const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") ampliar(false); };
@@ -170,15 +171,12 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
 
   useEffect(() => {
     if (!marcada || !lista.current) return;
-    // Peça marcada no MEIO da lista e do desenho (gestor, 15/12), rolando só
-    // a própria caixa (a página não pula) e sem mudar o zoom.
+    // Peça marcada no MEIO da lista (gestor, 15/12), rolando só a própria
+    // caixa (a página não pula). No desenho, o visor leva até a peça.
     const tabela = lista.current;
     const linha = tabela.querySelector<HTMLElement>(`[data-chave="${marcada}"]`);
     if (linha) centralizar(tabela, linha);
-    const desenho = tabela.closest(".biblio-painel")?.querySelector<HTMLElement>(".biblio-desenho");
-    const ponto = desenho?.querySelector<HTMLElement>(".biblio-ponto.marcado");
-    if (desenho && ponto) centralizar(desenho, ponto);
-  }, [marcada, zoom, pagina]);
+  }, [marcada, pagina]);
 
   if (erro) return <p className="mensagem erro">{erro}</p>;
   if (!dados) return <p className="pequeno suave">{carregando ? "Abrindo a biblioteca…" : ""}</p>;
@@ -195,6 +193,11 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     setMarcada(chave(p));
     setPagina(p.pagina);
   };
+  // Centro da peça marcada no desenho (para o visor ir até ela se estiver fora da vista).
+  const pecaMarcada = marcada ? dados.pecas.find((p) => chave(p) === marcada && p.pagina === desenho?.pagina && p.caixa) : undefined;
+  const foco = pecaMarcada?.caixa
+    ? { x: (pecaMarcada.caixa[0] + pecaMarcada.caixa[2]) / 2, y: (pecaMarcada.caixa[1] + pecaMarcada.caixa[3]) / 2, chave: marcada! }
+    : null;
   // Coluna de preço de referência só quando o site do fabricante traz preço (a Makita não traz).
   const comPreco = dados.verPreco && dados.pecas.some((p) => p.precoReferencia !== null);
   const coletado = new Date(dados.versao.coletado_em).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
@@ -205,14 +208,6 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
         <strong>{dados.versao.modelo}</strong> · {tensaoTela(dados.versao.tensao)} · código {dados.versao.codigo_formatado} · {dados.versao.pais}
         <span className="suave"> · copiado do site da {dados.versao.fabricante} em {coletado} (consulta interna)</span>
         <span className="biblio-acoes">
-          {grande && (
-            <span className="biblio-zoom" role="group" aria-label="Zoom do desenho">
-              <button type="button" className="secundario" onClick={() => setZoom((z) => Math.max(1, Math.round((z - 0.5) * 10) / 10))} disabled={zoom <= 1} aria-label="Diminuir">−</button>
-              <span className="pequeno">{Math.round(zoom * 100)}%</span>
-              <button type="button" className="secundario" onClick={() => setZoom((z) => Math.min(4, z + 0.5))} disabled={zoom >= 4} aria-label="Aumentar">+</button>
-              {zoom > 1 && <button type="button" className="secundario" onClick={() => setZoom(1)}>Caber na tela</button>}
-            </span>
-          )}
           <button type="button" className={grande ? "" : "secundario"} onClick={() => ampliar(!grande)} data-teste="ampliar-biblioteca">
             {grande ? "✕ Fechar tela cheia" : "⛶ Ampliar"}
           </button>
@@ -231,12 +226,9 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
       <div className="biblio-corpo">
         <div className="biblio-desenho">
           {desenho?.url ? (
-            <div className="biblio-quadro" style={!grande ? undefined : zoom === 1
-              // Tela cheia sem zoom: o desenho inteiro cabe na altura da tela.
-              ? { width: `min(100%, calc((100vh - 7rem) * ${desenho.largura / desenho.altura}))`, margin: "0 auto" }
-              : { width: `${zoom * 100}%` }}>
+            <VisorDesenho key={desenho.pagina} desenho={{ largura: desenho.largura, altura: desenho.altura }} telaCheia={grande} foco={foco}>
               {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
-              <img src={desenho.url} alt={`Vista explodida ${dados.versao.modelo}, desenho ${desenho.pagina}`} width={desenho.largura} height={desenho.altura} />
+              <img src={desenho.url} alt={`Vista explodida ${dados.versao.modelo}, desenho ${desenho.pagina}`} width={desenho.largura} height={desenho.altura} draggable={false} />
               {dados.pecas.filter((p) => p.pagina === desenho.pagina && p.caixa).map((p) => {
                 const [x1, y1, x2, y2] = p.caixa!;
                 return (
@@ -249,7 +241,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
                     onClick={() => marcar(p)} aria-label={`Posição ${p.posicao}: ${p.nome}`} />
                 );
               })}
-            </div>
+            </VisorDesenho>
           ) : (
             <p className="mensagem aviso">Desenho não disponível agora.</p>
           )}
