@@ -46,6 +46,9 @@ const versoes: VersaoResumo[] = [
   { id: "b", fabricante: "Bosch", modelo: "GWS 850 BT", codigo_produto: "3601C775E0", codigo_formatado: "3 601 C77 5E0", tensao: "220V", pais: "BR", apelidos: ["GWS850BT", "GWS850"] },
   { id: "c", fabricante: "Bosch", modelo: "GBH2-24 D", codigo_produto: "3611BA02D0", codigo_formatado: "3 611 BA0 2D0", tensao: "127V", pais: "BR", apelidos: ["GBH224D"] },
 ];
+const v220 = lerDiagramaBosch({ ...bosch, productDetails: { ...bosch.productDetails, productNumber: "3 601 HF1 1E0", tradingDescription: "GWS 2200-180 Bare", voltage_1: "127 V", countryId: "BR 220V" } });
+igual("tensão vem do país quando a Bosch escreve 'BR 220V'", [v220.tensao, v220.pais, v220.modelo], ["220V", "BR", "GWS 2200-180"]);
+versoes.push({ id: "d", fabricante: "Bosch", modelo: "GSB 18V-50", codigo_produto: "3601JH51E0", codigo_formatado: "3 601 JH5 1E0", tensao: "18V", pais: "LAM", apelidos: ["GSB18V50"] });
 const ids = (r: ReturnType<typeof acharVersoes>) => ({ certas: r.certas.map((x) => x.id), parecidas: r.parecidas.map((x) => x.id), porCodigo: r.porCodigo });
 igual("GWS 850 127V liga direto", ids(acharVersoes(versoes, { modelo: "GWS 850", tensao: "127V" })), { certas: ["a"], parecidas: [], porCodigo: false });
 igual("GWS 850 220V liga direto", ids(acharVersoes(versoes, { modelo: "gws 850", tensao: "220V" })), { certas: ["b"], parecidas: [], porCodigo: false });
@@ -55,6 +58,9 @@ igual("GBH 2-24 D 127V", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensa
 igual("GBH 2-24 D 220V sem versão: mostra a 127V só como parecida", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensao: "220V" })), { certas: [], parecidas: ["c"], porCodigo: false });
 igual("GWS 850 CE não liga direto (só \"confira a plaqueta\")", ids(acharVersoes(versoes, { modelo: "GWS 850 CE", tensao: "127V" })), { certas: [], parecidas: ["a"], porCodigo: false });
 igual("modelo fora da biblioteca", ids(acharVersoes(versoes, { modelo: "HR2470", tensao: "127V" })), { certas: [], parecidas: [], porCodigo: false });
+
+igual("bateria com uma versão liga direto", ids(acharVersoes(versoes, { modelo: "GSB 18V-50", tensao: "bateria" })), { certas: ["d"], parecidas: [], porCodigo: false });
+igual("GWS 850 sem tensão segue pedindo conferência", ids(acharVersoes(versoes, { modelo: "GWS 850", tensao: "bateria" })), { certas: [], parecidas: ["a", "b"], porCodigo: false });
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

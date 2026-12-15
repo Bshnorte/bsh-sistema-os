@@ -117,13 +117,17 @@ export function lerDiagramaBosch(dados: unknown): VersaoLida {
     return { pagina, imagemUrl, pecas };
   });
 
+  // Às vezes a Bosch põe a tensão no país ("BR 220V") e deixa voltage_1 errado (127 V): vale a do país.
+  const paisBruto = txt(det.countryId, 20);
+  const tensaoDoPais = paisBruto.match(/(\d{2,3})\s*V\b/i);
   return {
     origemId: txt(d.productId, 40),
-    modelo: txt(det.tradingDescription ?? d.productName, 120) || codigo,
+    // "Bare" na Bosch = máquina sem bateria/acessório; não faz parte do modelo.
+    modelo: txt(String(det.tradingDescription ?? d.productName ?? "").replace(/\s+bare\b/i, ""), 120) || codigo,
     codigo,
     codigoFormatado: txt(det.productNumber, 40),
-    tensao: tensaoDaBosch(String(det.voltage_1 ?? "")),
-    pais: txt(det.countryId, 10),
+    tensao: tensaoDoPais ? `${tensaoDoPais[1]}V` : tensaoDaBosch(String(det.voltage_1 ?? "")),
+    pais: paisBruto.replace(/\s*\d{2,3}\s*V\b/i, "").trim().slice(0, 10),
     descricao: txt(det.description ?? d.category, 200),
     paginas,
   };
@@ -201,7 +205,10 @@ export function acharVersoes(
   const tensao = tensaoDaBosch(maquina.tensao);
   const tensaoConhecida = tensao === "127V" || tensao === "220V";
   const mesmoModelo = versoes.filter((v) => v.apelidos.includes(chave));
-  const certas = tensaoConhecida ? mesmoModelo.filter((v) => v.tensao === tensao) : [];
+  // Máquina de bateria (ou sem tensão) com uma versão só daquele modelo: é ela.
+  const certas = tensaoConhecida
+    ? mesmoModelo.filter((v) => v.tensao === tensao)
+    : mesmoModelo.length === 1 && (tensao === "BATERIA" || !/^(127|220)V$/.test(mesmoModelo[0].tensao)) ? mesmoModelo : [];
   const parecidasModelo = versoes.filter(
     (v) => !v.apelidos.includes(chave) && chave.length >= 4 && v.apelidos.some((a) => a.length >= 4 && (a.startsWith(chave) || chave.startsWith(a))),
   );
