@@ -54,10 +54,12 @@ export function tensaoDaLinhaMakita(obs: string | null | undefined): "127V" | "2
   return "";
 }
 
-/** "014-1" → { numero: "14", geracao: 1 }; "C10"/"F05"/"A01" → tipo da linha sem número no desenho. */
+/** "014-1" → { numero: "14", geracao: 1 }; "013-1A"/"013-1E" (letra = variante da
+ * configuração, ex. GA7020 x GA7020BR) → { numero: "13", geracao: 1 };
+ * "C10"/"F05"/"A01" → tipo da linha sem número no desenho. */
 export function lerItemMakita(item: string): { tipo: "principal" | "conjunto" | "acessorio" | "embalagem" | "outro"; numero: string; geracao: number } {
   const t = txt(item, 20).toUpperCase();
-  const m = /^(\d{1,4})(?:-(\d+))?$/.exec(t);
+  const m = /^(\d{1,4})(?:-(\d+))?[A-Z]?$/.exec(t);
   if (m) return { tipo: "principal", numero: String(Number(m[1])), geracao: Number(m[2] ?? 0) };
   const g = /-(\d+)$/.exec(t);
   const geracao = g ? Number(g[1]) : 0;
@@ -102,7 +104,8 @@ export function lerColetaMakita(dados: unknown): VersaoLida[] {
   const anotadas = linhas.map((l) => {
     const it = lerItemMakita(l.item);
     if (it.tipo === "principal") pai = `${it.numero}|${l.codigo}`;
-    return { l, it, pai: it.tipo === "conjunto" ? pai : "", tensao: tensaoDaLinhaMakita(l.observacao) };
+    return { l, it, pai: it.tipo === "conjunto" ? pai : "", // A tensão vem na Observação ou, em várias máquinas, no nome ("Conjunto de armadura 115V").
+    tensao: tensaoDaLinhaMakita(l.observacao) || tensaoDaLinhaMakita(l.descricao) };
   });
 
   const comTensao = new Set(anotadas.map((a) => a.tensao).filter(Boolean));
@@ -226,7 +229,7 @@ export function modelosMakitaNoTexto(texto: string | null | undefined): string[]
     .replace(/(\d)\s*-\s*([A-Z])/g, "$1$2")
     .replace(/\b([A-Z]{1,4})\s*-\s*(\d)/g, "$1$2")
     .split(/[^A-Z0-9]+/)
-    .filter((p) => /^[A-Z]{0,4}\d{3,5}[A-Z]{0,4}\d?$/.test(p) && (p.match(/\d/g) ?? []).length >= 3 && !PALAVRAS_FORA.test(p));
+    .filter((p) => /^[A-Z]{0,4}\d{3,5}[A-Z]{0,4}\d?$/.test(p) && (p.match(/\d/g) ?? []).length >= 3 && /[A-Z]/.test(p) && !PALAVRAS_FORA.test(p));
   return [...new Set(achados)];
 }
 

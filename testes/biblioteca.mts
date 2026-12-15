@@ -107,6 +107,17 @@ igual("makita: peças da 127V", p127.map((p) => `${p.posicao} ${p.codigoFormatad
 igual("makita: ponto no desenho só na linha atual", p127.filter((p) => p.xMin !== null).map((p) => p.codigoFormatado), ["621706-3", "346677-0", "619899-8"]);
 igual("makita: conjunto aponta a posição", p127[3].observacao, "vem no conjunto da posição 8 (346677-0)");
 igual("makita: tensão da linha", ["127V", "115V", "220-240V", "230V", "", "PRETO"].map(tensaoDaLinhaMakita), ["127V", "127V", "220V", "220V", "", ""]);
+const mkGa = lerColetaMakita({ ...coletaMk, modelo: "GA7020", linhas: [
+  L("013A", "516941-5", "Conjunto de armadura 115V", { novoAntigo: "*" }),
+  L("013-1A", "517791-1", "Conjunto de armadura 115V"),
+  L("013-1E", "517791-1", "Conjunto de armadura 115V"),
+  L("013-1B", "517792-9", "Conjunto de armadura 220-240V"),
+  L("014", "619899-8", "Rolamento"),
+] });
+igual("makita: item com letra e tensão no nome", mkGa.map((v) => `${v.codigoFormatado}: ${v.paginas[0].pecas.map((p) => `${p.posicao} ${p.codigoFormatado}${p.substitutoFormatado ? ">" + p.substitutoFormatado : ""}`).join(", ")}`), [
+  "GA7020 127V: 13 516941-5>517791-1, 13 517791-1, 14 619899-8",
+  "GA7020 220V: 13 517792-9, 14 619899-8",
+]);
 const mkBat = lerColetaMakita({ ...coletaMk, modelo: "DHP490", descricao: "Parafusadeira/ Furadeira de Impacto a Bateria", linhas: [L("001", "251468-5", "Parafuso")] });
 igual("makita bateria: versão única", mkBat.map((v) => `${v.codigo}|${v.tensao}`), ["DHP490|Bateria"]);
 let recusouMk = false;
@@ -120,7 +131,8 @@ igual("makita: modelo no texto da OS", [
   modelosMakitaNoTexto("ESMERILHADEIRA 9557HN 127V MAKITA 840W"),
   modelosMakitaNoTexto("PARAFUSADEIRA DHP-490 MAKITA\nobs"),
   modelosMakitaNoTexto("SERRA GDC 150 BOSCH"),
-], [["HR2470"], ["9557HN"], ["DHP490"], []]);
+  modelosMakitaNoTexto("FURADEIRA MAKITA 127 V HP1640"),
+], [["HR2470"], ["9557HN"], ["DHP490"], [], ["HP1640"]]);
 igual("makita: contagem por modelo", contarModelosMakita(["HR2470 220V MAKITA", "HR2470 MAKITA 110V", "GA7020 MAKITA"], tensaoNoTexto), [
   { modelo: "HR2470", total: 2, v127: 1, v220: 1 }, { modelo: "GA7020", total: 1, v127: 0, v220: 0 },
 ]);
