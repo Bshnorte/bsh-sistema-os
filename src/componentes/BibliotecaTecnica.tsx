@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
+import CompararVersoes from "./CompararVersoes";
 
 export type Achado = { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean; maquinaId?: string | null; escolhida?: string | null };
 
@@ -33,7 +34,7 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
   const [gravando, iniciarGravar] = useTransition();
   const [fotos, setFotos] = useState<Record<string, string>>({});
   const [fotoGrande, setFotoGrande] = useState<string | null>(null);
-  const chaveFotos = varias ? opcoes.filter((o) => o.foto_caminho).map((o) => o.id).join(",") : "";
+  const chaveFotos = opcoes.filter((o) => o.foto_caminho).map((o) => o.id).join(",");
   useEffect(() => {
     if (!chaveFotos) return;
     let vivo = true;
@@ -72,6 +73,11 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
             {achado.certas.length > 1 ? "mais de uma versão: compare a etiqueta e a foto" : "confira a plaqueta: "}
           </span>
         )}
+        {!varias && opcoes.map((v) => fotos[v.id] && (
+          // eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado
+          <img key={`foto-${v.id}`} src={fotos[v.id]} alt={`Foto de referência ${rotuloVersao(v)}`} className="biblio-foto mini"
+            onClick={() => setFotoGrande(fotos[v.id])} title="Ver a foto maior" data-teste="foto-versao-unica" />
+        ))}
         {!varias && opcoes.map((v) => (
           <button key={v.id} type="button" className={`secundario biblio-botao${aberta === v.id ? " ativo" : ""}`}
             onClick={() => setAberta(aberta === v.id ? null : v.id)} data-teste="abrir-biblioteca">
@@ -246,6 +252,8 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
           ) : (
             <p className="mensagem aviso">Desenho não disponível agora.</p>
           )}
+          {/* Comparar com outra máquina/versão (gestor, 15/12): sem IA, sem preço. */}
+          {!grande && <CompararVersoes versao={dados.versao} />}
         </div>
         <div className="biblio-lista">
           <input type="search" placeholder="Procurar peça (nome, código ou posição)" value={filtro} aria-label="Procurar peça"
