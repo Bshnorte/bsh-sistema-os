@@ -121,6 +121,17 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
   );
 }
 
+/** Rola a caixa para deixar o item no centro dela (só a caixa, nunca a página). */
+function centralizar(caixa: HTMLElement, item: HTMLElement) {
+  const c = caixa.getBoundingClientRect();
+  const i = item.getBoundingClientRect();
+  caixa.scrollBy({
+    top: i.top + i.height / 2 - (c.top + c.height / 2),
+    left: i.left + i.width / 2 - (c.left + c.width / 2),
+    behavior: "smooth",
+  });
+}
+
 function VistaExplodida({ versaoId }: { versaoId: string }) {
   const [dados, setDados] = useState<BibliotecaAberta | null>(null);
   const [erro, setErro] = useState("");
@@ -154,9 +165,14 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
 
   useEffect(() => {
     if (!marcada || !lista.current) return;
-    lista.current.querySelector<HTMLElement>(`[data-chave="${marcada}"]`)?.scrollIntoView({ block: "nearest" });
-    // Desenho ampliado: leva o número marcado para o meio da área visível.
-    lista.current.closest(".biblio-painel")?.querySelector<HTMLElement>(".biblio-ponto.marcado")?.scrollIntoView({ block: "center", inline: "center" });
+    // Peça marcada no MEIO da lista e do desenho (gestor, 15/12), rolando só
+    // a própria caixa (a página não pula) e sem mudar o zoom.
+    const tabela = lista.current;
+    const linha = tabela.querySelector<HTMLElement>(`[data-chave="${marcada}"]`);
+    if (linha) centralizar(tabela, linha);
+    const desenho = tabela.closest(".biblio-painel")?.querySelector<HTMLElement>(".biblio-desenho");
+    const ponto = desenho?.querySelector<HTMLElement>(".biblio-ponto.marcado");
+    if (desenho && ponto) centralizar(desenho, ponto);
   }, [marcada, zoom, pagina]);
 
   if (erro) return <p className="mensagem erro">{erro}</p>;
