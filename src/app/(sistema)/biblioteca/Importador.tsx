@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, type VersaoLida } from "@/lib/biblioteca";
 import { ORIGEM_MAKITA, TIPO_MENSAGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
-import { gravarVersaoBosch, gravarVersaoMakita } from "./acoes";
+import { gravarVersaoBosch, gravarVersaoMakita, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
 
 type Recebido = {
   fabricante: "Bosch" | "Makita";
@@ -52,6 +52,12 @@ export default function Importador() {
   const [recebidos, setRecebidos] = useState<Recebido[]>([]);
   const [gravando, setGravando] = useState(false);
   const janela = useRef<Window | null>(null);
+  const [frequentes, setFrequentes] = useState<{ modelos?: ModeloFrequente[]; totalOs?: number; erro?: string } | null>(null);
+  const [contando, setContando] = useState(false);
+  // Abre a vista do modelo na MESMA aba do site da Makita (fica ligada a esta tela).
+  const abrirMakita = (modelo?: string) => {
+    janela.current = window.open(modelo ? `${ORIGEM_MAKITA}/diagram-parts-list/${encodeURIComponent(modelo)}/BR?discriminationCodes=` : PAGINA_MAKITA, "makita-coleta");
+  };
 
   useEffect(() => {
     function aoReceber(e: MessageEvent) {
@@ -132,11 +138,33 @@ export default function Importador() {
         1. <button type="button" className="secundario" onClick={() => { janela.current = window.open(PAGINA_BOSCH, "bosch-coleta"); }} data-teste="abrir-bosch">
           Abrir o site da Bosch
         </button>{" "}
-        <button type="button" className="secundario" onClick={() => { janela.current = window.open(PAGINA_MAKITA, "makita-coleta"); }} data-teste="abrir-makita">
+        <button type="button" className="secundario" onClick={() => abrirMakita()} data-teste="abrir-makita">
           Abrir o site da Makita
         </button>{" "}
         2. Na página do fabricante o coletor copia as vistas escolhidas e manda para esta tela (Makita: com o login do site). 3. Confira e grave.
       </p>
+      <div className="pequeno">
+        <button type="button" className="secundario" disabled={contando} data-teste="makita-frequentes"
+          onClick={async () => { setContando(true); setFrequentes(await modelosMakitaFrequentes()); setContando(false); }}>
+          {contando ? "Contando…" : "Makita mais frequentes nas OS"}
+        </button>
+        {frequentes?.erro && <span className="erro-texto"> {frequentes.erro}</span>}
+        {frequentes?.modelos && (
+          <table className="tabela-simples" data-teste="tabela-makita-frequentes">
+            <thead><tr><th>#</th><th>Modelo</th><th>OS</th><th>127V</th><th>220V</th><th>Na biblioteca</th><th></th></tr></thead>
+            <tbody>
+              {frequentes.modelos.map((m, i) => (
+                <tr key={m.modelo}>
+                  <td>{i + 1}</td><td><strong>{m.modelo}</strong></td><td>{m.total}</td><td>{m.v127 || ""}</td><td>{m.v220 || ""}</td>
+                  <td>{m.naBiblioteca.length ? `✓ ${m.naBiblioteca.join(", ")}` : ""}</td>
+                  <td><button type="button" className="secundario" onClick={() => abrirMakita(m.modelo)}>Abrir no site</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {frequentes?.totalOs !== undefined && <span className="suave"> {frequentes.totalOs} OS com Makita no equipamento (histórico do Bling no sistema).</span>}
+      </div>
       {recebidos.length === 0 ? (
         <p className="suave pequeno">Nada recebido ainda.</p>
       ) : (

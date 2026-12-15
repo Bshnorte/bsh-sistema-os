@@ -12,10 +12,11 @@ import {
   compararListas,
   lerApelidos,
   lerDiagramaBosch,
+  tensaoNoTexto,
   type VersaoLida,
   type VersaoResumo,
 } from "@/lib/biblioteca";
-import { ORIGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
+import { ORIGEM_MAKITA, contarModelosMakita, lerColetaMakita } from "@/lib/biblioteca-makita";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
 
 const BUCKET = "biblioteca-tecnica";
@@ -64,6 +65,29 @@ export async function gravarVersaoMakita(fd: FormData): Promise<ResultadoGravaca
   if (origemUrl && !origemUrl.startsWith(`${ORIGEM_MAKITA}/`)) return { erro: "Origem fora do site da Makita." };
   const apelidos = lerApelidos(String(fd.get("apelidos") ?? ""), versao.modelo);
   return gravarVersaoLida("Makita", versao, origemUrl, apelidos, fd, eu.id);
+}
+
+export type ModeloFrequente = { modelo: string; total: number; v127: number; v220: number; naBiblioteca: string[] };
+
+/**
+ * Modelos Makita que mais aparecem nas OS (histórico do Bling no sistema), para
+ * escolher o que copiar do site. Só leitura; só gestor.
+ */
+export async function modelosMakitaFrequentes(): Promise<{ modelos?: ModeloFrequente[]; totalOs?: number; erro?: string }> {
+  await exigirGestor();
+  const admin = clienteAdmin();
+  const textos: (string | null)[] = [];
+  for (let de = 0; de < 100000; de += 1000) {
+    const { data, error } = await admin.from("os_bling").select("equipamento").ilike("equipamento", "%makita%").order("bling_id").range(de, de + 999);
+    if (error) return { erro: `Não consegui ler as OS: ${error.message}` };
+    textos.push(...(data ?? []).map((d) => d.equipamento as string | null));
+    if (!data || data.length < 1000) break;
+  }
+  const { data: versoes } = await admin.from("biblioteca_versoes").select("modelo, tensao").eq("fabricante", "Makita").eq("ativa", true);
+  const tem = new Map<string, string[]>();
+  for (const v of versoes ?? []) tem.set(v.modelo as string, [...(tem.get(v.modelo as string) ?? []), (v.tensao as string) || "única"]);
+  const modelos = contarModelosMakita(textos, tensaoNoTexto).slice(0, 40).map((m) => ({ ...m, naBiblioteca: tem.get(m.modelo) ?? [] }));
+  return { modelos, totalOs: textos.length };
 }
 
 async function gravarVersaoLida(

@@ -1,7 +1,8 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
 import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
-import { lerColetaMakita, tensaoDaLinhaMakita } from "../src/lib/biblioteca-makita.ts";
+import { tensaoNoTexto } from "../src/lib/biblioteca.ts";
+import { contarModelosMakita, lerColetaMakita, modelosMakitaNoTexto, tensaoDaLinhaMakita } from "../src/lib/biblioteca-makita.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -114,6 +115,15 @@ igual("makita: desenho fora do site recusado", recusouMk, true);
 const vMk: VersaoResumo[] = mk.map((v, i) => ({ id: `m${i}`, fabricante: "Makita", modelo: v.modelo, codigo_produto: v.codigo, codigo_formatado: v.codigoFormatado, tensao: v.tensao, pais: "BR", apelidos: ["HR2470"] }));
 igual("makita: liga pelo texto do Bling", ids(acharVersoes(vMk, { modelo: "MARTELETE HR2470 220V MAKITA" })).certas, ["m1"]);
 igual("makita: chave sem a marca", chaveModelo("Makita HR2470"), "HR2470");
+igual("makita: modelo no texto da OS", [
+  modelosMakitaNoTexto("MARTELETE HR2470 220V MAKITA"),
+  modelosMakitaNoTexto("ESMERILHADEIRA 9557HN 127V MAKITA 840W"),
+  modelosMakitaNoTexto("PARAFUSADEIRA DHP-490 MAKITA\nobs"),
+  modelosMakitaNoTexto("SERRA GDC 150 BOSCH"),
+], [["HR2470"], ["9557HN"], ["DHP490"], []]);
+igual("makita: contagem por modelo", contarModelosMakita(["HR2470 220V MAKITA", "HR2470 MAKITA 110V", "GA7020 MAKITA"], tensaoNoTexto), [
+  { modelo: "HR2470", total: 2, v127: 1, v220: 1 }, { modelo: "GA7020", total: 1, v127: 0, v220: 0 },
+]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

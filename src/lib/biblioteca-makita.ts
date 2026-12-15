@@ -211,3 +211,37 @@ export function lerColetaMakita(dados: unknown): VersaoLida[] {
 
 /** Apelido padrão do modelo Makita (só letras e números). */
 export const apelidoMakita = (modelo: string) => chaveModelo(modelo);
+
+const PALAVRAS_FORA = /^(\d{2,3}V|\d+(MM|CM|W|KG|AH|RPM|HZ)|\d{4,}|NR\d+|OS\d+)$/;
+
+/**
+ * Modelos Makita escritos no equipamento da OS ("MARTELETE HR2470 220V MAKITA" → ["HR2470"]).
+ * Só olha a 1ª linha e só quando ela fala Makita. Modelo = letras+números com
+ * pelo menos 3 dígitos (HR2470, 9557HN, DHP490, HM0871C, M8701B).
+ */
+export function modelosMakitaNoTexto(texto: string | null | undefined): string[] {
+  const linha = String(texto ?? "").split("\n")[0].normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  if (!/\bMAKITA\b/.test(linha)) return [];
+  const achados = linha
+    .replace(/(\d)\s*-\s*([A-Z])/g, "$1$2")
+    .replace(/\b([A-Z]{1,4})\s*-\s*(\d)/g, "$1$2")
+    .split(/[^A-Z0-9]+/)
+    .filter((p) => /^[A-Z]{0,4}\d{3,5}[A-Z]{0,4}\d?$/.test(p) && (p.match(/\d/g) ?? []).length >= 3 && !PALAVRAS_FORA.test(p));
+  return [...new Set(achados)];
+}
+
+/** Conta OS por modelo Makita e tensão escrita (127V/220V; sem tensão = "").  */
+export function contarModelosMakita(textos: (string | null)[], tensaoDoTexto: (t: string) => string | null): { modelo: string; total: number; v127: number; v220: number }[] {
+  const m = new Map<string, { modelo: string; total: number; v127: number; v220: number }>();
+  for (const t of textos) {
+    for (const modelo of modelosMakitaNoTexto(t)) {
+      const c = m.get(modelo) ?? { modelo, total: 0, v127: 0, v220: 0 };
+      c.total++;
+      const v = tensaoDoTexto(String(t ?? "").split("\n")[0]);
+      if (v === "127V") c.v127++;
+      if (v === "220V") c.v220++;
+      m.set(modelo, c);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.total - a.total || a.modelo.localeCompare(b.modelo));
+}
