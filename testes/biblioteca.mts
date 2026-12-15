@@ -120,7 +120,8 @@ igual("makita: modelo no texto da OS", [
   modelosMakitaNoTexto("ESMERILHADEIRA 9557HN 127V MAKITA 840W"),
   modelosMakitaNoTexto("PARAFUSADEIRA DHP-490 MAKITA\nobs"),
   modelosMakitaNoTexto("SERRA GDC 150 BOSCH"),
-], [["HR2470"], ["9557HN"], ["DHP490"], []]);
+  modelosMakitaNoTexto("FURADEIRA MAKITA 127 V HP1640"),
+], [["HR2470"], ["9557HN"], ["DHP490"], [], ["HP1640"]]);
 igual("makita: contagem por modelo", contarModelosMakita(["HR2470 220V MAKITA", "HR2470 MAKITA 110V", "GA7020 MAKITA"], tensaoNoTexto), [
   { modelo: "HR2470", total: 2, v127: 1, v220: 1 }, { modelo: "GA7020", total: 1, v127: 0, v220: 0 },
 ]);

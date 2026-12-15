@@ -226,7 +226,7 @@ export function modelosMakitaNoTexto(texto: string | null | undefined): string[]
     .replace(/(\d)\s*-\s*([A-Z])/g, "$1$2")
     .replace(/\b([A-Z]{1,4})\s*-\s*(\d)/g, "$1$2")
     .split(/[^A-Z0-9]+/)
-    .filter((p) => /^[A-Z]{0,4}\d{3,5}[A-Z]{0,4}\d?$/.test(p) && (p.match(/\d/g) ?? []).length >= 3 && !PALAVRAS_FORA.test(p));
+    .filter((p) => /^[A-Z]{0,4}\d{3,5}[A-Z]{0,4}\d?$/.test(p) && (p.match(/\d/g) ?? []).length >= 3 && /[A-Z]/.test(p) && !PALAVRAS_FORA.test(p));
   return [...new Set(achados)];
 }
 
