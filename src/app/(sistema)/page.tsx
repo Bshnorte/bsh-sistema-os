@@ -22,7 +22,8 @@ import { TENSOES } from "@/lib/formatos";
 import { linkKommoDoCliente } from "@/lib/kommo";
 import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } from "@/lib/kommo-api";
 import { after } from "next/server";
-import { EsquecerCliente, LembrarCliente, LinkLimparCliente, VoltarAoCliente } from "@/componentes/ClienteAtual";
+import { EsquecerCliente, LembrarCliente, VoltarAoCliente } from "@/componentes/ClienteAtual";
+import SairDoAtendimento from "./atendimentos/SairDoAtendimento";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -225,7 +226,8 @@ export default async function TelaAtendimento({
       <div className="coluna-principal">
         <div className="cabecalho-ficha">
           <h1>Atendimento</h1>
-          {(cliente || osAtual) && <LinkLimparCliente className="botao secundario" href="/" teste="novo-atendimento">+ Novo atendimento</LinkLimparCliente>}
+          {/* Gestor, 15/12: sempre começa zerado; se há algo preenchido sem OS, pergunta antes. */}
+          <SairDoAtendimento className="botao secundario" teste="novo-atendimento">+ Novo atendimento</SairDoAtendimento>
         </div>
         {aviso === "so-gestor" && <p className="mensagem aviso">Essa tela é só do gestor.</p>}
         {osSalva && (
@@ -257,7 +259,7 @@ export default async function TelaAtendimento({
                 {linkKommoDoCliente(cliente) && (
                   <><a href={linkKommoDoCliente(cliente)!} target="_blank" rel="noopener noreferrer" data-teste="abrir-kommo-atendimento"><strong>Abrir no Kommo</strong></a> · </>
                 )}
-                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <LinkLimparCliente href="/" teste="trocar-cliente">Trocar cliente</LinkLimparCliente>
+                <Link href={`/clientes/${cliente.id}`}>Ficha completa</Link> · <SairDoAtendimento teste="trocar-cliente">Trocar cliente</SairDoAtendimento>
               </span>
             </div>
             </>

@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
+import { novaGeracao, outroClienteNaEntrada } from "@/lib/rascunho-entrada";
 import FormAtendimento from "./FormAtendimento";
-import Fotos from "./Fotos";
+import Fotos, { limparFotosPendentes } from "./Fotos";
 import EscolhaMaquina, { type MaquinaDoCliente } from "./EscolhaMaquina";
 import FormCliente from "../clientes/FormCliente";
 import type { DadosCliente } from "../clientes/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import type { OsAnterior, ServicoBling } from "./OsAnteriores";
 import { OS_EM_BRANCO } from "./os-em-branco";
+import { useGeracaoEntrada } from "./SairDoAtendimento";
 
 /**
  * Entrada nova numa tela só: cliente (se for novo), máquina e atendimento
@@ -36,12 +39,25 @@ export default function EntradaNova({
   avisosBling: string[];
   contatos: { id: string; nome: string }[];
 }) {
+  // Gestor, 15/12: cada atendimento novo (outro cliente ou "Novo atendimento")
+  // monta a tela do zero; nada do atendimento anterior fica nos campos nem nas fotos.
+  // Escolher o cliente depois de começar como "cliente novo" mantém o que já foi preenchido.
+  const geracao = useGeracaoEntrada();
+  const chave = String(geracao);
+  const clienteId = cliente?.id ?? null;
+  useEffect(() => {
+    if (outroClienteNaEntrada(clienteId)) {
+      limparFotosPendentes();
+      novaGeracao(clienteId);
+    }
+  }, [clienteId]);
   return (
     <FormAtendimento
+      key={chave}
       novo
       dados={OS_EM_BRANCO}
       contatos={contatos}
-      fotos={<Fotos ordemId={null} fotos={[]} aberta={false} />}
+      fotos={<Fotos ordemId={null} fotos={[]} aberta={false} entrada={chave} />}
       historico={null}
       servicos={servicos}
       osAnteriores={osAnteriores}

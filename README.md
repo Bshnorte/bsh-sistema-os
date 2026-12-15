@@ -123,6 +123,8 @@ npm run dev
 - `npm run teste:seguranca`: confere o RLS, o login e as regras de cliente e máquina pela chave pública (13 + 27 + 32 verificações). Só roda contra o banco local; cria e apaga contas temporárias. Antes, rode `testes/limpar-clientes-local.sh`.
 - `node testes/telas.cjs <pasta-prints>`: percorre as telas com Playwright (login, gestor, vendedor, desativação).
 - `node testes/telas-clientes.cjs <pasta-prints>`: busca, cadastro, possível duplicado, máquina conhecida, troca de dono, notas e contatos (18 verificações; rodar depois de `testes/limpar-clientes-local.sh`).
+- `node --experimental-strip-types testes/rascunho-entrada.mts`: quando a entrada nova conta como preenchida e quando outro cliente zera a tela (17 verificações).
+- `testes/novo-atendimento/` (sem banco): "Novo atendimento" começa zerado, inclusive fotos, e pergunta "Sair e perder tudo?" quando há algo preenchido sem OS (13 verificações). Como rodar no topo de `teste.cjs`.
 - `node testes/telas-atendimento.cjs <pasta-prints>`: nova OS, taxa na tela, ciência, foto por arquivo que continua depois de fechar o navegador, dispensa e desistência (17 verificações).
 - `node --env-file=.env.local testes/seguranca-bling.mjs`: nenhum login lê ou grava as credenciais do Bling (14 verificações).
 - `node testes/telas-bling.cjs <pasta-prints>`: conexão, estado errado, código recusado, teste de leitura e renovação automática contra o **Bling simulado** (`node testes/bling-simulado.mjs`, dados fictícios). Rode o `next start` com `BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 BLING_CLIENT_ID=id-teste BLING_CLIENT_SECRET=segredo-teste` (11 verificações).

@@ -1139,3 +1139,6 @@ main:has(.tela-makita) { max-width: 1320px; }
 .biblio-colar:focus { outline: 3px solid #b9d3f0; }
 .biblio-colar img { max-width: 12rem; max-height: 9rem; object-fit: contain; }
 
+/* Sair do atendimento sem OS (gestor, 15/12) */
+.sobreposto .janela.janela-sair { width: min(440px, 100%); margin-top: 12vh; }
+.janela-sair .linha-botoes { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
