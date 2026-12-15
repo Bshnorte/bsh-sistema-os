@@ -16,7 +16,7 @@ export default async function PaginaBiblioteca() {
   // uma vez esbarrava no limite de 1.000 linhas do Supabase e zerava as últimas.
   const contagem = new Map<string, number>();
   await Promise.all((versoes ?? []).map(async (v) => {
-    const { count } = await supabase.from("biblioteca_pecas").select("id", { count: "exact", head: true }).eq("versao_id", v.id as string);
+    const { count } = await supabase.from("biblioteca_pecas").select("versao_id", { count: "exact", head: true }).eq("versao_id", v.id as string);
     contagem.set(v.id as string, count ?? 0);
   }));
 
