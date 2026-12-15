@@ -1113,6 +1113,7 @@ main:has(.tela-makita) { max-width: 1320px; }
 .biblio-versao.escolhida { background: var(--marca-clara); border: 2px solid var(--marca); }
 .biblio-versao-texto { display: flex; flex-direction: column; gap: 0.1rem; flex: 1; min-width: 0; }
 .biblio-foto { width: 84px; height: 64px; object-fit: contain; border-radius: 6px; background: #f4f5f7; border: 1px solid var(--borda); flex: none; cursor: zoom-in; }
+.biblio-foto.mini { width: 56px; height: 42px; }
 .biblio-foto.vazia { display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; color: #8a93a3; cursor: default; }
 .biblio-etiqueta { align-self: flex-start; font-size: 0.72rem; font-weight: 600; padding: 0.05rem 0.5rem; border-radius: 999px; }
 .biblio-etiqueta.mais_recente { background: #e3f4e8; color: #1a7f37; }

@@ -34,7 +34,7 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
   const [gravando, iniciarGravar] = useTransition();
   const [fotos, setFotos] = useState<Record<string, string>>({});
   const [fotoGrande, setFotoGrande] = useState<string | null>(null);
-  const chaveFotos = varias ? opcoes.filter((o) => o.foto_caminho).map((o) => o.id).join(",") : "";
+  const chaveFotos = opcoes.filter((o) => o.foto_caminho).map((o) => o.id).join(",");
   useEffect(() => {
     if (!chaveFotos) return;
     let vivo = true;
@@ -73,6 +73,11 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
             {achado.certas.length > 1 ? "mais de uma versão: compare a etiqueta e a foto" : "confira a plaqueta: "}
           </span>
         )}
+        {!varias && opcoes.map((v) => fotos[v.id] && (
+          // eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado
+          <img key={`foto-${v.id}`} src={fotos[v.id]} alt={`Foto de referência ${rotuloVersao(v)}`} className="biblio-foto mini"
+            onClick={() => setFotoGrande(fotos[v.id])} title="Ver a foto maior" data-teste="foto-versao-unica" />
+        ))}
         {!varias && opcoes.map((v) => (
           <button key={v.id} type="button" className={`secundario biblio-botao${aberta === v.id ? " ativo" : ""}`}
             onClick={() => setAberta(aberta === v.id ? null : v.id)} data-teste="abrir-biblioteca">
