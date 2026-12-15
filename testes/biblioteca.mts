@@ -1,6 +1,6 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
-import { acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, type VersaoResumo } from "../src/lib/biblioteca.ts";
+import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, type VersaoResumo } from "../src/lib/biblioteca.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -24,8 +24,8 @@ const bosch = {
     page: 1,
     imagePath: "https://www.boschtoolservice.com/resource/public/images/3601C775.E01.gif",
     list: [
-      { illustrationNumber: "1", partName: "Induzido", partNumber: "1604010B9P", partNumberFormatted: "1 604 010 B9P", quantity: 1, posxmin: 10, posxmax: 20, posymin: 30, posymax: 40, price: " 210,50" },
-      { illustrationNumber: "87", partName: "Anel", partNumber: "160460102X", partNumberFormatted: "1 604 601 02X", quantity: 4, posxmin: 1, posxmax: 2, posymin: 3, posymax: 4, price: "",
+      { illustrationNumber: "1", position: "3", partName: "Induzido", partNumber: "1604010B9P", partNumberFormatted: "1 604 010 B9P", quantity: 1, posxmin: 10, posxmax: 20, posymin: 30, posymax: 40, price: " 210,50" },
+      { illustrationNumber: "1", position: "3/13.0", partName: "Anel", partNumber: "160460102X", partNumberFormatted: "1 604 601 02X", quantity: 4, posxmin: 1, posxmax: 2, posymin: 3, posymax: 4, price: "",
         hasSubstitution: true, substitutePart: { partNumber: "160460102S", partNumberFormatted: "1 604 601 02S", partName: "Anel de retenção" } },
     ],
   }],
@@ -33,10 +33,12 @@ const bosch = {
 const v = lerDiagramaBosch(bosch);
 igual("versão lida", [v.modelo, v.codigo, v.tensao, v.pais, v.paginas.length, v.paginas[0].pecas.length], ["GWS 850 BT", "3601C775D0", "127V", "BR", 1, 2]);
 igual("peça com substituto", [v.paginas[0].pecas[1].substitutoCodigo, v.paginas[0].pecas[1].quantidade, v.paginas[0].pecas[1].precoReferencia], ["160460102S", 4, null]);
+igual("posição = número do desenho", v.paginas[0].pecas.map((p) => p.posicao), ["3", "3/13"]);
+igual("ordem das posições", ["16", "3/13", "4", "3", "1/2", "670/602"].sort(compararPosicao), ["1/2", "3", "3/13", "4", "16", "670/602"]);
 let recusou = false;
 try { lerDiagramaBosch({ ...bosch, spareParts: [{ ...bosch.spareParts[0], imagePath: "https://outro.site/x.gif" }] }); } catch { recusou = true; }
 igual("recusa desenho fora da Bosch", recusou, true);
-igual("comparar listas", compararListas([{ posicao: "1", codigo: "1604010B9P", substituto_codigo: null }, { posicao: "9", codigo: "VELHO", substituto_codigo: null }], v.paginas[0].pecas),
+igual("comparar listas", compararListas([{ posicao: "3", codigo: "1604010B9P", substituto_codigo: null }, { posicao: "9", codigo: "VELHO", substituto_codigo: null }], v.paginas[0].pecas),
   { novas: ["160460102X"], sairam: ["VELHO"], substituidas: ["160460102X>160460102S"] });
 
 const versoes: VersaoResumo[] = [

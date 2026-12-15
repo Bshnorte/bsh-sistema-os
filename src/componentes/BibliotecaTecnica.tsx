@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import type { VersaoResumo } from "@/lib/biblioteca";
+import { compararPosicao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
 
@@ -86,7 +86,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     termo
       ? `${p.posicao} ${p.codigo} ${p.codigoFormatado} ${p.nome} ${p.substitutoFormatado ?? ""}`.toLowerCase().includes(termo)
       : p.pagina === desenho?.pagina,
-  );
+  ).sort((a, b) => a.pagina - b.pagina || compararPosicao(a.posicao, b.posicao) || a.ordem - b.ordem);
   const chave = (p: { pagina: number; ordem: number }) => `${p.pagina}-${p.ordem}`;
   const marcar = (p: { pagina: number; ordem: number }) => {
     setMarcada(chave(p));

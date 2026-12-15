@@ -97,7 +97,8 @@ export function lerDiagramaBosch(dados: unknown): VersaoLida {
       return {
         pagina,
         ordem: j + 1,
-        posicao: txt(it.illustrationNumber, 20),
+        // "position" é o número escrito no desenho (ex.: 3/13, 670/602); "illustrationNumber" é só o nº da figura.
+        posicao: txt(String(it.position ?? it.illustrationNumber ?? "").replace(/\.0+$/, ""), 20),
         codigo: chaveCodigo(String(it.partNumber ?? "")).slice(0, 40),
         codigoFormatado: txt(it.partNumberFormatted, 40),
         nome: txt(it.partName, 200),
@@ -132,6 +133,18 @@ export function lerDiagramaBosch(dados: unknown): VersaoLida {
 export function lerApelidos(texto: string, modelo: string): string[] {
   const todos = [modelo, ...texto.split(/[,;\n]/)].map(chaveModelo).filter((c) => c.length >= 3);
   return [...new Set(todos)].slice(0, 20);
+}
+
+/** Ordem da lista na tela: pelo número do desenho (3, 3/13, 3/14, 4, 16…). */
+export function compararPosicao(a: string, b: string): number {
+  const partes = (t: string) => t.split("/").map((x) => Number.parseFloat(x));
+  const [pa, pb] = [partes(a), partes(b)];
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? -1, y = pb[i] ?? -1;
+    if (Number.isNaN(x) || Number.isNaN(y)) return a.localeCompare(b);
+    if (x !== y) return x - y;
+  }
+  return 0;
 }
 
 /** Assinatura da lista (para saber se mudou entre coletas). */
