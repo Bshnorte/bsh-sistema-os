@@ -1,6 +1,6 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
-import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, type VersaoResumo } from "../src/lib/biblioteca.ts";
+import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -61,6 +61,15 @@ igual("modelo fora da biblioteca", ids(acharVersoes(versoes, { modelo: "HR2470",
 
 igual("bateria com uma versão liga direto", ids(acharVersoes(versoes, { modelo: "GSB 18V-50", tensao: "bateria" })), { certas: ["d"], parecidas: [], porCodigo: false });
 igual("GWS 850 sem tensão segue pedindo conferência", ids(acharVersoes(versoes, { modelo: "GWS 850", tensao: "bateria" })), { certas: [], parecidas: ["a", "b"], porCodigo: false });
+igual("modelo por extenso do Bling", ids(acharVersoes(versoes, { modelo: "SERRA MARMORE GWS-850 110V BOSCH", tensao: "" })), { certas: ["a"], parecidas: [], porCodigo: false });
+igual("modelo por extenso 220", ids(acharVersoes(versoes, { modelo: "Esmerilhadeira gws 850 220v Bosch", tensao: "220V" })), { certas: ["b"], parecidas: [], porCodigo: false });
+igual("número maior não confunde", ids(acharVersoes(versoes, { modelo: "SERRA GWS 8500 127V", tensao: "" })).certas, []);
+igual("etiqueta: mais recente primeiro", ordenarPorEtiqueta([{ id: "x", etiqueta: "mais_antiga" }, { id: "y" }, { id: "z", etiqueta: "mais_recente" }]).map((v) => v.id), ["z", "y", "x"]);
+igual("padrão = escolhida, senão mais recente", [
+  versaoPadrao([{ ...versoes[0], etiqueta: "mais_antiga" }, { ...versoes[1], etiqueta: "mais_recente" }], null),
+  versaoPadrao([{ ...versoes[0], etiqueta: "mais_antiga" }, { ...versoes[1], etiqueta: "mais_recente" }], "a"),
+  versaoPadrao([versoes[0], versoes[1]], null),
+], ["b", "a", null]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

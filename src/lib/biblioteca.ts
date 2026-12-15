@@ -183,7 +183,70 @@ export type VersaoResumo = {
   tensao: string;
   pais: string;
   apelidos: string[];
+  /** 'mais_recente' / 'mais_antiga' (definida pelo gestor) ou vazio. */
+  etiqueta?: string | null;
+  /** Foto de referência no armazenamento privado (vazio = sem foto). */
+  foto_caminho?: string | null;
 };
+
+export const ETIQUETAS: Record<string, string> = { mais_recente: "Mais recente", mais_antiga: "Mais antiga" };
+
+/** Mais recente primeiro, depois sem etiqueta, depois a mais antiga (ordem estável). */
+export function ordenarPorEtiqueta<T extends { etiqueta?: string | null }>(lista: T[]): T[] {
+  const peso = (v: T) => (v.etiqueta === "mais_recente" ? 0 : v.etiqueta === "mais_antiga" ? 2 : 1);
+  return lista.map((v, i) => [v, i] as const).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(([v]) => v);
+}
+
+/** Versão que já vem marcada: a escolhida antes para a máquina, senão a mais recente (só se houver etiqueta). */
+export function versaoPadrao(opcoes: VersaoResumo[], escolhida?: string | null): string | null {
+  if (escolhida && opcoes.some((o) => o.id === escolhida)) return escolhida;
+  if (opcoes.length === 1) return opcoes[0].id;
+  return opcoes.find((o) => o.etiqueta === "mais_recente")?.id ?? null;
+}
+
+const palavras = (texto: string | null | undefined) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * Apelido da biblioteca escrito dentro de um texto maior, por palavras inteiras
+ * ("SERRA MARMORE GDC-150 110V BOSCH" → "GDC150"). Fica com o mais comprido
+ * ("GWS 22-180" acha GWS22180, não GWS22). Se logo depois vem um sufixo curto
+ * de letras ("GWS 850 CE"), é outro modelo: devolve junto com o sufixo
+ * ("GWS850CE"), que só dá "confira a plaqueta". Nada encontrado → null.
+ */
+export function apelidoNoTexto(texto: string | null | undefined, versoes: VersaoResumo[]): string | null {
+  const p = palavras(texto);
+  const apelidos = new Set(versoes.flatMap((v) => v.apelidos));
+  let melhor: { chave: string; fim: number } | null = null;
+  for (let i = 0; i < p.length; i++) {
+    let junto = "";
+    for (let j = i; j < Math.min(p.length, i + 5); j++) {
+      junto += p[j];
+      if (apelidos.has(junto) && (!melhor || junto.length > melhor.chave.length)) melhor = { chave: junto, fim: j };
+    }
+  }
+  if (!melhor) return null;
+  const depois = p[melhor.fim + 1] ?? "";
+  const sufixo = /^[A-Z]{1,3}$/.test(depois) && !["V", "DE", "DA", "DO", "COM", "SEM", "C", "S", "BIV"].includes(depois);
+  return sufixo ? melhor.chave + depois : melhor.chave;
+}
+
+/** Tensão escrita no texto do modelo: 110/127 V → "127V", 220 V → "220V". */
+export function tensaoNoTexto(texto: string | null | undefined): string | null {
+  const p = palavras(texto);
+  for (let i = 0; i < p.length; i++) {
+    const m = /^(110|127|220)V?$/.exec(p[i]);
+    if (!m) continue;
+    if (!p[i].endsWith("V") && p[i + 1] !== "V") continue;
+    return m[1] === "220" ? "220V" : "127V";
+  }
+  return null;
+}
 
 /**
  * Acha a versão da biblioteca para a máquina da tela.
@@ -198,11 +261,15 @@ export function acharVersoes(
   const codigo = chaveCodigo(maquina.codigo);
   if (codigo.length >= 4) {
     const v = versoes.filter((x) => x.codigo_produto === codigo);
-    if (v.length) return { certas: v, parecidas: [], porCodigo: true };
+    if (v.length) return { certas: ordenarPorEtiqueta(v), parecidas: [], porCodigo: true };
   }
-  const chave = chaveModelo(maquina.modelo);
+  let chave = chaveModelo(maquina.modelo);
   if (chave.length < 3) return { certas: [], parecidas: [], porCodigo: false };
-  const tensao = tensaoDaBosch(maquina.tensao);
+  // Modelo escrito por extenso (OS antigas do Bling: "SERRA MARMORE GDC-150 110V BOSCH"):
+  // procura o apelido dentro do texto.
+  if (!versoes.some((v) => v.apelidos.includes(chave))) chave = apelidoNoTexto(maquina.modelo, versoes) ?? chave;
+  let tensao = tensaoDaBosch(maquina.tensao);
+  if (tensao !== "127V" && tensao !== "220V") tensao = tensaoNoTexto(maquina.modelo) ?? tensao;
   const tensaoConhecida = tensao === "127V" || tensao === "220V";
   const mesmoModelo = versoes.filter((v) => v.apelidos.includes(chave));
   // Máquina de bateria (ou sem tensão) com uma versão só daquele modelo: é ela.
@@ -216,5 +283,5 @@ export function acharVersoes(
     ...mesmoModelo.filter((v) => !certas.includes(v) && (!tensaoConhecida || certas.length === 0)),
     ...parecidasModelo.filter((v) => !tensaoConhecida || v.tensao === tensao),
   ];
-  return { certas, parecidas: certas.length ? [] : parecidas.slice(0, 6), porCodigo: false };
+  return { certas: ordenarPorEtiqueta(certas), parecidas: certas.length ? [] : ordenarPorEtiqueta(parecidas.slice(0, 6)), porCodigo: false };
 }
