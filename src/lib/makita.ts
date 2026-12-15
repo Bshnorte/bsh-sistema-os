@@ -11,6 +11,13 @@
 // antecipado, coluna "À VISTA C/ 4% DESC (COM IMPOSTOS)". A planilha de peças
 // não tem coluna de 4%: usa a "À VISTA C/ 2.5% DESC (COM IMPOSTOS)", e a tela
 // mostra o percentual que veio no cabeçalho.
+//
+// CORREÇÃO 15/12 (print de pedido real de Marcus, 15 peças conferidas): a
+// planilha de peças vem SEM os descontos da BSH (DESC GRUPO/ADIC zerados), e a
+// coluna de 2,5% fica ~70% acima do que a loja paga. O desconto de peças é
+// FLAT (confirmado por Marcus): preço de lista − 40% − 5% − 5% − 2,5% à vista,
+// mais o ST (%) quando a peça tem. As colunas de preço da planilha de peças
+// não são usadas.
 
 import type { Celula, Linhas } from "./planilha-leitor";
 
@@ -142,6 +149,18 @@ function colunaAVista(nomes: string[], promo: boolean): { i: number; pct: number
   return { i: -1, pct: 0 };
 }
 
+/** Descontos flat de peças Makita (15/12/2026), aplicados em cascata. */
+export const DESCONTOS_PECAS = [40, 5, 5];
+export const DESCONTO_AVISTA_PECAS = 2.5;
+
+/** Custo da peça: lista com os descontos flat, + IPI e ST (%) quando houver. */
+export function precoPeca(lista: number, ipi: number, st: number): number {
+  let v = lista;
+  for (const d of [...DESCONTOS_PECAS, DESCONTO_AVISTA_PECAS]) v *= 1 - d / 100;
+  v *= (1 + ipi / 100) * (1 + st / 100);
+  return Math.round(v * 100) / 100;
+}
+
 function lerPrecos(linhas: Linhas, tipo: "maquinas" | "pecas"): Leitura<ItemMakita> {
   const exig = tipo === "pecas" ? ["CODIGO MAKITA", "APLICACAO"] : ["CODIGO MAKITA", "MODELO"];
   const h = acharCabecalho(linhas, exig);
@@ -151,6 +170,8 @@ function lerPrecos(linhas: Linhas, tipo: "maquinas" | "pecas"): Leitura<ItemMaki
   const av = colunaAVista(nomes, false);
   if (av.i < 0) throw new Error("Não achei a coluna do preço à vista (COM IMPOSTOS) na planilha.");
   const avp = colunaAVista(nomes, true);
+  const lista = nomes.findIndex((n) => n.startsWith("PRECO LISTA") && !n.includes("IPI"));
+  if (tipo === "pecas" && lista < 0) throw new Error("Não achei a coluna PREÇO LISTA na planilha de peças.");
   const c = {
     fam: col("FAM"),
     cod: col("CODIGO MAKITA"),
@@ -180,7 +201,9 @@ function lerPrecos(linhas: Linhas, tipo: "maquinas" | "pecas"): Leitura<ItemMaki
     const aplicacao = c.apl >= 0 ? txt(l[c.apl]).split("/").map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
     let status = c.status >= 0 ? txt(l[c.status]) : "";
     if (/^(comercial|ambos)$/i.test(status)) status = "Em linha";
-    const preco = Math.round(num(l[av.i]) * 100) / 100;
+    const ipi = c.ipi >= 0 ? num(l[c.ipi]) : 0;
+    const st = c.st >= 0 ? num(l[c.st]) : 0;
+    const preco = tipo === "pecas" ? precoPeca(num(l[lista]), ipi, st) : Math.round(num(l[av.i]) * 100) / 100;
     const descPromo = c.promo >= 0 ? num(l[c.promo]) : 0;
     const pp = avp.i >= 0 ? Math.round(num(l[avp.i]) * 100) / 100 : 0;
     const alternativo = c.alt >= 0 ? txt(l[c.alt]) : "";
@@ -194,10 +217,10 @@ function lerPrecos(linhas: Linhas, tipo: "maquinas" | "pecas"): Leitura<ItemMaki
       aplicacao,
       status,
       ncm: c.ncm >= 0 ? txt(l[c.ncm]) : "",
-      ipi: c.ipi >= 0 ? num(l[c.ipi]) : 0,
-      st: c.st >= 0 ? Math.round(num(l[c.st]) * 100) / 100 : 0,
+      ipi,
+      st: Math.round(st * 100) / 100,
       preco,
-      desconto_avista: av.pct,
+      desconto_avista: tipo === "pecas" ? DESCONTO_AVISTA_PECAS : av.pct,
       desc_promo: descPromo,
       // Promoção só quando a Makita deu desconto promocional e o preço fica menor.
       preco_promo: descPromo > 0 && pp > 0 && pp < preco ? pp : null,
