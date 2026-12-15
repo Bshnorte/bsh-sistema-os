@@ -143,6 +143,15 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     </div>
   );
 
+  // Código da plaqueta (gestor, 15/12): opcional; liga a máquina à versão certa da biblioteca técnica.
+  const campoCodigo = (
+    <div>
+      <label htmlFor="codigo_produto">Código da máquina (plaqueta)</label>
+      <input id="codigo_produto" name="codigo_produto" maxLength={40} defaultValue={v.codigo_produto ?? ""}
+        placeholder="Ex.: 3 601 C77 5D0 (opcional)" autoComplete="off" data-teste="codigo-produto" />
+    </div>
+  );
+
   // key: remonta o formulário a cada resposta, para os campos voltarem
   // com o que foi digitado (o React limpa o formulário depois da ação).
   const Caixa = soCampos ? "div" : "form";
@@ -243,6 +252,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         </div>
         {!aoLadoDoModelo && campoSerie}
         {!escolhido && campoFuncao}
+        {campoCodigo}
       </div>
 
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}

@@ -56,6 +56,7 @@ export default async function FichaMaquina({
               numero_serie: m.numero_serie ?? "",
               tensao: m.tensao,
               servico_bling_id: m.servico_bling_id,
+              codigo_produto: m.codigo_produto ?? "",
             }}
             catalogo={catalogo}
             avisoCatalogo={avisoCatalogo}
@@ -63,6 +64,7 @@ export default async function FichaMaquina({
         ) : (
           <div className="campos-2">
             <p><span className="suave pequeno">Série</span><br />{m.sem_serie ? "Sem série legível" : m.numero_serie}</p>
+            <p><span className="suave pequeno">Código da máquina (plaqueta)</span><br />{m.codigo_produto || "—"}</p>
             <p><span className="suave pequeno">Tensão</span><br />{TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao}</p>
             <p>
               <span className="suave pequeno">Modelo</span><br />{m.modelo}

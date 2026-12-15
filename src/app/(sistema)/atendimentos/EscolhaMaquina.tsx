@@ -7,6 +7,7 @@ import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaqui
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
+import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
 
 export type MaquinaDoCliente = {
   id: string;
@@ -17,6 +18,8 @@ export type MaquinaDoCliente = {
   numero_serie: string | null;
   sem_serie: boolean;
   servico_bling_id: number | null;
+  /** Código da plaqueta (opcional; liga à biblioteca técnica). */
+  codigo_produto?: string | null;
 };
 
 /**
@@ -68,7 +71,7 @@ export default function EscolhaMaquina({
           <span className="rotulo-atalho suave pequeno">Já trouxe antes (toque para usar):</span>
           {maquinas.map((m) => (
             <label key={m.id}>
-              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca}
+              <input type="radio" name="maquina_id" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""}
                 onChange={() => escolher(m.id, m.servico_bling_id)} />{" "}
               {m.marca} {m.modelo}
               <span className="suave">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
@@ -83,6 +86,8 @@ export default function EscolhaMaquina({
           avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} aoLadoDoModelo={campoNf} />
       )}
       {escolha !== "nova" && <div className="linha-modelo so-nf">{campoNf}</div>}
+      {/* Biblioteca técnica da máquina escolhida (gestor, 15/12): liga sozinha por modelo + tensão ou plaqueta. */}
+      <LigacaoBiblioteca />
       {children}
     </section>
   );
