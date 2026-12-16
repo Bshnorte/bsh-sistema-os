@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { novaGeracao, outroClienteNaEntrada } from "@/lib/rascunho-entrada";
-import FormAtendimento from "./FormAtendimento";
+import FormAtendimento, { type ContatoDaOs } from "./FormAtendimento";
 import Fotos, { limparFotosPendentes } from "./Fotos";
 import EscolhaMaquina, { type MaquinaDoCliente } from "./EscolhaMaquina";
 import FormCliente from "../clientes/FormCliente";
@@ -39,7 +39,7 @@ export default function EntradaNova({
   osAnteriores: OsAnterior[];
   clienteNoBling: boolean;
   avisosBling: string[];
-  contatos: { id: string; nome: string }[];
+  contatos: ContatoDaOs[];
   /** Prazo do orçamento pela fila (gestor, 16/12). */
   agenda?: React.ReactNode;
   /** Máquina marcada ao chegar pela ficha da máquina ("Abrir atendimento desta máquina"). */

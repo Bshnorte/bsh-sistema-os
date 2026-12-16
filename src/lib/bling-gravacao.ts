@@ -34,7 +34,7 @@ const CAMPOS = `id, codigo, situacao, tipo_atendimento, aberta_em, defeitos_rapi
   acessorios, acessorios_nenhum, acessorios_obs, pedidos_cliente, servico_bling_id, servico_descricao, valor_servico,
   taxa_analise, taxa_dispensada, os_anterior_numero, garantia_fabricante, garantia_linha, nota_fiscal, prazo_cliente,
   bling_os_id, bling_numero, bling_situacao_nome, bling_teste, bling_cancelada_em, bling_gravada_em, vendedor_bling_id, cliente_id,
-  clientes(nome, bling_contato_id, celular, documento), maquinas(tipo, marca, modelo, tensao, numero_serie)`;
+  clientes(nome, bling_contato_id, celular, documento), mensagens:contatos_cliente!mensagens_contato_id(nome, telefone), maquinas(tipo, marca, modelo, tensao, numero_serie)`;
 
 type Linha = {
   id: string; codigo: string; situacao: string; tipo_atendimento: EntradaParaBling["tipoAtendimento"]; aberta_em: string | null;
@@ -46,6 +46,7 @@ type Linha = {
   bling_os_id: number | null; bling_numero: string | null; bling_situacao_nome: string | null; bling_teste: boolean;
   bling_cancelada_em: string | null; bling_gravada_em: string | null; vendedor_bling_id: number | null; cliente_id: string;
   clientes: { nome: string; bling_contato_id: number | null; celular: string; documento: string | null } | null;
+  mensagens: { nome: string; telefone: string | null } | null;
   maquinas: { tipo: string; marca: string; modelo: string; tensao: string; numero_serie: string | null } | null;
 };
 
@@ -96,6 +97,7 @@ function paraEntrada(l: Linha, vendedorBlingId: number, contatoId: number | null
     garantiaLinha: l.garantia_linha,
     notaFiscal: l.nota_fiscal,
     prazoCliente: l.prazo_cliente ? String(l.prazo_cliente).slice(0, 10) : null,
+    mensagensPara: l.mensagens?.telefone ? { nome: l.mensagens.nome, telefone: l.mensagens.telefone } : null,
     vendedorBlingId,
     teste: MODO_TESTE,
   };
@@ -315,6 +317,7 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
     ["Nº de série + remessa", corpo.numeroSerieEquipamento ?? "—"],
     ["Descrição do problema", corpo.descricaoProblema],
     ["Observações", corpo.observacoes],
+    ["Mensagens (WhatsApp) para", l.mensagens?.telefone ? `${l.mensagens.nome} · ${l.mensagens.telefone} (marca WHATSAPP nas obs internas)` : `celular do cadastro do cliente${l.clientes?.celular ? ` (${l.clientes.celular})` : ""}`],
     ["Observações internas", corpo.observacoesInternas],
     ["Serviço", `${e.servicoDescricao ?? "serviço"} (ID ${corpo.servicos[0].produto.id}) · 1 hora × R$ ${corpo.servicos[0].valorUnitario.toFixed(2).replace(".", ",")}`],
     ["Total da OS", `R$ ${corpo.total.toFixed(2).replace(".", ",")}`],
