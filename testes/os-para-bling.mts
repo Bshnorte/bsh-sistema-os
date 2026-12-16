@@ -1,0 +1,45 @@
+// OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
+import { ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+
+let falhas = 0;
+const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
+
+const base: EntradaParaBling = {
+  codigo: "ATD-000123", tipoAtendimento: "normal", data: "2026-12-16",
+  cliente: { nome: "TESTE BSH", blingContatoId: 999 },
+  maquina: { tipo: "Martelete", marca: "Makita", modelo: "HR2470", tensao: "220V", numeroSerie: " 12345 " },
+  defeitosRapidos: ["Não liga"], defeitoRelatado: "parou  de repente", condicao: ["Carcaça: Boa", "Cabo: Bom"], condicaoObs: null,
+  acessorios: [{ item: "punho" }, { item: "bateria", qtd: 2 }, { item: "outro", texto: "maleta azul" }], acessoriosNenhum: false, acessoriosObs: null,
+  pedidosCliente: "ver escovas", servicoBlingId: 555, servicoDescricao: "SERVIÇO DE MANUTENÇÃO MARTELETE HR2470 MAKITA", valorServico: 150,
+  taxaAnalise: 105, taxaDispensada: false, osAnteriorNumero: null, garantiaFabricante: null, garantiaLinha: null, notaFiscal: null, teste: true,
+};
+
+const c = montarCorpoOs(base);
+ok(c.equipamento === "MARTELETE HR2470 220V MAKITA", "equipamento no padrão da loja (TIPO MODELO TENSÃO MARCA)");
+ok(c.contato.id === 999 && !("numero" in c), "contato do Bling e SEM número (o Bling escolhe)");
+ok(!("dataPrevista" in c), "data prevista em branco");
+ok(c.numeroSerieEquipamento === "12345", "série sem espaços");
+ok(c.descricaoProblema.split("\n")[0] === "Não liga. parou de repente", "1ª linha do problema = defeito");
+ok(!/garantia/i.test(c.descricaoProblema + c.observacoes + c.observacoesInternas), "OS normal não tem a palavra garantia (o Make decide por ela)");
+ok(c.observacoesInternas.startsWith(MARCA_TESTE) && c.observacoesInternas.includes("ATD-000123"), "marca de teste e código interno nas obs internas");
+ok(c.observacoes.includes("Acessórios: Punho, Bateria (2), maleta azul") && c.observacoes.includes("Carcaça: Boa"), "acessórios e condição nas observações");
+ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].quantidade === 1, "serviço do Bling com valor");
+ok(c.data === "2026-12-16", "data da entrada");
+
+const g = montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "profissional", notaFiscal: "123" });
+ok(g.descricaoProblema.includes("GARANTIA BOSCH (linha profissional) - NF 123"), "garantia de fabricante escreve GARANTIA BOSCH");
+const r = montarCorpoOs({ ...base, tipoAtendimento: "retorno", osAnteriorNumero: "94990" });
+ok(r.descricaoProblema.includes("Retorno de serviço da OS 94990") && !/garantia/i.test(r.descricaoProblema), "retorno cita a OS anterior sem 'garantia'");
+ok(!montarCorpoOs({ ...base, teste: false }).observacoesInternas.includes(MARCA_TESTE), "fora do teste não marca");
+ok(montarCorpoOs({ ...base, taxaDispensada: true }).observacoesInternas.includes("dispensada"), "taxa dispensada anotada");
+
+ok(faltasParaBling({ ...base, cliente: { nome: "X", blingContatoId: null } }).length === 1, "falta contato do Bling");
+let lancou = false;
+try { montarCorpoOs({ ...base, servicoBlingId: null }); } catch { lancou = true; }
+ok(lancou, "sem serviço do Bling não monta");
+ok(textoEquipamento({ ...base.maquina, tensao: "bateria", modelo: "DHP490" }) === "MARTELETE DHP490 BATERIA MAKITA", "máquina a bateria");
+ok(textoAcessorios({ acessorios: [], acessoriosNenhum: true, acessoriosObs: null }) === "Nenhum acessório", "nenhum acessório");
+ok(ehClienteTeste("TESTE BSH") && ehClienteTeste("teste bsh marcus") && !ehClienteTeste("Marcus") && !ehClienteTeste("TESTE"), "só cliente TESTE BSH");
+
+console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);

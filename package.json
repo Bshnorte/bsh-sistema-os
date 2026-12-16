@@ -19,7 +19,8 @@
     "verificar": "tsc --noEmit && eslint && next build",
     "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts",
     "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts",
-    "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts"
+    "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts",
+    "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

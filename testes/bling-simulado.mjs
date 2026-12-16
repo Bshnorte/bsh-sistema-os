@@ -9,6 +9,8 @@ const porta = Number(process.argv[2] || 3999);
 const BASIC = "Basic " + Buffer.from("id-teste:segredo-teste").toString("base64");
 let tokens = { access: "acesso-1", refresh: "renova-1", n: 1 };
 let pedidos = 0;
+const ESCRITAS = [];
+let semEscopo = false;
 
 const hoje = new Date();
 const diasAtras = (d) => new Date(hoje.getTime() - d * 86400e3).toISOString().slice(0, 10);
@@ -20,6 +22,7 @@ export const CONTATOS = [
   // Para a carga de clientes das OS: sem telefone, e dois contatos com o mesmo CPF (fictício de teste).
   { id: 9004, nome: "Xisto Sem Fone", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "", situacao: "A" },
   { id: 9005, nome: "Xisto Cpf Primeiro", fantasia: "", tipo: "F", numeroDocumento: "529.982.247-25", telefone: "", celular: "(92) 99555-0005", situacao: "A" },
+  { id: 9007, nome: "TESTE BSH", fantasia: "", tipo: "F", numeroDocumento: "", telefone: "", celular: "(92) 99777-0007", situacao: "A" },
   { id: 9006, nome: "Xisto Cpf Repetido", fantasia: "", tipo: "F", numeroDocumento: "52998224725", telefone: "", celular: "(92) 99666-0006", situacao: "A" },
 ];
 const SERVICOS = [
@@ -91,14 +94,37 @@ const servidor = http.createServer((req, res) => {
       tokens = { n: tokens.n + 1, access: `acesso-${tokens.n + 1}`, refresh: `renova-${tokens.n + 1}` };
       return json(res, 200, { access_token: tokens.access, refresh_token: tokens.refresh, expires_in: 21600, token_type: "Bearer" });
     }
-    if (req.method !== "GET") return json(res, 405, {});
+    if (u.pathname === "/__escritas") return json(res, 200, { escritas: ESCRITAS });
+    // Só no simulador: liga/desliga a permissão de escrita (escopo) e a resposta 403.
+    if (req.method === "POST" && u.pathname === "/__teste/escrita") { semEscopo = Boolean(JSON.parse(corpo).semEscopo); return json(res, 200, { ok: true }); }
+    if (req.method !== "GET" && !["POST", "PATCH"].includes(req.method)) return json(res, 405, {});
     if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
+    // Escrita de OS (pedaço 5), como a API v3: POST /ordens/servico e PATCH .../situacoes/{id}.
+    if (req.method === "POST" && u.pathname === "/ordens/servico") {
+      if (semEscopo) return json(res, 403, { error: { type: "FORBIDDEN", message: "insufficient scope" } });
+      const b = JSON.parse(corpo || "{}");
+      if (!b.contato?.id) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "Não foi possível salvar", fields: [{ element: "contato", msg: "Contato obrigatório" }] } });
+      const id = 5900 + ESCRITAS.length + 1;
+      const numero = String(Math.max(...OS.map((o) => Number(o.numero) || 0)) + 1);
+      OS.unshift({ pecas: [], total: 0, ...b, id, numero, situacao: { id: 632, valor: 0 } });
+      ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
+      return json(res, 201, { data: { id } });
+    }
+    if (req.method === "PATCH") {
+      const mm = u.pathname.match(/^\/ordens\/servico\/(\d+)\/situacoes\/(\d+)$/);
+      const o = mm && OS.find((x) => x.id === Number(mm[1]));
+      if (!o) return json(res, 404, {});
+      o.situacao = { id: Number(mm[2]), valor: 0 };
+      ESCRITAS.push({ metodo: "PATCH", caminho: u.pathname });
+      res.writeHead(204); return res.end();
+    }
+    if (req.method !== "GET") return json(res, 405, {});
     const q = u.searchParams;
     const pagina = Number(q.get("pagina") || 1);
     const limite = Number(q.get("limite") || 100);
     const paginar = (l) => l.slice((pagina - 1) * limite, pagina * limite);
     if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 8696976, nome: "OrdemServico" }] });
-    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }] });
+    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 645, nome: "Cancelada" }] });
     if (u.pathname === "/contatos") {
       // Como o Bling real (conferido 07/12/2026): pesquisa acha pelo COMEÇO do nome;
       // telefone só pelo parâmetro "telefone".

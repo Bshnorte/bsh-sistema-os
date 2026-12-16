@@ -7,8 +7,8 @@ import { supabaseUrl } from "@/lib/config";
 // "BSH Painel OS" (separado do Make). Tokens ficam cifrados na tabela
 // credenciais_integracao e nunca saem do servidor.
 //
-// Este arquivo só faz GET na API. Qualquer escrita no Bling é de outro
-// pedaço e depende de autorização expressa do gestor.
+// Leitura: blingGet. Escrita (pedaço 5, autorizado pelo gestor em 16/12/2026
+// para o teste de gravar OS): blingEscrever, usado só por src/lib/bling-gravacao.ts.
 
 // Em teste local, um Bling simulado em 127.0.0.1 pode substituir a API real.
 const SIMULADO = process.env.BLING_API_SIMULADO_LOCAL ?? "";
@@ -237,6 +237,59 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
     return (await r.json()) as T;
   }
   throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Tente de novo em instantes.");
+}
+
+/**
+ * POST/PATCH na API do Bling (pedaço 5). Diferente do GET, NUNCA repete às
+ * cegas: só tenta de novo quando o Bling recusou sem fazer nada (429 limite ou
+ * 401 token vencido). Erro de rede = resultado INCERTO (a OS pode ter sido
+ * criada): quem chama precisa conferir no Bling antes de tentar de novo, para
+ * não criar OS duplicada.
+ */
+export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH", caminho: string, corpo?: unknown): Promise<{ status: number; json: T | null }> {
+  let renovou = false;
+  for (let tentativa = 0; tentativa < 4; tentativa++) {
+    const token = await tokenDeAcesso(renovou);
+    medidorBling.chamadas++;
+    let r: Response;
+    try {
+      r = await fetch(`${BLING_API}${caminho}`, {
+        method: metodo,
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+        body: corpo === undefined ? undefined : JSON.stringify(corpo),
+        cache: "no-store",
+      });
+    } catch {
+      throw new ErroBling("INCERTO", "A ligação com o Bling caiu no meio do envio. Confira no Bling antes de tentar de novo.");
+    }
+    if (r.status === 429) {
+      medidorBling.limites429++;
+      await espera(1000 * (tentativa + 1));
+      continue;
+    }
+    if (r.status === 401 && !renovou) {
+      renovou = true;
+      continue;
+    }
+    const texto = await r.text();
+    let json: T | null = null;
+    try { json = texto ? (JSON.parse(texto) as T) : null; } catch { json = null; }
+    if (r.status === 403) throw new ErroBling("SEM_PERMISSAO", "O Bling recusou: o aplicativo do sistema não tem permissão de escrita em Ordens de Serviço (escopo). Libere o escopo e conecte de novo no Diagnóstico.", 403);
+    if (!r.ok) {
+      const detalhe = mensagemErroApi(json);
+      throw new ErroBling("HTTP", `O Bling recusou (HTTP ${r.status})${detalhe ? `: ${detalhe}` : "."}`, r.status);
+    }
+    return { status: r.status, json };
+  }
+  throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Nada foi gravado. Tente de novo em instantes.");
+}
+
+/** Texto do erro de validação do Bling (sem dados do token). */
+function mensagemErroApi(json: unknown): string {
+  const e = (json as { error?: { message?: string; description?: string; fields?: { msg?: string; element?: string }[] } } | null)?.error;
+  if (!e) return "";
+  const campos = (e.fields ?? []).map((f) => [f.element, f.msg].filter(Boolean).join(": ")).filter(Boolean);
+  return [e.description || e.message, ...campos].filter(Boolean).join(" | ").slice(0, 400);
 }
 
 /** Estado anti-falsificação do retorno do OAuth. */
