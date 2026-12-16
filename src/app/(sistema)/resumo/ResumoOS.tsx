@@ -6,6 +6,7 @@ import Link from "next/link";
 import { atualizarResumoAoAbrir, lerResumo, relerResumo, type Resumo } from "./acoes";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao } from "@/lib/atendimento";
+import { avisarOsAberta } from "@/lib/chavinha";
 
 const reais = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -58,6 +59,14 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
     });
     return () => { vivo = false; };
   }, [blingId]);
+
+  // A Chavinha fica sabendo qual OS está aberta (mensagem sai já ligada a ela).
+  const numeroAberto = r?.tipo === "ok" ? r.numero : null;
+  useEffect(() => {
+    if (!numeroAberto) return;
+    avisarOsAberta(numeroAberto);
+    return () => avisarOsAberta(null);
+  }, [numeroAberto]);
 
   // "Reler do Bling": traz a OS de novo na hora; se falhar, mantém o que já estava na tela.
   const reler = async () => {

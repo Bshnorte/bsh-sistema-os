@@ -1,0 +1,162 @@
+// Chavinha: regras simples da comunicação interna (sem IA). Puro: roda no
+// navegador e nos testes (testes/chavinha.mts).
+
+export type Nivel = "normal" | "urgente" | "critico";
+
+export type Resposta = { id: string; autor_id: string; autor: string; texto: string; nivel: Nivel; criado_em: string; lida: boolean };
+
+export type Conversa = {
+  id: string;
+  autor_id: string;
+  autor: string;
+  para_usuario_id: string | null;
+  para_usuario: string | null;
+  para_setor_id: number | null;
+  para_setor: string | null;
+  nivel: Nivel;
+  pergunta: boolean;
+  opcoes: string[] | null;
+  texto: string;
+  os_numero: string | null;
+  os_bling_id: number | null;
+  atendimento_id: string | null;
+  atendimento_codigo: string | null;
+  tela: string | null;
+  criado_em: string;
+  recebido_em: string | null;
+  recebido_por: string | null;
+  resolvido_em: string | null;
+  resolvido_por: string | null;
+  para_mim: boolean;
+  escalado: boolean;
+  lida: boolean;
+  atividade: string;
+  respostas: Resposta[];
+};
+
+export type Pendente = {
+  id: string;
+  nivel: Nivel;
+  texto: string;
+  os_numero: string | null;
+  pergunta: boolean;
+  opcoes: string[] | null;
+  autor: string;
+  para_setor: string | null;
+  para_usuario: string | null;
+  criado_em: string;
+  para_mim: boolean;
+  escalado: boolean;
+};
+
+export type Parametros = { critico_minutos: number; lembrete_minutos: number; pendente_gestor_minutos: number };
+
+export type Caixa = {
+  conversas: Conversa[];
+  parametros: Parametros;
+  gestor: boolean;
+  nao_lidas: number;
+  pendentes: Pendente[];
+};
+
+export type Setor = { id: number; nome: string; ativo: boolean; pessoas: number; meu: boolean };
+export type Pessoa = { id: string; nome: string; setores: number[] };
+export type Contatos = { setores: Setor[]; pessoas: Pessoa[] };
+
+export const EVENTO_OS = "chavinha:os";
+
+/** Outras telas avisam qual OS está aberta (ex.: Resumo da OS); a mensagem sai ligada a ela. */
+export function avisarOsAberta(numero: string | null) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EVENTO_OS, { detail: { numero } }));
+}
+
+export type Filtro = "para_mim" | "enviadas" | "pendencias" | "todas";
+
+export const NOME_NIVEL: Record<Nivel, string> = { normal: "Normal", urgente: "Urgente", critico: "Crítico" };
+
+/** Respostas de um toque quando quem escreveu não sugeriu nenhuma. */
+export function respostasRapidas(c: { pergunta: boolean; opcoes: string[] | null; nivel: Nivel }): string[] {
+  if (c.opcoes && c.opcoes.length) return [...c.opcoes, "Recebi, vou ver"];
+  if (c.pergunta) return ["Sim", "Não", "Vou ver e já respondo"];
+  if (c.nivel === "critico") return ["Recebi, estou indo", "Recebi, já resolvo", "Não posso agora"];
+  return ["Recebi 👍", "Feito ✅", "Vou ver e já respondo"];
+}
+
+/**
+ * Número de OS citado no texto: "OS 98767", "OS98767", "da 98767" (5 a 7 dígitos
+ * soltos). Telefone (8+ dígitos) e valores com vírgula/ponto não contam.
+ */
+export function osNoTexto(texto: string): string | null {
+  const t = texto.normalize("NFC");
+  const comOs = t.match(/\bO\.?\s?S\.?\s*n?º?\s*(\d{4,8})\b/i);
+  if (comOs) return comOs[1];
+  const soltos = [...t.matchAll(/(^|[^\d.,/-])(\d{5,7})(?![\d.,/-])/g)].map((m) => m[2]);
+  return soltos[0] ?? null;
+}
+
+const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+/**
+ * Pessoa citada no começo da mensagem ("Janderson, por que..."). Compara com o
+ * primeiro nome (ou nome completo) das pessoas ativas. Só devolve se houver uma.
+ */
+export function pessoaNoComeco<T extends { id: string; nome: string }>(texto: string, pessoas: T[]): T | null {
+  const m = texto.match(/^\s*([\p{L}][\p{L} ]{1,40}?)\s*[,:!?-]/u);
+  if (!m) return null;
+  const citado = semAcento(m[1]);
+  const achados = pessoas.filter((p) => {
+    const nome = semAcento(p.nome);
+    return nome === citado || nome.split(/\s+/)[0] === citado;
+  });
+  return achados.length === 1 ? achados[0] : null;
+}
+
+/** Contexto da tela: atendimento aberto (/atendimentos/<id>) ou OS na URL do Painel. */
+export function contextoDaTela(caminho: string, busca: string): { atendimentoId: string | null; os: string | null } {
+  const atd = caminho.match(/^\/atendimentos\/([0-9a-f-]{36})/i);
+  const q = new URLSearchParams(busca);
+  const os = [q.get("c_os"), q.get("q")].map((v) => (v ?? "").trim()).find((v) => /^\d{4,8}$/.test(v)) ?? null;
+  return { atendimentoId: atd ? atd[1] : null, os };
+}
+
+/** Tempo desde a mensagem, curto: "agora", "3 min", "2 h", "ontem 14:05", "12/12 09:30". */
+export function quando(iso: string, agora = new Date()): string {
+  const d = new Date(iso);
+  const seg = Math.max(0, (agora.getTime() - d.getTime()) / 1000);
+  if (seg < 60) return "agora";
+  if (seg < 3600) return `${Math.floor(seg / 60)} min`;
+  const dia = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
+  const hora = d.toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
+  if (dia(d) === dia(agora)) return `${Math.floor(seg / 3600)} h`;
+  const ontem = new Date(agora.getTime() - 86400000);
+  if (dia(d) === dia(ontem)) return `ontem ${hora}`;
+  return `${d.toLocaleDateString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit" })} ${hora}`;
+}
+
+/**
+ * Lembrete das pendências que não travam a tela (normal e urgente): toca de novo
+ * a cada X minutos (urgente na metade do tempo). Devolve true se já passou.
+ */
+export function horaDeLembrar(nivel: Nivel, ultimoAviso: number | undefined, lembreteMin: number, agora = Date.now()): boolean {
+  if (nivel === "critico") return false; // crítico trava a tela, não precisa de lembrete
+  if (ultimoAviso == null) return true;
+  const intervalo = (nivel === "urgente" ? Math.max(1, lembreteMin / 2) : lembreteMin) * 60000;
+  return agora - ultimoAviso >= intervalo;
+}
+
+/** Para quem foi, em texto curto. */
+export function destino(c: { para_setor: string | null; para_usuario: string | null }): string {
+  return c.para_setor ? `Setor ${c.para_setor}` : c.para_usuario ?? "—";
+}
+
+/** Agrupa pendências por destino (tela de pendências do gestor). */
+export function agruparPendencias(lista: Conversa[]): { destino: string; itens: Conversa[] }[] {
+  const mapa = new Map<string, Conversa[]>();
+  for (const c of lista) {
+    const k = destino(c);
+    mapa.set(k, [...(mapa.get(k) ?? []), c]);
+  }
+  return [...mapa.entries()]
+    .map(([d, itens]) => ({ destino: d, itens: itens.sort((a, b) => a.criado_em.localeCompare(b.criado_em)) }))
+    .sort((a, b) => b.itens.length - a.itens.length || a.destino.localeCompare(b.destino));
+}

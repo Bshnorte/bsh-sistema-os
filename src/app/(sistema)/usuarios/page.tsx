@@ -4,6 +4,8 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { alternarAtivo, mudarPerfil } from "./acoes";
 import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
+import { ChavinhaAjustes } from "./ChavinhaAjustes";
+import type { Parametros } from "@/lib/chavinha";
 
 // Senha provisória fácil de ditar: Bsh- + 4 números + 2 letras (sem letras confusas).
 function senhaSugerida(): string {
@@ -30,6 +32,14 @@ export default async function PaginaUsuarios({
     .order("ativo", { ascending: false })
     .order("nome");
   const lista = (data ?? []) as Linha[];
+  // Chavinha: setores, membros e minutos dos avisos (se a migração já foi aplicada).
+  const [setoresR, membrosR, parR] = await Promise.all([
+    supabase.from("setores").select("id, nome, ativo").order("ordem").order("nome"),
+    supabase.from("setor_membros").select("setor_id, usuario_id"),
+    supabase.rpc("chavinha_parametros"),
+  ]);
+  const chavinhaPronta = !setoresR.error;
+  const membros = (membrosR.data ?? []) as { setor_id: number; usuario_id: string }[];
   const podeAlterar = chaveSecretaPresente();
 
   return (
@@ -101,6 +111,15 @@ export default async function PaginaUsuarios({
         </div>
       </div>
 
+      {chavinhaPronta ? (
+        <ChavinhaAjustes
+          setores={(setoresR.data ?? []) as { id: number; nome: string; ativo: boolean }[]}
+          pessoas={lista.map((u) => ({ id: u.id, nome: u.nome, ativo: u.ativo, setores: membros.filter((m) => m.usuario_id === u.id).map((m) => m.setor_id) }))}
+          parametros={(parR.data as Parametros) ?? { critico_minutos: 5, lembrete_minutos: 10, pendente_gestor_minutos: 60 }}
+        />
+      ) : (
+        <p className="mensagem aviso">Chavinha: falta aplicar a migração do banco (setores e mensagens).</p>
+      )}
     </>
   );
 }
