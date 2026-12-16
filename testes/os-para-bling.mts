@@ -1,5 +1,5 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
-import { ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -11,7 +11,7 @@ const base: EntradaParaBling = {
   defeitosRapidos: ["Não liga"], defeitoRelatado: "parou  de repente", condicao: ["Carcaça: Boa", "Cabo: Bom"], condicaoObs: null,
   acessorios: [{ item: "punho" }, { item: "bateria", qtd: 2 }, { item: "outro", texto: "maleta azul" }], acessoriosNenhum: false, acessoriosObs: null,
   pedidosCliente: "ver escovas", servicoBlingId: 555, servicoDescricao: "SERVIÇO DE MANUTENÇÃO MARTELETE HR2470 MAKITA", valorServico: 150,
-  taxaAnalise: 105, taxaDispensada: false, osAnteriorNumero: null, garantiaFabricante: null, garantiaLinha: null, notaFiscal: null, teste: true,
+  taxaAnalise: 105, taxaDispensada: false, osAnteriorNumero: null, garantiaFabricante: null, garantiaLinha: null, notaFiscal: null, vendedorBlingId: 14125501495, teste: true,
 };
 
 const c = montarCorpoOs(base);
@@ -25,6 +25,9 @@ ok(c.observacoesInternas.startsWith(MARCA_TESTE) && c.observacoesInternas.includ
 ok(c.observacoes.includes("Acessórios: Punho, Bateria (2), maleta azul") && c.observacoes.includes("Carcaça: Boa"), "acessórios e condição nas observações");
 ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].quantidade === 1, "serviço do Bling com valor");
 ok(c.data === "2026-12-16", "data da entrada");
+ok(c.vendedor.id === 14125501495, "vendedor do Bling (obrigatório)");
+ok(faltasParaBling({ ...base, vendedorBlingId: null }).some((f) => f.includes("vendedor")), "sem vendedor não grava");
+ok(proximoNumeroLivre(95031, new Set([95032, 95033])) === 95034 && proximoNumeroLivre(95031, new Set()) === 95032, "próximo número livre pula os ocupados");
 
 const g = montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "profissional", notaFiscal: "123" });
 ok(g.descricaoProblema.includes("GARANTIA BOSCH (linha profissional) - NF 123"), "garantia de fabricante escreve GARANTIA BOSCH");

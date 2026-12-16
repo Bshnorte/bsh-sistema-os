@@ -15,14 +15,14 @@ function dataHora(iso?: string | null) {
 // Pedaço 5 em TESTE (gestor, 16/12/2026): tudo numa tela só. À esquerda as OS
 // abertas no balcão aguardando o Bling; ao clicar, a PRÉVIA do que vai ao Bling
 // e o botão Confirmar. Embaixo, as já gravadas, com "Cancelar no Bling" (teste).
-export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string }> }) {
+export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string; vendedor?: string }> }) {
   await exigirGestor();
-  const { os, ok, erro } = await searchParams;
+  const { os, ok, erro, vendedor } = await searchParams;
   const lista = await listarOsParaGravar();
   let previa: Previa | null = null;
   let erroPrevia = "";
   if (os && UUID.test(os)) {
-    try { previa = await previaGravacao(os); } catch (e) { erroPrevia = mensagemErroBling(e); }
+    try { previa = await previaGravacao(os, vendedor); } catch (e) { erroPrevia = mensagemErroBling(e); }
   }
   const restam = Math.max(0, LIMITE_OS_TESTE - lista.testesUsados);
 
@@ -66,6 +66,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
           ) : (
             <>
               <p className="pequeno"><strong>{previa.os.codigo}</strong> · {previa.os.cliente} · {previa.os.maquina}</p>
+              {/* Vendedor: por enquanto sempre Marcus (gestor, 16/12); a escolha será discutida depois. */}
               {previa.faltas.length > 0 && <p className="mensagem erro" data-teste="faltas">Não dá para gravar ainda. Falta: {previa.faltas.join("; ")}.</p>}
               {previa.campos.length > 0 && (
                 <table className="pequeno" data-teste="campos-previa">
@@ -81,6 +82,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
                 <form action={confirmarGravacao}>
                   <input type="hidden" name="id" value={previa.os.id} />
                   <input type="hidden" name="corpo" value={JSON.stringify(previa.corpo)} />
+                  <input type="hidden" name="vendedor" value={previa.vendedorId} />
                   <p className="acoes">
                     <BotaoEnviar texto="Confirmar e gravar no Bling" enviando="Gravando no Bling…" teste="confirmar-gravar" />
                     <Link className="botao secundario" href="/bling-gravar">Voltar</Link>

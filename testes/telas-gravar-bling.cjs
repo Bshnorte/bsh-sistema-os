@@ -71,6 +71,7 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   // Prévia do TESTE BSH
   await p.goto(B + '/bling-gravar?os=' + osTeste);
   const previa = await p.textContent('[data-teste=campos-previa]');
+  ok(previa.includes('agora seria 1251') && previa.includes('Marcus Cesar'), 'prévia mostra o próximo número e o vendedor');
   ok(previa.includes('MARTELETE HR2470 220V MAKITA') && previa.includes('OS DE TESTE DO SISTEMA NOVO - CANCELAR') && previa.includes('ID 9007'), 'prévia mostra equipamento, marca de teste e contato');
   ok((await escritas()).length === antes, 'ver a prévia não grava nada no Bling');
   if (shots) await p.screenshot({ path: shots + '/gravar-bling-previa.png', fullPage: true });
@@ -90,7 +91,7 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   ok(/nº 1251/.test(msg) && /Em aberto/.test(msg), 'gravou: número do Bling (1251) e situação Em aberto lidos de volta');
   const posts = (await escritas()).filter((e) => e.metodo === 'POST');
   ok(posts.length === 1, 'um único POST ao Bling');
-  ok(posts[0] && !('numero' in posts[0].corpo) && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005, 'POST sem número, com contato e serviço do Bling');
+  ok(posts[0] && posts[0].corpo.numero === '1251' && posts[0].corpo.vendedor.id === 14125501495 && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005, 'POST com próximo número livre (1251), vendedor Marcus, contato e serviço');
   const { data: linha } = await admin.from('ordens_servico').select('bling_os_id, bling_numero, bling_teste, bling_situacao_nome').eq('id', osTeste).single();
   ok(linha.bling_os_id && linha.bling_numero === '1251' && linha.bling_teste, 'sistema guardou ID e número do Bling, marcado como teste');
   ok((await p.textContent('[data-teste=restam-teste]')).trim() === '2', 'restam 2 OS de teste');
