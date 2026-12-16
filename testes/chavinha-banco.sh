@@ -59,6 +59,7 @@ P -f supabase/migrations/20261216020000_chavinha_mensagens.sql >/dev/null
 P -c "insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-00000000000f', 'nova@exemplo.com', '{\"nome\":\"Nova Teste\"}')" >/dev/null
 P -c "delete from public.setor_membros where usuario_id = '00000000-0000-0000-0000-00000000000f'" >/dev/null
 P -f supabase/migrations/20261216060000_chavinha_prints.sql >/dev/null
+P -f supabase/migrations/20261216070000_perfil_pcp.sql >/dev/null
 
 P <<'SQL'
 \set QUIET on
@@ -80,7 +81,7 @@ begin execute sql; return null; exception when others then return sqlerrm; end $
 \set I '''00000000-0000-0000-0000-00000000000e'''
 
 -- Setores iniciais e membros
-insert into r select count(*) = 5, '5 setores iniciais' from public.setores;
+insert into r select count(*) = 5, '5 setores iniciais (mais PCP depois)' from public.setores where nome <> 'PCP';
 insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Gestor' and m.usuario_id = :G), 'gestor começa no setor Gestor';
 insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Vendas' and m.usuario_id = :N), 'vendedor começa em Vendas';
 insert into r select not exists (select 1 from public.setor_membros where usuario_id = :I), 'inativo fica fora dos setores';
@@ -205,6 +206,14 @@ insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values
 insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Gestor' and m.usuario_id = '00000000-0000-0000-0000-000000000010'), 'gestor novo entra sozinho no setor Gestor';
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000011', 'v3@exemplo.com', '{"nome":"Vendedor Tres"}');
 insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Vendas' and m.usuario_id = '00000000-0000-0000-0000-000000000011'), 'vendedor novo entra sozinho em Vendas';
+
+-- Perfil PCP: criado como vendedor (gatilho do login) e trocado para PCP pelo gestor
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000012', 'pcp@exemplo.com', '{"nome":"Henrique Teste"}');
+update public.usuarios set perfil = 'pcp' where id = '00000000-0000-0000-0000-000000000012';
+insert into r select (select array_agg(s.nome) from public.setor_membros m join public.setores s on s.id = m.setor_id where m.usuario_id = '00000000-0000-0000-0000-000000000012') = array['PCP'], 'virou PCP: sai de Vendas e entra no setor PCP';
+select pg_temp.como('00000000-0000-0000-0000-000000000012');
+insert into r select public.chavinha_enviar(jsonb_build_object('para_setor', (select id from public.setores where nome = 'Oficina'), 'texto', 'Qual a próxima da fila?')) is not null, 'PCP manda mensagem pela Chavinha';
+reset role;
 
 -- Prints: gestor cola imagem e manda ao técnico
 select pg_temp.como(:G);

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
+import { headers } from "next/headers";
+import { usuarioAtual, NOME_PERFIL, TELAS_PCP } from "@/lib/usuario";
 import { sair } from "@/app/login/acoes";
 import { Suspense } from "react";
 import { MenuPrincipal } from "@/componentes/MenuPrincipal";
@@ -11,6 +12,9 @@ export const dynamic = "force-dynamic";
 export default async function LayoutSistema({ children }: { children: React.ReactNode }) {
   const usuario = await usuarioAtual();
   const gestor = usuario.perfil === "gestor";
+  const pcp = usuario.perfil === "pcp";
+  const caminho = (await headers()).get("x-caminho") ?? "/";
+  const telaLiberada = !pcp || TELAS_PCP.some((t) => caminho === t || caminho.startsWith(`${t}/`));
   return (
     <>
       <header className="topo">
@@ -20,7 +24,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           <span>Sistema de OS</span>
         </Link>
         <MenuPrincipal
-          itens={[
+          itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/conta", rotulo: "Minha conta" }] : [
             { href: "/", rotulo: "Atendimento" },
             { href: "/painel", rotulo: "Painel" },
             { href: "/bling-gravar", rotulo: "Gravar no Bling" },
@@ -36,11 +40,26 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           </form>
         </MenuPrincipal>
       </header>
-      <main>{children}</main>
+      <main>{telaLiberada ? children : <InicioPcp nome={usuario.nome} />}</main>
       {/* Chavinha: mascote e comunicação interna, em todas as telas (gestor, 16/12/2026). */}
       <Suspense fallback={null}>
         <Chavinha eu={{ id: usuario.id, nome: usuario.nome }} gestor={gestor} />
       </Suspense>
     </>
+  );
+}
+
+// Perfil PCP (16/12/2026): por enquanto só a Chavinha. As outras telas não abrem.
+function InicioPcp({ nome }: { nome: string }) {
+  return (
+    <div className="cartao" data-teste="inicio-pcp">
+      <h1>Olá, {nome.split(" ")[0]}</h1>
+      <p>Aqui você conversa com a loja pela <strong>Chavinha</strong>: toque no mascote no canto de baixo, à direita.</p>
+      <ul>
+        <li>Mande mensagem para uma pessoa ou um setor (Oficina, Vendas, Gestor…), cole prints com Ctrl+V.</li>
+        <li>Mensagem <strong>crítica</strong> trava a tela até você responder; as outras ficam lembrando até a resposta.</li>
+      </ul>
+      <p className="suave pequeno">Deixe esta aba aberta para receber os avisos. Outras telas do sistema ainda não estão liberadas para o perfil PCP.</p>
+    </div>
   );
 }

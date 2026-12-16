@@ -18,7 +18,7 @@ const SENHA_MINIMA = 8;
 const BLOQUEIO = "876000h"; // ~100 anos: desativado até o gestor reativar
 
 function perfilValido(valor: unknown): valor is Perfil {
-  return valor === "gestor" || valor === "vendedor";
+  return valor === "gestor" || valor === "vendedor" || valor === "pcp";
 }
 
 function emailValido(email: string) {
@@ -41,7 +41,7 @@ export async function criarUsuario(_a: EstadoForm, form: FormData): Promise<Esta
   const valores = { nome, email, perfil: String(perfil ?? ""), senha };
   if (nome.length < 2 || nome.length > 120) return { erro: "Escreva o nome da pessoa (pelo menos 2 letras).", valores };
   if (!emailValido(email)) return { erro: "Confira o e-mail: precisa ser completo, por exemplo joao@bshnorte.com.", valores };
-  if (!perfilValido(perfil)) return { erro: "Toque em Vendedor ou Gestor.", valores };
+  if (!perfilValido(perfil)) return { erro: "Toque em Vendedor, PCP ou Gestor.", valores };
   if (senha.length < SENHA_MINIMA) return { erro: `A senha provisória precisa de pelo menos ${SENHA_MINIMA} letras ou números.`, valores };
 
   const admin = clienteAdmin();
