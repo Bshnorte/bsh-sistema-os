@@ -31,6 +31,7 @@ export function FormNovoUsuario({ senhaSugerida }: { senhaSugerida: string }) {
       <span className="rotulo">Perfil</span>
       <div className="opcoes">
         <label><input type="radio" name="perfil" value="vendedor" defaultChecked={(v?.perfil ?? "vendedor") === "vendedor"} /> Vendedor</label>
+        <label><input type="radio" name="perfil" value="pcp" defaultChecked={v?.perfil === "pcp"} /> PCP (só Chavinha, sem valores)</label>
         <label><input type="radio" name="perfil" value="gestor" defaultChecked={v?.perfil === "gestor"} /> Gestor</label>
       </div>
       <label htmlFor="senha-nova">Senha provisória (já sugerida; pode trocar)</label>

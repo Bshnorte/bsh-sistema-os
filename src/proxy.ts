@@ -21,6 +21,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
+  // O layout precisa saber a tela (perfil PCP só abre algumas).
+  request.headers.set("x-caminho", caminho);
   let resposta = NextResponse.next({ request });
 
   const supabase = createServerClient(url, chave, {

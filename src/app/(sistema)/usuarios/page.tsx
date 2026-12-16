@@ -57,7 +57,7 @@ export default async function PaginaUsuarios({
 
       {podeAlterar && (
         <div className="cartao">
-          <h2><span className="n">1</span>Novo acesso (vendedor ou gestor)</h2>
+          <h2><span className="n">1</span>Novo acesso (vendedor, PCP ou gestor)</h2>
           <FormNovoUsuario senhaSugerida={senhaSugerida()} />
         </div>
       )}
@@ -85,13 +85,13 @@ export default async function PaginaUsuarios({
                         <span className="suave pequeno">—</span>
                       ) : (
                         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "flex-start" }}>
-                          <form action={mudarPerfil}>
-                            <input type="hidden" name="id" value={u.id} />
-                            <input type="hidden" name="perfil" value={u.perfil === "gestor" ? "vendedor" : "gestor"} />
-                            <button type="submit" className="secundario pequeno">
-                              Tornar {u.perfil === "gestor" ? "Vendedor" : "Gestor"}
-                            </button>
-                          </form>
+                          {(["vendedor", "pcp", "gestor"] as Perfil[]).filter((p) => p !== u.perfil).map((p) => (
+                            <form key={p} action={mudarPerfil}>
+                              <input type="hidden" name="id" value={u.id} />
+                              <input type="hidden" name="perfil" value={p} />
+                              <button type="submit" className="secundario pequeno">Tornar {NOME_PERFIL[p]}</button>
+                            </form>
+                          ))}
                           <form action={alternarAtivo}>
                             <input type="hidden" name="id" value={u.id} />
                             <input type="hidden" name="ativar" value={u.ativo ? "nao" : "sim"} />

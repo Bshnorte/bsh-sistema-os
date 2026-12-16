@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { supabaseConfigurado } from "@/lib/config";
 
-export type Perfil = "gestor" | "vendedor";
+export type Perfil = "gestor" | "vendedor" | "pcp";
 
 export type UsuarioAtual = {
   id: string;
@@ -59,4 +59,8 @@ export async function exigirGestor(): Promise<UsuarioAtual> {
 export const NOME_PERFIL: Record<Perfil, string> = {
   gestor: "Gestor",
   vendedor: "Vendedor",
+  pcp: "PCP",
 };
+
+/** PCP (16/12/2026): nesta etapa só usa a Chavinha e Minha conta. */
+export const TELAS_PCP = ["/conta"];
