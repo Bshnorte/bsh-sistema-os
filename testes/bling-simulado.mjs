@@ -111,10 +111,10 @@ const servidor = http.createServer((req, res) => {
       if (campos.length) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "A ordem de serviço não pôde ser criada, pois ocorreram problemas em sua validação.", fields: campos } });
       const id = 5900 + ESCRITAS.length + 1;
       const numero = String(b.numero);
-      // Como o Bling real: serviço soma horas × valor; "quantidade" é ignorada (sem horas = R$ 0,00).
-      const servicos = (b.servicos ?? []).map((s) => ({ ...s, horas: Number(s.horas) || 0, valorTotal: (Number(s.horas) || 0) * (Number(s.valorUnitario) || 0) }));
-      const total = servicos.reduce((t, s) => t + s.valorTotal, 0);
-      OS.unshift({ pecas: [], ...b, servicos, total, totalServicos: total, id, numero, situacao: { id: 632, valor: 0 } });
+      // Como o Bling real (16/12/2026): a API NÃO calcula totais; guarda horas, valorTotal,
+      // totalServicos e total como vieram ("quantidade" é ignorada). Sem eles a OS fica R$ 0,00.
+      const servicos = (b.servicos ?? []).map((s) => ({ produto: s.produto, precoLista: s.precoLista, valorUnitario: s.valorUnitario, horas: Number(s.horas) || 0, valorTotal: Number(s.valorTotal) || 0 }));
+      OS.unshift({ pecas: [], ...b, servicos, total: Number(b.total) || 0, totalServicos: Number(b.totalServicos) || 0, id, numero, situacao: { id: 632, valor: 0 } });
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
     }
