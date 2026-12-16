@@ -140,7 +140,7 @@ export async function modelosMakitaFrequentes(): Promise<{ modelos?: ModeloFrequ
   const { data: versoes } = await admin.from("biblioteca_versoes").select("modelo, tensao").eq("fabricante", "Makita").eq("ativa", true);
   const tem = new Map<string, string[]>();
   for (const v of versoes ?? []) tem.set(v.modelo as string, [...(tem.get(v.modelo as string) ?? []), (v.tensao as string) || "única"]);
-  const modelos = contarModelosMakita(textos, tensaoNoTexto).slice(0, 100).map((m) => ({ ...m, naBiblioteca: tem.get(m.modelo) ?? [] }));
+  const modelos = contarModelosMakita(textos, tensaoNoTexto).slice(0, 200).map((m) => ({ ...m, naBiblioteca: tem.get(m.modelo) ?? [] }));
   return { modelos, totalOs: textos.length };
 }
 
