@@ -1,7 +1,7 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
 import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
-import { tensaoNoTexto } from "../src/lib/biblioteca.ts";
+import { tensaoNoTexto, modelosBoschNoTexto, contarModelosBosch } from "../src/lib/biblioteca.ts";
 import { contarModelosMakita, lerColetaMakita, modelosMakitaNoTexto, tensaoDaLinhaMakita } from "../src/lib/biblioteca-makita.ts";
 
 let falhas = 0;
@@ -136,6 +136,11 @@ igual("makita: modelo no texto da OS", [
 igual("makita: contagem por modelo", contarModelosMakita(["HR2470 220V MAKITA", "HR2470 MAKITA 110V", "GA7020 MAKITA"], tensaoNoTexto), [
   { modelo: "HR2470", total: 2, v127: 1, v220: 1 }, { modelo: "GA7020", total: 1, v127: 0, v220: 0 },
 ]);
+
+igual("Bosch no texto", ["FURADEIRA GSB 13 RE 127V BOSCH", "GWS 9-125S 220V", "SERRA MARMORE GDC-150 110V", "GSB 18V-50", "GSR 180-LI", "MAKITA GA7020", "GA7021 220V"].map(modelosBoschNoTexto),
+  [["GSB 13 RE"], ["GWS 9-125 S"], ["GDC 150"], ["GSB 18V-50"], ["GSR 180-LI"], [], []]);
+igual("contar Bosch", contarModelosBosch(["GDC 150 127V", "GDC-150 220V", "GKS 190", null]),
+  [{ modelo: "GDC 150", total: 2, v127: 1, v220: 1 }, { modelo: "GKS 190", total: 1, v127: 0, v220: 0 }]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
