@@ -48,6 +48,6 @@ Atualize o [STATUS.md](https://github.com/Bshnorte/central-bsh/blob/main/STATUS.
 - Ambientes isolados: DEV (`bsh-os-dev`), HML e PRD. Chaves de um ambiente nunca são usadas em outro.
 - **Nenhum segredo no repositório**: chaves do Bling, PrintNode, Supabase (secret/service_role) e o endereço do webhook do Make ficam só em variáveis de ambiente (Vercel). Arquivos `.env*` estão no `.gitignore`.
 - RLS ligado em todas as tabelas desde a primeira migração; cadastro aberto desligado.
-- Testes no Bling real: no máximo 3 OS de teste por rodada, com OK do gestor; cliente "TESTE BSH"; OS de teste são **canceladas, nunca apagadas**.
+- Testes no Bling real: no máximo 3 OS de teste por rodada, com OK do gestor; cliente "TESTE BSH"; OS de teste são **encerradas na situação Sucata (o Bling da loja não tem "Cancelada"), nunca apagadas**.
 - Programação autorizada **pedaço a pedaço** pelo gestor. Pedaços 1 (esqueleto e login), 2 (cliente e máquina), 3 (atendimento, taxa e fotos) e 4 (Bling **somente leitura**) autorizados em 06/12/2026. Escrever no Bling ou criar OS de teste exige OK expresso do gestor (OS de teste: máx. 3, contato "TESTE BSH", sempre CANCELADAS, nunca apagadas). Pedaço 5 (gravar OS no Bling) autorizado em 16/12/2026 **só em fase de teste** (`MODO_TESTE` em `src/lib/bling-gravacao.ts`: só cliente TESTE BSH, máx. 3, cancelar depois). Os demais pedaços (envio ao Bling de OS reais, recibo, boas-vindas, PrintNode etc.) só com novo OK expresso.
 - Migrações do banco ficam em `supabase/migrations/`, uma por mudança, nunca editando uma já aplicada.

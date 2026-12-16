@@ -111,7 +111,10 @@ const servidor = http.createServer((req, res) => {
       if (campos.length) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "A ordem de serviço não pôde ser criada, pois ocorreram problemas em sua validação.", fields: campos } });
       const id = 5900 + ESCRITAS.length + 1;
       const numero = String(b.numero);
-      OS.unshift({ pecas: [], total: 0, ...b, id, numero, situacao: { id: 632, valor: 0 } });
+      // Como o Bling real: serviço soma horas × valor; "quantidade" é ignorada (sem horas = R$ 0,00).
+      const servicos = (b.servicos ?? []).map((s) => ({ ...s, horas: Number(s.horas) || 0, valorTotal: (Number(s.horas) || 0) * (Number(s.valorUnitario) || 0) }));
+      const total = servicos.reduce((t, s) => t + s.valorTotal, 0);
+      OS.unshift({ pecas: [], ...b, servicos, total, totalServicos: total, id, numero, situacao: { id: 632, valor: 0 } });
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
     }
@@ -129,7 +132,7 @@ const servidor = http.createServer((req, res) => {
     const limite = Number(q.get("limite") || 100);
     const paginar = (l) => l.slice((pagina - 1) * limite, pagina * limite);
     if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 8696976, nome: "OrdemServico" }] });
-    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 645, nome: "Cancelada" }] });
+    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }] });
     if (u.pathname === "/contatos") {
       // Como o Bling real (conferido 07/12/2026): pesquisa acha pelo COMEÇO do nome;
       // telefone só pelo parâmetro "telefone".

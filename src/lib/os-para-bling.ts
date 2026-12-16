@@ -60,7 +60,8 @@ export type CorpoOsBling = {
   descricaoProblema: string;
   observacoes: string;
   observacoesInternas: string;
-  servicos: { produto: { id: number }; quantidade: number; valorUnitario: number }[];
+  // Serviço no Bling usa "horas" (não "quantidade"): sem horas o total fica R$ 0,00 (visto na OS 95032, 16/12/2026).
+  servicos: { produto: { id: number }; horas: number; valorUnitario: number }[];
 };
 
 export const MARCA_TESTE = "OS DE TESTE DO SISTEMA NOVO - CANCELAR";
@@ -131,7 +132,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     descricaoProblema: linhasProblema.join("\n"),
     observacoes,
     observacoesInternas: internas,
-    servicos: [{ produto: { id: e.servicoBlingId! }, quantidade: 1, valorUnitario: e.valorServico! }],
+    servicos: [{ produto: { id: e.servicoBlingId! }, horas: 1, valorUnitario: e.valorServico! }],
   };
   const serie = limpo(e.maquina.numeroSerie);
   if (serie) corpo.numeroSerieEquipamento = serie;

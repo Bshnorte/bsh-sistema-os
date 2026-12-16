@@ -29,7 +29,7 @@ export async function confirmarGravacao(form: FormData) {
   redirect(destino);
 }
 
-/** Cancela no Bling uma OS de teste (situação "Cancelada"; nunca apaga). */
+/** Encerra no Bling uma OS de teste (situação Sucata; nunca apaga). */
 export async function cancelarTeste(form: FormData) {
   const eu = await exigirGestor();
   const id = String(form.get("id") ?? "");
@@ -37,7 +37,7 @@ export async function cancelarTeste(form: FormData) {
   let destino: string;
   try {
     const r = await cancelarTesteNoBling(id, eu.id);
-    destino = r.ok ? voltar({ ok: `OS de teste cancelada no Bling (situação ${r.situacao}).` }) : voltar({ erro: r.erro });
+    destino = r.ok ? voltar({ ok: `OS de teste encerrada no Bling (situação ${r.situacao}).` }) : voltar({ erro: r.erro });
   } catch (e) {
     destino = voltar({ erro: mensagemErroBling(e) });
   }

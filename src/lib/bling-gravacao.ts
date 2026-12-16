@@ -261,26 +261,34 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
 }
 
 /**
- * Cancela no Bling uma OS de TESTE gravada pelo sistema (muda a situação para
- * "Cancelada"; nunca apaga, por causa da numeração repetida).
+ * Encerra no Bling uma OS de TESTE gravada pelo sistema: muda a situação para
+ * SITUACAO_FIM_TESTE; nunca apaga, por causa da numeração repetida.
+ * O Bling da loja não tem "Cancelada" e, de "Em aberto", só aceita Orçada,
+ * aguardando peça, Sucata e DUMMY. Marcus escolheu Sucata (16/12/2026), como na OS 95005.
  */
+export const SITUACAO_FIM_TESTE = "Sucata";
+
 export async function cancelarTesteNoBling(ordemId: string, usuarioId: string): Promise<{ ok: true; situacao: string } | { ok: false; erro: string }> {
   const l = await lerLinha(ordemId);
   if (!l.bling_os_id) return { ok: false, erro: "Esta OS não está no Bling." };
-  if (!l.bling_teste) return { ok: false, erro: "Só OS de teste podem ser canceladas por aqui." };
-  if (l.bling_cancelada_em) return { ok: false, erro: "Esta OS de teste já foi cancelada." };
+  if (!l.bling_teste) return { ok: false, erro: "Só OS de teste podem ser encerradas por aqui." };
+  if (l.bling_cancelada_em) return { ok: false, erro: "Esta OS de teste já foi encerrada." };
   const situacoes = await situacoesOs();
-  const cancelada = situacoes.find((s) => /^cancelad/i.test(s.nome.trim()));
-  if (!cancelada) return { ok: false, erro: `Não achei a situação "Cancelada" no Bling (situações: ${situacoes.map((s) => s.nome).join(", ")}). Cancele à mão no Bling.` };
-  try {
-    await blingEscrever("PATCH", `/ordens/servico/${l.bling_os_id}/situacoes/${cancelada.id}`);
-  } catch (e) {
-    return { ok: false, erro: e instanceof ErroBling ? e.message : "Erro ao cancelar no Bling." };
+  const alvo = situacoes.find((s) => s.nome.trim().toLowerCase() === SITUACAO_FIM_TESTE.toLowerCase());
+  if (!alvo) return { ok: false, erro: `Não achei a situação "${SITUACAO_FIM_TESTE}" no Bling (situações: ${situacoes.map((s) => s.nome).join(", ")}). Mude à mão no Bling.` };
+  // Se alguém já mudou à mão no Bling, só anota no sistema (o Bling recusa mudar para a mesma situação).
+  const antes = await lerOsBling(Number(l.bling_os_id)).catch(() => null);
+  if (antes?.situacaoId !== alvo.id) {
+    try {
+      await blingEscrever("PATCH", `/ordens/servico/${l.bling_os_id}/situacoes/${alvo.id}`);
+    } catch (e) {
+      return { ok: false, erro: e instanceof ErroBling ? e.message : "Erro ao mudar a situação no Bling." };
+    }
   }
-  const lida = await lerOsBling(Number(l.bling_os_id)).catch(() => ({ situacao: cancelada.nome, situacaoId: cancelada.id, numero: null }));
-  const { error } = await clienteAdmin().rpc("registrar_cancelamento_bling", { p_ordem: ordemId, p_situacao_nome: lida.situacao ?? cancelada.nome, p_usuario: usuarioId });
-  if (error) return { ok: false, erro: "Cancelada no Bling, mas não consegui anotar no sistema." };
-  return { ok: true, situacao: lida.situacao ?? cancelada.nome };
+  const lida = await lerOsBling(Number(l.bling_os_id)).catch(() => ({ situacao: alvo.nome, situacaoId: alvo.id, numero: null }));
+  const { error } = await clienteAdmin().rpc("registrar_cancelamento_bling", { p_ordem: ordemId, p_situacao_nome: lida.situacao ?? alvo.nome, p_usuario: usuarioId });
+  if (error) return { ok: false, erro: `Mudou para ${alvo.nome} no Bling, mas não consegui anotar no sistema.` };
+  return { ok: true, situacao: lida.situacao ?? alvo.nome };
 }
 
 export { LIMITE_OS_TESTE };

@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 // Pedaço 5 (teste): gravar no Bling SIMULADO a OS aberta no balcão.
 // Prévia, Confirmar, número lido do Bling, sem duplicar, cliente que não é
-// TESTE BSH bloqueado, sem escopo (403), cancelar (situação Cancelada), limite de 3 e funções só do servidor.
+// TESTE BSH bloqueado, sem escopo (403), encerrar (situação Sucata, a loja não tem Cancelada), limite de 3 e funções só do servidor.
 // Pré-requisitos: banco local (supabase start), Bling simulado na 3999, next start com
 // BLING_API_SIMULADO_LOCAL e o Bling já conectado (rode testes/telas-bling.cjs antes),
 // gestor marcus.teste@exemplo.com / Gestor-12345.
@@ -91,7 +91,7 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   ok(/nº 1251/.test(msg) && /Em aberto/.test(msg), 'gravou: número do Bling (1251) e situação Em aberto lidos de volta');
   const posts = (await escritas()).filter((e) => e.metodo === 'POST');
   ok(posts.length === 1, 'um único POST ao Bling');
-  ok(posts[0] && posts[0].corpo.numero === '1251' && posts[0].corpo.vendedor.id === 14125501495 && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005, 'POST com próximo número livre (1251), vendedor Marcus, contato e serviço');
+  ok(posts[0] && posts[0].corpo.numero === '1251' && posts[0].corpo.vendedor.id === 14125501495 && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005 && posts[0].corpo.servicos[0].horas === 1, 'POST com próximo número livre (1251), vendedor Marcus, contato e serviço com 1 hora');
   const { data: linha } = await admin.from('ordens_servico').select('bling_os_id, bling_numero, bling_teste, bling_situacao_nome').eq('id', osTeste).single();
   ok(linha.bling_os_id && linha.bling_numero === '1251' && linha.bling_teste, 'sistema guardou ID e número do Bling, marcado como teste');
   ok((await p.textContent('[data-teste=restam-teste]')).trim() === '2', 'restam 2 OS de teste');
@@ -103,14 +103,14 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   const { error: eDup } = await admin.rpc('reservar_gravacao_bling', { p_ordem: osTeste, p_usuario: null, p_teste: true, p_corpo: {} });
   ok(eDup && eDup.message.includes('já está no Bling'), 'banco recusa gravar a mesma OS duas vezes');
 
-  // Cancelar (situação Cancelada, nunca apagar)
+  // Encerrar (situação Sucata, nunca apagar)
   await p.goto(B + '/bling-gravar');
   await p.click('[data-teste=cancelar-teste]');
   await p.waitForSelector('[data-teste=ok]');
-  ok((await p.textContent('[data-teste=ok]')).includes('Cancelada'), 'cancelou no Bling (situação Cancelada)');
+  ok((await p.textContent('[data-teste=ok]')).includes('Sucata'), 'encerrou no Bling (situação Sucata)');
   const patch = (await escritas()).filter((e) => e.metodo === 'PATCH');
-  ok(patch.length === 1 && patch[0].caminho.endsWith('/situacoes/645'), 'PATCH de situação para Cancelada (645), sem DELETE');
-  ok(await p.locator('[data-teste=cancelar-teste]').count() === 0, 'depois de cancelada some o botão');
+  ok(patch.length === 1 && patch[0].caminho.endsWith('/situacoes/44931'), 'PATCH de situação para Sucata (44931), sem DELETE');
+  ok(await p.locator('[data-teste=cancelar-teste]').count() === 0, 'depois de encerrada some o botão');
   if (shots) await p.screenshot({ path: shots + '/gravar-bling-cancelada.png', fullPage: true });
 
   // Limite de 3 OS de teste: usa as 2 que faltam pelo banco e confere a recusa.
