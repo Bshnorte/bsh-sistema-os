@@ -71,6 +71,42 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await p.fill('.chv-filtros input', '98767'); await p.waitForTimeout(700);
   ok((await p.locator('[data-teste=chavinha-cartao]').count()) >= 1, 'busca pelo número da OS');
 
+  // Print colado com Ctrl+V (gestor, 16/12): vai para a Patricia, sem texto
+  const colar = async (seletor) => p.evaluate(async (sel) => {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d');
+    g.fillStyle = '#0b5cad'; g.fillRect(0, 0, 320, 200); g.fillStyle = '#fff'; g.font = '28px sans-serif'; g.fillText('PRINT DE TESTE', 40, 110);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+    const dt = new DataTransfer(); dt.items.add(new File([blob], 'print.png', { type: 'image/png' }));
+    const alvo = document.querySelector(sel); alvo.focus();
+    alvo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, seletor);
+  await p.fill('.chv-filtros input', '');
+  await p.locator('[data-teste=chavinha-escrever] button.pessoa', { hasText: 'Patricia' }).click();
+  await colar('[data-teste=chavinha-texto]');
+  await p.waitForSelector('[data-teste=chavinha-previas] img');
+  ok(await p.isVisible('[data-teste=chavinha-previas] img'), 'Ctrl+V cola o print na mensagem (miniatura)');
+  ok((await p.inputValue('[data-teste=chavinha-texto]')) === '', 'colar imagem não suja o texto');
+  await foto('6-gestor-colou-print');
+  await p.click('[data-teste=chavinha-enviar]'); await p.waitForTimeout(600);
+  ok(await p.isVisible('[data-teste=chavinha-cartao] [data-teste=chavinha-imagens] img'), 'print aparece na conversa enviada');
+  await como('P');
+  await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(600);
+  const cp = p.locator('[data-teste=chavinha-cartao]', { hasText: 'Imagem' });
+  ok((await cp.innerText()).includes('Marcus'), 'Patricia vê o nome de quem mandou');
+  ok(await cp.locator('[data-teste=chavinha-imagens] img').isVisible(), 'Patricia vê o print');
+  await cp.locator('.chv-mini').click(); await p.waitForTimeout(200);
+  ok(await p.isVisible('[data-teste=chavinha-ampliada] img'), 'toque no print amplia');
+  await foto('7-patricia-print-ampliado');
+  await p.click('[data-teste=chavinha-ampliada]');
+  await colar('[data-teste=chavinha-responder]');
+  await p.waitForSelector('[data-teste=chavinha-cartao] [data-teste=chavinha-previas] img');
+  await cp.locator('[data-teste=chavinha-responder]').fill('segue o meu');
+  await cp.locator('[data-teste=chavinha-responder]').press('Enter'); await p.waitForTimeout(600);
+  ok((await p.locator('.chv-resp [data-teste=chavinha-imagens] img').count()) === 1, 'resposta com print colado');
+  await foto('8-patricia-respondeu-com-print');
+  await como('G');
+  await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
+
   // Pendências do gestor agrupadas
   await p.fill('.chv-filtros input', ''); await p.click('[data-teste=chavinha-filtro-pendencias]'); await p.waitForTimeout(500);
   ok((await p.locator('[data-teste=chavinha-cartao]').count()) === 0, 'tudo respondido: nenhuma pendência');

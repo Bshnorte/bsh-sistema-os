@@ -3,7 +3,7 @@
 
 export type Nivel = "normal" | "urgente" | "critico";
 
-export type Resposta = { id: string; autor_id: string; autor: string; texto: string; nivel: Nivel; criado_em: string; lida: boolean };
+export type Resposta = { id: string; autor_id: string; autor: string; texto: string; nivel: Nivel; criado_em: string; lida: boolean; anexos?: string[] };
 
 export type Conversa = {
   id: string;
@@ -16,6 +16,7 @@ export type Conversa = {
   nivel: Nivel;
   pergunta: boolean;
   opcoes: string[] | null;
+  anexos?: string[];
   texto: string;
   os_numero: string | null;
   os_bling_id: number | null;
@@ -41,6 +42,7 @@ export type Pendente = {
   os_numero: string | null;
   pergunta: boolean;
   opcoes: string[] | null;
+  anexos?: string[];
   autor: string;
   para_setor: string | null;
   para_usuario: string | null;
@@ -159,4 +161,25 @@ export function agruparPendencias(lista: Conversa[]): { destino: string; itens: 
   return [...mapa.entries()]
     .map(([d, itens]) => ({ destino: d, itens: itens.sort((a, b) => a.criado_em.localeCompare(b.criado_em)) }))
     .sort((a, b) => b.itens.length - a.itens.length || a.destino.localeCompare(b.destino));
+}
+
+// ---------- imagens (prints) ----------
+export const MAX_IMAGENS = 4;
+export const MAX_BYTES = 5 * 1024 * 1024;
+const TIPOS = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+/** Imagens que vieram de um Ctrl+V ou do botão de anexar (ignora o que não é imagem). */
+export function imagensDe(lista: ArrayLike<File> | null | undefined): File[] {
+  return Array.from(lista ?? []).filter((f) => f.type.startsWith("image/"));
+}
+
+/** Precisa reduzir antes de enviar? (tipo não aceito pelo armazenamento ou maior que 1,5 MB). */
+export function precisaReduzir(f: { type: string; size: number }): boolean {
+  return !TIPOS.includes(f.type) || f.size > 1.5 * 1024 * 1024;
+}
+
+/** Caminho no armazenamento: <id da pessoa>/<data>-<sorteio>.<ext>. */
+export function caminhoImagem(usuarioId: string, tipo: string, agora = Date.now(), sorteio = Math.random()): string {
+  const ext = tipo === "image/jpeg" ? "jpg" : tipo === "image/webp" ? "webp" : tipo === "image/gif" ? "gif" : "png";
+  return `${usuarioId}/${agora}-${Math.floor(sorteio * 1e9).toString(36)}.${ext}`;
 }

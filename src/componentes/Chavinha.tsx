@@ -11,6 +11,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
+import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
   agruparPendencias, contextoDaTela, destino, EVENTO_OS, horaDeLembrar, NOME_NIVEL, osNoTexto, pessoaNoComeco, quando, respostasRapidas,
   type Caixa, type Contatos, type Conversa, type Filtro, type Nivel, type Pendente,
@@ -196,10 +197,10 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   }, [caixa, pendentes]);
 
   // ---------- ações ----------
-  const responder = useCallback(async (id: string, texto: string) => {
+  const responder = useCallback(async (id: string, texto: string, anexos: string[] = []) => {
     const t = texto.trim();
-    if (!t) return false;
-    const { error } = await supabase.rpc("chavinha_enviar", { p: { fio_id: id, texto: t, tela: caminho } });
+    if (!t && !anexos.length) return false;
+    const { error } = await supabase.rpc("chavinha_enviar", { p: { fio_id: id, texto: t, anexos, tela: caminho } });
     if (error) { setErro(error.message); return false; }
     await supabase.rpc("chavinha_marcar_lidas", { p_ids: [id] });
     await carregar();
@@ -291,15 +292,15 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               ? agruparPendencias(caixa.conversas).map((g) => (
                   <div key={g.destino} className="chv-grupo">
                     <h4>{g.destino} <span>({g.itens.length} sem resposta)</span></h4>
-                    {g.itens.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} />)}
+                    {g.itens.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} supabase={supabase} setErro={setErro} />)}
                   </div>
                 ))
-              : caixa?.conversas.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} />)}
+              : caixa?.conversas.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} supabase={supabase} setErro={setErro} />)}
           </div>
         </section>
       )}
 
-      {travas.length > 0 && <Trava p={travas[0]} total={travas.length} responder={responder} />}
+      {travas.length > 0 && <Trava p={travas[0]} total={travas.length} responder={responder} supabase={supabase} eu={eu} setErro={setErro} />}
       {resumo != null && <JanelaResumo blingId={resumo} onFechar={() => setResumo(null)} />}
     </>
   );
@@ -327,6 +328,7 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
   const [ligarAtd, setLigarAtd] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [ok, setOk] = useState<string | null>(null);
+  const imgs = useAnexos(supabase, eu.id, setErro);
 
   const osSugerida = osTirada ? null : os ?? osNoTexto(texto) ?? osContexto;
   const setores = (contatos?.setores ?? []).filter((s) => s.ativo);
@@ -346,7 +348,8 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
 
   const enviar = async () => {
     if (!para) { setErro("Toque em um setor ou em uma pessoa (Para)."); return; }
-    if (!texto.trim()) { setErro("Escreva a mensagem."); return; }
+    if (!texto.trim() && !imgs.caminhos.length) { setErro("Escreva a mensagem ou cole um print."); return; }
+    if (imgs.enviando) { setErro("Espere a imagem terminar de subir."); return; }
     setEnviando(true);
     setErro(null);
     const { error } = await supabase.rpc("chavinha_enviar", {
@@ -355,6 +358,7 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
         para_usuario: para.tipo === "pessoa" ? para.id : null,
         nivel, pergunta, texto: texto.trim(),
         opcoes: pergunta ? opcoes.split(/[;\n]/).map((o) => o.trim()).filter(Boolean).slice(0, 4) : [],
+        anexos: imgs.caminhos,
         os_numero: osSugerida, atendimento_id: ligarAtd ? atendimentoId : null, tela: caminho,
       },
     });
@@ -362,6 +366,7 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
     if (error) { setErro(error.message); return; }
     const nomeDestino = para.tipo === "setor" ? `setor ${setores.find((s) => s.id === para.id)?.nome ?? ""}` : primeiroNome(pessoas.find((p) => p.id === para.id)?.nome ?? "");
     setOk(`Enviada para ${nomeDestino}.`);
+    imgs.limpar();
     setTexto(""); setOpcoes(""); setPergunta(false); setNivel("normal"); setOs(null); setOsTirada(false); setPara(null); setParaAuto(false);
     await aoEnviar();
   };
@@ -399,7 +404,8 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
         </div>
       </div>
       <textarea rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
-        placeholder="Ex.: Janderson, por que o porta-escovas da 98767 foi pedido? Está danificado?"
+        onPaste={imgs.aoColar}
+        placeholder="Ex.: Janderson, por que o porta-escovas da 98767 foi pedido? Está danificado? (Ctrl+V cola um print)"
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
       {pergunta && (
         <input type="text" value={opcoes} onChange={(e) => setOpcoes(e.target.value)} className="chv-opcoes" data-teste="chavinha-opcoes"
@@ -407,6 +413,7 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
       )}
       <div className="chv-linha chv-rodape">
         <div className="chv-chips">
+          <BarraAnexos a={imgs} />
           {osSugerida && (
             <span className="chv-ctx" data-teste="chavinha-os">OS {osSugerida}
               <button type="button" onClick={() => { setOs(null); setOsTirada(true); }} aria-label="Tirar a OS">✕</button>
@@ -428,15 +435,23 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
 }
 
 // ---------- uma conversa ----------
-function Cartao({ c, eu, gestor, responder, resolver, abrirOs }: {
+function Cartao({ c, eu, gestor, responder, resolver, abrirOs, supabase, setErro }: {
   c: Conversa;
   eu: { id: string; nome: string };
   gestor: boolean;
-  responder: (id: string, texto: string) => Promise<boolean>;
+  responder: (id: string, texto: string, anexos?: string[]) => Promise<boolean>;
   resolver: (id: string) => Promise<void>;
   abrirOs: (blingId: number) => void;
+  supabase: ReturnType<typeof clienteNavegador>;
+  setErro: (e: string | null) => void;
 }) {
   const [texto, setTexto] = useState("");
+  const imgs = useAnexos(supabase, eu.id, setErro);
+  const mandar = async () => {
+    if (imgs.enviando) return;
+    if (await responder(c.id, texto, imgs.caminhos)) { setTexto(""); imgs.limpar(); }
+  };
+  const temAlgo = Boolean(texto.trim() || imgs.caminhos.length);
   const meu = c.autor_id === eu.id;
   const podeResponder = c.para_mim || meu || gestor;
   const pendente = !c.recebido_em && !c.resolvido_em;
@@ -446,10 +461,11 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs }: {
       <div className="chv-cab">
         {c.nivel !== "normal" && <span className={`chv-nivel n-${c.nivel}`}>{NOME_NIVEL[c.nivel]}</span>}
         {c.pergunta && <span className="chv-nivel pergunta">Pergunta</span>}
-        <span><strong>{meu ? "Você" : primeiroNome(c.autor)}</strong> → {c.para_usuario_id === eu.id ? "você" : destino(c)}</span>
+        <span title={`De ${c.autor}`}><strong>{meu ? "Você" : primeiroNome(c.autor)}</strong> → {c.para_usuario_id === eu.id ? "você" : destino(c)}</span>
         <span className="chv-hora" title={new Date(c.criado_em).toLocaleString("pt-BR", { timeZone: "America/Manaus" })}>{quando(c.criado_em)}</span>
       </div>
       <p className="chv-txt">{c.texto}</p>
+      <Imagens caminhos={c.anexos} supabase={supabase} />
       {(c.os_numero || c.atendimento_id) && (
         <div className="chv-links">
           {c.os_numero && (c.os_bling_id
@@ -461,6 +477,7 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs }: {
       {c.respostas.map((r) => (
         <div key={r.id} className={`chv-resp${r.lida ? "" : " nao-lida"}`}>
           <strong>{r.autor_id === eu.id ? "Você" : primeiroNome(r.autor)}:</strong> {r.texto} <span className="chv-hora">{quando(r.criado_em)}</span>
+          <Imagens caminhos={r.anexos} supabase={supabase} />
         </div>
       ))}
       <div className="chv-estado">
@@ -478,9 +495,10 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs }: {
             </div>
           )}
           <div className="chv-linha">
+            <BarraAnexos a={imgs} compacto />
             <input type="text" value={texto} maxLength={1000} placeholder={meu ? "Escrever mais…" : "Responder…"} onChange={(e) => setTexto(e.target.value)}
-              onKeyDown={async (e) => { if (e.key === "Enter" && texto.trim()) { if (await responder(c.id, texto)) setTexto(""); } }} />
-            <button type="button" disabled={!texto.trim()} onClick={async () => { if (await responder(c.id, texto)) setTexto(""); }}>Enviar</button>
+              onPaste={imgs.aoColar} onKeyDown={(e) => { if (e.key === "Enter" && temAlgo) void mandar(); }} data-teste="chavinha-responder" />
+            <button type="button" disabled={!temAlgo || imgs.enviando > 0} onClick={() => void mandar()}>Enviar</button>
             <button type="button" className="secundario" onClick={() => void resolver(c.id)} title="Assunto encerrado" data-teste="chavinha-resolvido">Resolvido</button>
           </div>
         </div>
@@ -490,14 +508,22 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs }: {
 }
 
 // ---------- trava do crítico ----------
-function Trava({ p, total, responder }: { p: Pendente; total: number; responder: (id: string, texto: string) => Promise<boolean> }) {
+function Trava({ p, total, responder, supabase, eu, setErro }: {
+  p: Pendente; total: number;
+  responder: (id: string, texto: string, anexos?: string[]) => Promise<boolean>;
+  supabase: ReturnType<typeof clienteNavegador>;
+  eu: { id: string; nome: string };
+  setErro: (e: string | null) => void;
+}) {
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const imgs = useAnexos(supabase, eu.id, setErro);
   const enviar = async (t: string) => {
+    if (imgs.enviando) return;
     setEnviando(true);
-    const ok = await responder(p.id, t);
+    const ok = await responder(p.id, t, imgs.caminhos);
     setEnviando(false);
-    if (ok) setTexto("");
+    if (ok) { setTexto(""); imgs.limpar(); }
   };
   return (
     <div className="chv-trava" role="alertdialog" aria-modal="true" aria-labelledby="chv-trava-titulo" data-teste="chavinha-trava">
@@ -511,6 +537,7 @@ function Trava({ p, total, responder }: { p: Pendente; total: number; responder:
           </div>
         </div>
         <p className="chv-trava-texto">{p.texto}</p>
+        <Imagens caminhos={p.anexos} supabase={supabase} grande />
         {p.os_numero && <p className="suave">OS {p.os_numero}</p>}
         <p className="pequeno suave">A tela fica travada até você responder. Toque em uma resposta ou escreva.</p>
         <div className="chv-chips grandes">
@@ -519,9 +546,10 @@ function Trava({ p, total, responder }: { p: Pendente; total: number; responder:
           ))}
         </div>
         <div className="chv-linha">
-          <input type="text" autoFocus value={texto} maxLength={1000} placeholder="Ou escreva a resposta…" onChange={(e) => setTexto(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && texto.trim()) void enviar(texto); }} />
-          <button type="button" disabled={enviando || !texto.trim()} onClick={() => void enviar(texto)}>Responder</button>
+          <BarraAnexos a={imgs} compacto />
+          <input type="text" autoFocus value={texto} maxLength={1000} placeholder="Ou escreva a resposta… (Ctrl+V cola um print)" onChange={(e) => setTexto(e.target.value)}
+            onPaste={imgs.aoColar} onKeyDown={(e) => { if (e.key === "Enter" && (texto.trim() || imgs.caminhos.length)) void enviar(texto); }} />
+          <button type="button" disabled={enviando || imgs.enviando > 0 || !(texto.trim() || imgs.caminhos.length)} onClick={() => void enviar(texto)}>Responder</button>
         </div>
       </div>
     </div>
