@@ -23,16 +23,16 @@ const rpc = async (nome, a = {}) => {
   if (nome === "chavinha_contatos") return { data: { setores: SET.map((x) => ({ id: x.id, nome: x.nome, ativo: true, pessoas: x.m.length, meu: x.m.includes(u) })), pessoas: Object.keys(USU).filter((k) => k !== u).map((k) => ({ id: k, nome: USU[k], setores: meusSetores(k) })) }, error: null };
   if (nome === "chavinha_enviar") {
     const p = a.p; const id = "m" + Date.now() + "-" + (seq++);
-    if (!String(p.texto || "").trim()) return { data: null, error: { message: "Escreva a mensagem." } };
+    if (!String(p.texto || "").trim() && !(p.anexos || []).length) return { data: null, error: { message: "Escreva a mensagem." } };
     if (p.fio_id) {
       const r = raiz(p.fio_id);
-      s.msgs.push({ id, fio_id: r.id, autor_id: u, texto: p.texto, nivel: "normal", criado_em: new Date().toISOString() });
+      s.msgs.push({ id, fio_id: r.id, autor_id: u, anexos: p.anexos || [], texto: p.texto || "📷 Imagem", nivel: "normal", criado_em: new Date().toISOString() });
       if (r.autor_id !== u && !r.recebido_em) { r.recebido_em = new Date().toISOString(); r.recebido_por = u; }
       r.resolvido_em = null;
     } else {
       if (!p.para_usuario && !p.para_setor) return { data: null, error: { message: "Escolha para quem vai: uma pessoa ou um setor." } };
       s.msgs.push({ id, fio_id: null, autor_id: u, para_usuario_id: p.para_usuario || null, para_setor_id: p.para_setor || null, nivel: p.nivel, pergunta: !!p.pergunta,
-        opcoes: p.opcoes && p.opcoes.length ? p.opcoes : null, texto: p.texto, os_numero: p.os_numero || null, criado_em: new Date().toISOString(), recebido_em: null, resolvido_em: null });
+        opcoes: p.opcoes && p.opcoes.length ? p.opcoes : null, anexos: p.anexos || [], texto: String(p.texto || "").trim() || "📷 Imagem", os_numero: p.os_numero || null, criado_em: new Date().toISOString(), recebido_em: null, resolvido_em: null });
     }
     s.lidas.push(id + "|" + u); gravar(s); avisar(); return { data: id, error: null };
   }
@@ -63,7 +63,15 @@ const rpc = async (nome, a = {}) => {
   return { data: null, error: null };
 };
 const canal = { on(_a, _b, f) { ouvintes.push(f); return canal; }, subscribe() { return canal; } };
-const supabase = { rpc, channel: () => canal, removeChannel: async () => {} };
+// Armazenamento falso: guarda a imagem como data URL no localStorage.
+const storage = { from: () => ({
+  upload: async (caminho, blob) => {
+    const url = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob); });
+    localStorage.setItem("chv_img_" + caminho, url); return { data: { path: caminho }, error: null };
+  },
+  createSignedUrls: async (caminhos) => ({ data: caminhos.map((c) => ({ path: c, signedUrl: localStorage.getItem("chv_img_" + c) })), error: null }),
+}) };
+const supabase = { rpc, channel: () => canal, removeChannel: async () => {}, storage };
 function Link(p) { const { href, children, ...r } = p; return React.createElement("a", { href: String(href), ...r }, children); }
 function JanelaResumo(p) { return React.createElement("div", { "data-teste": "resumo-falso", style: { position: "fixed", inset: "20% 30%", background: "#fff", border: "2px solid #000", zIndex: 3000 } }, "Resumo da OS (falso) ", React.createElement("button", { onClick: p.onFechar }, "Fechar")); }
 module.exports = {

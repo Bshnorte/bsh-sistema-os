@@ -25,6 +25,14 @@ create function auth.uid() returns uuid language sql stable as $$ select nullif(
 grant usage on schema auth to authenticated, anon;
 grant execute on function auth.uid() to authenticated, anon;
 grant usage on schema public to authenticated, anon, service_role;
+-- Armazenamento (imitação mínima do Supabase Storage)
+create schema storage;
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid default auth.uid());
+alter table storage.objects enable row level security;
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+grant usage on schema storage to authenticated;
+grant select, insert on storage.objects to authenticated;
 SQL
 P -f supabase/migrations/20261206210000_usuarios_e_perfis.sql >/dev/null
 P <<'SQL' >/dev/null
@@ -47,6 +55,10 @@ insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values
 update public.usuarios set ativo = false where id = '00000000-0000-0000-0000-00000000000e';
 SQL
 P -f supabase/migrations/20261216020000_chavinha_mensagens.sql >/dev/null
+# Pessoa criada DEPOIS da Chavinha (ainda sem setor), como aconteceu com uma vendedora.
+P -c "insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-00000000000f', 'nova@exemplo.com', '{\"nome\":\"Nova Teste\"}')" >/dev/null
+P -c "delete from public.setor_membros where usuario_id = '00000000-0000-0000-0000-00000000000f'" >/dev/null
+P -f supabase/migrations/20261216060000_chavinha_prints.sql >/dev/null
 
 P <<'SQL'
 \set QUIET on
@@ -187,6 +199,39 @@ reset role;
 select pg_temp.como(:G);
 insert into r select jsonb_array_length(public.chavinha_caixa() -> 'pendentes') = 0, 'sem pendências para o gestor';
 reset role;
+-- Setor automático
+insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Vendas' and m.usuario_id = '00000000-0000-0000-0000-00000000000f'), 'pessoa ativa sem setor entrou em Vendas';
+insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000010', 'g2@exemplo.com', '{"perfil":"gestor"}', '{"nome":"Gestor Dois"}');
+insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Gestor' and m.usuario_id = '00000000-0000-0000-0000-000000000010'), 'gestor novo entra sozinho no setor Gestor';
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-000000000011', 'v3@exemplo.com', '{"nome":"Vendedor Tres"}');
+insert into r select exists (select 1 from public.setor_membros m join public.setores s on s.id = m.setor_id where s.nome = 'Vendas' and m.usuario_id = '00000000-0000-0000-0000-000000000011'), 'vendedor novo entra sozinho em Vendas';
+
+-- Prints: gestor cola imagem e manda ao técnico
+select pg_temp.como(:G);
+insert into storage.objects (bucket_id, name) values ('chavinha-anexos', '00000000-0000-0000-0000-00000000000a/print1.png');
+insert into r select pg_temp.erro($$insert into storage.objects (bucket_id, name) values ('chavinha-anexos', '00000000-0000-0000-0000-00000000000b/alheio.png')$$) is not null, 'não envia imagem na pasta de outra pessoa';
+insert into ids select 'print', public.chavinha_enviar(jsonb_build_object('para_usuario', :T, 'texto', '', 'anexos', jsonb_build_array('00000000-0000-0000-0000-00000000000a/print1.png')));
+insert into r select pg_temp.erro($$select public.chavinha_enviar('{"para_usuario":"00000000-0000-0000-0000-00000000000d","texto":"de novo","anexos":["00000000-0000-0000-0000-00000000000a/print1.png"]}')$$) like 'Imagem inválida%', 'mesma imagem não vale duas vezes';
+insert into r select pg_temp.erro($$select public.chavinha_enviar('{"para_usuario":"00000000-0000-0000-0000-00000000000d","texto":"x","anexos":["00000000-0000-0000-0000-00000000000a/nao-existe.png"]}')$$) like 'Imagem inválida%', 'imagem que não foi enviada é recusada';
+reset role;
+insert into r select (select texto from public.chavinha_mensagens where id = (select id from ids where nome = 'print')) = '📷 Imagem', 'só o print, sem texto: vira "📷 Imagem"';
+-- Neto (vendas) não vê a imagem; técnico vê
+select pg_temp.como(:N);
+insert into r select (select count(*) from storage.objects where name like '%print1.png') = 0, 'quem não é da conversa não vê a imagem';
+reset role;
+select pg_temp.como(:T);
+insert into r select (select count(*) from storage.objects where name like '%print1.png') = 1, 'destinatário vê a imagem';
+insert into r select (select c -> 'anexos' ->> 0 from jsonb_array_elements(public.chavinha_caixa('todas') -> 'conversas') c where c ->> 'id' = (select id::text from ids where nome = 'print')) like '%print1.png', 'caixa devolve o caminho da imagem';
+insert into r select (select p -> 'anexos' ->> 0 from jsonb_array_elements(public.chavinha_caixa() -> 'pendentes') p where p ->> 'id' = (select id::text from ids where nome = 'print')) like '%print1.png', 'pendência (tela travada) também traz a imagem';
+insert into storage.objects (bucket_id, name) values ('chavinha-anexos', '00000000-0000-0000-0000-00000000000d/resp.png');
+select public.chavinha_enviar(jsonb_build_object('fio_id', (select id from ids where nome = 'print'), 'texto', 'olha aqui', 'anexos', jsonb_build_array('00000000-0000-0000-0000-00000000000d/resp.png')));
+insert into r select (select c -> 'respostas' -> 0 -> 'anexos' ->> 0 from jsonb_array_elements(public.chavinha_caixa('todas') -> 'conversas') c where c ->> 'id' = (select id::text from ids where nome = 'print')) like '%resp.png', 'resposta também leva imagem';
+reset role;
+select pg_temp.como(:G);
+insert into r select (select count(*) from storage.objects where name like '%resp.png') = 1, 'gestor vê a imagem da resposta';
+insert into r select pg_temp.erro($$delete from storage.objects$$) is not null or (select count(*) from storage.objects) = 2, 'ninguém apaga imagem';
+reset role;
+
 -- Ninguém apaga nem altera direto
 select pg_temp.como(:G);
 insert into r select pg_temp.erro($$delete from public.chavinha_mensagens$$) is not null, 'gestor não apaga mensagens';

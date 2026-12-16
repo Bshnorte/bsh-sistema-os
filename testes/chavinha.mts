@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { agruparPendencias, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, type Conversa } from "../src/lib/chavinha.ts";
+import { caminhoImagem, imagensDe, precisaReduzir, agruparPendencias, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -50,6 +50,14 @@ ok(quando("2026-12-15T15:00:00Z", ref).startsWith("ontem"), "ontem");
 const c = (id: string, setor: string | null, pessoa: string | null, criado: string) => ({ id, para_setor: setor, para_usuario: pessoa, criado_em: criado }) as Conversa;
 const g = agruparPendencias([c("a", "Oficina", null, "2"), c("b", null, "Neto", "1"), c("c", "Oficina", null, "1")]);
 ok(g[0].destino === "Setor Oficina" && g[0].itens.length === 2 && g[0].itens[0].id === "c", "agrupa por destino, mais antigas primeiro");
+
+// Prints
+const arq = (type: string, size = 1000) => ({ type, size }) as File;
+ok(imagensDe([arq("image/png"), arq("text/plain"), arq("image/jpeg")]).length === 2, "só imagens entram");
+ok(!precisaReduzir(arq("image/png", 800000)), "print pequeno vai como está");
+ok(precisaReduzir(arq("image/png", 3000000)), "print grande é reduzido");
+ok(precisaReduzir(arq("image/heic", 1000)), "formato não aceito é convertido");
+ok(caminhoImagem("u1", "image/jpeg", 1, 0.5).startsWith("u1/1-") && caminhoImagem("u1", "image/jpeg", 1, 0.5).endsWith(".jpg"), "caminho na pasta da pessoa");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTUDO OK");
 process.exit(falhas ? 1 : 0);
