@@ -30,6 +30,8 @@ type Props = {
 export const EVENTO_SERVICO = "bsh:servico-da-maquina";
 /** Marca da máquina da entrada (para o atendimento mostrar só a garantia daquela marca). */
 export const EVENTO_MARCA = "bsh:marca-da-maquina";
+/** "É a mesma?" na entrada: usa a máquina já cadastrada sem sair do Atendimento (Marcus, 16/12). */
+export const EVENTO_USAR_MAQUINA = "bsh:usar-maquina";
 
 export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial, catalogo = [], avisoCatalogo, voltar, soCampos, estadoExterno, aoLadoDoModelo }: Props) {
   const [estadoProprio, acao, enviando] = useActionState<EstadoMaquina, FormData>(
@@ -275,7 +277,13 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <ul className="lista-simples">
             {estado.possivelMesma.map((m) => (
               <li key={m.id}>
-                {m.marca} {m.modelo} · {m.codigo} · <Link href={`/maquinas/${m.id}`}>Sim, é esta</Link>
+                {m.marca} {m.modelo} · {m.codigo} ·{" "}
+                {soCampos ? (
+                  <button type="button" className="secundario pequeno" data-teste="usar-maquina-existente"
+                    onClick={() => window.dispatchEvent(new CustomEvent(EVENTO_USAR_MAQUINA, { detail: m.id }))}>Sim, é esta: usar</button>
+                ) : (
+                  <Link href={`/maquinas/${m.id}`}>Sim, é esta</Link>
+                )}
               </li>
             ))}
           </ul>

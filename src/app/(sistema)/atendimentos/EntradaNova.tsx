@@ -28,6 +28,7 @@ export default function EntradaNova({
   avisosBling,
   contatos,
   agenda,
+  maquinaInicial,
 }: {
   cliente: { id: string; nome: string } | null;
   inicialCliente: Partial<DadosCliente>;
@@ -41,6 +42,8 @@ export default function EntradaNova({
   contatos: { id: string; nome: string }[];
   /** Prazo do orçamento pela fila (gestor, 16/12). */
   agenda?: React.ReactNode;
+  /** Máquina marcada ao chegar pela ficha da máquina ("Abrir atendimento desta máquina"). */
+  maquinaInicial?: string;
 }) {
   // Gestor, 15/12: cada atendimento novo (outro cliente ou "Novo atendimento")
   // monta a tela do zero; nada do atendimento anterior fica nos campos nem nas fotos.
@@ -83,7 +86,7 @@ export default function EntradaNova({
               <p className="mensagem ok pequeno">Cliente {gravado.nome} já foi cadastrado. Confira a máquina e salve de novo.</p>
             )}
             <EscolhaMaquina maquinas={maquinas} clienteId={gravado?.id ?? ""} clienteNome={gravado?.nome ?? "o cliente novo"}
-              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina}>
+              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina} inicial={maquinaInicial}>
               {acessorios}
             </EscolhaMaquina>
           </>

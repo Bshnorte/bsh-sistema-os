@@ -2,8 +2,8 @@
 import { tipoVisivel } from "@/lib/formatos";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 
-import { useState } from "react";
-import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
+import { useEffect, useState } from "react";
+import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO, EVENTO_USAR_MAQUINA } from "../maquinas/FormMaquina";
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
@@ -36,6 +36,7 @@ export default function EscolhaMaquina({
   catalogo,
   avisoCatalogo,
   estado,
+  inicial,
   children,
 }: {
   maquinas: MaquinaDoCliente[];
@@ -44,12 +45,14 @@ export default function EscolhaMaquina({
   catalogo: MaquinaDoCatalogo[];
   avisoCatalogo?: string;
   estado?: EstadoMaquina;
+  /** Máquina já escolhida ao chegar (ficha da máquina → "Abrir atendimento"). */
+  inicial?: string;
   /** Acessórios entregues: fazem parte do conjunto da máquina (gestor, 08/12). */
   children?: React.ReactNode;
 }) {
   // Abre sempre com a máquina NOVA em branco (gestor, 08/12): as máquinas que o
   // cliente já trouxe ficam só como atalho, nenhuma vem marcada.
-  const [escolha, setEscolha] = useState("nova");
+  const [escolha, setEscolha] = useState(inicial && maquinas.some((m) => m.id === inicial) ? inicial : "nova");
   const [nf, setNf] = useState("");
   const campoNf = <CampoNotaFiscal valor={nf} aoMudar={setNf} />;
   const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
@@ -60,6 +63,20 @@ export default function EscolhaMaquina({
     if (m) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: m.marca }));
     window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servico }));
   }
+
+  // "É a mesma?" → "Sim, é esta: usar": marca a máquina já cadastrada aqui mesmo.
+  // Também vale para a máquina que veio marcada pela ficha (serviço e marca na tela).
+  useEffect(() => {
+    const usar = (ev: Event) => {
+      const m = maquinas.find((x) => x.id === (ev as CustomEvent<string>).detail);
+      if (m) escolher(m.id, m.servico_bling_id);
+    };
+    window.addEventListener(EVENTO_USAR_MAQUINA, usar);
+    // Depois que o resto da tela já escuta (efeitos do pai rodam depois dos do filho).
+    const t = escolha !== "nova" ? window.setTimeout(() => window.dispatchEvent(new CustomEvent(EVENTO_USAR_MAQUINA, { detail: escolha })), 0) : 0;
+    return () => { window.removeEventListener(EVENTO_USAR_MAQUINA, usar); window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maquinas]);
 
   return (
     <section className="cartao passo" data-teste="passo-maquina">
