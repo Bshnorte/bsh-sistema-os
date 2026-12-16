@@ -1,0 +1,171 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import {
+  custoUSD, inicioDoMesManaus, normalizarConfig, situacaoTeto,
+  type ConfigIA, type Provedor, type Tarefa,
+} from "@/lib/ia-precos";
+
+// Porta de IA (gestor, 16/12/2026): toda chamada à IA do sistema passa por aqui.
+// - Chaves PRÓPRIAS do sistema, só na Vercel: OPENAI_API_KEY e ANTHROPIC_API_KEY
+//   (separadas da chave que o Make usa).
+// - Teto do mês (os dois provedores juntos): ao chegar ao teto, para de chamar.
+// - Cada chamada é anotada em ia_chamadas (tokens, custo, tempo), sem o texto.
+// - SÓ LEITURA: a porta só devolve texto. Nada aqui grava no Bling nem manda mensagem.
+
+export type PedidoIA = {
+  tarefa: Tarefa;
+  instrucoes: string;
+  texto: string;
+  usuarioId?: string | null;
+  origem?: "uso" | "teste";
+  /** Para o teste cego: força provedor e modelo. No uso normal vem da configuração. */
+  provedor?: Provedor;
+  modelo?: string;
+};
+
+export type RespostaIA = {
+  ok: boolean;
+  texto: string;
+  erro?: string;
+  provedor: Provedor | null;
+  modelo: string;
+  custoUSD: number;
+  ms: number;
+};
+
+export const chaveDoProvedor = (p: Provedor) =>
+  Boolean(p === "openai" ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY);
+
+export async function lerConfigIA(): Promise<ConfigIA> {
+  const { data } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", "ia").maybeSingle();
+  return normalizarConfig(data?.valor);
+}
+
+export async function salvarConfigIA(config: ConfigIA, usuarioId: string): Promise<string | null> {
+  const { error } = await clienteAdmin().from("parametros_loja").upsert({
+    chave: "ia", valor: normalizarConfig(config), atualizado_em: new Date().toISOString(), atualizado_por: usuarioId,
+  });
+  return error ? error.message : null;
+}
+
+export type LinhaGasto = { tarefa: string; provedor: string; modelo: string; origem: string; chamadas: number; custo: number; erros: number };
+
+/** Gasto do mês corrente (fuso de Manaus), total e por tarefa/provedor/modelo. */
+export async function gastoDoMes(): Promise<{ total: number; chamadas: number; linhas: LinhaGasto[] }> {
+  const admin = clienteAdmin();
+  const desde = inicioDoMesManaus();
+  const linhas = new Map<string, LinhaGasto>();
+  let total = 0;
+  let chamadas = 0;
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await admin.from("ia_chamadas")
+      .select("tarefa, provedor, modelo, origem, custo_usd, ok")
+      .gte("criado_em", desde).order("id").range(de, de + 999);
+    if (error) throw new Error(`Não consegui ler o gasto com IA: ${error.message}`);
+    for (const c of data ?? []) {
+      const custo = Number(c.custo_usd) || 0;
+      total += custo;
+      chamadas += 1;
+      const k = `${c.tarefa}|${c.provedor}|${c.modelo}|${c.origem}`;
+      const l = linhas.get(k) ?? { tarefa: c.tarefa, provedor: c.provedor, modelo: c.modelo, origem: c.origem, chamadas: 0, custo: 0, erros: 0 };
+      l.chamadas += 1;
+      l.custo += custo;
+      if (!c.ok) l.erros += 1;
+      linhas.set(k, l);
+    }
+    if (!data || data.length < 1000) break;
+  }
+  return { total, chamadas, linhas: [...linhas.values()].sort((a, b) => b.custo - a.custo) };
+}
+
+async function anotar(p: PedidoIA, provedor: Provedor, modelo: string, r: { entrada: number; saida: number; custo: number; ms: number; erro?: string }) {
+  await clienteAdmin().from("ia_chamadas").insert({
+    usuario_id: p.usuarioId ?? null, tarefa: p.tarefa, provedor, modelo, origem: p.origem ?? "uso",
+    tokens_entrada: r.entrada, tokens_saida: r.saida, custo_usd: r.custo, ms: r.ms,
+    ok: !r.erro, erro: r.erro ? r.erro.slice(0, 500) : null,
+  });
+}
+
+const MAX_SAIDA = 8000;
+
+async function chamarAnthropic(modelo: string, instrucoes: string, texto: string) {
+  const cliente = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 120_000 });
+  // Opus 5.5 e Sonnet 5.5: se o filtro de segurança recusar, o próprio servidor da
+  // Anthropic tenta de novo num modelo reserva (fallbacks "default"). Haiku não tem.
+  const comReserva = modelo === "claude-opus-5-5" || modelo === "claude-sonnet-5-5";
+  const r = await cliente.beta.messages.create({
+    model: modelo,
+    max_tokens: MAX_SAIDA,
+    system: instrucoes,
+    messages: [{ role: "user", content: texto }],
+    ...(comReserva ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+  });
+  if (r.stop_reason === "refusal") {
+    return { texto: "", entrada: r.usage.input_tokens, saida: r.usage.output_tokens, erro: "A IA recusou responder." };
+  }
+  const saida = r.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+  return {
+    texto: saida, entrada: r.usage.input_tokens + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0),
+    saida: r.usage.output_tokens,
+    erro: saida ? undefined : (r.stop_reason === "max_tokens" ? "A resposta passou do tamanho máximo." : "Resposta vazia."),
+  };
+}
+
+async function chamarOpenAI(modelo: string, instrucoes: string, texto: string) {
+  const cliente = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 120_000 });
+  const r = await cliente.responses.create({ model: modelo, instructions: instrucoes, input: texto, max_output_tokens: MAX_SAIDA });
+  const saida = (r.output_text ?? "").trim();
+  return {
+    texto: saida, entrada: r.usage?.input_tokens ?? 0, saida: r.usage?.output_tokens ?? 0,
+    erro: saida ? undefined : (r.status === "incomplete" ? "A resposta passou do tamanho máximo." : "Resposta vazia."),
+  };
+}
+
+function mensagemErro(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/401|invalid.*key|authentication/i.test(m)) return "Chave da IA recusada pelo provedor (confira a variável na Vercel).";
+  if (/429|rate limit|quota|insufficient/i.test(m)) return "Provedor sem crédito ou com limite atingido.";
+  if (/timeout|timed out/i.test(m)) return "A IA demorou demais para responder.";
+  return m.slice(0, 300);
+}
+
+/** Uma chamada à IA, respeitando o teto do mês. Nunca lança erro: devolve ok=false com o motivo. */
+export async function perguntarIA(p: PedidoIA): Promise<RespostaIA> {
+  const config = await lerConfigIA();
+  const cfg = config.tarefas[p.tarefa];
+  const provedor = p.provedor ?? cfg.provedor;
+  const vazio = (erro: string, prov: Provedor | null = provedor ?? null, mod = ""): RespostaIA =>
+    ({ ok: false, texto: "", erro, provedor: prov, modelo: mod, custoUSD: 0, ms: 0 });
+  if (!provedor) return vazio("Escolha o provedor desta tarefa na tela IA (depois do teste cego).");
+
+  const { total } = await gastoDoMes();
+  if (situacaoTeto(total, config.teto_usd) === "parado") {
+    return vazio(`Limite do mês atingido (US$ ${config.teto_usd}). Só o gestor aumenta, na tela IA.`);
+  }
+
+  const tentar = async (prov: Provedor, mod: string): Promise<RespostaIA> => {
+    if (!chaveDoProvedor(prov)) return vazio(`Chave do provedor ${prov} ausente na Vercel.`, prov, mod);
+    const inicio = Date.now();
+    try {
+      const r = prov === "openai" ? await chamarOpenAI(mod, p.instrucoes, p.texto) : await chamarAnthropic(mod, p.instrucoes, p.texto);
+      const ms = Date.now() - inicio;
+      const custo = custoUSD(mod, r.entrada, r.saida);
+      await anotar(p, prov, mod, { entrada: r.entrada, saida: r.saida, custo, ms, erro: r.erro });
+      return { ok: !r.erro, texto: r.texto, erro: r.erro, provedor: prov, modelo: mod, custoUSD: custo, ms };
+    } catch (e) {
+      const ms = Date.now() - inicio;
+      const erro = mensagemErro(e);
+      await anotar(p, prov, mod, { entrada: 0, saida: 0, custo: 0, ms, erro });
+      return { ...vazio(erro, prov, mod), ms };
+    }
+  };
+
+  const primeira = await tentar(provedor, p.modelo ?? (provedor === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic));
+  // Reserva: só no uso normal, e só se o gestor ligou. O teste cego nunca troca de provedor.
+  if (primeira.ok || p.provedor || !config.reserva) return primeira;
+  const outro: Provedor = provedor === "openai" ? "anthropic" : "openai";
+  const segunda = await tentar(outro, outro === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic);
+  return segunda.ok ? segunda : primeira;
+}
