@@ -27,6 +27,7 @@ export default function EntradaNova({
   clienteNoBling,
   avisosBling,
   contatos,
+  agenda,
 }: {
   cliente: { id: string; nome: string } | null;
   inicialCliente: Partial<DadosCliente>;
@@ -38,6 +39,8 @@ export default function EntradaNova({
   clienteNoBling: boolean;
   avisosBling: string[];
   contatos: { id: string; nome: string }[];
+  /** Prazo do orçamento pela fila (gestor, 16/12). */
+  agenda?: React.ReactNode;
 }) {
   // Gestor, 15/12: cada atendimento novo (outro cliente ou "Novo atendimento")
   // monta a tela do zero; nada do atendimento anterior fica nos campos nem nas fotos.
@@ -63,6 +66,7 @@ export default function EntradaNova({
       osAnteriores={osAnteriores}
       clienteNoBling={clienteNoBling}
       avisosBling={avisosBling}
+      agenda={agenda}
       antes={(estado, acessorios) => {
         const gravado = cliente ?? estado.clienteGravado ?? null;
         return (

@@ -132,6 +132,7 @@ export default function FormAtendimento({
   antes,
   marcaMaquina = "",
   maquinaTexto = "",
+  agenda,
 }: {
   dados: DadosOS;
   contatos: { id: string; nome: string }[];
@@ -145,6 +146,8 @@ export default function FormAtendimento({
   novo?: boolean;
   /** Blocos de cliente e máquina (só na entrada nova), dentro do mesmo formulário. */
   antes?: (estado: EstadoAtendimento, acessorios: ReactNode) => ReactNode;
+  /** Prazo do orçamento pela fila (só na entrada nova; gestor, 16/12). */
+  agenda?: ReactNode;
   /** Marca da máquina da OS já aberta (na entrada nova vem da tela). */
   marcaMaquina?: string;
   /** Função e modelo da máquina da OS já aberta, para mostrar só os acessórios do grupo dela. */
@@ -478,6 +481,7 @@ export default function FormAtendimento({
               <label htmlFor="pedidos_cliente">Observações do cliente</label>
               <textarea id="pedidos_cliente" name="pedidos_cliente" defaultValue={d.pedidos_cliente} maxLength={1000} rows={5} className="obs-cliente"
                 placeholder={"O que o cliente pede na manutenção, para compor o orçamento.\nEx.: trocar o cabo; não precisa trocar o carvão; ligar antes de fazer."} />
+              {agenda}
               <span className="rotulo">Prazo que o cliente precisa</span>
               <CalendarioPrazo valor={prazo} aoEscolher={setPrazo} hoje={hojeManaus()} />
               {prazo && prazo < padrao && (
