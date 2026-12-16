@@ -17,7 +17,7 @@ function vendedorValidoId(v: FormDataEntryValue | null): number | null {
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
-const DATA = /^\d{4}-\d{2}-\d{2}$/;
+const DATA = /^(19|20)\d{2}-\d{2}-\d{2}$/;
 
 export type EstadoAtendimento = {
   erro?: string;
@@ -84,6 +84,11 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
 
   const tipoForm = String(form.get("tipo_atendimento") ?? "normal");
   const tipo = ["normal", "retorno", "garantia_fabricante"].includes(tipoForm) ? tipoForm : "normal";
+  // Data da nota digitada errada (ex.: ano 20255): avisa em vez de gravar vazia (Marcus, 16/12).
+  const dataNotaTexto = String(form.get("garantia_data_compra") ?? "").trim();
+  if (tipo === "garantia_fabricante" && dataNotaTexto && !data(form, "garantia_data_compra")) {
+    return { erro: "A data da nota fiscal está errada: confira o ano (dd/mm/aaaa, 4 números no ano)." };
+  }
 
   const acessorios: Acessorio[] = [];
   for (const a of ACESSORIOS) {
