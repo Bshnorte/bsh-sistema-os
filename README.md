@@ -36,7 +36,7 @@ Nunca coloque chaves, senhas ou dados reais de clientes neste repositório.
 | `/atendimentos/[id]` | Nova OS em **tela única**: tipo de atendimento (normal, retorno, garantia de fabricante com prazo calculado), defeito relatado, pedidos, prazo do cliente, condição, acessórios em um toque, fotos (câmera ou arquivo), serviço e taxa de análise, ciência, dispensa com motivo, desistência e histórico. |
 
 - Taxa = 70% da mão de obra, para cima em múltiplos de R$ 5 (REC-01). Retorno no prazo e sem mau uso não paga (REC-05).
-- "Abrir OS" só libera com a ciência do cliente (ou taxa dispensada). Aberta, a OS fica **aguardando Bling**: o envio ao Bling é o pedaço 5. O código `ATD-nnnnnn` é interno; o número oficial será o do Bling.
+- "Abrir OS" só libera com a ciência do cliente (ou taxa dispensada). Aberta, a OS fica **aguardando Bling**: o envio ao Bling é o pedaço 5 (tela **Gravar no Bling**: prévia, escolha do vendedor e do cliente do Bling, Confirmar; teste: `testes/telas-gravar-bling.cjs`). O código `ATD-nnnnnn` é interno; o número oficial é o do Bling.
 - Fotos ficam no armazenamento privado `fotos-os` do Supabase. Ninguém apaga nem troca (nem pela chave secreta, no registro); foto depois da abertura aparece como "adicionada depois".
 - Desde o pedaço 4, o serviço e o valor vêm da tabela do Bling e o retorno é conferido pela OS anterior do Bling (ver abaixo).
 

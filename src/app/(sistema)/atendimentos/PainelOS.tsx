@@ -61,6 +61,7 @@ export default async function PainelOS({ id }: { id: string }) {
     acessorios_obs: os.acessorios_obs ?? "",
     pedidos_cliente: os.pedidos_cliente ?? "",
     prazo_cliente: os.prazo_cliente ?? "",
+    vendedor_bling_id: os.vendedor_bling_id ? Number(os.vendedor_bling_id) : null,
     nota_fiscal: os.nota_fiscal ?? "",
     servico_descricao: os.servico_descricao ?? "",
     valor_servico: os.valor_servico === null ? null : Number(os.valor_servico),

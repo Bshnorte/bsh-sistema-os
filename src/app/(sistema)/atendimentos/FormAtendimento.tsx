@@ -21,6 +21,7 @@ import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAten
 import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
+import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
@@ -46,6 +47,8 @@ export type DadosOS = {
   acessorios_obs: string;
   pedidos_cliente: string;
   prazo_cliente: string;
+  /** Vendedor do Bling escolhido na entrada; null = rodízio Marcus/Neto. */
+  vendedor_bling_id: number | null;
   nota_fiscal: string;
   servico_descricao: string;
   valor_servico: number | null;
@@ -487,6 +490,14 @@ export default function FormAtendimento({
               {prazo && prazo < padrao && (
                 <p className="mensagem aviso pequeno">Antes do prazo padrão: 4 dias úteis contados da aprovação do orçamento (se aprovar hoje, {dataCurta(padrao)}).</p>
               )}
+              {/* Vendedor da OS no Bling (Marcus, 16/12): sem escolha, rodízio Marcus/Neto. */}
+              <fieldset className="opcoes" data-teste="vendedor-atendimento">
+                <legend>Vendedor</legend>
+                <label><input type="radio" name="vendedor_bling_id" value="" defaultChecked={!d.vendedor_bling_id} /> Rodízio</label>
+                {VENDEDORES_BLING.map((v) => (
+                  <label key={v.id}><input type="radio" name="vendedor_bling_id" value={String(v.id)} defaultChecked={d.vendedor_bling_id === v.id} /> {v.curto}</label>
+                ))}
+              </fieldset>
             </div>
 
             <CondicaoFisica inicial={d.condicao} obs={d.condicao_obs} />

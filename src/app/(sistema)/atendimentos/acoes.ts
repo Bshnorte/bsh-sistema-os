@@ -8,6 +8,13 @@ import { gravarClienteNovo, type EstadoCliente } from "../clientes/acoes";
 import { gravarMaquinaNova, type EstadoMaquina } from "../maquinas/acoes";
 import { ACESSORIOS, CATEGORIAS_FOTO, CONDICAO_LINHAS, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
 import { TIPOS_NOTA } from "@/lib/formatos";
+import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+
+/** Vendedor escolhido na entrada (um dos 4 do Bling) ou null = rodízio. */
+function vendedorValidoId(v: FormDataEntryValue | null): number | null {
+  const n = Number(v);
+  return VENDEDORES_BLING.some((x) => x.id === n) ? n : null;
+}
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -116,6 +123,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     acessorios_obs: texto(form, "acessorios_obs", 500),
     pedidos_cliente: texto(form, "pedidos_cliente", 1000),
     prazo_cliente: data(form, "prazo_cliente"),
+    vendedor_bling_id: vendedorValidoId(form.get("vendedor_bling_id")),
     nota_fiscal: texto(form, "nota_fiscal", 60),
     // Serviço da tabela do Bling: o banco põe a descrição e o valor do Bling.
     servico_bling_id: /^\d{1,18}$/.test(String(form.get("servico_bling_id") ?? "")) ? Number(form.get("servico_bling_id")) : null,
