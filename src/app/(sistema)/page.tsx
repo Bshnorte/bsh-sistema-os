@@ -244,6 +244,9 @@ export default async function TelaAtendimento({
               <strong>OS salva: {osSalva.bling_numero ? `nº ${osSalva.bling_numero} · ` : ""}{osSalva.codigo}</strong>
               <span>{osSalva.clientes?.nome}{osSalva.maquinas && <> · {osSalva.maquinas.marca} {osSalva.maquinas.modelo}{osSalva.maquinas.numero_serie ? ` · série ${osSalva.maquinas.numero_serie}` : ""}</>}</span>
               <span className="pequeno">A tela abaixo já está pronta para o próximo atendimento. <Link href={`/?os=${osSalva.id}`}>Ver esta OS</Link></span>
+              {!osSalva.bling_numero && (
+                <span><Link className="botao" href={`/bling-gravar?os=${osSalva.id}`} data-teste="gravar-no-bling">Gravar no Bling (ver prévia)</Link></span>
+              )}
             </div>
           </div>
         )}

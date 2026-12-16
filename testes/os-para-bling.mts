@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -51,6 +51,16 @@ ok(lancou, "sem serviço do Bling não monta");
 ok(textoEquipamento({ ...base.maquina, tensao: "bateria", modelo: "DHP490" }) === "MARTELETE DHP490 BATERIA MAKITA", "máquina a bateria");
 ok(textoAcessorios({ acessorios: [], acessoriosNenhum: true, acessoriosObs: null }) === "Nenhum acessório", "nenhum acessório");
 ok(ehClienteTeste("TESTE BSH") && ehClienteTeste("teste bsh marcus") && !ehClienteTeste("Marcus") && !ehClienteTeste("TESTE"), "só cliente TESTE BSH");
+
+// Saída do modo teste (Marcus, 16/12/2026)
+ok(c.categoria.id === CATEGORIA_VENDA_SERVICOS && g.categoria.id === CATEGORIA_GARANTIA, "categoria: Venda de Serviços; garantia de fábrica = Garantia");
+ok(r.categoria.id === CATEGORIA_VENDA_SERVICOS, "retorno de serviço vai como Venda de Serviços");
+ok(textoEquipamento({ ...base.maquina, tipo: "Martelos 2-4 kg" }, { "MARTELOS 2-4 KG": "MARTELETE" }) === "MARTELETE HR2470 220V MAKITA", "tabela de nomes: tipo do catálogo vira nome da loja");
+ok(textoEquipamento({ ...base.maquina, tipo: "Esmerilhadeira Angular", marca: "Bosch", modelo: "GWS 9-125 S", tensao: "127V" }, { "ESMERILHADEIRA ANGULAR": "ESMERILHADEIRA" }) === "ESMERILHADEIRA GWS 9-125 S 127V BOSCH", "tabela de nomes sem acento e em maiúsculas");
+ok(textoEquipamento({ ...base.maquina, tipo: "Serra mármore" }) === "SERRA MARMORE HR2470 220V MAKITA", "tipo fora da tabela sai como está, sem acento");
+ok(proximoDoRodizio(null) === 14125501495 && proximoDoRodizio(14125501495) === 14131686065 && proximoDoRodizio(14131686065) === 14125501495, "rodízio Marcus/Neto alterna");
+ok(faltasParaBling({ ...base, cliente: { nome: "Novo", blingContatoId: CONTATO_NOVO } }).length === 0, "cliente novo (será criado no Bling) não é falta");
+ok(montarCorpoOs(base).vendedor.id === 14125501495 && montarCorpoOs({ ...base, vendedorBlingId: 15596042235 }).vendedor.id === 15596042235, "vendedor escolhido vai no corpo");
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

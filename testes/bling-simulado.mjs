@@ -11,6 +11,7 @@ let tokens = { access: "acesso-1", refresh: "renova-1", n: 1 };
 let pedidos = 0;
 const ESCRITAS = [];
 let semEscopo = false;
+let semEscopoContatos = false;
 
 const hoje = new Date();
 const diasAtras = (d) => new Date(hoje.getTime() - d * 86400e3).toISOString().slice(0, 10);
@@ -96,7 +97,12 @@ const servidor = http.createServer((req, res) => {
     }
     if (u.pathname === "/__escritas") return json(res, 200, { escritas: ESCRITAS });
     // Só no simulador: liga/desliga a permissão de escrita (escopo) e a resposta 403.
-    if (req.method === "POST" && u.pathname === "/__teste/escrita") { semEscopo = Boolean(JSON.parse(corpo).semEscopo); return json(res, 200, { ok: true }); }
+    if (req.method === "POST" && u.pathname === "/__teste/escrita") {
+      const b = JSON.parse(corpo);
+      if ("semEscopo" in b) semEscopo = Boolean(b.semEscopo);
+      if ("semEscopoContatos" in b) semEscopoContatos = Boolean(b.semEscopoContatos);
+      return json(res, 200, { ok: true });
+    }
     if (req.method !== "GET" && !["POST", "PATCH"].includes(req.method)) return json(res, 405, {});
     if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
     // Escrita de OS (pedaço 5), como a API v3: POST /ordens/servico e PATCH .../situacoes/{id}.
@@ -115,6 +121,16 @@ const servidor = http.createServer((req, res) => {
       // totalServicos e total como vieram ("quantidade" é ignorada). Sem eles a OS fica R$ 0,00.
       const servicos = (b.servicos ?? []).map((s) => ({ produto: s.produto, precoLista: s.precoLista, valorUnitario: s.valorUnitario, horas: Number(s.horas) || 0, valorTotal: Number(s.valorTotal) || 0 }));
       OS.unshift({ pecas: [], ...b, servicos, total: Number(b.total) || 0, totalServicos: Number(b.totalServicos) || 0, id, numero, situacao: { id: 632, valor: 0 } });
+      ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
+      return json(res, 201, { data: { id } });
+    }
+    // Criar contato (cliente novo pelo sistema, 16/12/2026): precisa do escopo "Gerenciar Contatos".
+    if (req.method === "POST" && u.pathname === "/contatos") {
+      if (semEscopoContatos) return json(res, 403, { error: { type: "FORBIDDEN", message: "insufficient scope" } });
+      const b = JSON.parse(corpo || "{}");
+      if (!b.nome) return json(res, 400, { error: { type: "VALIDATION_ERROR", fields: [{ element: "nome", msg: "Nome obrigatório" }] } });
+      const id = 9100 + CONTATOS.length;
+      CONTATOS.push({ id, nome: b.nome, fantasia: "", tipo: b.tipo || "F", numeroDocumento: b.numeroDocumento || "", telefone: "", celular: b.celular || "", situacao: b.situacao || "A" });
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
     }

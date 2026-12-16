@@ -22,6 +22,7 @@ export const OS_EM_BRANCO: DadosOS = {
   acessorios_obs: "",
   pedidos_cliente: "",
   prazo_cliente: "",
+  vendedor_bling_id: null,
   nota_fiscal: "",
   servico_descricao: "",
   valor_servico: null,

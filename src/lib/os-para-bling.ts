@@ -3,10 +3,10 @@
 // (testes/os-para-bling.mts) e para mostrar a PRÉVIA ao gestor antes de gravar.
 //
 // Regras do gestor (spec da recepção v0.12 e decisões de 06/12/2026):
-// * a OS nasce "Em aberto" no Bling; o número é o do Bling (não mandamos número);
+// * a OS nasce "Em aberto" no Bling; o número é o próximo livre do Bling (a API exige);
 // * identidade = ID interno (ATD) + ID da OS no Bling;
-// * CPF/CNPJ opcional: só o contato (já ligado ao Bling) vai na OS;
-// * "Data prevista" fica em branco (é o compromisso de retirada combinado depois).
+// * CPF/CNPJ opcional: só o contato do Bling vai na OS (criado pelo sistema se for novo);
+// * "Data prevista" = prazo que o cliente precisa (o robô de aprovação troca depois).
 // O texto do equipamento segue o padrão das OS da loja: TIPO MODELO TENSÃO MARCA
 // (ex.: "MARTELETE HR2470 220V MAKITA"). A 1ª linha vai na etiqueta do Make.
 
@@ -37,6 +37,8 @@ export type EntradaParaBling = {
   notaFiscal: string | null;
   /** Prazo que o cliente precisa (aaaa-mm-dd), escolhido no calendário do Atendimento. */
   prazoCliente: string | null;
+  /** Tabela "tipo do catálogo -> nome da loja" (chave maiúscula sem acento). */
+  nomesEquipamento?: Record<string, string>;
   /** Vendedor do Bling (obrigatório na OS do Bling). */
   vendedorBlingId: number | null;
   /** Marca de teste nas observações internas (protocolo de teste na conta real). */
@@ -47,16 +49,35 @@ export type EntradaParaBling = {
  * Vendedores do Bling com ID conferido (16/12/2026, pela lista de vendedores e
  * pelas OS já lançadas). O app não tem escopo de vendedores, então a lista é fixa.
  */
-export const VENDEDORES_BLING: { id: number; nome: string }[] = [
-  { id: 14125501495, nome: "Marcus Cesar Franchini Olympio" },
-  { id: 14131686065, nome: "Jose Oliveira Santos Neto" },
+export const VENDEDORES_BLING: { id: number; nome: string; curto: string }[] = [
+  { id: 14125501495, nome: "Marcus Cesar Franchini Olympio", curto: "Marcus" },
+  { id: 15596042235, nome: "Caio Polycarpo Franchini", curto: "Caio" },
+  { id: 14809709748, nome: "Antonio Aldenilton P Marques", curto: "Antonio" },
+  { id: 14131686065, nome: "Jose Oliveira Santos Neto", curto: "Neto" },
 ];
+
+/** Rodízio quando ninguém escolhe o vendedor (Marcus, 16/12/2026): Marcus e Neto, alternando. */
+export const RODIZIO_VENDEDORES = [14125501495, 14131686065];
+
+/** Próximo do rodízio: o contrário do último que o rodízio usou (sem histórico, Marcus). */
+export function proximoDoRodizio(ultimoDoRodizio: number | null): number {
+  const i = ultimoDoRodizio === null ? -1 : RODIZIO_VENDEDORES.indexOf(ultimoDoRodizio);
+  return RODIZIO_VENDEDORES[(i + 1) % RODIZIO_VENDEDORES.length];
+}
+
+/** Categoria financeira da OS no Bling (Marcus, 16/12/2026): como a loja já usa. */
+export const CATEGORIA_VENDA_SERVICOS = 14023324089; // "Venda de Serviços" (13.414 OS)
+export const CATEGORIA_GARANTIA = 14605195286; // "Garantia" (156 OS)
+
+/** Contato novo: ainda não existe no Bling; o ID real entra na hora de gravar. */
+export const CONTATO_NOVO = 0;
 
 export type CorpoOsBling = {
   numero?: string;
   data: string;
   vendedor: { id: number };
   contato: { id: number };
+  categoria: { id: number };
   equipamento: string;
   numeroSerieEquipamento?: string;
   dataPrevista?: string;
@@ -79,9 +100,21 @@ export const MARCA_TESTE = "OS DE TESTE DO SISTEMA NOVO - CANCELAR";
 const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 const limpo = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
-export function textoEquipamento(m: EntradaParaBling["maquina"]): string {
-  const tensao = m.tensao === "bateria" ? "BATERIA" : m.tensao === "outra" ? "" : m.tensao.toUpperCase();
-  return [m.tipo, m.modelo, tensao, m.marca].map(limpo).filter(Boolean).join(" ").toUpperCase().slice(0, 120);
+/** Maiúsculo e sem acento, como a loja escreve no Bling (e como a chave da tabela de nomes). */
+export function semAcentoMaiusculo(t: string): string {
+  return limpo(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+}
+
+/**
+ * Equipamento no padrão da loja (Marcus, 16/12/2026): TIPO MODELO TENSÃO MARCA,
+ * maiúsculo e sem acento, com o tipo do catálogo trocado pelo nome que a loja usa
+ * (tabela ajustável nomes_equipamento_bling: "MARTELOS 2-4 KG" -> "MARTELETE").
+ */
+export function textoEquipamento(m: EntradaParaBling["maquina"], nomes: Record<string, string> = {}): string {
+  const tensao = m.tensao === "bateria" ? "BATERIA" : m.tensao === "outra" ? "" : m.tensao;
+  const tipo = semAcentoMaiusculo(m.tipo);
+  const tipoLoja = nomes[tipo] ? semAcentoMaiusculo(nomes[tipo]) : tipo;
+  return [tipoLoja, m.modelo, tensao, m.marca].map(semAcentoMaiusculo).filter(Boolean).join(" ").slice(0, 120);
 }
 
 export function textoAcessorios(e: Pick<EntradaParaBling, "acessorios" | "acessoriosNenhum" | "acessoriosObs">): string {
@@ -98,10 +131,10 @@ export function textoAcessorios(e: Pick<EntradaParaBling, "acessorios" | "acesso
 /** O que falta para poder gravar (o gestor vê na prévia). Vazio = pode gravar. */
 export function faltasParaBling(e: EntradaParaBling): string[] {
   const f: string[] = [];
-  if (!e.cliente.blingContatoId) f.push("o cliente ainda não está ligado a um contato do Bling (use \"Trazer do Bling\" na busca)");
+  if (e.cliente.blingContatoId === null) f.push("o cliente ainda não está ligado a um contato do Bling");
   if (!e.servicoBlingId) f.push("o serviço de mão de obra não é da tabela do Bling");
   if (e.valorServico === null) f.push("valor do serviço");
-  if (!textoEquipamento(e.maquina)) f.push("dados da máquina");
+  if (!textoEquipamento(e.maquina, e.nomesEquipamento)) f.push("dados da máquina");
   if (!e.vendedorBlingId) f.push("vendedor do Bling");
   return f;
 }
@@ -143,7 +176,8 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     data: e.data,
     vendedor: { id: e.vendedorBlingId! },
     contato: { id: e.cliente.blingContatoId! },
-    equipamento: textoEquipamento(e.maquina),
+    categoria: { id: e.tipoAtendimento === "garantia_fabricante" ? CATEGORIA_GARANTIA : CATEGORIA_VENDA_SERVICOS },
+    equipamento: textoEquipamento(e.maquina, e.nomesEquipamento),
     descricaoProblema: linhasProblema.join("\n"),
     observacoes,
     observacoesInternas: internas,
