@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, type VersaoLida } from "@/lib/biblioteca";
 import { ORIGEM_MAKITA, TIPO_MENSAGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
-import { gravarVersaoBosch, gravarVersaoMakita, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
+import { enviarDesenhoBiblioteca, gravarVersaoBosch, gravarVersaoMakita, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
 
 type Recebido = {
   fabricante: "Bosch" | "Makita";
@@ -19,6 +19,8 @@ type Recebido = {
 
 const PAGINA_BOSCH = `${ORIGEM_BOSCH}/br/pt/bosch-pt/spareparts`;
 const PAGINA_MAKITA = `${ORIGEM_MAKITA}/diagram-parts-where-used-search`;
+/** Acima disto (soma dos desenhos) os desenhos vão um por vez antes de gravar: a Vercel recusa envios de ~4,5 MB. */
+const LIMITE_ENVIO_JUNTO = 3_000_000;
 
 type ItemMakita = { modelo?: string; imagens?: { pagina: number; url: string; arquivo: Blob }[]; origemUrl?: string } & Record<string, unknown>;
 
@@ -112,12 +114,29 @@ export default function Importador() {
         if (r.fabricante === "Makita") fd.set("codigo", r.lida.codigo);
         fd.set("origem_url", r.origemUrl);
         fd.set("apelidos", r.apelidos);
+        // Muitos desenhos juntos passam do limite de envio (~4,5 MB): manda um por vez antes.
+        const emPartes = r.imagens.reduce((t, im) => t + im.arquivo.size, 0) > LIMITE_ENVIO_JUNTO;
         for (const im of r.imagens) {
           const bm = await createImageBitmap(im.arquivo);
-          fd.set(`imagem_${im.pagina}`, im.arquivo, im.url.split("/").pop() || `p${im.pagina}`);
-          fd.set(`largura_${im.pagina}`, String(bm.width));
-          fd.set(`altura_${im.pagina}`, String(bm.height));
+          const [w, h] = [String(bm.width), String(bm.height)];
           bm.close();
+          const nome = im.url.split("/").pop() || `p${im.pagina}`;
+          if (emPartes) {
+            const parte = new FormData();
+            parte.set("fabricante", r.fabricante);
+            parte.set("codigo", r.lida.codigo);
+            parte.set("pagina", String(im.pagina));
+            parte.set("imagem", im.arquivo, nome);
+            parte.set("largura", w);
+            parte.set("altura", h);
+            const env = await enviarDesenhoBiblioteca(parte);
+            if (!env.ref) throw new Error(`Desenho ${im.pagina}: ${env.erro ?? "falhou"}`);
+            fd.set(`ref_${im.pagina}`, env.ref);
+          } else {
+            fd.set(`imagem_${im.pagina}`, im.arquivo, nome);
+            fd.set(`largura_${im.pagina}`, w);
+            fd.set(`altura_${im.pagina}`, h);
+          }
         }
         const res = r.fabricante === "Makita" ? await gravarVersaoMakita(fd) : await gravarVersaoBosch(fd);
         lista[i] = { ...r, resultado: res.ok ? `✓ ${res.ok}` : `✗ ${res.erro}` };

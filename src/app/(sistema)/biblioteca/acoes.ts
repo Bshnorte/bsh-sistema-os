@@ -67,6 +67,60 @@ export async function gravarVersaoMakita(fd: FormData): Promise<ResultadoGravaca
   return gravarVersaoLida("Makita", versao, origemUrl, apelidos, fd, eu.id);
 }
 
+type DesenhoEnviado = { caminho: string; largura: number; altura: number; bytes: number; sha: string; tipo: string };
+
+/**
+ * Envia UM desenho antes de gravar a versão (para coletas com muitos desenhos,
+ * como o MLT100, que juntas passam do limite de envio de ~4,5 MB). Só gestor.
+ * FormData: "fabricante", "codigo" (da versão), "pagina", "imagem", "largura", "altura".
+ * Devolve uma referência (texto) para mandar em "ref_<pagina>" no gravar.
+ */
+export async function enviarDesenhoBiblioteca(fd: FormData): Promise<{ ref?: string; erro?: string }> {
+  await exigirGestor();
+  const fabricante = String(fd.get("fabricante") ?? "");
+  if (fabricante !== "Bosch" && fabricante !== "Makita") return { erro: "Fabricante inválido." };
+  const codigo = String(fd.get("codigo") ?? "");
+  if (!/^[A-Za-z0-9._-]{1,60}$/.test(codigo)) return { erro: "Código da versão inválido." };
+  const pagina = Number(fd.get("pagina"));
+  if (!Number.isInteger(pagina) || pagina < 1 || pagina > 50) return { erro: "Página inválida." };
+  const arq = fd.get("imagem");
+  if (!(arq instanceof Blob) || arq.size === 0) return { erro: "Faltou o desenho." };
+  const ext = TIPOS_IMAGEM[arq.type];
+  if (!ext) return { erro: `Formato não aceito (${arq.type || "sem tipo"}).` };
+  if (arq.size > 10 * 1024 * 1024) return { erro: "Desenho grande demais." };
+  const largura = Math.round(Number(fd.get("largura")));
+  const altura = Math.round(Number(fd.get("altura")));
+  if (!(largura > 0 && largura <= 20000 && altura > 0 && altura <= 20000)) return { erro: "Tamanho do desenho não veio." };
+  const corpo = Buffer.from(await arq.arrayBuffer());
+  const carimbo = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const caminho = `${fabricante.toLowerCase()}/${codigo}/${carimbo}-p${pagina}-${createHash("sha256").update(corpo).digest("hex").slice(0, 8)}.${ext}`;
+  const { error } = await clienteAdmin().storage.from(BUCKET).upload(caminho, corpo, { contentType: arq.type, upsert: false });
+  if (error) return { erro: `Não foi possível guardar o desenho: ${error.message}` };
+  const enviado: DesenhoEnviado = { caminho, largura, altura, bytes: corpo.length, sha: createHash("sha256").update(corpo).digest("hex"), tipo: arq.type };
+  return { ref: JSON.stringify(enviado) };
+}
+
+/** Confere que a referência aponta para um desenho que existe na pasta desta versão. */
+async function conferirDesenhoEnviado(pasta: string, codigo: string, ref: string): Promise<DesenhoEnviado | { erro: string }> {
+  let d: DesenhoEnviado;
+  try {
+    d = JSON.parse(ref);
+  } catch {
+    return { erro: "referência ilegível." };
+  }
+  const prefixo = `${pasta}/${codigo}/`;
+  if (typeof d.caminho !== "string" || !d.caminho.startsWith(prefixo) || d.caminho.includes("..") || d.caminho.slice(prefixo.length).includes("/")) {
+    return { erro: "referência fora da pasta da versão." };
+  }
+  const nome = d.caminho.slice(prefixo.length);
+  const { data, error } = await clienteAdmin().storage.from(BUCKET).list(prefixo.slice(0, -1), { search: nome });
+  const achado = data?.find((f) => f.name === nome);
+  if (error || !achado) return { erro: "o desenho enviado não foi encontrado." };
+  const bytes = Number((achado.metadata as { size?: number } | null)?.size ?? d.bytes);
+  if (!(d.largura > 0 && d.altura > 0)) return { erro: "tamanho do desenho não veio." };
+  return { caminho: d.caminho, largura: Math.round(d.largura), altura: Math.round(d.altura), bytes, sha: String(d.sha ?? ""), tipo: String(d.tipo ?? "") };
+}
+
 export type ModeloFrequente = { modelo: string; total: number; v127: number; v220: number; naBiblioteca: string[] };
 
 /**
@@ -104,7 +158,16 @@ async function gravarVersaoLida(
   const agora = new Date();
   const carimbo = agora.toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const imagens: { pagina: number; caminho: string; origem: string; largura: number; altura: number; bytes: number; sha: string; corpo: Buffer; tipo: string }[] = [];
+  const jaEnviadas: typeof imagens = [];
   for (const p of versao.paginas) {
+    // Desenho já enviado antes, em separado (coletas grandes passam do limite de envio).
+    const ref = fd.get(`ref_${p.pagina}`);
+    if (typeof ref === "string" && ref) {
+      const r = await conferirDesenhoEnviado(pasta, versao.codigo, ref);
+      if ("erro" in r) return { erro: `Desenho da página ${p.pagina}: ${r.erro}` };
+      jaEnviadas.push({ ...r, pagina: p.pagina, origem: p.imagemUrl, corpo: Buffer.alloc(0) });
+      continue;
+    }
     const arq = fd.get(`imagem_${p.pagina}`);
     if (!(arq instanceof Blob) || arq.size === 0) return { erro: `Faltou o desenho da página ${p.pagina} (${versao.codigoFormatado}).` };
     const ext = TIPOS_IMAGEM[arq.type];
@@ -132,6 +195,8 @@ async function gravarVersaoLida(
     const { error } = await admin.storage.from(BUCKET).upload(im.caminho, im.corpo, { contentType: im.tipo, upsert: false });
     if (error) return { erro: `Não foi possível guardar o desenho (página ${im.pagina}): ${error.message}` };
   }
+  imagens.push(...jaEnviadas);
+  imagens.sort((a, b) => a.pagina - b.pagina);
 
   const { data: existente } = await admin
     .from("biblioteca_versoes")
