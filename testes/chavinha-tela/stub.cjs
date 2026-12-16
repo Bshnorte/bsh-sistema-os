@@ -1,0 +1,72 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+// Banco FALSO da Chavinha, no navegador (localStorage), só para o teste de tela.
+// Imita as funções chavinha_* do banco (regras principais) sem Supabase.
+const React = require("react");
+const eu = () => new URLSearchParams(location.search).get("eu") || "G";
+const USU = { G: "Marcus Teste", N: "Neto Teste", P: "Patricia Teste", J: "Janderson Teste" };
+const SET = [{ id: 1, nome: "Gestor", m: ["G"] }, { id: 2, nome: "Vendas", m: ["N", "P"] }, { id: 3, nome: "Oficina", m: ["J"] }, { id: 4, nome: "Peças", m: [] }, { id: 5, nome: "Entrega", m: [] }];
+const ler = () => JSON.parse(localStorage.getItem("chv_falso") || '{"msgs":[],"lidas":[],"par":{"critico_minutos":5,"lembrete_minutos":10,"pendente_gestor_minutos":60}}');
+const gravar = (s) => localStorage.setItem("chv_falso", JSON.stringify(s));
+let seq = 0;
+const ouvintes = [];
+const avisar = () => ouvintes.forEach((f) => setTimeout(f, 10));
+window.addEventListener("storage", avisar);
+const meusSetores = (u) => SET.filter((s) => s.m.includes(u)).map((s) => s.id);
+const paraMim = (r, u) => r.para_usuario_id === u || meusSetores(u).includes(r.para_setor_id);
+const prazo = (s, r) => (r.nivel === "critico" ? s.par.critico_minutos : s.par.pendente_gestor_minutos) * 60000;
+const escalado = (s, r) => !r.recebido_em && !r.resolvido_em && Date.now() - new Date(r.criado_em).getTime() > prazo(s, r);
+const lida = (s, m, u) => m.autor_id === u || s.lidas.includes(m.id + "|" + u);
+const rpc = async (nome, a = {}) => {
+  const s = ler(); const u = eu(); const g = u === "G";
+  const raiz = (id) => { const m = s.msgs.find((x) => x.id === id); return m && (m.fio_id ? s.msgs.find((x) => x.id === m.fio_id) : m); };
+  const vejo = (r) => g || r.autor_id === u || paraMim(r, u);
+  if (nome === "chavinha_contatos") return { data: { setores: SET.map((x) => ({ id: x.id, nome: x.nome, ativo: true, pessoas: x.m.length, meu: x.m.includes(u) })), pessoas: Object.keys(USU).filter((k) => k !== u).map((k) => ({ id: k, nome: USU[k], setores: meusSetores(k) })) }, error: null };
+  if (nome === "chavinha_enviar") {
+    const p = a.p; const id = "m" + Date.now() + "-" + (seq++);
+    if (!String(p.texto || "").trim()) return { data: null, error: { message: "Escreva a mensagem." } };
+    if (p.fio_id) {
+      const r = raiz(p.fio_id);
+      s.msgs.push({ id, fio_id: r.id, autor_id: u, texto: p.texto, nivel: "normal", criado_em: new Date().toISOString() });
+      if (r.autor_id !== u && !r.recebido_em) { r.recebido_em = new Date().toISOString(); r.recebido_por = u; }
+      r.resolvido_em = null;
+    } else {
+      if (!p.para_usuario && !p.para_setor) return { data: null, error: { message: "Escolha para quem vai: uma pessoa ou um setor." } };
+      s.msgs.push({ id, fio_id: null, autor_id: u, para_usuario_id: p.para_usuario || null, para_setor_id: p.para_setor || null, nivel: p.nivel, pergunta: !!p.pergunta,
+        opcoes: p.opcoes && p.opcoes.length ? p.opcoes : null, texto: p.texto, os_numero: p.os_numero || null, criado_em: new Date().toISOString(), recebido_em: null, resolvido_em: null });
+    }
+    s.lidas.push(id + "|" + u); gravar(s); avisar(); return { data: id, error: null };
+  }
+  if (nome === "chavinha_marcar_lidas") { for (const id of a.p_ids || []) if (!s.lidas.includes(id + "|" + u)) s.lidas.push(id + "|" + u); gravar(s); return { data: 1, error: null }; }
+  if (nome === "chavinha_resolvido") { const r = raiz(a.p_id); r.resolvido_em = new Date().toISOString(); r.resolvido_por = u; r.recebido_em ||= r.resolvido_em; r.recebido_por ||= u; gravar(s); avisar(); return { data: null, error: null }; }
+  if (nome === "chavinha_caixa") {
+    const nomeDe = (k) => USU[k] || null; const setor = (id) => (SET.find((x) => x.id === id) || {}).nome || null;
+    const roots = s.msgs.filter((m) => !m.fio_id && vejo(m)).map((r) => {
+      const resp = s.msgs.filter((f) => f.fio_id === r.id);
+      return { ...r, autor: nomeDe(r.autor_id), para_usuario: nomeDe(r.para_usuario_id), para_setor: setor(r.para_setor_id), os_bling_id: r.os_numero ? 1 : null,
+        recebido_por: nomeDe(r.recebido_por), resolvido_por: nomeDe(r.resolvido_por), para_mim: paraMim(r, u), escalado: escalado(s, r), lida: lida(s, r, u),
+        atividade: [r, ...resp].map((x) => x.criado_em).sort().pop(),
+        respostas: resp.map((f) => ({ ...f, autor: nomeDe(f.autor_id), lida: lida(s, f, u) })) };
+    }).filter((x) => {
+      const f = a.p_filtro || "para_mim";
+      if (f === "enviadas") return x.autor_id === u;
+      if (f === "todas") return true;
+      if (f === "pendencias") return !x.recebido_em && !x.resolvido_em;
+      return x.para_mim || (g && x.escalado) || (x.autor_id === u && x.respostas.some((r) => !r.lida));
+    }).filter((x) => !a.p_busca || JSON.stringify(x).toLowerCase().includes(String(a.p_busca).toLowerCase()))
+      .sort((p, q) => q.atividade.localeCompare(p.atividade));
+    const pendentes = s.msgs.filter((r) => !r.fio_id && !r.recebido_em && !r.resolvido_em && r.autor_id !== u && (paraMim(r, u) || (g && escalado(s, r))))
+      .map((r) => ({ ...r, autor: nomeDe(r.autor_id), para_usuario: nomeDe(r.para_usuario_id), para_setor: setor(r.para_setor_id), para_mim: paraMim(r, u), escalado: escalado(s, r) }))
+      .sort((p, q) => (q.nivel === "critico") - (p.nivel === "critico"));
+    const naoLidas = s.msgs.filter((m) => { const r = raiz(m.id); return m.autor_id !== u && (r.autor_id === u || paraMim(r, u)) && !lida(s, m, u); }).length;
+    return { data: { conversas: roots, parametros: s.par, gestor: g, nao_lidas: naoLidas, pendentes }, error: null };
+  }
+  return { data: null, error: null };
+};
+const canal = { on(_a, _b, f) { ouvintes.push(f); return canal; }, subscribe() { return canal; } };
+const supabase = { rpc, channel: () => canal, removeChannel: async () => {} };
+function Link(p) { const { href, children, ...r } = p; return React.createElement("a", { href: String(href), ...r }, children); }
+function JanelaResumo(p) { return React.createElement("div", { "data-teste": "resumo-falso", style: { position: "fixed", inset: "20% 30%", background: "#fff", border: "2px solid #000", zIndex: 3000 } }, "Resumo da OS (falso) ", React.createElement("button", { onClick: p.onFechar }, "Fechar")); }
+module.exports = {
+  __esModule: true, default: Link, clienteNavegador: () => supabase, JanelaResumo,
+  useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
+};

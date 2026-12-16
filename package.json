@@ -18,7 +18,8 @@
     "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
     "verificar": "tsc --noEmit && eslint && next build",
     "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts",
-    "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts"
+    "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts",
+    "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

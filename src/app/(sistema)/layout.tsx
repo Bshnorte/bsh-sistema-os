@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { usuarioAtual, NOME_PERFIL } from "@/lib/usuario";
 import { sair } from "@/app/login/acoes";
+import { Suspense } from "react";
 import { MenuPrincipal } from "@/componentes/MenuPrincipal";
+import { Chavinha } from "@/componentes/Chavinha";
 
 // Tudo aqui depende de quem está logado: nunca pré-gerar no build.
 export const dynamic = "force-dynamic";
@@ -34,6 +36,10 @@ export default async function LayoutSistema({ children }: { children: React.Reac
         </MenuPrincipal>
       </header>
       <main>{children}</main>
+      {/* Chavinha: mascote e comunicação interna, em todas as telas (gestor, 16/12/2026). */}
+      <Suspense fallback={null}>
+        <Chavinha eu={{ id: usuario.id, nome: usuario.nome }} gestor={gestor} />
+      </Suspense>
     </>
   );
 }
