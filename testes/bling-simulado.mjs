@@ -103,9 +103,14 @@ const servidor = http.createServer((req, res) => {
     if (req.method === "POST" && u.pathname === "/ordens/servico") {
       if (semEscopo) return json(res, 403, { error: { type: "FORBIDDEN", message: "insufficient scope" } });
       const b = JSON.parse(corpo || "{}");
-      if (!b.contato?.id) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "Não foi possível salvar", fields: [{ element: "contato", msg: "Contato obrigatório" }] } });
+      // Como o Bling real (16/12/2026): número e vendedor obrigatórios; número repetido é recusado.
+      const campos = [];
+      if (!b.contato?.id) campos.push({ element: "contato", msg: "Contato obrigatório" });
+      if (!b.numero || OS.some((o) => String(o.numero) === String(b.numero))) campos.push({ element: "numeroOrdemServico", msg: "Já foi lançado uma ordem de serviço com este número." });
+      if (!b.vendedor?.id) campos.push({ element: "nomeVendedor", msg: "O campo vendedor é obrigatório." });
+      if (campos.length) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "A ordem de serviço não pôde ser criada, pois ocorreram problemas em sua validação.", fields: campos } });
       const id = 5900 + ESCRITAS.length + 1;
-      const numero = String(Math.max(...OS.map((o) => Number(o.numero) || 0)) + 1);
+      const numero = String(b.numero);
       OS.unshift({ pecas: [], total: 0, ...b, id, numero, situacao: { id: 632, valor: 0 } });
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });

@@ -2,7 +2,7 @@ import "server-only";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { hojeManaus, type Acessorio } from "@/lib/atendimento";
-import { ehClienteTeste, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, type CorpoOsBling, type EntradaParaBling } from "@/lib/os-para-bling";
+import { ehClienteTeste, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoNumeroLivre, VENDEDORES_BLING, type CorpoOsBling, type EntradaParaBling } from "@/lib/os-para-bling";
 
 // Pedaço 5, em TESTE (gestor, 16/12/2026): gravar no Bling a OS aberta no balcão.
 // Regras do protocolo de teste na conta real: só cliente "TESTE BSH", no máximo
@@ -64,7 +64,7 @@ function resumo(l: Linha): OsParaGravar {
   };
 }
 
-function paraEntrada(l: Linha): EntradaParaBling {
+function paraEntrada(l: Linha, vendedorBlingId: number): EntradaParaBling {
   const m = l.maquinas!;
   const nome = l.clientes?.nome ?? "";
   return {
@@ -90,6 +90,7 @@ function paraEntrada(l: Linha): EntradaParaBling {
     garantiaFabricante: l.garantia_fabricante,
     garantiaLinha: l.garantia_linha,
     notaFiscal: l.nota_fiscal,
+    vendedorBlingId,
     teste: MODO_TESTE,
   };
 }
@@ -118,6 +119,7 @@ async function lerLinha(ordemId: string): Promise<Linha> {
 
 export type Previa = {
   os: OsParaGravar;
+  vendedorId: number;
   faltas: string[];
   bloqueio: string | null;
   corpo: CorpoOsBling | null;
@@ -126,19 +128,46 @@ export type Previa = {
 };
 
 /** Prévia do que vai ao Bling. Nada é enviado aqui. */
-export async function previaGravacao(ordemId: string): Promise<Previa> {
+export function vendedorValido(id: unknown): number {
+  const n = Number(id);
+  return VENDEDORES_BLING.some((v) => v.id === n) ? n : VENDEDORES_BLING[0].id;
+}
+
+/** Maior número de OS conhecido: cópia local + as mais recentes do Bling agora. */
+async function proximoNumero(): Promise<{ numero: number; maior: number }> {
+  const { data } = await clienteAdmin().from("os_bling").select("numero").order("bling_id", { ascending: false }).limit(300);
+  const nums = ((data ?? []) as { numero: string | null }[]).map((o) => Number(o.numero)).filter((n) => Number.isSafeInteger(n));
+  const recentes = (await blingGet<Lista<{ numero?: string }>>("/ordens/servico", { pagina: 1, limite: 100 })).data ?? [];
+  nums.push(...recentes.map((o) => Number(o.numero)).filter((n) => Number.isSafeInteger(n)));
+  if (!nums.length) throw new ErroBling("NUMERO", "Não consegui descobrir o último número de OS do Bling.");
+  const maior = Math.max(...nums);
+  // Confere no Bling os próximos números (o Bling recusa número repetido, mas é melhor nem tentar).
+  const ocupados = new Set<number>();
+  for (let n = maior + 1; n <= maior + 5; n++) {
+    const l = (await blingGet<Lista<{ numero?: string }>>("/ordens/servico", { numero: String(n), limite: 100, pagina: 1 })).data ?? [];
+    if (l.some((o) => Number(o.numero) === n)) ocupados.add(n); else break;
+  }
+  return { numero: proximoNumeroLivre(maior, ocupados), maior };
+}
+
+export async function previaGravacao(ordemId: string, vendedor?: unknown): Promise<Previa> {
   const l = await lerLinha(ordemId);
-  const e = paraEntrada(l);
+  const e = paraEntrada(l, vendedorValido(vendedor));
   const faltas = faltasParaBling(e);
   let bloqueio: string | null = null;
   if (l.situacao !== "aguardando_bling") bloqueio = "A OS ainda não foi aberta (está em rascunho ou desistiu na entrada).";
   else if (l.bling_os_id) bloqueio = `Esta OS já está no Bling (nº ${l.bling_numero}).`;
   else if (MODO_TESTE && !ehClienteTeste(e.cliente.nome)) bloqueio = "Fase de teste: só o cliente TESTE BSH pode ser gravado no Bling.";
   const corpo = faltas.length ? null : montarCorpoOs(e);
+  let numeroHoje = "";
+  if (corpo && !bloqueio) {
+    try { numeroHoje = String((await proximoNumero()).numero); } catch { numeroHoje = "?"; }
+  }
   const campos: [string, string][] = corpo ? [
     ["Cliente (contato do Bling)", `${e.cliente.nome} · ID ${corpo.contato.id}`],
     ["Data", corpo.data.split("-").reverse().join("/")],
-    ["Número da OS", "o Bling escolhe (próximo número)"],
+    ["Vendedor", VENDEDORES_BLING.find((v) => v.id === corpo.vendedor.id)?.nome ?? String(corpo.vendedor.id)],
+    ["Número da OS", `próximo livre, conferido na hora de gravar${numeroHoje ? ` (agora seria ${numeroHoje})` : ""}`],
     ["Situação", "Em aberto (padrão do Bling)"],
     ["Data prevista", "em branco"],
     ["Equipamento", corpo.equipamento],
@@ -148,7 +177,7 @@ export async function previaGravacao(ordemId: string): Promise<Previa> {
     ["Observações internas", corpo.observacoesInternas],
     ["Serviço", `${e.servicoDescricao ?? "serviço"} (ID ${corpo.servicos[0].produto.id}) · 1 × R$ ${corpo.servicos[0].valorUnitario.toFixed(2).replace(".", ",")}`],
   ] : [];
-  return { os: resumo(l), faltas, bloqueio, corpo, campos };
+  return { os: resumo(l), vendedorId: e.vendedorBlingId!, faltas, bloqueio, corpo, campos };
 }
 
 let cacheSituacoes: { id: number; nome: string }[] | null = null;
@@ -180,15 +209,19 @@ export type ResultadoGravacao = { ok: true; numero: string | null; blingId: numb
  * Grava a OS no Bling. O "Confirmar" da tela manda de volta o corpo que o gestor
  * viu; se a OS mudou desde a prévia, recusa (para gravar exatamente o que foi visto).
  */
-export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVisto: string): Promise<ResultadoGravacao> {
-  const previa = await previaGravacao(ordemId);
+export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVisto: string, vendedor: unknown): Promise<ResultadoGravacao> {
+  const previa = await previaGravacao(ordemId, vendedor);
   if (previa.bloqueio) return { ok: false, erro: previa.bloqueio };
   if (!previa.corpo) return { ok: false, erro: `Falta: ${previa.faltas.join("; ")}.` };
   if (JSON.stringify(previa.corpo) !== corpoVisto) return { ok: false, erro: "A OS mudou desde a prévia. Veja a prévia de novo antes de confirmar." };
 
+  // O número é decidido agora (pode ter entrado OS nova desde a prévia).
+  const { numero } = await proximoNumero();
+  const corpo: CorpoOsBling = { numero: String(numero), ...previa.corpo };
+
   const admin = clienteAdmin();
   const { data: gravacao, error: eRes } = await admin.rpc("reservar_gravacao_bling", {
-    p_ordem: ordemId, p_usuario: usuarioId, p_teste: MODO_TESTE, p_corpo: previa.corpo,
+    p_ordem: ordemId, p_usuario: usuarioId, p_teste: MODO_TESTE, p_corpo: corpo,
   });
   if (eRes) {
     const m = eRes.message.match(/GRAVACAO: (.*)/);
@@ -198,7 +231,7 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
 
   let blingId: number;
   try {
-    const r = await blingEscrever<{ data?: { id?: number } }>("POST", "/ordens/servico", previa.corpo);
+    const r = await blingEscrever<{ data?: { id?: number } }>("POST", "/ordens/servico", corpo);
     const id = r.json?.data?.id;
     if (!id) {
       await admin.rpc("soltar_gravacao_bling", { p_ordem: ordemId, p_gravacao: idGravacao, p_incerta: true, p_status: r.status, p_erro: "Bling respondeu sem o ID da OS" });
@@ -215,7 +248,7 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
 
   // Confere no Bling o número e a situação que a OS recebeu.
   let lida: { numero: string | null; situacao: string | null } = { numero: null, situacao: null };
-  try { lida = await lerOsBling(blingId); } catch { /* grava o ID mesmo assim; o número chega na releitura */ }
+  try { lida = await lerOsBling(blingId); } catch { lida = { numero: String(numero), situacao: null }; }
   const { error: eReg } = await admin.rpc("registrar_os_bling", {
     p_ordem: ordemId, p_bling_id: blingId, p_numero: lida.numero, p_situacao_nome: lida.situacao,
     p_usuario: usuarioId, p_teste: MODO_TESTE, p_gravacao: idGravacao,

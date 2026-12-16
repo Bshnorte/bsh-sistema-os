@@ -35,12 +35,25 @@ export type EntradaParaBling = {
   garantiaFabricante: string | null;
   garantiaLinha: string | null;
   notaFiscal: string | null;
+  /** Vendedor do Bling (obrigatório na OS do Bling). */
+  vendedorBlingId: number | null;
   /** Marca de teste nas observações internas (protocolo de teste na conta real). */
   teste: boolean;
 };
 
+/**
+ * Vendedores do Bling com ID conferido (16/12/2026, pela lista de vendedores e
+ * pelas OS já lançadas). O app não tem escopo de vendedores, então a lista é fixa.
+ */
+export const VENDEDORES_BLING: { id: number; nome: string }[] = [
+  { id: 14125501495, nome: "Marcus Cesar Franchini Olympio" },
+  { id: 14131686065, nome: "Jose Oliveira Santos Neto" },
+];
+
 export type CorpoOsBling = {
+  numero?: string;
   data: string;
+  vendedor: { id: number };
   contato: { id: number };
   equipamento: string;
   numeroSerieEquipamento?: string;
@@ -77,6 +90,7 @@ export function faltasParaBling(e: EntradaParaBling): string[] {
   if (!e.servicoBlingId) f.push("o serviço de mão de obra não é da tabela do Bling");
   if (e.valorServico === null) f.push("valor do serviço");
   if (!textoEquipamento(e.maquina)) f.push("dados da máquina");
+  if (!e.vendedorBlingId) f.push("vendedor do Bling");
   return f;
 }
 
@@ -111,6 +125,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
 
   const corpo: CorpoOsBling = {
     data: e.data,
+    vendedor: { id: e.vendedorBlingId! },
     contato: { id: e.cliente.blingContatoId! },
     equipamento: textoEquipamento(e.maquina),
     descricaoProblema: linhasProblema.join("\n"),
@@ -121,6 +136,16 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   const serie = limpo(e.maquina.numeroSerie);
   if (serie) corpo.numeroSerieEquipamento = serie;
   return corpo;
+}
+
+/**
+ * Próximo número de OS livre: o Bling (API) não numera sozinho e recusa número
+ * repetido. Pega o maior número conhecido + 1 e pula os que já existem.
+ */
+export function proximoNumeroLivre(maiorConhecido: number, ocupados: Set<number>): number {
+  let n = maiorConhecido + 1;
+  while (ocupados.has(n)) n++;
+  return n;
 }
 
 /** Cliente de teste (protocolo de teste na conta real): nome tem "TESTE BSH". */

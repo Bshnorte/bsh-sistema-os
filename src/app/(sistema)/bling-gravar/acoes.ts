@@ -14,13 +14,14 @@ export async function confirmarGravacao(form: FormData) {
   const eu = await exigirGestor();
   const id = String(form.get("id") ?? "");
   const corpo = String(form.get("corpo") ?? "");
+  const vendedor = form.get("vendedor");
   if (!UUID.test(id)) redirect(voltar({ erro: "Atendimento inválido." }));
   let destino: string;
   try {
-    const r = await gravarNoBling(id, eu.id, corpo);
+    const r = await gravarNoBling(id, eu.id, corpo, vendedor);
     destino = r.ok
       ? voltar({ ok: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}.` })
-      : voltar({ os: id, erro: r.erro });
+      : voltar({ os: id, vendedor: String(vendedor ?? ""), erro: r.erro });
   } catch (e) {
     destino = voltar({ os: id, erro: mensagemErroBling(e) });
   }
