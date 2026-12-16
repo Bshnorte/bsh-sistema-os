@@ -18,6 +18,10 @@ import {
 } from "@/lib/biblioteca";
 import { ORIGEM_MAKITA, contarModelosMakita, lerColetaMakita } from "@/lib/biblioteca-makita";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
+import { ErroBling, blingConfigurado } from "@/lib/bling";
+import { saldosBling, type SaldoBling } from "@/lib/makita-bling";
+import { chaveCodigo } from "@/lib/makita";
+import { precoDaPeca, type PrecoPeca } from "@/lib/preco-pecas";
 
 const BUCKET = "biblioteca-tecnica";
 const TIPOS_IMAGEM: Record<string, string> = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
@@ -401,4 +405,70 @@ export async function escolherVersaoDaMaquina(maquinaId: string, versaoId: strin
   const { error } = await supabase.from("maquinas").update({ biblioteca_versao_id: versaoId, atualizado_por: eu.id }).eq("id", maquinaId);
   if (error) return { erro: semColuna(error.message) ? FALTA_SQL : `Não foi possível gravar a versão: ${error.message}` };
   return { ok: "Versão gravada nesta máquina." };
+}
+
+// ---------------------------------------------------------------------------
+// Preço das peças e lista rápida (Marcus, 16/12/2026). Só leitura.
+// Bling (preço de venda e saldo, ao vivo) > estimado pela regra > sem preço.
+// Técnico não vê preço: só gestor e vendedor.
+// ---------------------------------------------------------------------------
+
+export type PrecosDaVista = { precos: Record<string, PrecoPeca>; avisoBling?: string };
+
+/** Chave da peça na lista e nos preços: o código que vale hoje (novo, se a Bosch trocou). */
+export async function precosDaVista(versaoId: string): Promise<PrecosDaVista | { erro: string }> {
+  const eu = await usuarioAtual();
+  if (eu.perfil !== "gestor" && eu.perfil !== "vendedor") return { erro: "Sem acesso a preço." };
+  if (!UUID.test(versaoId)) return { erro: "Versão inválida." };
+  const supabase = await clienteDaSessao();
+  const [{ data: v }, { data: pecas }, { data: refs }] = await Promise.all([
+    supabase.from("biblioteca_versoes").select("fabricante").eq("id", versaoId).maybeSingle(),
+    supabase.from("biblioteca_pecas").select("codigo, codigo_formatado, substituto_codigo, substituto_formatado").eq("versao_id", versaoId),
+    supabase.from("biblioteca_precos_referencia").select("codigo, preco").eq("versao_id", versaoId),
+  ]);
+  if (!v) return { erro: "Versão não encontrada na biblioteca." };
+  const fabricante = String(v.fabricante);
+  const site = new Map((refs ?? []).map((r) => [chaveCodigo(String(r.codigo)), Number(r.preco)]));
+
+  // Por peça: código que vale (substituto) e o original, para procurar no Bling pelos dois.
+  type Linha = { chave: string; original: string; codigos: string[] };
+  const linhas = new Map<string, Linha>();
+  for (const p of (pecas ?? []) as Record<string, string | null>[]) {
+    const vale = p.substituto_formatado || p.substituto_codigo || p.codigo_formatado || p.codigo || "";
+    const chave = chaveCodigo(vale);
+    if (!chave || linhas.has(chave)) continue;
+    const codigos = [...new Set([vale, p.substituto_codigo, p.codigo_formatado, p.codigo].filter(Boolean) as string[])];
+    linhas.set(chave, { chave, original: chaveCodigo(p.codigo ?? ""), codigos });
+  }
+
+  let bling: Record<string, SaldoBling | null> = {};
+  let avisoBling: string | undefined;
+  if (!blingConfigurado()) avisoBling = "Bling não configurado: só preços estimados.";
+  else {
+    try {
+      bling = await saldosBling([...linhas.values()].flatMap((l) => l.codigos).slice(0, 600));
+    } catch (e) {
+      avisoBling = e instanceof ErroBling && (e.codigo === "DESCONECTADO" || e.codigo === "RECONECTAR")
+        ? "Bling desconectado: só preços estimados (o gestor reconecta no Diagnóstico)."
+        : "Não consegui ler o Bling agora: só preços estimados.";
+    }
+  }
+
+  const custos = new Map<string, number>();
+  if (fabricante === "Makita" && linhas.size) {
+    const { data } = await supabase.rpc("makita_conferir", { p_codigos: [...linhas.values()].flatMap((l) => l.codigos).slice(0, 1000) });
+    for (const r of (data ?? []) as { chave: string; preco: number | null }[]) if (r.preco) custos.set(r.chave, Number(r.preco));
+  }
+
+  const precos: Record<string, PrecoPeca> = {};
+  for (const l of linhas.values()) {
+    const achado = l.codigos.map((c) => bling[chaveCodigo(c)]).find((b) => b) ?? null;
+    const custo = l.codigos.map((c) => custos.get(chaveCodigo(c))).find((c) => c) ?? null;
+    precos[l.chave] = precoDaPeca(fabricante, {
+      bling: achado ? { preco: achado.preco, saldo: achado.saldo } : null,
+      precoSite: site.get(l.original) ?? site.get(l.chave) ?? null,
+      custoMakita: custo,
+    });
+  }
+  return { precos, avisoBling };
 }
