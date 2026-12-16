@@ -1,0 +1,100 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { exigirGestor } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { lerConfigIA, perguntarIA, salvarConfigIA } from "@/lib/ia-porta";
+import { caso, contextoDoCaso, INSTRUCOES } from "@/lib/ia-casos";
+import { normalizarConfig, TAREFAS, type Provedor } from "@/lib/ia-precos";
+
+// Tela IA (só gestor). Nada aqui grava no Bling nem manda mensagem: só configura a
+// porta de IA e roda/avalia o teste cego.
+
+export async function salvarConfiguracao(form: FormData): Promise<{ erro?: string; ok?: string }> {
+  const usuario = await exigirGestor();
+  const atual = await lerConfigIA();
+  const tarefas = { ...atual.tarefas };
+  for (const t of TAREFAS) {
+    const prov = String(form.get(`provedor_${t.chave}`) ?? "");
+    tarefas[t.chave] = {
+      provedor: prov === "openai" || prov === "anthropic" ? prov : null,
+      modelo_openai: String(form.get(`openai_${t.chave}`) ?? atual.tarefas[t.chave].modelo_openai),
+      modelo_anthropic: String(form.get(`anthropic_${t.chave}`) ?? atual.tarefas[t.chave].modelo_anthropic),
+    };
+  }
+  const teto = Number(String(form.get("teto") ?? "").replace(",", "."));
+  if (!Number.isFinite(teto) || teto < 0 || teto > 1000) return { erro: "Teto inválido (de 0 a 1.000 dólares)." };
+  const erro = await salvarConfigIA(normalizarConfig({ teto_usd: teto, reserva: form.get("reserva") === "on", tarefas }), usuario.id);
+  if (erro) return { erro: `Não consegui salvar: ${erro}` };
+  revalidatePath("/ia");
+  return { ok: "Configuração salva." };
+}
+
+export async function novaRodada(): Promise<{ erro?: string; rodada?: number }> {
+  const usuario = await exigirGestor();
+  const { data, error } = await clienteAdmin().from("ia_testes").insert({ criado_por: usuario.id }).select("rodada").single();
+  if (error) return { erro: `Não consegui criar a rodada: ${error.message}` };
+  revalidatePath("/ia");
+  return { rodada: data.rodada };
+}
+
+/**
+ * Roda um caso nos dois provedores ao mesmo tempo, com as mesmas instruções e dados.
+ * Quem fica A ou B é sorteado aqui e só aparece depois de "Revelar".
+ */
+export async function rodarCaso(rodada: number, casoId: string): Promise<{ erro?: string }> {
+  const usuario = await exigirGestor();
+  const c = caso(casoId);
+  if (!c || !Number.isSafeInteger(rodada)) return { erro: "Caso inválido." };
+  const admin = clienteAdmin();
+  const { data: teste } = await admin.from("ia_testes").select("revelado").eq("rodada", rodada).maybeSingle();
+  if (!teste) return { erro: "Rodada não encontrada." };
+  if (teste.revelado) return { erro: "Esta rodada já foi revelada. Comece uma nova." };
+
+  const config = await lerConfigIA();
+  const cfg = config.tarefas[c.tarefa];
+  let texto: string;
+  try {
+    texto = await contextoDoCaso(c);
+  } catch (e) {
+    return { erro: `Não consegui juntar os dados do caso: ${e instanceof Error ? e.message : e}` };
+  }
+  const provedores: Provedor[] = Math.random() < 0.5 ? ["openai", "anthropic"] : ["anthropic", "openai"];
+  const respostas = await Promise.all(provedores.map((prov) =>
+    perguntarIA({
+      tarefa: c.tarefa, instrucoes: INSTRUCOES[c.tarefa], texto, usuarioId: usuario.id, origem: "teste",
+      provedor: prov, modelo: prov === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic,
+    }),
+  ));
+  const linhas = respostas.map((r, i) => ({
+    rodada, caso: c.id, tarefa: c.tarefa, rotulo: i === 0 ? "A" : "B", provedor: provedores[i],
+    modelo: r.modelo || (provedores[i] === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic),
+    resposta: r.texto || null, erro: r.ok ? null : (r.erro ?? "Erro"), custo_usd: r.custoUSD, ms: r.ms,
+    nota: null, erro_grave: false, comentario: null, avaliado_em: null, criado_em: new Date().toISOString(),
+  }));
+  const { error } = await admin.from("ia_teste_respostas").upsert(linhas, { onConflict: "rodada,caso,rotulo" });
+  if (error) return { erro: `Não consegui guardar as respostas: ${error.message}` };
+  revalidatePath("/ia");
+  return {};
+}
+
+export async function avaliar(id: string, nota: number | null, erroGrave: boolean, comentario: string): Promise<{ erro?: string }> {
+  await exigirGestor();
+  if (nota != null && !(Number.isInteger(nota) && nota >= 1 && nota <= 5)) return { erro: "Nota de 1 a 5." };
+  const { error } = await clienteAdmin().from("ia_teste_respostas").update({
+    nota, erro_grave: Boolean(erroGrave), comentario: String(comentario ?? "").trim().slice(0, 500) || null,
+    avaliado_em: new Date().toISOString(),
+  }).eq("id", id);
+  if (error) return { erro: `Não consegui salvar a nota: ${error.message}` };
+  revalidatePath("/ia");
+  return {};
+}
+
+export async function revelar(rodada: number): Promise<{ erro?: string }> {
+  await exigirGestor();
+  const { error } = await clienteAdmin().from("ia_testes")
+    .update({ revelado: true, revelado_em: new Date().toISOString() }).eq("rodada", rodada);
+  if (error) return { erro: `Não consegui revelar: ${error.message}` };
+  revalidatePath("/ia");
+  return {};
+}

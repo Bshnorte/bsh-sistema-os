@@ -20,13 +20,16 @@
     "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts",
     "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts",
     "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts",
-    "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts"
+    "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts",
+    "teste:ia": "node --experimental-strip-types testes/ia.mts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "fflate": "^0.8.4",
     "next": "16.5.0",
+    "openai": "^7.76.0",
     "pdf-lib": "^1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

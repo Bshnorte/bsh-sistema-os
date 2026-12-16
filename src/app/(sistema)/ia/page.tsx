@@ -1,0 +1,130 @@
+import { exigirGestor } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { chaveDoProvedor, gastoDoMes, lerConfigIA } from "@/lib/ia-porta";
+import { CASOS } from "@/lib/ia-casos";
+import { dolar, dolarFino, modelo, NOME_PROVEDOR, situacaoTeto, TAREFAS, type Provedor } from "@/lib/ia-precos";
+import { Configuracao } from "./Configuracao";
+import { TesteCego, type RespostaTeste } from "./TesteCego";
+
+// Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
+// Gasto do mês e teto (só o gestor vê), provedor por tarefa e o teste cego.
+// Só leitura: nada vai ao Bling e nenhuma mensagem sai.
+
+// Rodar um caso chama os dois provedores; pode levar mais de um minuto.
+export const maxDuration = 300;
+
+const nomeTarefa = (t: string) => TAREFAS.find((x) => x.chave === t)?.nome ?? t;
+const nomeModelo = (id: string) => modelo(id)?.nome ?? id;
+
+export default async function PaginaIA() {
+  await exigirGestor();
+  const [config, gasto] = await Promise.all([lerConfigIA(), gastoDoMes()]);
+  const admin = clienteAdmin();
+  const { data: rodadas } = await admin.from("ia_testes").select("rodada, criado_em, revelado").order("rodada", { ascending: false }).limit(5);
+  const atual = rodadas?.[0] ?? null;
+  const { data: respostas } = atual
+    ? await admin.from("ia_teste_respostas")
+      .select("id, caso, tarefa, rotulo, provedor, modelo, resposta, erro, custo_usd, ms, nota, erro_grave, comentario")
+      .eq("rodada", atual.rodada)
+    : { data: [] };
+
+  const sit = situacaoTeto(gasto.total, config.teto_usd);
+  const pct = config.teto_usd > 0 ? Math.min(100, (gasto.total / config.teto_usd) * 100) : 100;
+  const chaves: Record<Provedor, boolean> = { openai: chaveDoProvedor("openai"), anthropic: chaveDoProvedor("anthropic") };
+
+  // Depois de revelar: placar por tarefa e provedor.
+  type Placar = { notas: number[]; graves: number; ms: number[]; custo: number; respostas: number };
+  const placar = new Map<string, Placar>();
+  if (atual?.revelado) {
+    for (const r of respostas ?? []) {
+      const k = `${r.tarefa}|${r.provedor}`;
+      const p = placar.get(k) ?? { notas: [], graves: 0, ms: [], custo: 0, respostas: 0 };
+      if (r.nota) p.notas.push(r.nota);
+      if (r.erro_grave) p.graves += 1;
+      if (r.ms) p.ms.push(r.ms);
+      p.custo += Number(r.custo_usd) || 0;
+      p.respostas += 1;
+      placar.set(k, p);
+    }
+  }
+  const media = (l: number[]) => (l.length ? (l.reduce((a, b) => a + b, 0) / l.length) : null);
+
+  return (
+    <div className="tela-ia">
+      <h1>IA: ChatGPT e Claude lado a lado</h1>
+      <p className="suave">
+        Toda IA do sistema passa por aqui. Nesta etapa a IA <strong>só lê e responde</strong>: nada vai ao Bling e nenhuma mensagem sai.
+        Celular, CPF e endereço de cliente não são enviados.
+      </p>
+
+      <section className="cartao" data-teste="ia-gasto">
+        <h2>Gasto do mês com IA (só você vê)</h2>
+        <div className="ia-barra" aria-label={`Gasto ${dolar(gasto.total)} de ${dolar(config.teto_usd)}`}>
+          <div className={`ia-barra-cheia ia-${sit}`} style={{ width: `${pct}%` }} />
+        </div>
+        <p>
+          <strong>{dolar(gasto.total)}</strong> de {dolar(config.teto_usd)} (cerca de R$ {(gasto.total * 6).toFixed(2).replace(".", ",")}) · {gasto.chamadas} chamadas
+          {sit === "aviso" && <span className="selo selo-laranja" style={{ marginLeft: 8 }}>Passou de 80% do teto</span>}
+          {sit === "parado" && <span className="selo selo-vermelho" style={{ marginLeft: 8 }}>Teto atingido: a IA está parada até você aumentar</span>}
+        </p>
+        <p className="pequeno suave">
+          Chaves na Vercel: ChatGPT {chaves.openai ? "✓" : "✗ ausente"} · Claude {chaves.anthropic ? "✓" : "✗ ausente"}. Valores em dólar; real a R$ 6.
+        </p>
+        {gasto.linhas.length > 0 && (
+          <div className="tabela-rolagem">
+            <table className="tabela-historico">
+              <thead><tr><th>Tarefa</th><th>Provedor</th><th>Modelo</th><th>Origem</th><th>Chamadas</th><th>Erros</th><th>Gasto</th></tr></thead>
+              <tbody>
+                {gasto.linhas.map((l) => (
+                  <tr key={`${l.tarefa}${l.provedor}${l.modelo}${l.origem}`}>
+                    <td>{nomeTarefa(l.tarefa)}</td><td>{NOME_PROVEDOR[l.provedor as Provedor] ?? l.provedor}</td><td>{nomeModelo(l.modelo)}</td>
+                    <td>{l.origem === "teste" ? "Teste cego" : "Uso"}</td><td>{l.chamadas}</td><td>{l.erros}</td><td>{dolarFino(l.custo)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <TesteCego
+        rodada={atual ? { numero: atual.rodada, revelado: atual.revelado } : null}
+        casos={CASOS}
+        respostas={(respostas ?? []).map((r) => ({
+          ...r, custo_usd: Number(r.custo_usd) || 0,
+          // Antes de revelar, o navegador não recebe qual provedor é A ou B.
+          provedor: atual?.revelado ? r.provedor : null, modelo: atual?.revelado ? nomeModelo(r.modelo) : null,
+        })) as RespostaTeste[]}
+      />
+
+      {atual?.revelado && (
+        <section className="cartao" data-teste="ia-placar">
+          <h2>Placar da rodada {atual.rodada}</h2>
+          <div className="tabela-rolagem">
+            <table className="tabela-historico">
+              <thead><tr><th>Tarefa</th><th>Provedor</th><th>Nota média</th><th>Erros graves</th><th>Tempo médio</th><th>Custo</th></tr></thead>
+              <tbody>
+                {TAREFAS.flatMap((t) => (["openai", "anthropic"] as Provedor[]).map((prov) => {
+                  const p = placar.get(`${t.chave}|${prov}`);
+                  if (!p) return null;
+                  const m = media(p.notas);
+                  const tm = media(p.ms);
+                  return (
+                    <tr key={`${t.chave}${prov}`}>
+                      <td>{t.nome}</td><td>{NOME_PROVEDOR[prov]}</td>
+                      <td>{m == null ? "sem nota" : `${m.toFixed(1).replace(".", ",")} (${p.notas.length} de ${p.respostas})`}</td>
+                      <td>{p.graves}</td><td>{tm == null ? "—" : `${(tm / 1000).toFixed(0)} s`}</td><td>{dolarFino(p.custo)}</td>
+                    </tr>
+                  );
+                }))}
+              </tbody>
+            </table>
+          </div>
+          <p className="pequeno suave">Com o placar, escolha abaixo o provedor de cada tarefa.</p>
+        </section>
+      )}
+
+      <Configuracao config={config} />
+    </div>
+  );
+}
