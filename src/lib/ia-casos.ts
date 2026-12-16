@@ -177,28 +177,26 @@ const LIVROS = [
   { id: "ekca", nome: "Catálogo de Produtos Makita 2026" },
   { id: "ypaa", nome: "Catálogo de Acessórios Makita 2026" },
 ];
-const guardado = new Map<string, { em: number; paginas: string[] }>();
-
-async function paginasDoLivro(id: string): Promise<string[]> {
-  const g = guardado.get(id);
-  if (g && Date.now() - g.em < 6 * 3600_000) return g.paginas;
-  const r = await fetch(`https://catalogos.makita.com.br/books/${id}/files/search/search_config.js`, { cache: "no-store" });
-  if (!r.ok) throw new Error(`catálogo ${id}: HTTP ${r.status}`);
-  const t = await r.text();
-  const paginas = JSON.parse(t.slice(t.indexOf("["), t.lastIndexOf("]") + 1)) as string[];
-  guardado.set(id, { em: Date.now(), paginas });
-  return paginas;
+// As páginas dos catálogos já estão gravadas no banco (biblioteca_catalogo_paginas,
+// coleta de 16/12). O site da Makita não responde ao servidor da Vercel (SSL), então
+// a IA lê só do banco.
+async function paginasComModelo(id: string, padrao: string): Promise<{ pagina: number; texto: string }[]> {
+  const admin = clienteAdmin();
+  // O livro é achado pelo endereço (…/books/<id>/), sem depender do nome do registro.
+  const { data: cat } = await admin.from("biblioteca_catalogos").select("id").ilike("url", `%/books/${id}%`).limit(1).maybeSingle();
+  if (!cat) throw new Error(`catálogo ${id} não está gravado no banco`);
+  const { data, error } = await admin.from("biblioteca_catalogo_paginas")
+    .select("pagina, texto").eq("catalogo_id", cat.id).filter("texto", "imatch", padrao).limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((p) => ({ pagina: p.pagina as number, texto: String(p.texto ?? "") }));
 }
 
 async function textoCatalogo(modelo: string): Promise<string> {
-  const re = new RegExp(modelo.replace(/^([A-Z]*)(\d)/i, "$1\\s?$2"), "i");
+  const padrao = modelo.replace(/^([A-Z]*)(\d)/i, "$1 ?$2");
   const partes: string[] = [];
   for (const livro of LIVROS) {
     try {
-      const paginas = await paginasDoLivro(livro.id);
-      const achadas = paginas
-        .map((texto, i) => ({ texto, pagina: i + 1 }))
-        .filter((p) => re.test(p.texto))
+      const achadas = (await paginasComModelo(livro.id, padrao))
         // Ficha técnica primeiro; o índice (muitos modelos e números de página) por último.
         .map((p) => ({ ...p, nota: (/Potência|Rotaç|Peso|Diâmetro|Capacidade|SDS/i.test(p.texto) ? 2 : 0) - ((p.texto.match(/\b[A-Z]{1,3}\d{3,5}[A-Z]*\b \d{1,3}\b/g)?.length ?? 0) > 15 ? 3 : 0) }))
         .sort((a, b) => b.nota - a.nota || a.pagina - b.pagina)
