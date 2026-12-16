@@ -26,6 +26,8 @@ import { EsquecerCliente, LembrarCliente, VoltarAoCliente } from "@/componentes/
 import SairDoAtendimento from "./atendimentos/SairDoAtendimento";
 import PrazoOrcamento from "./atendimentos/PrazoOrcamento";
 import { lerAgenda } from "@/lib/agenda-servidor";
+import { lerEstimativa } from "@/lib/estimativa-servidor";
+import LinhaEstimativa from "@/componentes/LinhaEstimativa";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -75,6 +77,7 @@ export default async function TelaAtendimento({
   const bibliotecaDaOs = osAtual && maquinaAtual
     ? await versoesDaMaquina(supabase, { id: maquinaAtual.id as string, modelo: maquinaAtual.modelo, tensao: maquinaAtual.tensao, codigo_produto: maquinaAtual.codigo_produto ?? null, biblioteca_versao_id: maquinaAtual.biblioteca_versao_id ?? null })
     : null;
+  const estimativaDaOs = osAtual && maquinaAtual?.modelo ? await lerEstimativa(String(maquinaAtual.modelo)).catch(() => null) : null;
   const clienteId = osAtual ? (osAtual.cliente_id as string) : clienteParam && UUID.test(clienteParam) ? clienteParam : null;
   // Sem rascunho de OS (gestor, 08/12): nada fica gravado até "Abrir OS".
   const { data: cliente } = clienteId
@@ -403,6 +406,8 @@ export default async function TelaAtendimento({
               <span className="pequeno"><Link href={`/?cliente=${cliente.id}`}>Outra máquina deste cliente</Link></span>
             </div>
             {/* Biblioteca técnica da máquina da OS (gestor, 15/12). */}
+            {/* Estimativa de gasto do modelo também na OS aberta (gestor, 16/12). */}
+            <LinhaEstimativa r={estimativaDaOs} />
             <BibliotecaTecnica achado={bibliotecaDaOs} mostrarVazio />
           </section>
         )}
