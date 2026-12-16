@@ -143,7 +143,9 @@ export default function Importador() {
       } catch (x) {
         lista[i] = { ...r, resultado: `✗ ${x instanceof Error ? x.message : "falhou"}` };
       }
-      setRecebidos([...lista]);
+      // Troca só esta linha: o que chegou do site durante a gravação continua na lista.
+      const feito = lista[i];
+      setRecebidos((atual) => atual.map((x) => (x === r ? feito : x)));
     }
     setGravando(false);
   }
