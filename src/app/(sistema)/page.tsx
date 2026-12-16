@@ -24,6 +24,8 @@ import { precisaVerificarKommo, vincularClienteKommo, type ClienteParaKommo } fr
 import { after } from "next/server";
 import { EsquecerCliente, LembrarCliente, VoltarAoCliente } from "@/componentes/ClienteAtual";
 import SairDoAtendimento from "./atendimentos/SairDoAtendimento";
+import PrazoOrcamento from "./atendimentos/PrazoOrcamento";
+import { lerAgenda } from "@/lib/agenda-servidor";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -49,7 +51,7 @@ export default async function TelaAtendimento({
 }: {
   searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string }>;
 }) {
-  await usuarioAtual();
+  const eu = await usuarioAtual();
   const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
@@ -142,6 +144,8 @@ export default async function TelaAtendimento({
   // para escolher um cliente que já existe; senão é cliente novo.
   const novoSemCliente = !cliente && !osAtual;
   const entradaNova = Boolean((cliente && !osAtual) || novoSemCliente);
+  // Prazo do orçamento pela fila "Em aberto" do Bling (gestor, 16/12). Sem leitura, a linha não aparece.
+  const agenda = entradaNova ? await lerAgenda().catch(() => null) : null;
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
   let contatos: { id: string; nome: string }[] = [];
@@ -414,6 +418,7 @@ export default async function TelaAtendimento({
             clienteNoBling={Boolean(cliente?.bling_contato_id)}
             avisosBling={avisosBling}
             contatos={contatos}
+            agenda={agenda ? <PrazoOrcamento agenda={agenda} gestor={eu.perfil === "gestor"} /> : null}
           />
         )}
 

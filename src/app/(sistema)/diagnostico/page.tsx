@@ -9,7 +9,8 @@ import { testeLeituraBling, type Verificacao } from "@/lib/bling-teste";
 import { mensagemErroBling, sincronizarServicos } from "@/lib/bling-leitura";
 import { projetar } from "@/lib/bling-importacao";
 import { clienteAdmin } from "@/lib/bling";
-import { importarTesteOs, iniciarCargaCompleta, iniciarCargaClientes, pausarCarga, continuarCarga, ligarAtualizacao, desligarAtualizacao, atualizarSituacoesAgora } from "./acoes";
+import { importarTesteOs, iniciarCargaCompleta, iniciarCargaClientes, pausarCarga, continuarCarga, ligarAtualizacao, desligarAtualizacao, atualizarSituacoesAgora, recalcularEstimativasAgora } from "./acoes";
+import { situacaoEstimativas } from "@/lib/estimativa-servidor";
 import { SITUACOES_FINAIS, type ResultadoAtualizacao } from "@/lib/bling-situacoes";
 import BotaoImportar from "./BotaoImportar";
 import BotaoAtualizar from "./BotaoAtualizar";
@@ -67,10 +68,11 @@ function Item({ nome, ok, detalhe }: { nome: string; ok: boolean; detalhe?: stri
 export default async function Diagnostico({
   searchParams,
 }: {
-  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string; importacao?: string; erro_importacao?: string; carga?: string; erro_carga?: string; atualizacao?: string; erro_atualizacao?: string }>;
+  searchParams: Promise<{ bling?: string; teste?: string; servicos?: string; importacao?: string; erro_importacao?: string; carga?: string; erro_carga?: string; atualizacao?: string; erro_atualizacao?: string; estimativas?: string; erro_estimativas?: string }>;
 }) {
   await exigirGestor();
-  const { bling: avisoBling, teste, servicos, erro_importacao: erroImportacao, carga: avisoCarga, erro_carga: erroCarga, atualizacao: avisoAtualizacao, erro_atualizacao: erroAtualizacao } = await searchParams;
+  const { bling: avisoBling, teste, servicos, erro_importacao: erroImportacao, carga: avisoCarga, erro_carga: erroCarga, atualizacao: avisoAtualizacao, erro_atualizacao: erroAtualizacao, estimativas: avisoEstimativas, erro_estimativas: erroEstimativas } = await searchParams;
+  const estimativas = chaveSecretaPresente() ? await situacaoEstimativas().catch(() => null) : null;
   let conexao: SituacaoConexao = { conectado: false };
   let erroConexao = "";
   if (chaveSecretaPresente()) {
@@ -307,6 +309,20 @@ export default async function Diagnostico({
           </div>
         )}
         {!conexao.conectado && <p className="pequeno suave">Conecte o Bling primeiro.</p>}
+      </div>
+      <div className="cartao" id="estimativas" data-teste="estimativas">
+        <h2>Estimativa de gasto por modelo (Atendimento)</h2>
+        <p className="pequeno">Faixa de valor, aprovação e problemas mais comuns de cada modelo, tirados das OS do Bling já copiadas (últimos 24 meses). Recalcula sozinha de madrugada; o botão recalcula agora. Só lê o nosso banco: nada muda no Bling.</p>
+        {avisoEstimativas && <p className="mensagem ok">Recalculado: {avisoEstimativas}.</p>}
+        {erroEstimativas && <p className="mensagem erro">{erroEstimativas}</p>}
+        {estimativas && !estimativas.existe && <p className="mensagem aviso pequeno">Falta aplicar no Supabase a atualização do banco de 16/12 (estimativa e agenda).</p>}
+        {estimativas?.existe && (
+          <p className="pequeno" data-teste="estimativas-situacao">
+            <strong>{num(estimativas.comEstimativa)}</strong> modelo(s) com estimativa (20+ OS aprovadas), de {num(estimativas.modelos)} reconhecidos
+            {estimativas.calculadoEm ? ` · calculado em ${dataHora(estimativas.calculadoEm)}` : " · ainda não calculado"}
+          </p>
+        )}
+        {estimativas?.existe && <form action={recalcularEstimativasAgora}><button type="submit" data-teste="recalcular-estimativas">Recalcular agora</button></form>}
       </div>
       <div className="cartao" id="carga" data-teste="carga-completa">
         <h2>Carga completa das OS do Bling</h2>

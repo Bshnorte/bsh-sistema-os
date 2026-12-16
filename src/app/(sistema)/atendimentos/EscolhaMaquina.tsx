@@ -8,6 +8,7 @@ import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
 import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
+import EstimativaModelo from "@/componentes/EstimativaModelo";
 
 export type MaquinaDoCliente = {
   id: string;
@@ -87,6 +88,8 @@ export default function EscolhaMaquina({
           avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} aoLadoDoModelo={campoNf} />
       )}
       {escolha !== "nova" && <div className="linha-modelo so-nf">{campoNf}</div>}
+      {/* Estimativa de gasto do modelo (gestor, 16/12): uma linha, detalhe ao tocar. */}
+      <EstimativaModelo />
       {/* Biblioteca técnica da máquina escolhida (gestor, 15/12): liga sozinha por modelo + tensão ou plaqueta. */}
       <LigacaoBiblioteca />
       {children}

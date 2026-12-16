@@ -5,7 +5,7 @@ import BibliotecaTecnica, { type Achado } from "./BibliotecaTecnica";
 import { procurarNaBiblioteca } from "@/app/(sistema)/biblioteca/acoes";
 
 /** Máquina que está na tela de entrada agora (escolhida com um toque ou digitada). */
-function maquinaDaTela(): { modelo: string; tensao: string; codigo: string; id?: string; versao?: string } {
+export function maquinaDaTela(): { modelo: string; tensao: string; codigo: string; id?: string; versao?: string } {
   const v = (sel: string) => (document.querySelector<HTMLInputElement>(sel)?.value ?? "").trim();
   const escolhida = document.querySelector<HTMLInputElement>('input[name="maquina_id"]:checked');
   if (escolhida && escolhida.value !== "nova") {

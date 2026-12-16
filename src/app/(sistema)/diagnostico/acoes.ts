@@ -6,6 +6,7 @@ import { importarOsDoBling } from "@/lib/bling-importacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { clienteAdmin } from "@/lib/bling";
 import { atualizarAgora } from "@/lib/bling-situacoes";
+import { recalcularEstimativas } from "@/lib/estimativa-servidor";
 
 /** Teste de importação (gestor, 08/12): 10 OS do Bling, só leitura, com medição. */
 export async function importarTesteOs() {
@@ -116,6 +117,19 @@ export async function atualizarSituacoesAgora() {
     if (!r) destino = "/diagnostico?atualizacao=andamento#atualizacao";
   } catch (e) {
     destino = `/diagnostico?erro_atualizacao=${encodeURIComponent(mensagemErroBling(e))}#atualizacao`;
+  }
+  redirect(destino);
+}
+
+/** Estimativa de gasto por modelo (gestor, 16/12): recalcula agora, sem esperar a madrugada. Só lê o nosso banco. */
+export async function recalcularEstimativasAgora() {
+  await exigirGestor();
+  let destino: string;
+  try {
+    const r = await recalcularEstimativas();
+    destino = `/diagnostico?estimativas=${encodeURIComponent(`${r.comEstimativa} modelo(s) com estimativa, de ${r.modelos} reconhecidos em ${r.os} OS (${Math.round(r.ms / 1000)} s)`)}#estimativas`;
+  } catch (e) {
+    destino = `/diagnostico?erro_estimativas=${encodeURIComponent(e instanceof Error ? e.message : "erro")}#estimativas`;
   }
   redirect(destino);
 }
