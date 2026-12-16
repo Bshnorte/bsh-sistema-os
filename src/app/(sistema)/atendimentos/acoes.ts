@@ -106,6 +106,15 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   const nenhum = form.get("acessorios_nenhum") === "on" && acessorios.length === 0;
 
   const contato = String(form.get("entregue_por_contato_id") ?? "");
+  // Quem recebe as mensagens: só pessoa de contato DESTE cliente, com telefone (Marcus, 16/12).
+  const paraMensagens = String(form.get("mensagens_contato_id") ?? "");
+  let mensagensContatoId: string | null = null;
+  if (UUID.test(paraMensagens)) {
+    const { data: pc } = await supabase.from("contatos_cliente").select("id, telefone")
+      .eq("id", paraMensagens).eq("cliente_id", atual.cliente_id).eq("ativo", true).maybeSingle();
+    if (!pc?.telefone) return { erro: "A pessoa escolhida para receber as mensagens não tem celular cadastrado." };
+    mensagensContatoId = pc.id as string;
+  }
   const fabricante = String(form.get("garantia_fabricante") ?? "");
   const linha = String(form.get("garantia_linha") ?? "");
 
@@ -128,6 +137,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     acessorios_obs: texto(form, "acessorios_obs", 500),
     pedidos_cliente: texto(form, "pedidos_cliente", 1000),
     prazo_cliente: data(form, "prazo_cliente"),
+    mensagens_contato_id: mensagensContatoId,
     vendedor_bling_id: vendedorValidoId(form.get("vendedor_bling_id")),
     nota_fiscal: texto(form, "nota_fiscal", 60),
     // Serviço da tabela do Bling: o banco põe a descrição e o valor do Bling.

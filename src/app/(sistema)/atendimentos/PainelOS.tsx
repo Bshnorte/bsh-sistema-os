@@ -2,7 +2,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { dataHora } from "@/lib/formatos";
 import { SITUACOES, classeSituacao } from "@/lib/atendimento";
 import LinhaDoTempo from "@/componentes/LinhaDoTempo";
-import FormAtendimento, { type DadosOS } from "./FormAtendimento";
+import FormAtendimento, { type ContatoDaOs, type DadosOS } from "./FormAtendimento";
 import Fotos, { type FotoTela } from "./Fotos";
 import { lerOsDoContato, mensagemErroBling, servicosEmDia } from "@/lib/bling-leitura";
 import { listarOsAnteriores, listarServicos } from "./dados-entrada";
@@ -17,7 +17,7 @@ export default async function PainelOS({ id }: { id: string }) {
   const [{ data: cliente }, { data: maquina }, { data: contatos }, { data: fotos }, { data: nomes }] = await Promise.all([
     supabase.from("clientes").select("id, codigo, nome, celular, bling_contato_id").eq("id", os.cliente_id).single(),
     supabase.from("maquinas").select("*").eq("id", os.maquina_id).single(),
-    supabase.from("contatos_cliente").select("id, nome, entrega_maquina").eq("cliente_id", os.cliente_id).eq("ativo", true).order("nome"),
+    supabase.from("contatos_cliente").select("id, nome, entrega_maquina, telefone, recebe_mensagens").eq("cliente_id", os.cliente_id).eq("ativo", true).order("nome"),
     supabase.from("fotos").select("*").eq("ordem_id", id).order("criado_em"),
     supabase.rpc("nomes_usuarios"),
   ]);
@@ -61,6 +61,7 @@ export default async function PainelOS({ id }: { id: string }) {
     acessorios_obs: os.acessorios_obs ?? "",
     pedidos_cliente: os.pedidos_cliente ?? "",
     prazo_cliente: os.prazo_cliente ?? "",
+    mensagens_contato_id: os.mensagens_contato_id ?? "",
     vendedor_bling_id: os.vendedor_bling_id ? Number(os.vendedor_bling_id) : null,
     nota_fiscal: os.nota_fiscal ?? "",
     servico_descricao: os.servico_descricao ?? "",
@@ -113,7 +114,7 @@ export default async function PainelOS({ id }: { id: string }) {
       </p>
       <FormAtendimento
         dados={dados}
-        contatos={(contatos ?? []) as { id: string; nome: string }[]}
+        contatos={(contatos ?? []) as ContatoDaOs[]}
         fotos={<Fotos ordemId={id} fotos={fotosTela} aberta={os.situacao !== "rascunho"} />}
         historico={<LinhaDoTempo ordemId={id} />}
         servicos={listaServicos}

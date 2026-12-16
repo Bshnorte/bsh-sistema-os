@@ -21,10 +21,14 @@ import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAten
 import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
+import { formatarCelular } from "@/lib/formatos";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
+
+/** Pessoa de contato do cliente (contatos_cliente). */
+export type ContatoDaOs = { id: string; nome: string; telefone?: string | null; recebe_mensagens?: boolean };
 
 export type DadosOS = {
   id: string;
@@ -47,6 +51,8 @@ export type DadosOS = {
   acessorios_obs: string;
   pedidos_cliente: string;
   prazo_cliente: string;
+  /** Pessoa de contato que recebe as mensagens (WhatsApp); "" = celular do cadastro. */
+  mensagens_contato_id: string;
   /** Vendedor do Bling escolhido na entrada; null = rodízio Marcus/Neto. */
   vendedor_bling_id: number | null;
   nota_fiscal: string;
@@ -147,7 +153,7 @@ export default function FormAtendimento({
   agenda,
 }: {
   dados: DadosOS;
-  contatos: { id: string; nome: string }[];
+  contatos: ContatoDaOs[];
   fotos: ReactNode;
   historico: ReactNode;
   servicos: ServicoBling[];
@@ -263,6 +269,9 @@ export default function FormAtendimento({
   const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || !marcaNorm || b.fabricante === marcaNorm);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
+  // Sem escolha gravada: se só UMA pessoa de contato está marcada "recebe mensagens", vem ela.
+  const marcadas = contatos.filter((c) => c.recebe_mensagens && c.telefone);
+  const mensagensPadrao = d.mensagens_contato_id || (d.id === "" && marcadas.length === 1 ? marcadas[0].id : "");
 
   const [servicoId, setServicoId] = useState(
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
@@ -481,6 +490,16 @@ export default function FormAtendimento({
                     ))}
                   </div>
                 </>
+              )}
+              {/* Marcus, 16/12: a boas-vindas e os avisos do Make vão para este número. */}
+              {contatos.some((c) => c.telefone) && (
+                <fieldset className="opcoes" data-teste="mensagens-para">
+                  <legend>Mensagens (WhatsApp) para</legend>
+                  <label><input type="radio" name="mensagens_contato_id" value="" defaultChecked={!mensagensPadrao} /> Celular do cadastro do cliente</label>
+                  {contatos.filter((c) => c.telefone).map((c) => (
+                    <label key={c.id}><input type="radio" name="mensagens_contato_id" value={c.id} defaultChecked={mensagensPadrao === c.id} /> {c.nome} ({formatarCelular(c.telefone!)})</label>
+                  ))}
+                </fieldset>
               )}
             </div>
 

@@ -8,6 +8,7 @@ import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-client
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
 import EntradaNova from "./atendimentos/EntradaNova";
+import type { ContatoDaOs } from "./atendimentos/FormAtendimento";
 import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
@@ -151,7 +152,7 @@ export default async function TelaAtendimento({
   const agenda = entradaNova ? await lerAgenda().catch(() => null) : null;
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
-  let contatos: { id: string; nome: string }[] = [];
+  let contatos: ContatoDaOs[] = [];
   const avisosBling: string[] = [];
   if (entradaNova) {
     try {
@@ -165,12 +166,12 @@ export default async function TelaAtendimento({
       listarServicos(supabase),
       listarOsAnteriores(supabase, contato, null),
       cliente
-        ? supabase.from("contatos_cliente").select("id, nome").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
+        ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
     ]);
     servicos = ls;
     osAnteriores = la;
-    contatos = (lc ?? []) as { id: string; nome: string }[];
+    contatos = (lc ?? []) as ContatoDaOs[];
   }
 
   const digitos = soDigitos(busca);

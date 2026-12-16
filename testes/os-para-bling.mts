@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -61,6 +61,12 @@ ok(textoEquipamento({ ...base.maquina, tipo: "Serra mármore" }) === "SERRA MARM
 ok(proximoDoRodizio(null) === 14125501495 && proximoDoRodizio(14125501495) === 14131686065 && proximoDoRodizio(14131686065) === 14125501495, "rodízio Marcus/Neto alterna");
 ok(faltasParaBling({ ...base, cliente: { nome: "Novo", blingContatoId: CONTATO_NOVO } }).length === 0, "cliente novo (será criado no Bling) não é falta");
 ok(montarCorpoOs(base).vendedor.id === 14125501495 && montarCorpoOs({ ...base, vendedorBlingId: 15596042235 }).vendedor.id === 15596042235, "vendedor escolhido vai no corpo");
+
+// Mensagens para a pessoa de contato (Marcus, 16/12/2026)
+ok(linhaWhatsapp({ nome: "Pedro Ávila", telefone: "(92) 99999-8743" }) === "WHATSAPP: 92999998743 (PEDRO AVILA)", "marca WHATSAPP: número primeiro, nome sem acento");
+ok(linhaWhatsapp({ nome: "X", telefone: "123" }) === "" && linhaWhatsapp(null) === "", "sem celular válido: sem marca");
+ok(montarCorpoOs({ ...base, mensagensPara: { nome: "Pedro", telefone: "92999998743" } }).observacoesInternas.endsWith("WHATSAPP: 92999998743 (PEDRO)"), "marca vai nas obs internas");
+ok(!montarCorpoOs(base).observacoesInternas.includes("WHATSAPP"), "sem pessoa escolhida: sem marca");
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

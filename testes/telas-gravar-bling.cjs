@@ -201,6 +201,24 @@ async function abrirOs(gestor, o) { const r = await prepararOs(gestor, o); await
   ok(g8 && g8.criado_por === uV.id, 'diário registra quem gravou (o vendedor)');
   await ctxV.close();
 
+
+  // 8) Mensagens para a pessoa de contato (Marcus, 16/12): marca WHATSAPP nas obs internas.
+  const a9 = await prepararOs(gestor, { nome: 'Beltrana Teste Souza', contatoBling: 9003, celular: '92993330003' });
+  const { data: pedro, error: ePedro } = await admin.from('contatos_cliente').insert({ cliente_id: a9.clienteId, nome: 'Pedro', telefone: '92999998743', recebe_mensagens: true }).select('id').single();
+  if (ePedro) throw ePedro;
+  await p.goto(B + '/?os=' + a9.osId);
+  await p.waitForSelector('[data-teste=mensagens-para]');
+  ok(await p.isVisible('[data-teste=mensagens-para] >> text=Pedro'), 'Atendimento: escolha "Mensagens (WhatsApp) para" com o Pedro');
+  await p.check(`[data-teste=mensagens-para] input[value="${pedro.id}"]`);
+  await p.click('button[name=acao][value=abrir]');
+  await p.waitForSelector('[data-teste=os-salva]');
+  const { data: l9 } = await admin.from('ordens_servico').select('mensagens_contato_id').eq('id', a9.osId).single();
+  ok(l9.mensagens_contato_id === pedro.id, 'OS guardou quem recebe as mensagens');
+  await p.goto(B + '/bling-gravar?os=' + a9.osId);
+  ok((await p.textContent('[data-teste=campos-previa]')).includes('WHATSAPP: 92999998743 (PEDRO)'), 'prévia mostra a marca WHATSAPP');
+  r = await confirmar();
+  ok(r.ok && (await postsOs()).at(-1).corpo.observacoesInternas.includes('WHATSAPP: 92999998743 (PEDRO)'), 'POST leva a marca WHATSAPP nas obs internas');
+
   // Repetir não duplica
   await p.goto(B + '/bling-gravar?os=' + a1.osId);
   ok(await p.locator('[data-teste=confirmar-gravar]').count() === 0, 'OS já gravada não tem Confirmar de novo');

@@ -37,6 +37,8 @@ export type EntradaParaBling = {
   notaFiscal: string | null;
   /** Prazo que o cliente precisa (aaaa-mm-dd), escolhido no calendário do Atendimento. */
   prazoCliente: string | null;
+  /** Pessoa de contato que recebe as mensagens (WhatsApp); null = celular do cadastro. */
+  mensagensPara?: { nome: string; telefone: string } | null;
   /** Tabela "tipo do catálogo -> nome da loja" (chave maiúscula sem acento). */
   nomesEquipamento?: Record<string, string>;
   /** Vendedor do Bling (obrigatório na OS do Bling). */
@@ -139,6 +141,19 @@ export function faltasParaBling(e: EntradaParaBling): string[] {
   return f;
 }
 
+/**
+ * Marca lida pelos robôs do Make (Marcus, 16/12): as mensagens desta OS vão para
+ * este celular em vez do celular do cadastro. Formato fixo, número primeiro:
+ * "WHATSAPP: 92999998743 (PEDRO)". Só dígitos, com DDD (10 ou 11).
+ */
+export const MARCA_WHATSAPP = "WHATSAPP:";
+export function linhaWhatsapp(p: { nome: string; telefone: string } | null | undefined): string {
+  const fone = String(p?.telefone ?? "").replace(/\D/g, "");
+  if (!p || fone.length < 10 || fone.length > 11) return "";
+  const nome = semAcentoMaiusculo(p.nome).replace(/[()]/g, "").trim().slice(0, 60);
+  return `${MARCA_WHATSAPP} ${fone}${nome ? ` (${nome})` : ""}`;
+}
+
 export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   const faltas = faltasParaBling(e);
   if (faltas.length) throw new Error(`Falta: ${faltas.join("; ")}`);
@@ -170,6 +185,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     e.teste ? MARCA_TESTE : "",
     `Entrada pelo Sistema de OS (${e.codigo})${taxa ? `; ${taxa}` : ""}`,
     prazo ? `Cliente precisa até ${dataBr(prazo)}` : "",
+    linhaWhatsapp(e.mensagensPara),
   ].filter(Boolean).join("\n");
 
   const corpo: CorpoOsBling = {
