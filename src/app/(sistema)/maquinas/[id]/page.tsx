@@ -35,6 +35,8 @@ export default async function FichaMaquina({
       <h1>{m.marca} {m.modelo}</h1>
       <p className="suave pequeno">{m.codigo}{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`}</p>
       {ok && <p className="mensagem ok" role="status">{ok}</p>}
+      {/* Marcus, 16/12: da ficha volta direto ao Atendimento com esta máquina marcada. */}
+      <p className="acoes"><Link className="botao" href={`/?cliente=${dono.id}&maquina=${id}`} data-teste="atendimento-desta-maquina">Abrir atendimento desta máquina</Link></p>
 
       <div className="cartao">
         <div className="cabecalho-ficha">

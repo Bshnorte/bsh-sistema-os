@@ -51,10 +51,10 @@ type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string
 export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string; maquina?: string }>;
 }) {
   const eu = await usuarioAtual();
-  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva, maquina: maquinaParam } = await searchParams;
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -427,6 +427,7 @@ export default async function TelaAtendimento({
             avisosBling={avisosBling}
             contatos={contatos}
             agenda={agenda ? <PrazoOrcamento agenda={agenda} gestor={eu.perfil === "gestor"} /> : null}
+            maquinaInicial={maquinaParam && UUID.test(maquinaParam) ? maquinaParam : undefined}
           />
         )}
 
