@@ -33,10 +33,29 @@ async function coletarMakita(destino = "https://bsh-sistema-os.vercel.app") {
   }).filter((l) => l.codigo);
   const descricao = (document.body.innerText.match(/Descrição\s*\n\s*(.+)/) || [])[1] || "";
 
+  // Pasta do desenho: quase sempre "WW", mas modelos antigos usam outra (ex.: 2012NB "01",
+  // 2414NB "02"). Usa a mesma pasta que a própria página do site carregou.
+  let pasta = "WW";
+  for (let i = 0; i < 8; i++) {
+    const achada = performance.getEntriesByType("resource")
+      .map((r) => r.name.split("?")[0])
+      .map((u) => u.match(new RegExp(`/models/${modelo}/([^/]+)/\\d+/layer[12]`)))
+      .filter(Boolean)
+      .pop();
+    if (achada) { pasta = achada[1]; break; }
+    await espera(1000);
+  }
+  // Sem pista na página (a lista de recursos do navegador enche): tenta WW e depois 01, 02...
+  if (pasta === "WW" && !(await fetch(`https://contents.makmate.com/models/${modelo}/WW/1/layer2.min.svg`)).ok) {
+    for (const p of ["01", "02", "03", "04", "05"]) {
+      if ((await fetch(`https://contents.makmate.com/models/${modelo}/${p}/1/layer2.min.svg`)).ok) { pasta = p; break; }
+    }
+  }
+
   // Desenhos: PNG grande (guardado) + camada dos números (posição de cada número).
   const paginas = [];
   for (let p = 1; p <= 20; p++) {
-    const base = `https://contents.makmate.com/models/${modelo}/WW/${p}`;
+    const base = `https://contents.makmate.com/models/${modelo}/${pasta}/${p}`;
     const camada = await fetch(`${base}/layer2.min.svg`);
     if (!camada.ok) break;
     const png = await fetch(`${base}/layer1.png`);
