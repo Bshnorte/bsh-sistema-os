@@ -135,4 +135,6 @@ npm run dev
 - `node --env-file=.env.local testes/telas-hunter.cjs [pasta-prints]`: tela do Hunter, modos Peça e Máquina, começa por Montar máquina (tipo + tensão) ou Peças (modelo + tensão + código), "Usei esta peça" e bloqueio do vendedor.
 - `node --env-file=.env.local testes/telas-padronizar.cjs <pasta-prints>`: Hunter, nome padrão das máquinas na loja: lista, ordem, correção na linha, aplicar de uma vez, só gestor (19 verificações).
 - `node --env-file=.env.local testes/telas-bling-leitura.cjs <pasta-prints>`: busca no Bling, Trazer do Bling, serviço, OS anterior e ligar cliente, contra o Bling simulado (18 verificações; rodar depois de `telas-bling.cjs`).
+- `node --experimental-strip-types testes/os-para-bling.mts`: OS que vai ao Bling (equipamento, 1ª linha = defeito, sem número, sem data prevista, "garantia" só em garantia, marca de teste) (19 verificações).
+- `node --env-file=.env.local testes/telas-gravar-bling.cjs [pasta-prints]`: gravar OS no Bling simulado: prévia, Confirmar, número lido de volta, sem duplicar, só TESTE BSH, sem escopo (403), Cancelar (situação Cancelada, sem apagar), limite de 3 e funções só do servidor (22 verificações; rodar depois de `telas-bling.cjs`).
 - Os testes de tela rodam contra `next build && next start` (no modo `next dev` deste ambiente o recarregamento ao vivo falha e atrapalha os cliques).

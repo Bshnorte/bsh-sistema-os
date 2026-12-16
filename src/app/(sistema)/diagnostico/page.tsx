@@ -188,7 +188,7 @@ export default async function Diagnostico({
             <Item nome="Chave secreta do Supabase (só servidor)" ok={chaveSecretaPresente()} detalhe="necessária para criar e alterar acessos" />
             <Item nome="Tabela de usuários com RLS" ok={bancoOk} detalhe={bancoOk ? `${count ?? 0} usuário(s)` : "rode a migração 0001 no Supabase"} />
             <Item nome="Bling (Client ID e Secret)" ok={blingConfigurado()} detalhe="app próprio BSH Painel OS" />
-            <Item nome="Bling conectado (somente leitura)" ok={conexao.conectado} detalhe={erroConexao || (conexao.conectado ? `renovação válida até ${dataHora(conexao.renovacaoExpiraEm)}` : "clique em Conectar ao Bling abaixo")} />
+            <Item nome="Bling conectado" ok={conexao.conectado} detalhe={erroConexao || (conexao.conectado ? `renovação válida até ${dataHora(conexao.renovacaoExpiraEm)}` : "clique em Conectar ao Bling abaixo")} />
             <Item nome="PrintNode" ok={Boolean(process.env.PRINTNODE_API_KEY)} detalhe="usado no pedaço 8" />
           </tbody>
         </table>
@@ -208,12 +208,13 @@ export default async function Diagnostico({
             {conexao.ultimoErro && <> <strong>Último erro:</strong> {conexao.ultimoErro}</>}
           </p>
         ) : (
-          <p className="pequeno">O sistema ainda não está conectado ao Bling. A conexão é só para LER (contatos, serviços e OS). Nada é escrito no Bling.</p>
+          <p className="pequeno">O sistema ainda não está conectado ao Bling. A conexão serve para LER (contatos, serviços e OS) e, na fase de teste, para gravar OS do cliente TESTE BSH.</p>
         )}
         <p className="acoes">
           <a className="botao" href="/api/bling/conectar">{conexao.conectado ? "Reconectar ao Bling" : "Conectar ao Bling"}</a>
           {conexao.conectado && <a className="botao secundario" href="/diagnostico?teste=bling#bling">Testar leitura do Bling</a>}
           {conexao.conectado && <a className="botao secundario" href="/diagnostico?servicos=atualizar#bling">Atualizar serviços do Bling</a>}
+          {conexao.conectado && <a className="botao secundario" href="/bling-gravar" data-teste="link-gravar-bling">Gravar OS no Bling (teste)</a>}
         </p>
         {resultadoServicos && <p className="mensagem aviso" data-teste="resultado-servicos">{resultadoServicos} A tabela também se atualiza sozinha a cada 12 horas, quando alguém abre um atendimento.</p>}
         {verificacoes && (

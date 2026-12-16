@@ -1279,3 +1279,9 @@ main:has(.tela-makita) { max-width: 1320px; }
 .chv-ajustes .chv-chips button { background: #fff; color: var(--texto); border: 1px solid var(--borda); padding: 4px 10px; font-size: 13px; border-radius: 999px; }
 .chv-ajustes .chv-chips button.ativo { background: var(--marca); color: #fff; border-color: var(--marca); }
 @media print { .chv-botao, .chv-painel, .chv-lembretes, .chv-trava { display: none !important; } }
+
+/* Gravar OS no Bling (pedaço 5, teste): lista e prévia lado a lado. */
+.grade-duas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.grade-duas > .cartao { margin: 0; }
+tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
+@media (max-width: 900px) { .grade-duas { grid-template-columns: 1fr; } }
