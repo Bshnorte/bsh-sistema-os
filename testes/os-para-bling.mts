@@ -1,4 +1,5 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
+import { remessaDoTexto } from "../src/lib/orcamento.ts";
 import { proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
@@ -11,7 +12,7 @@ const base: EntradaParaBling = {
   defeitosRapidos: ["Não liga"], defeitoRelatado: "parou  de repente", condicao: ["Carcaça: Boa", "Cabo: Bom"], condicaoObs: null,
   acessorios: [{ item: "punho" }, { item: "bateria", qtd: 2 }, { item: "outro", texto: "maleta azul" }], acessoriosNenhum: false, acessoriosObs: null,
   pedidosCliente: "ver escovas", servicoBlingId: 555, servicoDescricao: "SERVIÇO DE MANUTENÇÃO MARTELETE HR2470 MAKITA", valorServico: 150,
-  taxaAnalise: 105, taxaDispensada: false, osAnteriorNumero: null, garantiaFabricante: null, garantiaLinha: null, notaFiscal: null, vendedorBlingId: 14125501495, teste: true,
+  taxaAnalise: 105, taxaDispensada: false, osAnteriorNumero: null, garantiaFabricante: null, garantiaLinha: null, notaFiscal: null, prazoCliente: null, vendedorBlingId: 14125501495, teste: true,
 };
 
 const c = montarCorpoOs(base);
@@ -19,11 +20,18 @@ ok(c.equipamento === "MARTELETE HR2470 220V MAKITA", "equipamento no padrão da 
 ok(c.contato.id === 999 && !("numero" in c), "contato do Bling e SEM número (o Bling escolhe)");
 ok(!("dataPrevista" in c), "data prevista em branco");
 ok(c.numeroSerieEquipamento === "12345", "série sem espaços");
+ok(montarCorpoOs({ ...base, notaFiscal: " 8134 " }).numeroSerieEquipamento === "12345     REMESSA 8134", "série + espaço + REMESSA no campo de série");
+ok(montarCorpoOs({ ...base, maquina: { ...base.maquina, numeroSerie: null }, notaFiscal: "8134" }).numeroSerieEquipamento === "REMESSA 8134", "sem série: só a remessa");
+const pz = montarCorpoOs({ ...base, prazoCliente: "2026-12-20" });
+ok(pz.dataPrevista === "2026-12-20" && pz.observacoesInternas.includes("Cliente precisa até 20/12/2026"), "prazo do cliente na Data prevista e nas obs internas");
+ok(montarCorpoOs(base).dataPrevista === undefined, "sem prazo: Data prevista em branco");
+ok(montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "profissional", notaFiscal: "555" }).numeroSerieEquipamento === "12345", "garantia de fábrica: NF não vira REMESSA na série");
+ok(remessaDoTexto(montarCorpoOs({ ...base, notaFiscal: "8134" }).numeroSerieEquipamento) === "8134", "PDF/busca acham a remessa no campo de série");
 ok(c.descricaoProblema.split("\n")[0] === "Não liga. parou de repente", "1ª linha do problema = defeito");
 ok(!/garantia/i.test(c.descricaoProblema + c.observacoes + c.observacoesInternas), "OS normal não tem a palavra garantia (o Make decide por ela)");
 ok(c.observacoesInternas.startsWith(MARCA_TESTE) && c.observacoesInternas.includes("ATD-000123"), "marca de teste e código interno nas obs internas");
 ok(c.observacoes.includes("Acessórios: Punho, Bateria (2), maleta azul") && c.observacoes.includes("Carcaça: Boa"), "acessórios e condição nas observações");
-ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].horas === 1, "serviço do Bling com valor e 1 hora (Bling soma por horas)");
+ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].horas === 1 && c.servicos[0].valorTotal === 150 && c.servicos[0].precoLista === 150 && c.totalServicos === 150 && c.total === 150, "serviço com 1 hora e totais preenchidos (a API do Bling não calcula)");
 ok(c.data === "2026-12-16", "data da entrada");
 ok(c.vendedor.id === 14125501495, "vendedor do Bling (obrigatório)");
 ok(faltasParaBling({ ...base, vendedorBlingId: null }).some((f) => f.includes("vendedor")), "sem vendedor não grava");

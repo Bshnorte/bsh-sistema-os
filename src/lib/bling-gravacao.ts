@@ -28,7 +28,7 @@ export type OsParaGravar = {
 
 const CAMPOS = `id, codigo, situacao, tipo_atendimento, aberta_em, defeitos_rapidos, defeito_relatado, condicao, condicao_obs,
   acessorios, acessorios_nenhum, acessorios_obs, pedidos_cliente, servico_bling_id, servico_descricao, valor_servico,
-  taxa_analise, taxa_dispensada, os_anterior_numero, garantia_fabricante, garantia_linha, nota_fiscal,
+  taxa_analise, taxa_dispensada, os_anterior_numero, garantia_fabricante, garantia_linha, nota_fiscal, prazo_cliente,
   bling_os_id, bling_numero, bling_situacao_nome, bling_teste, bling_cancelada_em, bling_gravada_em,
   clientes(nome, bling_contato_id), maquinas(tipo, marca, modelo, tensao, numero_serie)`;
 
@@ -38,7 +38,7 @@ type Linha = {
   acessorios: Acessorio[]; acessorios_nenhum: boolean; acessorios_obs: string | null; pedidos_cliente: string | null;
   servico_bling_id: number | null; servico_descricao: string | null; valor_servico: number | string | null;
   taxa_analise: number | string | null; taxa_dispensada: boolean; os_anterior_numero: string | null;
-  garantia_fabricante: string | null; garantia_linha: string | null; nota_fiscal: string | null;
+  garantia_fabricante: string | null; garantia_linha: string | null; nota_fiscal: string | null; prazo_cliente: string | null;
   bling_os_id: number | null; bling_numero: string | null; bling_situacao_nome: string | null; bling_teste: boolean;
   bling_cancelada_em: string | null; bling_gravada_em: string | null;
   clientes: { nome: string; bling_contato_id: number | null } | null;
@@ -90,6 +90,7 @@ function paraEntrada(l: Linha, vendedorBlingId: number): EntradaParaBling {
     garantiaFabricante: l.garantia_fabricante,
     garantiaLinha: l.garantia_linha,
     notaFiscal: l.nota_fiscal,
+    prazoCliente: l.prazo_cliente ? String(l.prazo_cliente).slice(0, 10) : null,
     vendedorBlingId,
     teste: MODO_TESTE,
   };
@@ -169,13 +170,14 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown): Promi
     ["Vendedor", VENDEDORES_BLING.find((v) => v.id === corpo.vendedor.id)?.nome ?? String(corpo.vendedor.id)],
     ["Número da OS", `próximo livre, conferido na hora de gravar${numeroHoje ? ` (agora seria ${numeroHoje})` : ""}`],
     ["Situação", "Em aberto (padrão do Bling)"],
-    ["Data prevista", "em branco"],
+    ["Data prevista", corpo.dataPrevista ? `${corpo.dataPrevista.split("-").reverse().join("/")} (prazo que o cliente precisa; o robô troca na aprovação)` : "em branco"],
     ["Equipamento", corpo.equipamento],
-    ["Nº de série", corpo.numeroSerieEquipamento ?? "—"],
+    ["Nº de série + remessa", corpo.numeroSerieEquipamento ?? "—"],
     ["Descrição do problema", corpo.descricaoProblema],
     ["Observações", corpo.observacoes],
     ["Observações internas", corpo.observacoesInternas],
-    ["Serviço", `${e.servicoDescricao ?? "serviço"} (ID ${corpo.servicos[0].produto.id}) · 1 × R$ ${corpo.servicos[0].valorUnitario.toFixed(2).replace(".", ",")}`],
+    ["Serviço", `${e.servicoDescricao ?? "serviço"} (ID ${corpo.servicos[0].produto.id}) · 1 hora × R$ ${corpo.servicos[0].valorUnitario.toFixed(2).replace(".", ",")}`],
+    ["Total da OS", `R$ ${corpo.total.toFixed(2).replace(".", ",")}`],
   ] : [];
   return { os: resumo(l), vendedorId: e.vendedorBlingId!, faltas, bloqueio, corpo, campos };
 }
@@ -193,17 +195,17 @@ async function situacoesOs(): Promise<{ id: number; nome: string }[]> {
   return cacheSituacoes;
 }
 
-type OsLida = { id: number; numero?: string; situacao?: { id?: number; nome?: string } };
+type OsLida = { id: number; numero?: string; total?: number; situacao?: { id?: number; nome?: string } };
 
-async function lerOsBling(id: number): Promise<{ numero: string | null; situacao: string | null; situacaoId: number | null }> {
+async function lerOsBling(id: number): Promise<{ numero: string | null; situacao: string | null; situacaoId: number | null; total: number | null }> {
   const d = (await blingGet<{ data?: OsLida }>(`/ordens/servico/${id}`)).data;
   const sid = d?.situacao?.id ?? null;
   let nome = d?.situacao?.nome ?? null;
   if (!nome && sid) nome = (await situacoesOs().catch(() => [])).find((s) => s.id === sid)?.nome ?? null;
-  return { numero: d?.numero ?? null, situacao: nome ?? (sid ? `ID ${sid}` : null), situacaoId: sid };
+  return { numero: d?.numero ?? null, situacao: nome ?? (sid ? `ID ${sid}` : null), situacaoId: sid, total: typeof d?.total === "number" ? d.total : null };
 }
 
-export type ResultadoGravacao = { ok: true; numero: string | null; blingId: number; situacao: string | null } | { ok: false; erro: string };
+export type ResultadoGravacao = { ok: true; numero: string | null; blingId: number; situacao: string | null; aviso?: string } | { ok: false; erro: string };
 
 /**
  * Grava a OS no Bling. O "Confirmar" da tela manda de volta o corpo que o gestor
@@ -247,8 +249,13 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
   }
 
   // Confere no Bling o número e a situação que a OS recebeu.
-  let lida: { numero: string | null; situacao: string | null } = { numero: null, situacao: null };
+  let lida: { numero: string | null; situacao: string | null; total?: number | null } = { numero: null, situacao: null };
   try { lida = await lerOsBling(blingId); } catch { lida = { numero: String(numero), situacao: null }; }
+  // Confere o total: o Bling já gravou OS com serviço e total R$ 0,00 (95032, 95033).
+  const esperado = previa.corpo.total;
+  const aviso = typeof lida.total === "number" && Math.abs(lida.total - esperado) > 0.009
+    ? `Atenção: no Bling o total ficou R$ ${lida.total.toFixed(2).replace(".", ",")} (esperado R$ ${esperado.toFixed(2).replace(".", ",")}). Confira a OS no Bling.`
+    : undefined;
   const { error: eReg } = await admin.rpc("registrar_os_bling", {
     p_ordem: ordemId, p_bling_id: blingId, p_numero: lida.numero, p_situacao_nome: lida.situacao,
     p_usuario: usuarioId, p_teste: MODO_TESTE, p_gravacao: idGravacao,
@@ -257,7 +264,7 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
     console.error("registrar_os_bling", ordemId, blingId, eReg.message);
     return { ok: false, erro: `A OS FOI criada no Bling (ID ${blingId}${lida.numero ? `, nº ${lida.numero}` : ""}), mas não consegui anotar no sistema. Não tente de novo: avise o suporte.` };
   }
-  return { ok: true, numero: lida.numero, blingId, situacao: lida.situacao };
+  return { ok: true, numero: lida.numero, blingId, situacao: lida.situacao, aviso };
 }
 
 /**

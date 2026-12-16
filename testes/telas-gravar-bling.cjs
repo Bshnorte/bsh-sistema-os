@@ -28,7 +28,7 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   if (e3) throw e3;
   const { error: e4 } = await gestor.from('ordens_servico').update({
     defeitos_rapidos: ['Não liga'], defeito_relatado: 'parou de repente', condicao: ['Carcaça: Boa', 'Cabo: Bom'],
-    acessorios: [{ item: 'punho' }], servico_bling_id: 7005, valor_servico: 60,
+    acessorios: [{ item: 'punho' }], servico_bling_id: 7005, valor_servico: 60, nota_fiscal: '8134', prazo_cliente: '2026-12-30',
   }).eq('id', osId);
   if (e4) throw e4;
   const { error: e5 } = await gestor.rpc('registrar_ciencia', { p_ordem: osId });
@@ -89,9 +89,10 @@ async function abrirOs(gestor, nomeCliente, contatoBling, celular) {
   await p.waitForSelector('[data-teste=ok]');
   const msg = await p.textContent('[data-teste=ok]');
   ok(/nº 1251/.test(msg) && /Em aberto/.test(msg), 'gravou: número do Bling (1251) e situação Em aberto lidos de volta');
+  ok(!/Atenção: no Bling o total/.test(msg), 'total lido do Bling confere (sem aviso)');
   const posts = (await escritas()).filter((e) => e.metodo === 'POST');
   ok(posts.length === 1, 'um único POST ao Bling');
-  ok(posts[0] && posts[0].corpo.numero === '1251' && posts[0].corpo.vendedor.id === 14125501495 && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005 && posts[0].corpo.servicos[0].horas === 1, 'POST com próximo número livre (1251), vendedor Marcus, contato e serviço com 1 hora');
+  ok(posts[0] && posts[0].corpo.numero === '1251' && posts[0].corpo.vendedor.id === 14125501495 && posts[0].corpo.contato.id === 9007 && posts[0].corpo.servicos[0].produto.id === 7005 && posts[0].corpo.servicos[0].horas === 1 && posts[0].corpo.servicos[0].valorTotal === 60 && posts[0].corpo.total === 60 && /     REMESSA 8134$/.test(posts[0].corpo.numeroSerieEquipamento) && posts[0].corpo.dataPrevista === '2026-12-30', 'POST com próximo número livre (1251), vendedor Marcus, contato, serviço com 1 hora e totais, série + REMESSA e Data prevista');
   const { data: linha } = await admin.from('ordens_servico').select('bling_os_id, bling_numero, bling_teste, bling_situacao_nome').eq('id', osTeste).single();
   ok(linha.bling_os_id && linha.bling_numero === '1251' && linha.bling_teste, 'sistema guardou ID e número do Bling, marcado como teste');
   ok((await p.textContent('[data-teste=restam-teste]')).trim() === '2', 'restam 2 OS de teste');

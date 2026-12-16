@@ -35,6 +35,8 @@ export type EntradaParaBling = {
   garantiaFabricante: string | null;
   garantiaLinha: string | null;
   notaFiscal: string | null;
+  /** Prazo que o cliente precisa (aaaa-mm-dd), escolhido no calendário do Atendimento. */
+  prazoCliente: string | null;
   /** Vendedor do Bling (obrigatório na OS do Bling). */
   vendedorBlingId: number | null;
   /** Marca de teste nas observações internas (protocolo de teste na conta real). */
@@ -57,15 +59,24 @@ export type CorpoOsBling = {
   contato: { id: number };
   equipamento: string;
   numeroSerieEquipamento?: string;
+  dataPrevista?: string;
   descricaoProblema: string;
   observacoes: string;
   observacoesInternas: string;
-  // Serviço no Bling usa "horas" (não "quantidade"): sem horas o total fica R$ 0,00 (visto na OS 95032, 16/12/2026).
-  servicos: { produto: { id: number }; horas: number; valorUnitario: number }[];
+  // Serviço no Bling usa "horas" (não "quantidade"). A API NÃO calcula o total da linha nem da OS:
+  // sem valorTotal/totalServicos/total a OS fica R$ 0,00 (OS 95032 e 95033, 16/12/2026).
+  // Igual a uma OS feita à mão (95031): horas 1, precoLista, valorUnitario e valorTotal.
+  servicos: { produto: { id: number }; horas: number; precoLista: number; valorUnitario: number; valorTotal: number }[];
+  totalServicos: number;
+  total: number;
 };
+
+/** Espaço entre o nº de série e a remessa no campo de série do Bling. */
+export const ESPACO_SERIE_REMESSA = "     ";
 
 export const MARCA_TESTE = "OS DE TESTE DO SISTEMA NOVO - CANCELAR";
 
+const dataBr = (iso: string) => iso.split("-").reverse().join("/");
 const limpo = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
 export function textoEquipamento(m: EntradaParaBling["maquina"]): string {
@@ -118,10 +129,14 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     limpo(e.pedidosCliente) ? `Pedido do cliente: ${limpo(e.pedidosCliente)}` : "",
   ].filter(Boolean).join("\n");
 
+  // Prazo que o cliente precisa (Marcus, 16/12): vai na Data prevista do Bling e numa linha
+  // das obs internas, porque o robô de aprovação do Make troca a Data prevista por +3 dias úteis.
+  const prazo = /^\d{4}-\d{2}-\d{2}$/.test(e.prazoCliente ?? "") ? e.prazoCliente! : "";
   const taxa = e.taxaDispensada ? "taxa de análise dispensada" : e.taxaAnalise ? `taxa de análise informada R$ ${e.taxaAnalise.toFixed(2).replace(".", ",")}` : "";
   const internas = [
     e.teste ? MARCA_TESTE : "",
     `Entrada pelo Sistema de OS (${e.codigo})${taxa ? `; ${taxa}` : ""}`,
+    prazo ? `Cliente precisa até ${dataBr(prazo)}` : "",
   ].filter(Boolean).join("\n");
 
   const corpo: CorpoOsBling = {
@@ -132,10 +147,19 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     descricaoProblema: linhasProblema.join("\n"),
     observacoes,
     observacoesInternas: internas,
-    servicos: [{ produto: { id: e.servicoBlingId! }, horas: 1, valorUnitario: e.valorServico! }],
+    servicos: [{ produto: { id: e.servicoBlingId! }, horas: 1, precoLista: e.valorServico!, valorUnitario: e.valorServico!, valorTotal: e.valorServico! }],
+    totalServicos: e.valorServico!,
+    total: e.valorServico!,
   };
+  // Nº de série + NF/remessa no mesmo campo, como a loja já escreve no Bling
+  // ("... Nº 218 BOSCH REMESSA 8134", 751 OS). Pedido de Marcus (16/12): série, um bom
+  // espaço e o nº da remessa. O PDF de orçamento e a busca já acham "REMESSA nnn" aí.
   const serie = limpo(e.maquina.numeroSerie);
-  if (serie) corpo.numeroSerieEquipamento = serie;
+  // Em garantia de fábrica o número é a NF de compra e já vai na 2ª linha do problema.
+  const nota = e.tipoAtendimento === "garantia_fabricante" ? "" : limpo(e.notaFiscal);
+  const campoSerie = [serie, nota ? `REMESSA ${nota}` : ""].filter(Boolean).join(ESPACO_SERIE_REMESSA);
+  if (campoSerie) corpo.numeroSerieEquipamento = campoSerie;
+  if (prazo) corpo.dataPrevista = prazo;
   return corpo;
 }
 

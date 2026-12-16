@@ -20,7 +20,7 @@ export async function confirmarGravacao(form: FormData) {
   try {
     const r = await gravarNoBling(id, eu.id, corpo, vendedor);
     destino = r.ok
-      ? voltar({ ok: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}.` })
+      ? voltar({ ok: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}.${r.aviso ? " " + r.aviso : ""}` })
       : voltar({ os: id, vendedor: String(vendedor ?? ""), erro: r.erro });
   } catch (e) {
     destino = voltar({ os: id, erro: mensagemErroBling(e) });
