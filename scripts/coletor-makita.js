@@ -45,6 +45,12 @@ async function coletarMakita(destino = "https://bsh-sistema-os.vercel.app") {
     if (achada) { pasta = achada[1]; break; }
     await espera(1000);
   }
+  // Sem pista na página (a lista de recursos do navegador enche): tenta WW e depois 01, 02...
+  if (pasta === "WW" && !(await fetch(`https://contents.makmate.com/models/${modelo}/WW/1/layer2.min.svg`)).ok) {
+    for (const p of ["01", "02", "03", "04", "05"]) {
+      if ((await fetch(`https://contents.makmate.com/models/${modelo}/${p}/1/layer2.min.svg`)).ok) { pasta = p; break; }
+    }
+  }
 
   // Desenhos: PNG grande (guardado) + camada dos números (posição de cada número).
   const paginas = [];
