@@ -9,12 +9,13 @@ import { chaveCodigo } from "@/lib/makita";
 //  - respostas ficam guardadas 60 s (nomes dos depósitos, 1 h).
 
 type Lista<T> = { data?: T[] };
-type ProdutoLista = { id: number; codigo?: string; nome?: string; situacao?: string; estoque?: { saldoVirtualTotal?: number } };
+type ProdutoLista = { id: number; codigo?: string; nome?: string; situacao?: string; preco?: number; estoque?: { saldoVirtualTotal?: number } };
 type ProdutoDetalhe = { id: number; codigo?: string; nome?: string; estoque?: { localizacao?: string; saldoVirtualTotal?: number } };
 type SaldoApi = { produto?: { id: number }; saldoFisicoTotal?: number; saldoVirtualTotal?: number; depositos?: { id: number; saldoFisico?: number; saldoVirtual?: number }[] };
 type DepositoApi = { id: number; descricao?: string; situacao?: number };
 
-export type SaldoBling = { id: number; codigo: string; nome: string; saldo: number };
+/** preco = preço de venda do cadastro (usado na lista rápida da vista explodida). */
+export type SaldoBling = { id: number; codigo: string; nome: string; saldo: number; preco: number };
 export type DetalheBling = SaldoBling & {
   localizacao: string;
   saldoFisico: number | null;
@@ -48,8 +49,11 @@ export async function saldosBling(codigos: string[]): Promise<Record<string, Sal
       const atual = achou.get(k);
       const saldo = Number(p.estoque?.saldoVirtualTotal ?? 0);
       // Dois cadastros com o mesmo código: soma os saldos (fica o 1º id).
-      if (atual) atual.saldo += saldo;
-      else achou.set(k, { id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", saldo });
+      const preco = Number(p.preco ?? 0) || 0;
+      if (atual) {
+        atual.saldo += saldo;
+        if (!atual.preco && preco) atual.preco = preco;
+      } else achou.set(k, { id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", saldo, preco });
     }
     for (const c of parte) {
       const k = chaveCodigo(c);

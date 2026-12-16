@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import ListaRapida, { chavePeca } from "./ListaRapida";
+import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
 import VisorDesenho from "./VisorDesenho";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
-import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
+import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, precosDaVista, type BibliotecaAberta, type PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
 
 export type Achado = { certas: VersaoResumo[]; parecidas: VersaoResumo[]; porCodigo: boolean; maquinaId?: string | null; escolhida?: string | null };
@@ -158,6 +160,10 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = antes; };
   }, [grande]);
   const lista = useRef<HTMLDivElement>(null);
+  // Lista rápida de preço (Marcus, 16/12): clicar põe em destaque e na lista; clicar de novo tira.
+  const [escolhidas, setEscolhidas] = useState<ItemLista[]>([]);
+  const [precos, setPrecos] = useState<Record<string, PrecoPeca> | null>(null);
+  const [avisoPreco, setAvisoPreco] = useState("");
 
   useEffect(() => {
     iniciar(async () => {
@@ -165,6 +171,12 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
       if ("pecas" in r) {
         setDados(r);
         setPagina(r.paginas[0]?.pagina ?? 1);
+        // Preço vem depois (Bling ao vivo), para o desenho abrir logo.
+        if (r.verPreco) {
+          precosDaVista(versaoId)
+            .then((p) => { if ("precos" in p) { setPrecos(p.precos); setAvisoPreco(p.avisoBling ?? ""); } else setAvisoPreco(p.erro); })
+            .catch(() => setAvisoPreco("Não consegui calcular os preços agora."));
+        }
       } else setErro(r.erro);
     });
   }, [versaoId]);
@@ -193,13 +205,22 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     setMarcada(chave(p));
     setPagina(p.pagina);
   };
+  const naLista = new Set(escolhidas.map((i) => i.chave));
+  const alternar = (p: PecaTela) => {
+    const k = chavePeca(p);
+    if (naLista.has(k)) {
+      if (marcada && dados.pecas.some((q) => chave(q) === marcada && chavePeca(q) === k)) setMarcada(null);
+    } else marcar(p);
+    setEscolhidas((l) => alternarItem(l, { chave: k, codigo: p.substitutoFormatado ?? p.codigoFormatado, nome: p.substitutoNome || p.nome, posicao: p.posicao, preco: null }));
+  };
+  const precoDe = (p: PecaTela) => (precos ? precos[chavePeca(p)] ?? null : null);
   // Centro da peça marcada no desenho (para o visor ir até ela se estiver fora da vista).
   const pecaMarcada = marcada ? dados.pecas.find((p) => chave(p) === marcada && p.pagina === desenho?.pagina && p.caixa) : undefined;
   const foco = pecaMarcada?.caixa
     ? { x: (pecaMarcada.caixa[0] + pecaMarcada.caixa[2]) / 2, y: (pecaMarcada.caixa[1] + pecaMarcada.caixa[3]) / 2, chave: marcada! }
     : null;
   // Coluna de preço de referência só quando o site do fabricante traz preço (a Makita não traz).
-  const comPreco = dados.verPreco && dados.pecas.some((p) => p.precoReferencia !== null);
+  const comPreco = dados.verPreco;
   const coletado = new Date(dados.versao.coletado_em).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
 
   return (
@@ -233,12 +254,12 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
                 const [x1, y1, x2, y2] = p.caixa!;
                 return (
                   <button key={chave(p)} type="button" title={`${p.posicao} · ${p.nome}`}
-                    className={`biblio-ponto${marcada === chave(p) ? " marcado" : ""}`}
+                    className={`biblio-ponto${naLista.has(chavePeca(p)) ? " marcado" : ""}`}
                     style={{
                       left: `${(x1 / desenho.largura) * 100}%`, top: `${(y1 / desenho.altura) * 100}%`,
                       width: `${(Math.max(x2 - x1, 8) / desenho.largura) * 100}%`, height: `${(Math.max(y2 - y1, 8) / desenho.altura) * 100}%`,
                     }}
-                    onClick={() => marcar(p)} aria-label={`Posição ${p.posicao}: ${p.nome}`} />
+                    onClick={() => alternar(p)} aria-label={`Posição ${p.posicao}: ${p.nome}`} aria-pressed={naLista.has(chavePeca(p))} />
                 );
               })}
             </VisorDesenho>
@@ -253,27 +274,49 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
           <div className="biblio-tabela" ref={lista}>
             <table>
               <thead>
-                <tr><th>Pos.</th><th>Código</th><th>Peça</th><th>Qtd</th>{comPreco && <th title="Preço sugerido no site do fabricante: só referência">Ref. {dados.versao.fabricante}</th>}</tr>
+                <tr><th>Pos.</th><th>Código</th><th>Peça</th><th>Qtd</th>{comPreco && <th title="Preço do Bling; sem cadastro, estimado pela regra">Preço</th>}</tr>
               </thead>
               <tbody>
                 {pecas.map((p) => (
-                  <tr key={chave(p)} data-chave={chave(p)} className={marcada === chave(p) ? "marcada" : undefined} onClick={() => marcar(p)}>
+                  <tr key={chave(p)} data-chave={chave(p)} className={naLista.has(chavePeca(p)) ? "marcada" : undefined} onClick={() => alternar(p)}>
                     <td>{p.posicao}</td>
                     <td className="nowrap">
                       {p.substitutoFormatado ? <><strong>{p.substitutoFormatado}</strong><br /><span className="suave pequeno">era {p.codigoFormatado}</span></> : p.codigoFormatado}
                     </td>
                     <td>{p.nome}{p.observacao && <span className="suave pequeno"> · {p.observacao}</span>}{termo && dados.paginas.length > 1 && <span className="suave pequeno"> · desenho {p.pagina}</span>}</td>
                     <td>{p.quantidade ?? ""}</td>
-                    {comPreco && <td className="nowrap suave">{p.precoReferencia === null ? "" : reais(p.precoReferencia)}</td>}
+                    {comPreco && <td className="nowrap"><CelulaPreco preco={precoDe(p)} carregando={!precos && !avisoPreco} site={p.precoReferencia} fabricante={dados.versao.fabricante} /></td>}
                   </tr>
                 ))}
                 {pecas.length === 0 && <tr><td colSpan={5} className="suave">Nenhuma peça encontrada.</td></tr>}
               </tbody>
             </table>
           </div>
-          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para marcar.{comPreco && ` Ref. ${dados.versao.fabricante} = preço sugerido no site, só referência (não é o nosso preço).`}</p>
+          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para pôr na lista; toque de novo para tirar.{avisoPreco && <span className="aviso-texto"> {avisoPreco}</span>}</p>
+          <ListaRapida
+            itens={escolhidas.map((i) => ({ ...i, preco: precos ? precos[i.chave] ?? null : null }))}
+            setItens={setEscolhidas}
+            comPreco={comPreco}
+            versao={dados.versao}
+            paginas={dados.paginas}
+            pecas={dados.pecas}
+          />
         </div>
       </div>
     </div>
+  );
+}
+
+/** Preço da peça na tabela: valor + selo; a conta da regra fica ao lado, discreta. */
+function CelulaPreco({ preco, carregando, site, fabricante }: { preco: PrecoPeca | null; carregando: boolean; site: number | null; fabricante: string }) {
+  if (carregando) return <span className="suave pequeno">…</span>;
+  const dica = site !== null ? `Preço sugerido no site da ${fabricante}: ${reais(site)} (só referência)` : undefined;
+  if (!preco || preco.selo === "sem") return <span className="suave pequeno" title={dica}>sem preço</span>;
+  return (
+    <span title={dica}>
+      {reais(preco.valor)} <span className={`selo-preco ${preco.selo}`}>{preco.selo === "bling" ? "Bling" : "estimado"}</span>
+      {preco.referencia !== null && preco.referencia !== preco.valor && <span className="ref-preco"> calc. {reais(preco.referencia)}</span>}
+      {preco.saldo !== null && <span className="ref-preco"> · saldo {preco.saldo.toLocaleString("pt-BR")}</span>}
+    </span>
   );
 }
