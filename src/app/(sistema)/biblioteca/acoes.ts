@@ -13,6 +13,8 @@ import {
   lerApelidos,
   lerDiagramaBosch,
   tensaoNoTexto,
+  chaveModelo,
+  contarModelosBosch,
   type VersaoLida,
   type VersaoResumo,
 } from "@/lib/biblioteca";
@@ -146,6 +148,37 @@ export async function modelosMakitaFrequentes(): Promise<{ modelos?: ModeloFrequ
   for (const v of versoes ?? []) tem.set(v.modelo as string, [...(tem.get(v.modelo as string) ?? []), (v.tensao as string) || "única"]);
   const modelos = contarModelosMakita(textos, tensaoNoTexto).slice(0, 200).map((m) => ({ ...m, naBiblioteca: tem.get(m.modelo) ?? [] }));
   return { modelos, totalOs: textos.length };
+}
+
+/**
+ * Modelos Bosch que mais aparecem nas OS (histórico do Bling no sistema), para
+ * escolher o que copiar do site. Só leitura; só gestor. Lê o equipamento de
+ * todas as OS (o texto nem sempre diz "Bosch") e reconhece os modelos G… da Bosch.
+ */
+export async function modelosBoschFrequentes(): Promise<{ modelos?: ModeloFrequente[]; totalOs?: number; erro?: string }> {
+  await exigirGestor();
+  const admin = clienteAdmin();
+  const textos: (string | null)[] = [];
+  for (let de = 0; de < 200000; de += 1000) {
+    const { data, error } = await admin.from("os_bling").select("equipamento").order("bling_id").range(de, de + 999);
+    if (error) return { erro: `Não consegui ler as OS: ${error.message}` };
+    textos.push(...(data ?? []).map((d) => d.equipamento as string | null));
+    if (!data || data.length < 1000) break;
+  }
+  const { data: versoes } = await admin.from("biblioteca_versoes").select("modelo, tensao, apelidos").eq("fabricante", "Bosch").eq("ativa", true);
+  const tem = new Map<string, Set<string>>();
+  for (const v of versoes ?? []) {
+    const chaves = [chaveModelo(v.modelo as string), ...((v.apelidos as string[] | null) ?? []).map((a) => chaveModelo(a))];
+    for (const c of chaves) {
+      if (!c) continue;
+      const s = tem.get(c) ?? new Set<string>();
+      s.add((v.tensao as string) || "única");
+      tem.set(c, s);
+    }
+  }
+  const contados = contarModelosBosch(textos);
+  const modelos = contados.slice(0, 200).map((m) => ({ ...m, naBiblioteca: [...(tem.get(chaveModelo(m.modelo)) ?? [])] }));
+  return { modelos, totalOs: contados.reduce((n, m) => n + m.total, 0) };
 }
 
 async function gravarVersaoLida(

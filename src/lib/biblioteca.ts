@@ -393,3 +393,49 @@ export function compararVersoesPecas(listaA: PecaEntrada[], listaB: PecaEntrada[
     soB: ordenar(soB, primeiraPosicao),
   };
 }
+
+const FAMILIAS_BOSCH = new Set("GSB GSR GWS GDC GBH GKS GST GPO GDR GDX GDS GSH GHO GOF GCO GTS GKT GCM GHG GAS GVC GWX GSA GBM GNF GHE GKF GMF GTR GCB GOP GSC GNA GFF GPB GCL GEX GSS GSG GKE GUS GRO GTM GWB GSE GLL GLM GPL GCL GHP GKP GTA GBG GMB GLI".split(" "));
+const SUFIXOS_BOSCH = new Set(["RE", "RLE", "E", "S", "D", "DE", "DRE", "CE", "LI", "SMART", "BT", "L", "PL", "C", "VC", "VE", "F", "SE", "SDS", "TE", "PE", "B"]);
+
+/**
+ * Modelos Bosch escritos no texto (1ª linha do equipamento da OS):
+ * "FURADEIRA GSB 13 RE 127V" → "GSB 13 RE"; "GWS 9-125S" → "GWS 9-125 S";
+ * "GSR 180-LI" → "GSR 180-LI". Só leitura, para contar os mais frequentes.
+ */
+export function modelosBoschNoTexto(texto: string | null | undefined): string[] {
+  const linha = String(texto ?? "").split("\n")[0].normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  const achados = new Set<string>();
+  const re = /\b(G[A-Z]{1,3})[\s.-]*(\d{1,2}V-\d{1,3}|\d{1,4}(?:\s*[-/]\s*\d{1,4})?)(?:\s*-?\s*(LI)\b)?([A-Z]{0,5})?\b(?:[\s-]+([A-Z]{1,5})\b)?/g;
+  if (/\bMAKITA\b/.test(linha)) return [];
+  for (const m of linha.matchAll(re)) {
+    if (!FAMILIAS_BOSCH.has(m[1])) continue;
+    const numero = m[2].replace(/\s+/g, "").replace("/", "-");
+    if (/^\d+V$/.test(numero) || Number(numero.split("-")[0]) === 0) continue;
+    let sufixo = "";
+    if (m[3]) sufixo = "-LI";
+    else {
+      const colado = m[4] ?? "";
+      const solto = m[5] ?? "";
+      if (colado && SUFIXOS_BOSCH.has(colado)) sufixo = ` ${colado}`;
+      else if (!colado && solto && SUFIXOS_BOSCH.has(solto)) sufixo = ` ${solto}`;
+    }
+    achados.add(`${m[1]} ${numero}${sufixo}`);
+  }
+  return [...achados];
+}
+
+/** Conta os modelos Bosch nas OS (total e por tensão escrita), do mais frequente ao menos. */
+export function contarModelosBosch(textos: (string | null)[]): { modelo: string; total: number; v127: number; v220: number }[] {
+  const m = new Map<string, { modelo: string; total: number; v127: number; v220: number }>();
+  for (const t of textos) {
+    for (const modelo of modelosBoschNoTexto(t)) {
+      const c = m.get(modelo) ?? { modelo, total: 0, v127: 0, v220: 0 };
+      c.total++;
+      const v = tensaoNoTexto(String(t ?? "").split("\n")[0]);
+      if (v === "127V") c.v127++;
+      if (v === "220V") c.v220++;
+      m.set(modelo, c);
+    }
+  }
+  return [...m.values()].sort((a, b) => b.total - a.total || a.modelo.localeCompare(b.modelo));
+}

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, type VersaoLida } from "@/lib/biblioteca";
 import { ORIGEM_MAKITA, TIPO_MENSAGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
-import { enviarDesenhoBiblioteca, gravarVersaoBosch, gravarVersaoMakita, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
+import { enviarDesenhoBiblioteca, gravarVersaoBosch, gravarVersaoMakita, modelosBoschFrequentes, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
 
 type Recebido = {
   fabricante: "Bosch" | "Makita";
@@ -54,7 +54,7 @@ export default function Importador() {
   const [recebidos, setRecebidos] = useState<Recebido[]>([]);
   const [gravando, setGravando] = useState(false);
   const janela = useRef<Window | null>(null);
-  const [frequentes, setFrequentes] = useState<{ modelos?: ModeloFrequente[]; totalOs?: number; erro?: string } | null>(null);
+  const [frequentes, setFrequentes] = useState<{ marca?: "Bosch" | "Makita"; modelos?: ModeloFrequente[]; totalOs?: number; erro?: string } | null>(null);
   const [contando, setContando] = useState(false);
   // Abre a vista do modelo na MESMA aba do site da Makita (fica ligada a esta tela).
   const abrirMakita = (modelo?: string) => {
@@ -166,8 +166,12 @@ export default function Importador() {
       </p>
       <div className="pequeno">
         <button type="button" className="secundario" disabled={contando} data-teste="makita-frequentes"
-          onClick={async () => { setContando(true); setFrequentes(await modelosMakitaFrequentes()); setContando(false); }}>
+          onClick={async () => { setContando(true); setFrequentes({ marca: "Makita", ...(await modelosMakitaFrequentes()) }); setContando(false); }}>
           {contando ? "Contando…" : "Makita mais frequentes nas OS"}
+        </button>{" "}
+        <button type="button" className="secundario" disabled={contando} data-teste="bosch-frequentes"
+          onClick={async () => { setContando(true); setFrequentes({ marca: "Bosch", ...(await modelosBoschFrequentes()) }); setContando(false); }}>
+          {contando ? "Contando…" : "Bosch mais frequentes nas OS"}
         </button>
         {frequentes?.erro && <span className="erro-texto"> {frequentes.erro}</span>}
         {frequentes?.modelos && (
@@ -178,13 +182,13 @@ export default function Importador() {
                 <tr key={m.modelo}>
                   <td>{i + 1}</td><td><strong>{m.modelo}</strong></td><td>{m.total}</td><td>{m.v127 || ""}</td><td>{m.v220 || ""}</td>
                   <td>{m.naBiblioteca.length ? `✓ ${m.naBiblioteca.join(", ")}` : ""}</td>
-                  <td><button type="button" className="secundario" onClick={() => abrirMakita(m.modelo)}>Abrir no site</button></td>
+                  <td>{frequentes.marca === "Makita" && <button type="button" className="secundario" onClick={() => abrirMakita(m.modelo)}>Abrir no site</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        {frequentes?.totalOs !== undefined && <span className="suave"> {frequentes.totalOs} OS com Makita no equipamento (histórico do Bling no sistema).</span>}
+        {frequentes?.totalOs !== undefined && <span className="suave"> {frequentes.marca === "Bosch" ? `${frequentes.totalOs} OS com modelo Bosch reconhecido` : `${frequentes.totalOs} OS com Makita no equipamento`} (histórico do Bling no sistema).</span>}
       </div>
       {recebidos.length === 0 ? (
         <p className="suave pequeno">Nada recebido ainda.</p>
