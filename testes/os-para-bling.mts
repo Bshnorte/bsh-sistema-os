@@ -23,7 +23,7 @@ ok(c.descricaoProblema.split("\n")[0] === "Não liga. parou de repente", "1ª li
 ok(!/garantia/i.test(c.descricaoProblema + c.observacoes + c.observacoesInternas), "OS normal não tem a palavra garantia (o Make decide por ela)");
 ok(c.observacoesInternas.startsWith(MARCA_TESTE) && c.observacoesInternas.includes("ATD-000123"), "marca de teste e código interno nas obs internas");
 ok(c.observacoes.includes("Acessórios: Punho, Bateria (2), maleta azul") && c.observacoes.includes("Carcaça: Boa"), "acessórios e condição nas observações");
-ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].quantidade === 1, "serviço do Bling com valor");
+ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].horas === 1, "serviço do Bling com valor e 1 hora (Bling soma por horas)");
 ok(c.data === "2026-12-16", "data da entrada");
 ok(c.vendedor.id === 14125501495, "vendedor do Bling (obrigatório)");
 ok(faltasParaBling({ ...base, vendedorBlingId: null }).some((f) => f.includes("vendedor")), "sem vendedor não grava");

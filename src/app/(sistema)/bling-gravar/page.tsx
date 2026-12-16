@@ -14,7 +14,7 @@ function dataHora(iso?: string | null) {
 
 // Pedaço 5 em TESTE (gestor, 16/12/2026): tudo numa tela só. À esquerda as OS
 // abertas no balcão aguardando o Bling; ao clicar, a PRÉVIA do que vai ao Bling
-// e o botão Confirmar. Embaixo, as já gravadas, com "Cancelar no Bling" (teste).
+// e o botão Confirmar. Embaixo, as já gravadas, com "Encerrar no Bling (Sucata)" (teste).
 export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string; vendedor?: string }> }) {
   await exigirGestor();
   const { os, ok, erro, vendedor } = await searchParams;
@@ -109,10 +109,10 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
                     {o.blingTeste && !o.blingCanceladaEm && (
                       <form action={cancelarTeste}>
                         <input type="hidden" name="id" value={o.id} />
-                        <BotaoEnviar texto="Cancelar no Bling" enviando="Cancelando…" teste="cancelar-teste" secundario />
+                        <BotaoEnviar texto="Encerrar no Bling (Sucata)" enviando="Encerrando…" teste="cancelar-teste" secundario />
                       </form>
                     )}
-                    {o.blingCanceladaEm && <span className="suave">cancelada {dataHora(o.blingCanceladaEm)}</span>}
+                    {o.blingCanceladaEm && <span className="suave">encerrada {dataHora(o.blingCanceladaEm)}</span>}
                   </td>
                 </tr>
               ))}
