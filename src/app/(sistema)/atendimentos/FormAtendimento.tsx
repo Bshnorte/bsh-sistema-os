@@ -78,6 +78,11 @@ const BOTOES_TIPO = [
  * O que falta para abrir a OS, conferido na tela antes de gravar qualquer coisa
  * (as mesmas regras do banco). Assim a OS só é criada quando pode ser aberta.
  */
+/** Data da nota: aaaa-mm-dd de verdade, entre 2000 e hoje. */
+function dataNotaValida(v: string): boolean {
+  return /^(19|20)\d{2}-\d{2}-\d{2}$/.test(v) && v >= "2000-01-01" && v <= hojeManaus();
+}
+
 function faltasParaAbrir(form: HTMLFormElement): string[] {
   const marcado = (sel: string) => Boolean(form.querySelector(sel));
   const valor = (sel: string) => ((form.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
@@ -94,8 +99,12 @@ function faltasParaAbrir(form: HTMLFormElement): string[] {
       || !valor('[name="os_anterior_numero"]'))) f.push("dados do retorno (OS anterior, prazo e mau uso)");
   if (tipo === "garantia_fabricante") {
     const fab = valor('input[name="garantia_fabricante"]');
-    if (!fab || !valor("#garantia_data_compra") || (fab === "bosch" && !marcado('input[name="garantia_linha"]:checked'))) {
+    const dataNota = valor("#garantia_data_compra");
+    if (!fab || !dataNota || (fab === "bosch" && !marcado('input[name="garantia_linha"]:checked'))) {
       f.push("dados da garantia (linha Bosch e data da nota)");
+    } else if (!dataNotaValida(dataNota)) {
+      // Ex.: ano com 5 dígitos (20255): o campo aceita, mas não é data (Marcus, 16/12).
+      f.push("data da nota fiscal válida (confira o ano: dd/mm/aaaa, não pode ser depois de hoje)");
     }
     if (!temFotoPendente("nota_fiscal")) f.push('foto da nota fiscal (em Fotos, tipo "Nota fiscal")');
   }
@@ -196,6 +205,13 @@ export default function FormAtendimento({
     } catch (e) {
       // redirect() do servidor chega aqui como navegação: não é erro.
       if (e && typeof e === "object" && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT")) {
+        // A OS não abriu (o servidor volta com "erro="): a tela continua preenchida,
+        // então as fotos esperando e o botão também voltam (Marcus, 16/12: a foto da
+        // nota "sumia" e o botão ficava preso em "Gravando…").
+        if (String((e as { digest: unknown }).digest).includes("erro=")) {
+          setOcupado(false);
+          throw e;
+        }
         limparFotosPendentes();
         throw e;
       }
@@ -431,7 +447,10 @@ export default function FormAtendimento({
                   <div className="campos-2">
                     <div>
                       <label htmlFor="garantia_data_compra">Data da nota fiscal *</label>
-                      <input id="garantia_data_compra" name="garantia_data_compra" type="date" value={dataCompra} onChange={(e) => setDataCompra(e.target.value)} />
+                      <input id="garantia_data_compra" name="garantia_data_compra" type="date" min="2000-01-01" max={hojeManaus()} value={dataCompra} onChange={(e) => setDataCompra(e.target.value)} />
+                      {dataCompra && !dataNotaValida(dataCompra) && (
+                        <p className="mensagem erro pequeno" data-teste="data-nota-invalida">Data inválida: confira o ano (4 números) e que não seja depois de hoje.</p>
+                      )}
                     </div>
                     {fabricante === "bosch" && (
                       <div className="opcoes" style={{ alignSelf: "end" }}>
