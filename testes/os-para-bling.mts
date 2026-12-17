@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { retornoEmGarantia, ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -67,6 +67,28 @@ ok(linhaWhatsapp({ nome: "Pedro Ávila", telefone: "(92) 99999-8743" }) === "WHA
 ok(linhaWhatsapp({ nome: "X", telefone: "123" }) === "" && linhaWhatsapp(null) === "", "sem celular válido: sem marca");
 ok(montarCorpoOs({ ...base, mensagensPara: { nome: "Pedro", telefone: "92999998743" } }).observacoesInternas.endsWith("WHATSAPP: 92999998743 (PEDRO)"), "marca vai nas obs internas");
 ok(!montarCorpoOs(base).observacoesInternas.includes("WHATSAPP"), "sem pessoa escolhida: sem marca");
+
+// Resumo/painel da OS de garantia (Marcus, 17/12/2026)
+ok(nomeVendedorBling(14125501495) === "Marcus" && nomeVendedorBling(999) === null, "vendedor: nome pelo código do Bling");
+ok(ehGarantiaFabrica({ categoria: String(CATEGORIA_GARANTIA), obsInternas: "x" }), "categoria Garantia = garantia de fábrica");
+ok(ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS, tipoSistema: "garantia_fabricante" }), "aberta como garantia no sistema");
+ok(!ehGarantiaFabrica({ categoria: CATEGORIA_GARANTIA, obsInternas: "GARANTIA NEGADA: mau uso" }), "garantia negada volta a cobrar");
+ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não é garantia");
+
+// Retorno que pode ser garantia da loja (Marcus, 17/12/2026: robô de Boas-vindas procura "garantia")
+{
+  const ret = { ...base, tipoAtendimento: "retorno" as const, osAnteriorNumero: "93735" };
+  const g = montarCorpoOs({ ...ret, retornoDentroPrazo: true, mauUso: false });
+  ok(/GARANTIA DA LOJA: retorno da OS 93735/.test(g.descricaoProblema) && g.categoria.id === CATEGORIA_GARANTIA, "retorno no prazo sem mau uso: palavra garantia + categoria Garantia");
+  ok(g.descricaoProblema.split("\n")[0].startsWith("Não liga"), "1ª linha continua sendo o defeito");
+  const fora = montarCorpoOs({ ...ret, retornoDentroPrazo: false, mauUso: false });
+  ok(!/garantia/i.test(fora.descricaoProblema) && fora.categoria.id === CATEGORIA_VENDA_SERVICOS, "retorno fora do prazo: OS normal");
+  const mau = montarCorpoOs({ ...ret, retornoDentroPrazo: true, mauUso: true });
+  ok(!/garantia/i.test(mau.descricaoProblema) && mau.categoria.id === CATEGORIA_VENDA_SERVICOS, "retorno com mau uso: OS normal");
+  ok(!retornoEmGarantia({ tipoAtendimento: "retorno", retornoDentroPrazo: true, mauUso: null }), "mau uso não informado: não é garantia");
+  const fab = montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "industrial", notaFiscal: "545545" });
+  ok(/GARANTIA BOSCH/.test(fab.descricaoProblema), "garantia de fábrica continua com a palavra GARANTIA");
+}
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

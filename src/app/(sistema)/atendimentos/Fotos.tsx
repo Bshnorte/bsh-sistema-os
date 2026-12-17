@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CATEGORIAS_FOTO, CATEGORIAS_FOTO_ESCOLHA } from "@/lib/atendimento";
+import { CATEGORIAS_FOTO, CATEGORIAS_FOTO_ESCOLHA, ehPdf } from "@/lib/atendimento";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { registrarFoto } from "./acoes";
 
@@ -19,14 +19,19 @@ export type FotoTela = {
 const TIPOS_ACEITOS = ["image/jpeg", "image/png", "image/webp"];
 const LIMITE = 10 * 1024 * 1024;
 
-function conferir(blob: Blob) {
-  if (!TIPOS_ACEITOS.includes(blob.type)) throw new Error("Formato não aceito. Use JPG, PNG ou WEBP.");
-  if (blob.size > LIMITE) throw new Error("Foto maior que 10 MB.");
+/** Nota fiscal também aceita PDF (Marcus, 17/12/2026: a nota baixada vem em PDF). */
+function conferir(blob: Blob, categoria: string) {
+  if (blob.type === "application/pdf") {
+    if (categoria !== "nota_fiscal") throw new Error("PDF só no tipo \"Nota fiscal\". Marque \"Nota fiscal\" e envie de novo.");
+  } else if (!TIPOS_ACEITOS.includes(blob.type)) {
+    throw new Error(categoria === "nota_fiscal" ? "Formato não aceito. Use PDF, JPG, PNG ou WEBP." : "Formato não aceito. Use JPG, PNG ou WEBP.");
+  }
+  if (blob.size > LIMITE) throw new Error("Arquivo maior que 10 MB.");
 }
 
 async function subirFoto(ordemId: string, blob: Blob, origem: "camera" | "upload", categoria: string) {
-  conferir(blob);
-  const ext = blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
+  conferir(blob, categoria);
+  const ext = blob.type === "application/pdf" ? "pdf" : blob.type === "image/png" ? "png" : blob.type === "image/webp" ? "webp" : "jpg";
   const caminho = `os/${ordemId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const supabase = clienteNavegador();
   const { error } = await supabase.storage.from("fotos-os").upload(caminho, blob, { contentType: blob.type, upsert: false });
@@ -105,7 +110,7 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
 
   async function enviar(blob: Blob, origem: "camera" | "upload") {
     if (sobeNaHora && ordemId) return subirFoto(ordemId, blob, origem, categoria);
-    conferir(blob);
+    conferir(blob, categoria);
     pendentes = [...pendentes, { blob, origem, categoria, url: URL.createObjectURL(blob) }];
     setEsperando(pendentes);
   }
@@ -120,7 +125,7 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
         await enviar(f, "upload");
         certas++;
       }
-      setMensagem({ tipo: "ok", texto: certas === 1 ? "Foto anexada." : `${certas} fotos anexadas.` });
+      setMensagem({ tipo: "ok", texto: certas === 1 ? "Arquivo anexado." : `${certas} arquivos anexados.` });
     } catch (e) {
       setMensagem({ tipo: "erro", texto: (e as Error).message });
     } finally {
@@ -182,8 +187,8 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
     <div className="cartao">
       <h2>Fotos ({fotos.length + esperando.length})</h2>
       <p className="suave pequeno">
-        Sem mínimo. Sugestão: fotos da máquina (com os acessórios, avarias e série) e, se for garantia, da nota fiscal.
-        Fotos enviadas não podem ser apagadas nem trocadas.
+        Sem mínimo. Sugestão: fotos da máquina (com os acessórios, avarias e série) e, se for garantia, da nota fiscal
+        (a nota pode ser foto ou PDF). Fotos enviadas não podem ser apagadas nem trocadas: nota nova entra junto com a antiga.
       </p>
       {aberta && <p className="mensagem aviso pequeno">Atendimento encerrado: fotos novas ficam marcadas como &quot;adicionadas depois&quot;.</p>}
 
@@ -207,7 +212,7 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
         <input
           ref={arquivo}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept={categoria === "nota_fiscal" ? "image/jpeg,image/png,image/webp,application/pdf" : "image/jpeg,image/png,image/webp"}
           multiple
           hidden
           data-teste="arquivo-foto"
@@ -222,8 +227,12 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
         <ul className="grade-fotos" data-teste="fotos-esperando">
           {esperando.map((f) => (
             <li key={f.url}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f.url} alt={CATEGORIAS_FOTO[f.categoria] ?? "Foto"} />
+              {f.blob.type === "application/pdf" ? (
+                <a href={f.url} target="_blank" rel="noreferrer" className="foto-vazia">📄 PDF</a>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={f.url} alt={CATEGORIAS_FOTO[f.categoria] ?? "Foto"} />
+              )}
               <div className="pequeno"><strong>{CATEGORIAS_FOTO[f.categoria] ?? f.categoria}</strong><br />
                 <span className="suave">sobe ao salvar</span></div>
             </li>
@@ -246,7 +255,9 @@ function Grade({ fotos, depois }: { fotos: FotoTela[]; depois?: boolean }) {
     <ul className="grade-fotos">
       {fotos.map((f) => (
         <li key={f.id}>
-          {f.url ? (
+          {f.url && ehPdf(f.url) ? (
+            <a href={f.url} target="_blank" rel="noreferrer" className="foto-vazia" data-teste="nota-pdf">📄 Abrir PDF</a>
+          ) : f.url ? (
             <a href={f.url} target="_blank" rel="noreferrer">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={f.url} alt={CATEGORIAS_FOTO[f.categoria] ?? "Foto"} loading="lazy" />

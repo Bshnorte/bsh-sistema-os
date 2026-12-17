@@ -5,6 +5,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { relerSeAntiga, relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { mensagemErroBling } from "@/lib/bling-leitura";
+import { ehGarantiaFabrica, nomeVendedorBling } from "@/lib/os-para-bling";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
   alocarPagamentos, desdeQuando, diasNaSituacao, faixaDe, lerLimites, LIMITES_INICIAIS, situacaoDoPainel,
@@ -72,7 +73,7 @@ type LinhaOs = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; data_prevista: string | null;
   situacao_id: number | null; situacao_nome: string | null; equipamento: string | null; numero_serie: string | null;
   problema: string | null; observacoes: string | null; observacoes_internas: string | null; observacoes_servico: string | null;
-  total: number | string | null; cliente_id: string | null; lido_em: string | null; vendedor: number | string | null; contato: string | null;
+  total: number | string | null; cliente_id: string | null; lido_em: string | null; vendedor: number | string | null; categoria: number | string | null; contato: string | null;
   desconto: { valor?: number; unidade?: string } | null;
   servicos: { nome?: string; codigo?: string; quantidade?: number; valor?: number | null }[] | null;
   pecas: { nome?: string; codigo?: string; quantidade?: number; valor?: number | null }[] | null;
@@ -87,7 +88,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
   const { data: os, error } = (await admin
     .from("os_bling")
     .select(
-      "bling_id, numero, data, data_conclusao, data_prevista, situacao_id, situacao_nome, equipamento, numero_serie, problema, observacoes, observacoes_internas, observacoes_servico, total, cliente_id, lido_em, servicos, pecas, vendedor:bruto->vendedor->id, contato:bruto->contato->>nome, desconto:bruto->desconto",
+      "bling_id, numero, data, data_conclusao, data_prevista, situacao_id, situacao_nome, equipamento, numero_serie, problema, observacoes, observacoes_internas, observacoes_servico, total, cliente_id, lido_em, servicos, pecas, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, contato:bruto->contato->>nome, desconto:bruto->desconto",
     )
     .eq("bling_id", blingId)
     .maybeSingle()) as unknown as { data: LinhaOs | null; error: unknown };
@@ -132,7 +133,8 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
     [{ numero: os.numero, valor, obs: os.observacoes_internas }],
     new Map((outras ?? []).map((o) => [o.numero, valorDaOs(o.total) ?? 0])),
   ).get(os.numero);
-  const chance = aberta && sit.grupo === "negociacao" ? await chanceDaOs({ valor, equipamento: os.equipamento, cliente: os.cliente_id }) : null;
+  const garantia = ehGarantiaFabrica({ categoria: os.categoria, obsInternas: os.observacoes_internas, tipoSistema: (ordem.data as { tipo_atendimento?: string } | null)?.tipo_atendimento ?? null });
+  const chance = aberta && !garantia && sit.grupo === "negociacao" ? await chanceDaOs({ valor, equipamento: os.equipamento, cliente: os.cliente_id }) : null;
 
   // ── Entrada da máquina ──
   const entrada: LinhaEntrada[] = [];
@@ -250,11 +252,11 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
       faixa: faixaDe(dias, limite),
       prevista: dataOk(os.data_prevista),
       conclusao: dataOk(os.data_conclusao),
-      vendedor: (vendedor.data as { nome: string } | null)?.nome ?? (vend != null ? `código ${vend}` : null),
+      vendedor: (vendedor.data as { nome: string } | null)?.nome ?? nomeVendedorBling(vend) ?? (vend != null ? `código ${vend}` : null),
       total: os.total == null ? null : Number(os.total),
       pago: pg?.pago ?? 0,
       falta: pg?.falta ?? valor,
-      conferir: pg?.conferir ?? false,
+      conferir: garantia ? false : pg?.conferir ?? false,
       grupo: pg?.grupo ?? [],
       chance,
     },

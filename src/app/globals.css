@@ -834,6 +834,7 @@ main:has(.tela-painel) { max-width: 1360px; }
 .resumo-galeria { display: flex; flex-wrap: wrap; gap: 10px; }
 .resumo-galeria button { background: none; border: 1px solid var(--borda); border-radius: 10px; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: zoom-in; }
 .resumo-galeria img { width: 130px; height: 100px; object-fit: cover; border-radius: 7px; }
+.resumo-galeria .resumo-pdf { width: 140px; height: 120px; border: 1px solid var(--borda); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 2rem; text-decoration: none; background: #f5f5f5; }
 .resumo-andamento { margin: 0; padding-left: 18px; font-size: 14px; }
 .resumo-andamento li { margin-bottom: 4px; }
 .foto-grande { position: fixed; inset: 0; background: rgba(0,0,0,.8); z-index: 60; display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
@@ -1333,6 +1334,31 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .info-atalhos { display: inline-flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 .info-atalhos button, .info-atalhos a.botao { padding: 6px 12px; font-size: 14px; }
 .info-atalhos-painel { flex-basis: 100%; margin-top: 0.4rem; }
+
+/* Revisão da IA e fila do consultor (17/12/2026) */
+.documentos > a[data-teste="doc-ia"] { text-decoration: none; border: 1px solid transparent; border-radius: 7px; padding: 2px 4px; font-size: 16px; line-height: 1; }
+.documentos > a[data-teste="doc-ia"].apagado { opacity: .35; }
+.documentos > a.ia-verde { border-color: #7bc58a; background: #e3f4e6; }
+.documentos > a.ia-amarelo { border-color: #e6b84a; background: #fff4c2; }
+.documentos > a.ia-vermelho { border-color: #d9534f; background: #fde0e0; }
+.decisao-consultor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.decisao-consultor .form-devolver { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.decisao-consultor .form-devolver input[name="motivo"] { flex: 1 1 260px; min-width: 200px; }
+.tela-revisao-ia .linha-botoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.tela-revisao-ia .colunas-revisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.tela-revisao-ia .colunas-revisao h3 { margin: 0 0 4px; font-size: 14px; }
+.tela-revisao-ia .colunas-revisao ul { margin: 0; padding-left: 18px; }
+.tela-consultor small.bloco, .tela-revisao-ia small.bloco { display: block; }
+
+/* Relatório da IA: resultado APROVADO / ATENÇÃO / REPROVADO e trava do REPROVADO (17/12/2026) */
+.resultado-ia { border: 2px solid transparent; }
+.resultado-vermelho { border-color: #b42318; background: #fffafa; }
+.resultado-amarelo { border-color: #f5a524; }
+.resultado-verde { border-color: #12805c; }
+.selo-grande { font-size: 1.15rem; font-weight: 700; padding: 0.35rem 0.8rem; }
+.trava-reprovado { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; max-width: 46rem; }
+.trava-reprovado textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.trava-reprovado ol { margin: 0; padding-left: 1.2rem; }
 
 /* Página Gerência (pedaço 1, 17/12/2026) */
 main:has(.tela-gerencia) { max-width: 1440px; }

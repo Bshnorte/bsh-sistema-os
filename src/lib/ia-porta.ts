@@ -23,6 +23,11 @@ export type PedidoIA = {
   /** Para o teste cego: força provedor e modelo. No uso normal vem da configuração. */
   provedor?: Provedor;
   modelo?: string;
+  /**
+   * Provedor e modelo usados quando o gestor ainda não escolheu o desta tarefa na tela IA
+   * (revisão automática das OS orçadas, 17/12/2026). Não desliga a reserva.
+   */
+  padrao?: { provedor: Provedor; modelo: string };
 };
 
 export type RespostaIA = {
@@ -135,7 +140,7 @@ function mensagemErro(e: unknown): string {
 export async function perguntarIA(p: PedidoIA): Promise<RespostaIA> {
   const config = await lerConfigIA();
   const cfg = config.tarefas[p.tarefa];
-  const provedor = p.provedor ?? cfg.provedor;
+  const provedor = p.provedor ?? cfg.provedor ?? p.padrao?.provedor ?? null;
   const vazio = (erro: string, prov: Provedor | null = provedor ?? null, mod = ""): RespostaIA =>
     ({ ok: false, texto: "", erro, provedor: prov, modelo: mod, custoUSD: 0, ms: 0 });
   if (!provedor) return vazio("Escolha o provedor desta tarefa na tela IA (depois do teste cego).");
@@ -162,7 +167,8 @@ export async function perguntarIA(p: PedidoIA): Promise<RespostaIA> {
     }
   };
 
-  const primeira = await tentar(provedor, p.modelo ?? (provedor === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic));
+  const usaPadrao = !p.provedor && !cfg.provedor && p.padrao;
+  const primeira = await tentar(provedor, p.modelo ?? (usaPadrao ? p.padrao!.modelo : provedor === "openai" ? cfg.modelo_openai : cfg.modelo_anthropic));
   // Reserva: só no uso normal, e só se o gestor ligou. O teste cego nunca troca de provedor.
   if (primeira.ok || p.provedor || !config.reserva) return primeira;
   const outro: Provedor = provedor === "openai" ? "anthropic" : "openai";

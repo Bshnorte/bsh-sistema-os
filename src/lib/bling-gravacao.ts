@@ -32,7 +32,7 @@ export type OsParaGravar = {
 
 const CAMPOS = `id, codigo, situacao, tipo_atendimento, aberta_em, defeitos_rapidos, defeito_relatado, condicao, condicao_obs,
   acessorios, acessorios_nenhum, acessorios_obs, pedidos_cliente, servico_bling_id, servico_descricao, valor_servico,
-  taxa_analise, taxa_dispensada, os_anterior_numero, garantia_fabricante, garantia_linha, nota_fiscal, prazo_cliente,
+  taxa_analise, taxa_dispensada, os_anterior_numero, retorno_dentro_prazo, mau_uso, garantia_fabricante, garantia_linha, nota_fiscal, prazo_cliente,
   bling_os_id, bling_numero, bling_situacao_nome, bling_teste, bling_cancelada_em, bling_gravada_em, vendedor_bling_id, cliente_id,
   clientes(nome, bling_contato_id, celular, documento), mensagens:contatos_cliente!mensagens_contato_id(nome, telefone), maquinas(tipo, marca, modelo, tensao, numero_serie)`;
 
@@ -42,6 +42,7 @@ type Linha = {
   acessorios: Acessorio[]; acessorios_nenhum: boolean; acessorios_obs: string | null; pedidos_cliente: string | null;
   servico_bling_id: number | null; servico_descricao: string | null; valor_servico: number | string | null;
   taxa_analise: number | string | null; taxa_dispensada: boolean; os_anterior_numero: string | null;
+  retorno_dentro_prazo: boolean | null; mau_uso: boolean | null;
   garantia_fabricante: string | null; garantia_linha: string | null; nota_fiscal: string | null; prazo_cliente: string | null;
   bling_os_id: number | null; bling_numero: string | null; bling_situacao_nome: string | null; bling_teste: boolean;
   bling_cancelada_em: string | null; bling_gravada_em: string | null; vendedor_bling_id: number | null; cliente_id: string;
@@ -93,6 +94,8 @@ function paraEntrada(l: Linha, vendedorBlingId: number, contatoId: number | null
     taxaAnalise: num(l.taxa_analise),
     taxaDispensada: l.taxa_dispensada,
     osAnteriorNumero: l.os_anterior_numero,
+    retornoDentroPrazo: l.retorno_dentro_prazo,
+    mauUso: l.mau_uso,
     garantiaFabricante: l.garantia_fabricante,
     garantiaLinha: l.garantia_linha,
     notaFiscal: l.nota_fiscal,
@@ -328,7 +331,7 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
 let cacheSituacoes: { id: number; nome: string }[] | null = null;
 
 /** Situações do módulo de OS no Bling (nomes e IDs). */
-async function situacoesOs(): Promise<{ id: number; nome: string }[]> {
+export async function situacoesOs(): Promise<{ id: number; nome: string }[]> {
   if (cacheSituacoes) return cacheSituacoes;
   const mods = await blingGet<Lista<{ id: number; nome: string }>>("/situacoes/modulos");
   const mod = (mods.data ?? []).find((m) => /ordens?\s*de\s*servi|ordemservico/i.test(m.nome));

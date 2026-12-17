@@ -32,6 +32,9 @@ export type EntradaParaBling = {
   taxaAnalise: number | null;
   taxaDispensada: boolean;
   osAnteriorNumero: string | null;
+  /** Retorno: dentro dos 90 dias da conclusão e sem mau uso = garantia da loja. */
+  retornoDentroPrazo?: boolean | null;
+  mauUso?: boolean | null;
   garantiaFabricante: string | null;
   garantiaLinha: string | null;
   notaFiscal: string | null;
@@ -70,6 +73,22 @@ export function proximoDoRodizio(ultimoDoRodizio: number | null): number {
 /** Categoria financeira da OS no Bling (Marcus, 16/12/2026): como a loja já usa. */
 export const CATEGORIA_VENDA_SERVICOS = 14023324089; // "Venda de Serviços" (13.414 OS)
 export const CATEGORIA_GARANTIA = 14605195286; // "Garantia" (156 OS)
+
+/** Nome curto do vendedor pelo código do Bling (lista fixa acima); null se não for da lista. */
+export function nomeVendedorBling(codigo: number | null | undefined): string | null {
+  if (codigo == null) return null;
+  return VENDEDORES_BLING.find((v) => v.id === Number(codigo))?.curto ?? null;
+}
+
+/**
+ * Garantia de fábrica: a OS está na categoria "Garantia" do Bling (ou foi aberta como
+ * garantia de fábrica no sistema) e a garantia NÃO foi negada. Nela o cliente não paga,
+ * então "chance de fechar" e "conferir pagamento" não se aplicam (Marcus, 17/12/2026).
+ */
+export function ehGarantiaFabrica(o: { categoria?: number | string | null; obsInternas?: string | null; tipoSistema?: string | null }): boolean {
+  const garantia = Number(o.categoria) === CATEGORIA_GARANTIA || o.tipoSistema === "garantia_fabricante";
+  return garantia && !/GARANTIA\s+NEGADA/i.test(o.obsInternas ?? "");
+}
 
 /** Contato novo: ainda não existe no Bling; o ID real entra na hora de gravar. */
 export const CONTATO_NOVO = 0;
@@ -154,6 +173,15 @@ export function linhaWhatsapp(p: { nome: string; telefone: string } | null | und
   return `${MARCA_WHATSAPP} ${fone}${nome ? ` (${nome})` : ""}`;
 }
 
+/**
+ * Retorno de serviço que pode ser garantia da loja: dentro dos 90 dias e sem mau uso
+ * (Marcus, 17/12/2026: a OS precisa levar a palavra "garantia" para o robô de
+ * Boas-vindas do Make mandar a mensagem de garantia, sem o Combinado).
+ */
+export function retornoEmGarantia(e: Pick<EntradaParaBling, "tipoAtendimento" | "retornoDentroPrazo" | "mauUso">): boolean {
+  return e.tipoAtendimento === "retorno" && e.retornoDentroPrazo === true && e.mauUso === false;
+}
+
 export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   const faltas = faltasParaBling(e);
   if (faltas.length) throw new Error(`Falta: ${faltas.join("; ")}`);
@@ -161,13 +189,17 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   // 1ª linha = defeito (o robô de orçamento do Make usa a 1ª linha como "Defeito").
   const defeito = [e.defeitosRapidos.join(", "), limpo(e.defeitoRelatado)].filter(Boolean).join(". ");
   const linhasProblema = [defeito || "Defeito não informado"];
-  // Só em garantia de fabricante aparece a palavra "garantia" (o Make decide por ela).
+  // A palavra "garantia" só aparece em garantia de fabricante e em retorno que pode ser
+  // garantia da loja: os robôs do Make (Boas-vindas, Orçamento, Lembretes) decidem por ela.
   if (e.tipoAtendimento === "garantia_fabricante" && e.garantiaFabricante) {
     const linha = e.garantiaLinha ? ` (linha ${e.garantiaLinha})` : "";
     linhasProblema.push(`GARANTIA ${e.garantiaFabricante.toUpperCase()}${linha}${e.notaFiscal ? ` - NF ${limpo(e.notaFiscal)}` : ""}`);
   }
+  const garantiaLoja = retornoEmGarantia(e);
   if (e.tipoAtendimento === "retorno" && e.osAnteriorNumero) {
-    linhasProblema.push(`Retorno de serviço da OS ${limpo(e.osAnteriorNumero)}`);
+    linhasProblema.push(garantiaLoja
+      ? `GARANTIA DA LOJA: retorno da OS ${limpo(e.osAnteriorNumero)}`
+      : `Retorno de serviço da OS ${limpo(e.osAnteriorNumero)}`);
   }
 
   const condicao = [e.condicao.join(", "), limpo(e.condicaoObs)].filter(Boolean).join(". ");
@@ -192,7 +224,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     data: e.data,
     vendedor: { id: e.vendedorBlingId! },
     contato: { id: e.cliente.blingContatoId! },
-    categoria: { id: e.tipoAtendimento === "garantia_fabricante" ? CATEGORIA_GARANTIA : CATEGORIA_VENDA_SERVICOS },
+    categoria: { id: e.tipoAtendimento === "garantia_fabricante" || garantiaLoja ? CATEGORIA_GARANTIA : CATEGORIA_VENDA_SERVICOS },
     equipamento: textoEquipamento(e.maquina, e.nomesEquipamento),
     descricaoProblema: linhasProblema.join("\n"),
     observacoes,
