@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import ListaRapida, { chavePeca } from "./ListaRapida";
 import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
 import VisorDesenho from "./VisorDesenho";
+import { BotaoInformativos, PainelInformativos, useInformativos } from "./Informativos";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, precosDaVista, type BibliotecaAberta, type PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
@@ -164,6 +165,9 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
   const [escolhidas, setEscolhidas] = useState<ItemLista[]>([]);
   const [precos, setPrecos] = useState<Record<string, PrecoPeca> | null>(null);
   const [avisoPreco, setAvisoPreco] = useState("");
+  // Informativos (gestor, 16/12): manuais e vídeos do modelo, ao lado da vista.
+  const informativos = useInformativos(versaoId);
+  const [verInfo, setVerInfo] = useState(false);
 
   useEffect(() => {
     iniciar(async () => {
@@ -229,6 +233,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
         <strong>{dados.versao.modelo}</strong> · {tensaoTela(dados.versao.tensao)} · código {dados.versao.codigo_formatado} · {dados.versao.pais}
         <span className="suave"> · copiado do site da {dados.versao.fabricante} em {coletado} (consulta interna)</span>
         <span className="biblio-acoes">
+          <BotaoInformativos itens={informativos.itens} aberto={verInfo} alternar={() => setVerInfo(!verInfo)} />
           <button type="button" className={grande ? "" : "secundario"} onClick={() => ampliar(!grande)} data-teste="ampliar-biblioteca">
             {grande ? "✕ Fechar tela cheia" : "⛶ Ampliar"}
           </button>
@@ -244,6 +249,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
           </span>
         )}
       </div>
+      {verInfo && <PainelInformativos itens={informativos.itens} erro={informativos.erro} />}
       <div className="biblio-corpo">
         <div className="biblio-desenho">
           {desenho?.url ? (

@@ -21,7 +21,8 @@
     "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts",
     "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts",
     "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts",
-    "teste:ia": "node --experimental-strip-types testes/ia.mts"
+    "teste:ia": "node --experimental-strip-types testes/ia.mts",
+    "teste:informativos": "node --experimental-strip-types testes/informativos.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

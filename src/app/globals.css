@@ -1317,3 +1317,17 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .chv-ampliada img { max-width: 96vw; max-height: 88vh; object-fit: contain; background: #fff; border-radius: 6px; }
 .chv-ampliada span { color: #fff; font-size: 13px; }
 .chv-ampliada a { color: #9cc7ff; }
+
+/* Informativos do modelo (manuais, boletins, vídeos) ao lado da vista explodida — 16/12 */
+.info-painel { border: 1px solid var(--borda); border-radius: var(--raio); background: #fff; padding: 0.5rem 0.6rem; margin-bottom: 0.5rem; }
+.info-colunas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8rem; }
+.info-docs ul, .info-achados { list-style: none; margin: 0.2rem 0 0.5rem; padding: 0; }
+.info-docs li, .info-achados li { padding: 0.2rem 0; border-bottom: 1px dashed var(--borda); }
+.info-link { font-weight: 600; }
+.info-interno { margin-left: 0.3rem; padding: 0 0.3rem; border-radius: 4px; background: #fff3cd; }
+.info-busca-linha { display: flex; gap: 0.3rem; }
+.info-busca-linha input { flex: 1; }
+.info-achados { max-height: 16rem; overflow: auto; }
+.info-achados mark { background: #ffe58a; padding: 0 1px; }
+.biblio-painel.grande .info-painel { max-height: 35vh; overflow: auto; }
+@media (max-width: 800px) { .info-colunas { grid-template-columns: 1fr; } }
