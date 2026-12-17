@@ -1329,3 +1329,7 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .info-achados mark { background: #ffe58a; padding: 0 1px; }
 .biblio-painel.grande .info-painel { max-height: 35vh; overflow: auto; }
 @media (max-width: 800px) { .info-colunas { grid-template-columns: 1fr; } }
+/* Atalhos da máquina no Atendimento/OS (gestor, 17/12): ficha técnica + informativos sem abrir a vista. */
+.info-atalhos { display: inline-flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+.info-atalhos button, .info-atalhos a.botao { padding: 6px 12px; font-size: 14px; }
+.info-atalhos-painel { flex-basis: 100%; margin-top: 0.4rem; }
