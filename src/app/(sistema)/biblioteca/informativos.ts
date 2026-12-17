@@ -57,7 +57,7 @@ export async function informativosDaVersao(versaoId: string): Promise<{ itens: I
 export async function buscarNosInformativos(documentos: string[], termo: string): Promise<{ achados: TrechoAchado[] } | { erro: string }> {
   await usuarioAtual();
   const t = termo.trim().slice(0, 100);
-  const ids = documentos.filter((d) => /^[a-z]+-[A-Za-z0-9]+$/.test(d)).slice(0, 50);
+  const ids = documentos.filter((d) => /^[a-z]+(-[A-Za-z0-9]+)+$/.test(d)).slice(0, 50);
   if (t.length < 3 || !ids.length) return { achados: [] };
   const supabase = await clienteDaSessao();
   const { data, error } = await supabase
