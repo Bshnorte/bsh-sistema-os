@@ -24,6 +24,8 @@ import { ErroBling, blingConfigurado } from "@/lib/bling";
 import { saldosBling, type SaldoBling } from "@/lib/makita-bling";
 import { chaveCodigo } from "@/lib/makita";
 import { precoDaPeca, type PrecoPeca } from "@/lib/preco-pecas";
+import { consultarDePara } from "@/lib/de-para-servidor";
+import { NOME_FONTE } from "@/lib/de-para";
 
 const BUCKET = "biblioteca-tecnica";
 const TIPOS_IMAGEM: Record<string, string> = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
@@ -520,7 +522,7 @@ export async function precosDaVista(versaoId: string): Promise<PrecosDaVista | {
   if (!UUID.test(versaoId)) return { erro: "Versão inválida." };
   const supabase = await clienteDaSessao();
   const [{ data: v }, { data: pecas }, { data: refs }] = await Promise.all([
-    supabase.from("biblioteca_versoes").select("fabricante").eq("id", versaoId).maybeSingle(),
+    supabase.from("biblioteca_versoes").select("fabricante, modelo").eq("id", versaoId).maybeSingle(),
     supabase.from("biblioteca_pecas").select("codigo, codigo_formatado, substituto_codigo, substituto_formatado").eq("versao_id", versaoId),
     supabase.from("biblioteca_precos_referencia").select("codigo, preco").eq("versao_id", versaoId),
   ]);
@@ -552,21 +554,71 @@ export async function precosDaVista(versaoId: string): Promise<PrecosDaVista | {
     }
   }
 
+  // Peça que não está no Bling: procura o código novo no de/para (Marcus, 17/12/2026:
+  // "temos que buscar na planilha de-para também"). Segue a cadeia até o último código;
+  // se não houver troca, tenta equivalente e, por último, produto do Bling que cita o
+  // código da vista entre parênteses no nome.
+  type Alternativa = NonNullable<PrecoPeca["codigoNovo"]>;
+  const alternativas = new Map<string, Alternativa[]>();
+  const ausentes = [...linhas.values()].filter((l) => !l.codigos.some((c) => bling[chaveCodigo(c)]));
+  if (ausentes.length) {
+    try {
+      const mapa = await consultarDePara(ausentes.flatMap((l) => l.codigos), String(v.modelo ?? ""));
+      for (const l of ausentes) {
+        const lista: Alternativa[] = [];
+        const ja = new Set(l.codigos.map(chaveCodigo));
+        const por = (codigo: string, tipo: Alternativa["tipo"], fonte: string) => {
+          const k = chaveCodigo(codigo);
+          if (!k || ja.has(k)) return;
+          ja.add(k);
+          lista.push({ codigo, tipo, fonte });
+        };
+        for (const c of l.codigos) {
+          const r = mapa.get(chaveCodigo(c));
+          if (!r) continue;
+          if (r.caminho.length) por(r.atualTexto, "novo", [...new Set(r.caminho.map((p) => NOME_FONTE[p.fonte]))].join(", "));
+        }
+        for (const c of l.codigos) {
+          const r = mapa.get(chaveCodigo(c));
+          if (!r) continue;
+          for (const e of r.equivalentes) por(e.texto, "equivalente", NOME_FONTE[e.fonte]);
+          for (const x of r.relacionados) por(x.texto, "citado", NOME_FONTE.bling_nome);
+        }
+        if (lista.length) alternativas.set(l.chave, lista);
+      }
+      const extras = [...alternativas.values()].flat().map((a) => a.codigo).slice(0, 300);
+      if (extras.length && blingConfigurado() && !avisoBling) Object.assign(bling, await saldosBling(extras));
+    } catch {
+      // De/para fora do ar não impede a vista: fica como estava.
+    }
+  }
+
   const custos = new Map<string, number>();
+  const todosCodigos = [...[...linhas.values()].flatMap((l) => l.codigos), ...[...alternativas.values()].flat().map((a) => a.codigo)];
   if (fabricante === "Makita" && linhas.size) {
-    const { data } = await supabase.rpc("makita_conferir", { p_codigos: [...linhas.values()].flatMap((l) => l.codigos).slice(0, 1000) });
+    const { data } = await supabase.rpc("makita_conferir", { p_codigos: todosCodigos.slice(0, 1000) });
     for (const r of (data ?? []) as { chave: string; preco: number | null }[]) if (r.preco) custos.set(r.chave, Number(r.preco));
   }
 
   const precos: Record<string, PrecoPeca> = {};
   for (const l of linhas.values()) {
-    const achado = l.codigos.map((c) => bling[chaveCodigo(c)]).find((b) => b) ?? null;
-    const custo = l.codigos.map((c) => custos.get(chaveCodigo(c))).find((c) => c) ?? null;
-    precos[l.chave] = precoDaPeca(fabricante, {
+    let achado = l.codigos.map((c) => bling[chaveCodigo(c)]).find((b) => b) ?? null;
+    let custo = l.codigos.map((c) => custos.get(chaveCodigo(c))).find((c) => c) ?? null;
+    let codigoNovo: Alternativa | undefined;
+    const alts = alternativas.get(l.chave) ?? [];
+    if (!achado && alts.length) {
+      // 1º a alternativa que está no Bling; se nenhuma estiver, só o código novo (sem preço do Bling).
+      const noBling = alts.find((a) => bling[chaveCodigo(a.codigo)]);
+      codigoNovo = noBling ?? alts.find((a) => a.tipo === "novo");
+      if (noBling) achado = bling[chaveCodigo(noBling.codigo)] ?? null;
+      if (codigoNovo && !custo) custo = custos.get(chaveCodigo(codigoNovo.codigo)) ?? null;
+    }
+    const preco = precoDaPeca(fabricante, {
       bling: achado ? { preco: achado.preco, saldo: achado.saldo } : null,
       precoSite: site.get(l.original) ?? site.get(l.chave) ?? null,
       custoMakita: custo,
     });
+    precos[l.chave] = codigoNovo ? { ...preco, codigoNovo } : preco;
   }
   return { precos, avisoBling };
 }

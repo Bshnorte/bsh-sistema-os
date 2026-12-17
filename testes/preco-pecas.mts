@@ -1,6 +1,6 @@
 // Preço das peças na vista explodida e lista rápida (16/12/2026).
 // Uso: node --experimental-strip-types testes/preco-pecas.mts
-import { alternarItem, arredondarMeio, mudarQuantidade, precoDaPeca, precoEstimado, textoLista, totaisLista, type ItemLista } from "../src/lib/preco-pecas.ts";
+import { alternarItem, arredondarMeio, mudarQuantidade, precoDaPeca, precoEstimado, textoCodigoNovo, textoLista, totaisLista, type ItemLista } from "../src/lib/preco-pecas.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -60,6 +60,12 @@ igual("texto para WhatsApp", texto.split("\n"), [
   "1 peça(s) sem preço fora do total",
 ]);
 igual("texto sem preço (técnico)", textoLista("M", [l[1]], new Date("2026-12-16T04:40:00Z"), false).split("\n").slice(3), ["• 1x Escova de carvão (1 607 000 D3N)"]);
+
+// Código novo pelo de/para (17/12): a lista mostra o código do Bling e o antigo.
+const novo = { codigo: "1619P16293", tipo: "novo" as const, fonte: "Nome do produto no Bling" };
+igual("texto do código novo", [textoCodigoNovo(novo), textoCodigoNovo({ ...novo, tipo: "citado" })], ["código novo: 1619P16293", "no Bling como 1619P16293 (a confirmar)"]);
+const itemNovo: ItemLista = { chave: "1619P14111", codigo: "1 619 P14 111", nome: "Jogo De Engrenagens", posicao: "838", quantidade: 1, preco: { ...precoDaPeca("Bosch", { bling: { preco: 105, saldo: 1 } }), codigoNovo: novo } };
+igual("lista com código novo", textoLista("GWS", [itemNovo], new Date("2026-12-17T16:00:00Z"), true).split("\n")[3], "• 1x Jogo De Engrenagens (1619P16293, antigo 1 619 P14 111) – R$ 105,00");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 if (falhas) process.exit(1);

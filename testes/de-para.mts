@@ -73,5 +73,15 @@ ok(pecaParecidaNaVista("INTERRUPTOR", vista) === null, "peça sem parecida: nada
 
 ok(JSON.stringify(codigosNaPergunta("Serve o 1600A01U34 ou o 194992-4 na HR2470? E o 1950012?")) === JSON.stringify(["1600A01U34", "194992-4", "1950012"]), "acha códigos na pergunta (sem o modelo)");
 
+// Caso de Marcus (17/12): vista GWS 9-125 S item 838 1619P14111; no Bling o produto
+// 1619P16293 se chama "JOGO DE ENGRENAGENS (1619P14111)" ou "(COD.ANTIGO 1619P14111)".
+const engrenagem = [
+  P("bling_nome", "1619P16293", "1619P14111", { tipo: "relacionado", novo_texto: null }),
+];
+const rEng = resolverDePara("1 619 P14 111", engrenagem);
+ok(rEng.caminho.length === 0 && rEng.relacionados.some((x) => x.codigo === "1619P16293"), "só parênteses: o produto do Bling aparece como citado (1619P16293)");
+const rEng2 = resolverDePara("1619P14111", [P("bling_nome", "1619P14111", "1619P16293", { novo_texto: "1619P16293" }), ...engrenagem]);
+ok(rEng2.atual === "1619P16293" && rEng2.atualTexto === "1619P16293", "COD.ANTIGO no nome: código novo 1619P16293");
+
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

@@ -8,6 +8,9 @@ import { resumoDePara } from "@/lib/de-para-servidor";
 // Biblioteca técnica (gestor, 15/12/2026): versões guardadas e o recebimento
 // dos dados copiados do site da Bosch. Só o gestor vê esta tela; a biblioteca
 // em si aparece para todos na máquina do atendimento.
+// Ler os produtos do Bling (quadro De/para) leva até ~40 s por parte.
+export const maxDuration = 300;
+
 export default async function PaginaBiblioteca() {
   await exigirGestor();
   const supabase = await clienteDaSessao();

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { consultarCodigos, recarregarDePara, type LinhaConsulta } from "./acoes-de-para";
+import { consultarCodigos, lerNomesProdutosBling, recarregarDePara, type LinhaConsulta } from "./acoes-de-para";
 import { NOME_FONTE } from "@/lib/de-para";
 
 // Consulta de/para de códigos de peça (gestor, 17/12/2026). Só leitura.
@@ -19,6 +19,24 @@ export default function DePara({ resumo }: { resumo: { total: number; porFonte: 
     setLinhas(r.linhas ?? null);
   });
   const recarregar = () => iniciar(async () => setMsg(await recarregarDePara()));
+  // Lê os nomes de todos os produtos do Bling (só leitura), parte por parte, e recarrega a tabela.
+  const lerBling = () => iniciar(async () => {
+    const inicio = new Date().toISOString();
+    let pagina: number | null = 1;
+    let lidos = 0;
+    let guardados = 0;
+    while (pagina !== null) {
+      setMsg({ ok: `Lendo produtos do Bling… ${lidos} lidos, ${guardados} com código antigo no nome.` });
+      const r = await lerNomesProdutosBling(pagina, inicio);
+      if ("erro" in r && r.erro) { setMsg({ erro: r.erro }); return; }
+      const parte = r as { proxima: number | null; lidos: number; guardados: number };
+      lidos += parte.lidos;
+      guardados += parte.guardados;
+      pagina = parte.proxima;
+    }
+    const t = await recarregarDePara();
+    setMsg(t.erro ? t : { ok: `${lidos} produtos lidos no Bling, ${guardados} com código no nome. ${t.ok}` });
+  });
 
   return (
     <section className="cartao">
@@ -38,6 +56,8 @@ export default function DePara({ resumo }: { resumo: { total: number; porFonte: 
         <input value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Modelo (opcional)" aria-label="Modelo da máquina" style={{ flex: 1 }} />
         <button type="button" className="botao" onClick={consultar} disabled={ocupado || !texto.trim()}>Consultar</button>
         <button type="button" className="botao secundario" onClick={recarregar} disabled={ocupado || resumo === null}>Atualizar tabela</button>
+        <button type="button" className="botao secundario" onClick={lerBling} disabled={ocupado || resumo === null}
+          title="Lê o nome de todos os produtos do Bling (só leitura) e acrescenta à tabela os códigos antigos anotados no nome">Ler produtos do Bling</button>
       </div>
       {msg?.erro && <p className="mensagem erro">{msg.erro}</p>}
       {msg?.ok && <p className="mensagem ok">{msg.ok}</p>}

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { reais } from "@/lib/atendimento";
 import { chaveCodigo } from "@/lib/makita";
-import { mudarQuantidade, textoLista, totaisLista, totalLinha, type ItemLista } from "@/lib/preco-pecas";
+import { mudarQuantidade, textoCodigoNovo, textoLista, totaisLista, totalLinha, type ItemLista } from "@/lib/preco-pecas";
 import type { BibliotecaAberta, PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 
 /** Chave da peça na lista: o código que vale hoje (o novo, quando a Bosch trocou). */
@@ -69,6 +69,7 @@ export default function ListaRapida({
                 {i.nome}
                 <br />
                 <span className="pequeno suave">{i.codigo} · pos. {i.posicao}</span>
+                {i.preco?.codigoNovo && <><br /><span className="pequeno suave">{textoCodigoNovo(i.preco.codigoNovo)}</span></>}
               </td>
               <td className="nowrap qtd">
                 <button type="button" className="mini" aria-label="Menos um" onClick={() => setItens((l) => mudarQuantidade(l, i.chave, -1))} disabled={i.quantidade <= 1}>−</button>
@@ -170,7 +171,7 @@ function Impressao({ quando, titulo, itens, comPreco, paginas, pecas, versao, fe
           {itens.map((i) => (
             <tr key={i.chave}>
               <td>{i.posicao}</td>
-              <td>{i.codigo}</td>
+              <td>{i.codigo}{i.preco?.codigoNovo && <><br /><small>{textoCodigoNovo(i.preco.codigoNovo)}</small></>}</td>
               <td>{i.nome}</td>
               <td>{i.quantidade}</td>
               {comPreco && (

@@ -34,7 +34,19 @@ export type PrecoPeca = {
   saldo: number | null;
   /** Cadastrada no Bling, mas com preço zerado. */
   blingSemPreco?: boolean;
+  /**
+   * O código da vista não está no Bling e o preço/saldo veio de outro código achado
+   * no de/para (Marcus, 17/12/2026). "novo" = código que substituiu o da vista;
+   * "equivalente" = mesma peça com outro código; "citado" = produto do Bling que traz
+   * o código da vista entre parênteses no nome (a confirmar).
+   */
+  codigoNovo?: { codigo: string; tipo: "novo" | "equivalente" | "citado"; fonte: string };
 };
+
+/** Texto curto do código novo para a tela e a lista. */
+export function textoCodigoNovo(c: NonNullable<PrecoPeca["codigoNovo"]>): string {
+  return c.tipo === "novo" ? `código novo: ${c.codigo}` : c.tipo === "equivalente" ? `equivalente: ${c.codigo}` : `no Bling como ${c.codigo} (a confirmar)`;
+}
 
 /** Para cima, ao próximo R$ 0,50 (3,01 → 3,50; 3,50 → 3,50). */
 export function arredondarMeio(v: number): number {
@@ -110,7 +122,8 @@ export function textoLista(titulo: string, itens: ItemLista[], quando: Date, com
   const data = quando.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const linhas = [`*Peças: ${titulo}*`, data, ""];
   for (const i of itens) {
-    let l = `• ${i.quantidade}x ${i.nome} (${i.codigo})`;
+    const novo = i.preco?.codigoNovo;
+    let l = `• ${i.quantidade}x ${i.nome} (${novo ? `${novo.codigo}, antigo ${i.codigo}` : i.codigo})`;
     if (comPreco) {
       const v = i.preco?.valor;
       if (v == null) l += " – sem preço";

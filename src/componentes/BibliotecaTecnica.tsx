@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import ListaRapida, { chavePeca } from "./ListaRapida";
-import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
+import { alternarItem, textoCodigoNovo, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
 import VisorDesenho from "./VisorDesenho";
 import { AtalhosModelo, BotaoInformativos, PainelInformativos, useInformativos } from "./Informativos";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
@@ -321,12 +321,16 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
 function CelulaPreco({ preco, carregando, site, fabricante }: { preco: PrecoPeca | null; carregando: boolean; site: number | null; fabricante: string }) {
   if (carregando) return <span className="suave pequeno">…</span>;
   const dica = site !== null ? `Preço sugerido no site da ${fabricante}: ${reais(site)} (só referência)` : undefined;
-  if (!preco || preco.selo === "sem") return <span className="suave pequeno" title={dica}>sem preço</span>;
+  const novo = preco?.codigoNovo ? (
+    <><br /><span className="ref-preco" data-teste="codigo-novo" title={`Achado no de/para (${preco.codigoNovo.fonte}). O código da vista não está no Bling.`}>{textoCodigoNovo(preco.codigoNovo)}</span></>
+  ) : null;
+  if (!preco || preco.selo === "sem") return <span className="suave pequeno" title={dica}>sem preço{novo}</span>;
   return (
     <span title={dica}>
       {reais(preco.valor)} <span className={`selo-preco ${preco.selo}`}>{preco.selo === "bling" ? "Bling" : "estimado"}</span>
       {preco.referencia !== null && preco.referencia !== preco.valor && <span className="ref-preco"> calc. {reais(preco.referencia)}</span>}
       {preco.saldo !== null && <span className="ref-preco"> · saldo {preco.saldo.toLocaleString("pt-BR")}</span>}
+      {novo}
     </span>
   );
 }
