@@ -3,8 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { revisaoCompleta, revisoesDaOs } from "@/lib/revisao-ia-servidor";
-import { MARGEM_MINIMA, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
+import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, oQueCorrigir, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 
@@ -26,30 +26,45 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const { data: os } = await clienteAdmin().from("os_bling").select("bling_id, numero, equipamento, situacao_id, situacao_nome, total").eq("bling_id", blingId).maybeSingle();
   if (!os) notFound();
   const versoes = await revisoesDaOs(blingId);
+  const config = await lerConfigRevisao();
   const pedida = Number((await searchParams).v);
   const escolhida = versoes.find((r) => r.versao === pedida) ?? versoes.find((r) => r.situacao === "ok") ?? versoes[0];
   const rev = escolhida ? await revisaoCompleta(escolhida.id) : null;
   const k = rev?.calculo ?? null;
   const p = rev?.parecer ?? null;
   const aguardando = Number(os.situacao_id) === SITUACAO_AGUARDANDO_CONSULTOR;
+  const cab = await cabecalhoDaOs(blingId);
+  const t = (await travasDasOs([blingId])).get(blingId) ?? null;
+  const corrigir = oQueCorrigir(p);
+  const corOk = rev?.situacao === "ok" ? rev.cor : null;
+  const dataBr = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
   return (
     <div className="tela-revisao-ia">
-      <section className="cartao">
+      <section className="cartao" data-teste="cabecalho">
         <div className="cartao-titulo-linha">
-          <h1>Revisão da IA · OS {os.numero}</h1>
+          <h1>OS {os.numero}{cab.cliente ? ` · ${cab.cliente}` : ""}</h1>
           <Link href="/consultor" className="pequeno">← Fila do consultor</Link>
         </div>
         <p className="suave">
-          {String(os.equipamento ?? "").split(/\r?\n/)[0]} · situação no Bling: <strong>{os.situacao_nome ?? "?"}</strong> · total {reais(os.total == null ? null : Number(os.total))}
+          {String(os.equipamento ?? "").split(/\r?\n/)[0]} · entrada {dataBr(cab.entrada)} · total {reais(os.total == null ? null : Number(os.total))} · situação no Bling: <strong>{os.situacao_nome ?? "?"}</strong>
         </p>
+        <p className="pequeno">
+          Contato: {cab.celular ?? "sem celular no cadastro"}
+          {cab.kommo && <>{" "}<a href={cab.kommo} target="_blank" rel="noreferrer" className="botao secundario pequeno" data-teste="kommo">💬 Abrir no Kommo</a></>}
+        </p>
+      </section>
+
+      <section className={`cartao resultado-ia resultado-${corOk ?? "sem"}`} data-teste="resultado">
+        <h2 className="suave pequeno">Resultado da IA</h2>
         {rev ? (
           <>
             <p>
-              <SeloCor cor={rev.situacao === "ok" ? rev.cor : null} erroTecnico={rev.erro_tecnico} />{" "}
+              <span className={`selo-grande selo ${corOk === "verde" ? "selo-verde" : corOk === "amarelo" ? "selo-laranja" : corOk === "vermelho" ? "selo-vermelho" : ""}`} data-teste="selo-resultado">
+                {corOk ? NOME_RESULTADO[corOk] : "SEM RESULTADO"}
+              </span>{" "}
               <span className="suave pequeno">versão {rev.versao} · {hora(rev.criado_em)} · {rev.origem === "auto" ? "automática" : "pedida na tela"}{rev.modelo ? ` · ${rev.modelo}` : ""}</span>
             </p>
-            {rev.erro_tecnico && <p className="mensagem erro" data-teste="erro-tecnico"><strong>ERRO TÉCNICO apontado pela IA.</strong> Confira com o técnico antes de liberar.</p>}
             {p ? <p data-teste="resumo-ia"><strong>{p.resumo}</strong></p> : rev.erro && <p className="mensagem erro">{rev.erro}</p>}
             {rev.obs_erro && <p className="mensagem aviso pequeno">A linha nas observações internas do Bling não foi gravada: {rev.obs_erro}</p>}
             {rev.mover_erro && <p className="mensagem aviso pequeno">A situação não foi mudada no Bling: {rev.mover_erro}</p>}
@@ -63,7 +78,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
           <p className="suave">Esta OS ainda não tem revisão da IA.</p>
         )}
         <div className="linha-botoes">
-          {aguardando && <Decisao blingId={blingId} numero={os.numero} />}
+          {aguardando && (
+            <Decisao blingId={blingId} numero={os.numero} comInviavel={config.inviavel}
+              trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
+              motivoDevolver={motivoDevolverSugerido(corrigir)} />
+          )}
           <RevisarAgora blingId={blingId} rotulo={rev ? "🤖 Revisar de novo" : "🤖 Revisar agora"} />
           {rev?.pdf_caminho && (
             <>
@@ -75,9 +94,20 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
       </section>
 
       {p && (
+        <section className="cartao" data-teste="o-que-corrigir">
+          <h2>O que corrigir</h2>
+          {corrigir.length ? (
+            <>
+              <ol className={rev?.erro_tecnico ? "mensagem erro" : undefined}>{corrigir.map((x, i) => <li key={i}>{x}</li>)}</ol>
+              <p className="suave pequeno">O botão Devolver já leva esta lista para as observações da OS, pronta para o técnico.</p>
+            </>
+          ) : <p className="suave">A IA não apontou nada para corrigir.</p>}
+        </section>
+      )}
+
+      {p && (
         <section className="cartao colunas-revisao">
           {[
-            { t: "O que bloqueia", l: p.bloqueia, c: rev?.erro_tecnico ? "erro" : "" },
             { t: "Sugestões ao consultor", l: p.sugestoes, c: "" },
             { t: "Confirmar com o técnico", l: p.confirmar, c: "" },
             { t: "O que confere", l: p.confere, c: "" },
