@@ -1222,8 +1222,6 @@ main:has(.tela-makita) { max-width: 1320px; }
 .chv-chips button { background: #fff; color: var(--texto); border: 1px solid var(--borda); }
 .chv-chips button:hover { background: var(--marca-clara); }
 .chv-chips button.ativo { background: var(--marca); color: #fff; border-color: var(--marca); }
-.chv-chips button.pessoa { border-style: dashed; }
-.chv-chips button.pessoa.ativo { border-style: solid; }
 .chv-chips button.nivel.n-urgente.ativo { background: #c2410c; border-color: #c2410c; }
 .chv-chips button.nivel.n-critico.ativo { background: var(--perigo); border-color: var(--perigo); }
 .chv-chips button.pergunta.ativo { background: #6d28d9; border-color: #6d28d9; }
