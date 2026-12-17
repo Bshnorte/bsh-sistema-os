@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { atualizarResumoAoAbrir, lerResumo, relerResumo, type Resumo } from "./acoes";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
-import { classeSituacao } from "@/lib/atendimento";
+import { classeSituacao, ehPdf } from "@/lib/atendimento";
 import { avisarOsAberta } from "@/lib/chavinha";
 
 const reais = (v: number | null | undefined) =>
@@ -244,7 +244,11 @@ function Conteudo({ r, abrirFoto, reler, relendo, erroReler }: {
             <p className="suave pequeno">Nenhuma foto.</p>
           ) : (
             <div className="resumo-galeria">
-              {r.fotos.map((f) => (
+              {r.fotos.map((f) => ehPdf(f.url) ? (
+                <a key={f.url} href={f.url} target="_blank" rel="noreferrer" className="resumo-pdf" title={f.categoria} data-teste="resumo-pdf">
+                  📄 <span className="pequeno">{f.categoria} (PDF)</span>
+                </a>
+              ) : (
                 <button type="button" key={f.url} onClick={() => abrirFoto(f.url)} title={f.categoria}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={f.url} alt={f.categoria} />

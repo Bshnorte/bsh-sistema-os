@@ -5,6 +5,7 @@ import { lerDocumento, type Documento } from "./documentos";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import OrcamentoPdf from "./OrcamentoPdf";
+import { ehPdf } from "@/lib/atendimento";
 
 const reais = (v: number | null | undefined) =>
   v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -71,8 +72,10 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
                 </p>
                 <div className="fotos-doc">
                   {doc.fotos.length === 0 && <p className="suave">Sem foto da nota fiscal.</p>}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {doc.fotos.map((u) => <img key={u} src={u} alt="Foto da nota fiscal" />)}
+                  {doc.fotos.map((u) => ehPdf(u)
+                    ? <a key={u} href={u} target="_blank" rel="noreferrer" className="botao secundario">📄 Abrir nota em PDF</a>
+                    // eslint-disable-next-line @next/next/no-img-element
+                    : <img key={u} src={u} alt="Foto da nota fiscal" />)}
                 </div>
               </>
             ) : (

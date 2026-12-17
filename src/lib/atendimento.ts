@@ -158,6 +158,11 @@ export const CATEGORIAS_FOTO: Record<string, string> = {
   outra: "Outra",
 };
 
+/** Arquivo em PDF (nota fiscal baixada)? Vale para o caminho ou o link assinado. */
+export function ehPdf(caminhoOuUrl: string | null | undefined): boolean {
+  return /\.pdf(\?|$)/i.test(caminhoOuUrl ?? "");
+}
+
 /** Só estas aparecem para escolher (gestor, 07/12: simplificar para máquina e nota fiscal). */
 export const CATEGORIAS_FOTO_ESCOLHA = ["maquina", "nota_fiscal"] as const;
 
