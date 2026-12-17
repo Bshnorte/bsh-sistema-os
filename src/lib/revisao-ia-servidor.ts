@@ -4,6 +4,7 @@ import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { pausa } from "@/lib/bling-importacao";
 import { relerUmaOs } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
+import { CATEGORIA_GARANTIA } from "@/lib/os-para-bling";
 import { chaveCodigo } from "@/lib/makita";
 import { consultarDePara } from "@/lib/de-para-servidor";
 import { chaveDePara, textoDePara } from "@/lib/de-para";
@@ -17,7 +18,7 @@ import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
 import { chaveModelo as chaveHunter } from "@/lib/hunter";
 import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import {
-  alertasFixos, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
+  alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
@@ -195,14 +196,15 @@ async function doadorasDoModelo(modelo: string, blingId: number): Promise<string
 
 type OsCopia = {
   bling_id: number; numero: string; data: string | null; situacao_id: number | null; situacao_nome: string | null; equipamento: string | null;
-  problema: string | null; observacoes_servico: string | null; total: number | string | null; bruto: { desconto?: { valor?: number } } | null;
+  problema: string | null; observacoes_servico: string | null; observacoes: string | null; observacoes_internas: string | null; total: number | string | null;
+  bruto: { desconto?: { valor?: number }; categoria?: { id?: number | string } } | null;
 };
 type ItemCopia = { tipo: string; codigo: string | null; nome: string | null; quantidade: number | string | null; valor_unitario: number | string | null; desconto: number | string | null };
 
 /** Cálculo fixo da OS (sem IA). Lê a cópia já relida do Bling, o cadastro dos produtos e o histórico. */
 export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo> {
   const { data: os } = await admin.from("os_bling")
-    .select("bling_id, numero, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, total, bruto")
+    .select("bling_id, numero, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, observacoes, observacoes_internas, total, bruto")
     .eq("bling_id", blingId).maybeSingle<OsCopia>();
   if (!os) throw new Error("OS não encontrada na cópia do Bling.");
   const { data: itensBrutos } = await admin.from("os_bling_itens")
@@ -257,16 +259,20 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
   const nova = await maquinaNovaNoBling(modelo, tensao);
   const historico = await historicoDoModelo(admin, equipamento, totais.total).catch(() => null);
   const doadoras = await doadorasDoModelo(modelo, blingId).catch(() => []);
-  const base = { pecas, totais, maquinaNova: nova.escolhida, historico };
+  const garantia = osEmGarantia(
+    [equipamento, os.problema, os.observacoes, os.observacoes_internas, os.observacoes_servico].join(" | "),
+    Number(os.bruto?.categoria?.id) === CATEGORIA_GARANTIA,
+  );
+  const base = { pecas, totais, maquinaNova: nova.escolhida, historico, garantia, servicos };
   const fixos = alertasFixos(base);
   return {
     os: {
       blingId, numero: os.numero, equipamento, situacao: os.situacao_nome ?? "?", entrada: os.data,
-      problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto,
+      problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto, garantia,
     },
     pecas, servicos, totais, maquinaNova: nova.escolhida, candidatasNova: nova.candidatas,
     historico,
-    vista: vista?.nome ?? null, doadoras, alertas: fixos.alertas, corMinima: fixos.cor,
+    vista: vista?.nome ?? null, doadoras, alertas: fixos.alertas, corMinima: fixos.cor, confirmarFixos: fixos.confirmar,
   };
 }
 
@@ -408,7 +414,11 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
     tarefa: "revisao", instrucoes: INSTRUCOES_REVISAO, texto: textoParaIA(calculo, semDadosPessoais),
     usuarioId: opcoes.usuarioId ?? null, padrao: IA_PADRAO,
   });
-  const parecer: Parecer | null = r.ok ? lerParecer(r.texto) : null;
+  const lido: Parecer | null = r.ok ? lerParecer(r.texto) : null;
+  // Garantia: o pedido de confirmar a cobertura vem do sistema, sempre, antes do que a IA pediu.
+  const parecer: Parecer | null = lido && calculo.confirmarFixos?.length
+    ? { ...lido, confirmar: [...calculo.confirmarFixos, ...lido.confirmar.filter((x) => !/garantia/i.test(x))].slice(0, 8) }
+    : lido;
   if (!parecer) {
     const erro = r.ok ? "A IA respondeu fora do formato combinado." : r.erro ?? "A IA não respondeu.";
     const res = await falhar(erro);
