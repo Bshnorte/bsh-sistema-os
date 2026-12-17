@@ -1,0 +1,101 @@
+// Revisão da IA das OS orçadas: contas, cor, linha das observações, parecer e PDF.
+// Uso: node --experimental-strip-types testes/revisao-ia.mts
+import { writeFileSync } from "node:fs";
+import { PDFDocument } from "pdf-lib";
+import {
+  alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
+  textoParaIA, type Calculo,
+} from "../src/lib/revisao-ia.ts";
+import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
+
+let falhas = 0;
+const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
+const base = { saldo: 0, cadastrada: true, precoCadastro: null, codigoAtual: null, saldoAtual: null, notas: [] as string[] };
+
+// Peças da OS 95036 (exemplo aprovado pelo gestor): total das peças 1.060,99, custo 495,61.
+const linhas: [string, string, number, number, number][] = [
+  ["Induzido 127V", "F000605185", 195, 89.35, 1], ["Carcaça do motor", "16170006BS", 168, 76, 0], ["Interruptor", "1617200559", 115, 43.2, 0],
+  ["Mancal de acionamento", "1600A01U33", 123, 51.72, 0], ["Porta-ferramenta", "1617000598", 107, 47.41, 1], ["Engrenagem de aço", "1616328055", 76, 31.35, 0],
+  ["Êmbolo do martelo", "1600A01U34", 78.99, 35.91, 0], ["Flange intermediária", "16170006DX", 69, 31, 0], ["Eixo castelo", "1617000556", 100, 78.21, 0],
+  ["Manípulo", "1612026037", 17, 6.34, 3], ["Bucha de borracha", "1610502016", 12, 5.12, 1],
+];
+const pecas = linhas.map(([nome, codigo, unitario, custo, saldo]) => calcularPeca({ ...base, nome, codigo, quantidade: 1, unitario, custoUnitario: custo, saldo }));
+const t = calcularTotais(pecas, [{ nome: "Mão de obra", valor: 80 }], 1140.99, 0);
+ok(t.cobradoPecas === 1060.99, `peças cobradas 1.060,99 (${t.cobradoPecas})`);
+ok(t.custoPecas === 495.61, `custo 495,61 (${t.custoPecas})`);
+ok(t.lucroPecas === 565.38, `lucro peças 565,38 (${t.lucroPecas})`);
+ok(t.margemPecas === 53.3, `margem peças 53,3% (${t.margemPecas})`);
+ok(t.lucroOs === 645.38, `lucro OS 645,38 (${t.lucroOs})`);
+ok(t.margemOs === 56.6, `margem OS 56,6% (${t.margemOs})`);
+ok(t.pixPaga === 1083.94 && t.pixLucro === 588.33, `Pix 5%: paga 1.083,94, lucro 588,33 (${t.pixPaga}, ${t.pixLucro})`);
+ok(t.semEstoque === 7, `7 peças sem estoque (${t.semEstoque})`);
+ok(pecas[8].margem === 21.8, `eixo castelo 21,8% (${pecas[8].margem})`);
+const tDesc = calcularTotais(pecas, [], 900, 50);
+ok(tDesc.pixPercentual === 0 && tDesc.pixPaga === 900, "OS com desconto: Pix = valor da OS (sem 5% a mais)");
+const semCusto = calcularPeca({ ...base, nome: "X", codigo: "1", quantidade: 2, unitario: 10, custoUnitario: null });
+ok(semCusto.cobrado === 20 && semCusto.lucro === null && semCusto.margem === null, "peça sem custo: sem lucro nem margem");
+
+// Máquina nova.
+const nova = escolherMaquinaNova([
+  { nome: "INDUZIDO GBH 2-24 D 127V", codigo: "a", preco: 195, saldo: 2 },
+  { nome: "MARTELETE GBH 2-24 D 220V BOSCH", codigo: "b", preco: 999.99, saldo: 1 },
+  { nome: "MARTELETE GBH 2-24 D 127V BOSCH", codigo: "c", preco: 999.99, saldo: 0 },
+], "GBH224D", "127V");
+ok(nova?.codigo === "c", `máquina nova: mesma tensão, sem peça (${nova?.codigo})`);
+ok(!pareceMaquina("CARCAÇA DO MOTOR GBH") && pareceMaquina("FURADEIRA GSB 13 RE"), "peça x máquina pelo nome");
+
+const historico = { modelo: "GBH 2-24 D", aprovadas: 30, recusadas: 40, aprovacao: 43, mediana: 420, faixas: [{ rotulo: "acima de R$ 700", n: 14, aprovacao: 7 }], faixaDaOs: null as null | { rotulo: string; n: number; aprovacao: number } };
+historico.faixaDaOs = faixaDaOs(1140.99, historico.faixas);
+ok(historico.faixaDaOs?.aprovacao === 7, "faixa da OS: acima de R$ 700");
+const fixos = alertasFixos({ pecas, totais: t, maquinaNova: nova, historico });
+ok(fixos.cor === "amarelo", "alertas fixos dão amarelo");
+ok(fixos.alertas.some((a) => a.includes("mais que a máquina nova")), "alerta: conserto acima da nova");
+ok(fixos.alertas.some((a) => a.includes("Aprovação baixa")), "alerta: aprovação baixa");
+ok(fixos.alertas.some((a) => a.includes("Eixo castelo") && a.includes("21,8")), "alerta: margem baixa do eixo castelo");
+ok(alertasFixos({ pecas: pecas.map((p) => ({ ...p, saldo: 9 })), totais: { ...t, semEstoque: 0 }, maquinaNova: null, historico: null }).alertas.length === 1, "sem nova e com estoque: só a margem baixa");
+ok(piorCor("verde", "amarelo") === "amarelo" && piorCor("vermelho", "amarelo") === "vermelho", "pior cor");
+
+// Linha das observações internas.
+const quando = new Date("2026-12-17T13:30:00Z"); // 09:30 em Manaus
+const l1 = linhaObs("amarelo", quando, "https://x/revisao-ia/1");
+ok(l1 === "REVISÃO IA AMARELO 17/12 09:30 · relatório: https://x/revisao-ia/1", `linha: ${l1}`);
+ok(!/garantia/i.test(l1), "linha não tem a palavra garantia (robôs do Make procuram)");
+const obs = "PAGOU R$ 100\nWHATSAPP: 92999999999 (ANA)";
+const o1 = obsComRevisao(obs, l1);
+ok(o1 === `${obs}\n${l1}`, "acrescenta no fim, sem mexer no resto");
+const l2 = linhaObs("verde", quando, "https://x/revisao-ia/1");
+const o2 = obsComRevisao(`${o1}\nCombinado retirada 20/12`, l2);
+ok(o2 === `${obs}\n${l2}\nCombinado retirada 20/12`, "troca a linha anterior no mesmo lugar");
+ok(obsComRevisao("", l1) === l1 && obsComRevisao(null, l1) === l1, "obs vazia");
+ok(obsComRevisao(`Revisão IA VERMELHO 01/12 10:00 · relatório: a\nX\nREVISÃO IA VERDE 02/12`, l1).split("REVISÃO IA").length === 2, "duas linhas antigas viram uma");
+
+// Parecer da IA.
+const p1 = lerParecer('Aqui está:\n```json\n{"cor":"verde","erro_tecnico":true,"resumo":"Peça de 220V numa 127V.","bloqueia":["Induzido 220V"],"sugestoes":[],"confirmar":["tensão"],"confere":["resto"]}\n```');
+ok(p1?.cor === "vermelho" && p1.erroTecnico && p1.bloqueia[0] === "Induzido 220V", "erro técnico vira vermelho");
+ok(lerParecer("sem json") === null && lerParecer('{"cor":"verde"}') === null, "sem JSON ou sem resumo = falha");
+ok(lerParecer('{"cor":"roxo","resumo":"ok"}')?.cor === "amarelo", "cor desconhecida = amarelo");
+
+// Texto para a IA (sem dados pessoais no texto livre).
+const calculo: Calculo = {
+  os: { blingId: 1, numero: "95036", equipamento: "MARTELETE GBH 2-24 D 127V BOSCH", situacao: "Orçada", entrada: "2026-12-16", problema: "Ligar 92 99123-4567", obsServico: "Quebrou o rolamento traseiro", total: 1140.99, desconto: 0 },
+  pecas, servicos: [{ nome: "Mão de obra", valor: 80 }], totais: t, maquinaNova: nova, candidatasNova: [], historico, vista: "GBH 2-24 D 127V 3 611 BA0 2D0",
+  doadoras: ["- [OS 94543] GBH 2-24 D 127V | Montar equipamento | parada há 40 dias | orçadas para troca: nenhuma"], alertas: fixos.alertas, corMinima: fixos.cor,
+};
+const limpar = (s: string) => s.replace(/\d{2} \d{5}-\d{4}/g, "[telefone]");
+const txt = textoParaIA(calculo, limpar);
+ok(!txt.includes("99123") && txt.includes("[telefone]"), "telefone sai do texto");
+ok(txt.includes("Máquina nova igual no Bling: MARTELETE GBH 2-24 D 127V BOSCH R$ 999,99"), "pacote tem a máquina nova");
+ok(txt.includes("Faixa desta OS: acima de R$ 700, 7% de 14"), "pacote tem a aprovação histórica da faixa");
+ok(txt.includes("[OS 94543]"), "pacote tem as doadoras");
+
+// PDF.
+const parecer = lerParecer(JSON.stringify({ cor: "amarelo", erro_tecnico: false, resumo: "As 11 peças estão certas, mas o conserto custa mais que a máquina nova.", bloqueia: ["Conserto mais caro que a nova"], sugestoes: ["Oferecer máquina nova"], confirmar: ["Induzido: está ruim?"], confere: ["Peças na vista 2D0"] }))!;
+const pdf = await gerarPdfRevisao({ calculo, parecer, cor: "amarelo", versao: 1, geradoEm: quando, modeloIA: "claude-opus-5-5" });
+const lido = await PDFDocument.load(pdf);
+ok(lido.getPageCount() >= 1 && pdf.length > 3000, `PDF gerado (${lido.getPageCount()} pág., ${pdf.length} bytes)`);
+const pdfErro = await gerarPdfRevisao({ calculo, parecer: null, cor: "amarelo", versao: 2, geradoEm: quando, erroIA: "teste" });
+ok(pdfErro.length > 2000, "PDF sem parecer (só cálculo) também sai");
+if (process.env.SALVAR_PDF) writeFileSync(process.env.SALVAR_PDF, pdf);
+
+console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);

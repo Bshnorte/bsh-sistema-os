@@ -3,6 +3,7 @@ import { unstable_cache } from "next/cache";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { coresDasOs } from "@/lib/revisao-ia-servidor";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
@@ -40,7 +41,7 @@ export type OsPainel = {
   vendedor: number | null;
   acao: string;
   /** Documentos que existem para a OS (orçamento sempre). */
-  docs: { obs: boolean; tecnico: boolean; nf: boolean };
+  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null };
   /** Texto livre usado pela busca (observações internas). */
   textoBusca: string;
 };
@@ -226,7 +227,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
   const ids = os.map((o) => o.bling_id);
 
   const desde = `${Number(hoje.slice(0, 4)) - 2}${hoje.slice(4, 7)}-01`;
-  const [hist, historico, padroes, ordens] = await Promise.all([
+  const [hist, historico, padroes, ordens, coresIa] = await Promise.all([
     // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
     emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
       admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
@@ -237,6 +238,8 @@ export async function carregarPainel(): Promise<DadosPainel> {
     ),
     // OS abertas pelo sistema novo já ligadas ao Bling: têm NF e garantia.
     emLotes<{ bling_os_id: number }>(ids, (lote) => sessao.from("ordens_servico").select("bling_os_id").in("bling_os_id", lote)),
+    // Cor da última revisão da IA (botão 🤖). Sem a tabela (SQL não aplicado), fica sem cor.
+    coresDasOs(ids).catch(() => new Map<number, "verde" | "amarelo" | "vermelho">()),
   ]);
   const porOs = new Map<number, Mudanca[]>();
   for (const h of hist ?? []) {
@@ -300,7 +303,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
       chance: sit.grupo === "negociacao" ? chanceDeFechar(historico.base, { valor, grupo: grupoTexto(o.equipamento), cliente: o.cliente_id }) : null,
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: proximaAcao(sit.chave, dias, limite, estadia),
-      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id) },
+      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id), ia: coresIa.get(o.bling_id) ?? null },
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
     };
   });

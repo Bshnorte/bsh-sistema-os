@@ -1,0 +1,61 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { exigirGestor, usuarioAtual } from "@/lib/usuario";
+import { devolverOs, ligarRevisao, liberarOs, revisarOs } from "@/lib/revisao-ia-servidor";
+
+// Fila do consultor e relatório da revisão da IA (gestor, 17/12/2026).
+// Liberar e Devolver mudam a situação da OS no Bling (nunca apagam). Liberar põe a OS em
+// "Liberado para negociação": é aí que o robô do Make manda o orçamento ao cliente.
+
+export type Retorno = { ok?: string; erro?: string };
+
+async function quemPode() {
+  const u = await usuarioAtual();
+  if (u.perfil === "pcp") throw new Error("Sem acesso.");
+  return u;
+}
+
+const idDe = (form: FormData) => {
+  const id = Number(form.get("bling_id"));
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+function atualizar(id: number) {
+  revalidatePath("/consultor");
+  revalidatePath(`/revisao-ia/${id}`);
+}
+
+export async function liberar(_: Retorno, form: FormData): Promise<Retorno> {
+  const u = await quemPode();
+  const id = idDe(form);
+  if (!id) return { erro: "OS inválida." };
+  const r = await liberarOs(id, u);
+  atualizar(id);
+  return r.ok ? { ok: r.msg } : { erro: r.erro };
+}
+
+export async function devolver(_: Retorno, form: FormData): Promise<Retorno> {
+  const u = await quemPode();
+  const id = idDe(form);
+  if (!id) return { erro: "OS inválida." };
+  const r = await devolverOs(id, String(form.get("motivo") ?? ""), u);
+  atualizar(id);
+  return r.ok ? { ok: r.msg } : { erro: r.erro };
+}
+
+export async function revisarAgora(_: Retorno, form: FormData): Promise<Retorno> {
+  const u = await quemPode();
+  const id = idDe(form);
+  if (!id) return { erro: "OS inválida." };
+  const r = await revisarOs(id, { origem: "manual", usuarioId: u.id });
+  atualizar(id);
+  if (!r.ok) return { erro: `A revisão não saiu: ${r.erro}` };
+  return { ok: `Revisão ${r.versao} pronta (${r.cor}).${r.movida ? " A OS foi para Aguardando consultor." : ""}${r.avisos.length ? ` Atenção: ${r.avisos.join(" ")}` : ""}` };
+}
+
+export async function ligarDesligar(form: FormData): Promise<void> {
+  const u = await exigirGestor();
+  await ligarRevisao(form.get("ligar") === "1", u.id);
+  revalidatePath("/consultor");
+}

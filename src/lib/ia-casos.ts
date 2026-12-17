@@ -152,7 +152,7 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
 // Vista explodida da versão da máquina (biblioteca), para achar "peça de outra versão".
 type VistaMaquina = { nome: string; codigos: Set<string>; pecas: { codigo: string; codigoTexto: string; nome: string | null }[] };
 
-async function vistaDaMaquina(equipamento: string | null): Promise<VistaMaquina | null> {
+export async function vistaDaMaquina(equipamento: string | null): Promise<VistaMaquina | null> {
   if (!equipamento) return null;
   const admin = clienteAdmin();
   const { certas } = acharVersoes(await versoesAtivas(admin), { modelo: equipamento });
@@ -167,7 +167,7 @@ async function vistaDaMaquina(equipamento: string | null): Promise<VistaMaquina 
   return { nome: `${v.modelo} ${v.tensao} ${v.codigo_formatado}`.trim(), codigos, pecas };
 }
 
-function notaVista(vista: VistaMaquina, codigo: string, nome: string | null, atual?: string): string {
+export function notaVista(vista: VistaMaquina, codigo: string, nome: string | null, atual?: string): string {
   const c = chaveDePara(codigo);
   if (vista.codigos.has(c) || (atual && vista.codigos.has(atual))) return "";
   const parecida = pecaParecidaNaVista(nome, vista.pecas);

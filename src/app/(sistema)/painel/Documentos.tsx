@@ -13,7 +13,7 @@ const dataBr = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().jo
 type Props = {
   blingId: number;
   numero: string;
-  docs: { obs: boolean; tecnico: boolean; nf: boolean };
+  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null };
   pago: number;
   falta: number | null;
   conferir: boolean;
@@ -46,7 +46,8 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
       {docs.obs && <button type="button" title="Observações internas" onClick={() => abrir("obs")} data-teste="doc-obs">📝</button>}
       {docs.tecnico && <button type="button" title="Observação do técnico" onClick={() => abrir("tecnico")} data-teste="doc-tecnico">🔧</button>}
       {docs.nf && <button type="button" title="Nota fiscal da máquina e garantia" onClick={() => abrir("nf")} data-teste="doc-nf">🧾</button>}
-      <button type="button" className="apagado" disabled title="Análise da IA: entra na 2ª etapa">🤖</button>
+      {/* Revisão da IA (17/12/2026): abre o relatório da OS (cor da última revisão no título). */}
+      <a href={`/revisao-ia/${blingId}`} className={docs.ia ? `ia-${docs.ia}` : "apagado"} title={docs.ia ? `Relatório IA (${docs.ia})` : "Relatório IA (ainda sem revisão: abre para revisar)"} data-teste="doc-ia">🤖</a>
       <BotaoEtiqueta blingId={blingId} numero={numero} compacto />
       <OrcamentoPdf blingId={blingId} numero={numero} />
 

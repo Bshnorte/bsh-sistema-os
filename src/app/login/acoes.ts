@@ -23,7 +23,9 @@ export async function entrar(_anterior: EstadoLogin, form: FormData): Promise<Es
     // Mensagem única: não revela se o e-mail existe.
     return { erro: "E-mail ou senha incorretos, ou acesso desativado.", email };
   }
-  redirect("/");
+  // Só volta para o relatório da revisão da IA (link das observações do Bling).
+  const volta = String(form.get("volta") ?? "");
+  redirect(/^\/revisao-ia\/\d+$/.test(volta) ? volta : "/");
 }
 
 export async function sair() {

@@ -1,0 +1,219 @@
+// PDF da revisão da IA (gestor, 17/12/2026), no modelo aprovado da OS 95036.
+// Puro (sem banco): usado pelo servidor e pelos testes. Mostra custo e margem:
+// fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { reais, textoPdf } from "./orcamento.ts";
+import { MARGEM_MINIMA, NOME_COR, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
+
+const A4: [number, number] = [595.28, 841.89];
+const M = 36;
+const LARG = A4[0] - 2 * M;
+const PRETO = rgb(0.1, 0.1, 0.12);
+const CINZA = rgb(0.4, 0.42, 0.45);
+const LINHA = rgb(0.86, 0.88, 0.91);
+const AZUL = rgb(0x01 / 255, 0x3b / 255, 0x6b / 255);
+const VERMELHO = rgb(0.75, 0.12, 0.12);
+const FUNDO: Record<Cor, ReturnType<typeof rgb>> = { verde: rgb(0.86, 0.95, 0.87), amarelo: rgb(1, 0.95, 0.76), vermelho: rgb(0.99, 0.87, 0.87) };
+const TINTA: Record<Cor, ReturnType<typeof rgb>> = { verde: rgb(0.1, 0.45, 0.18), amarelo: rgb(0.55, 0.38, 0), vermelho: VERMELHO };
+const FRASE_COR: Record<Cor, string> = {
+  verde: "sem alertas: pode liberar",
+  amarelo: "não enviar ao cliente sem o consultor olhar",
+  vermelho: "ERRO TÉCNICO: conferir com o técnico antes de liberar",
+};
+
+type Ctx = { doc: PDFDocument; page: PDFPage; f: PDFFont; b: PDFFont; y: number; rodape: string; paginas: PDFPage[] };
+
+function quebrar(texto: string, fonte: PDFFont, tam: number, largura: number): string[] {
+  const palavras = textoPdf(texto).split(/\s+/).filter(Boolean);
+  const linhas: string[] = [];
+  let atual = "";
+  for (const p of palavras) {
+    const t = atual ? `${atual} ${p}` : p;
+    if (fonte.widthOfTextAtSize(t, tam) <= largura) atual = t;
+    else {
+      if (atual) linhas.push(atual);
+      atual = p;
+    }
+  }
+  if (atual) linhas.push(atual);
+  return linhas.length ? linhas : [""];
+}
+
+function texto(c: Ctx, t: string, x: number, y: number, tam: number, o: { negrito?: boolean; cor?: ReturnType<typeof rgb>; direita?: number } = {}) {
+  const fonte = o.negrito ? c.b : c.f;
+  const s = textoPdf(t);
+  c.page.drawText(s, { x: o.direita != null ? o.direita - fonte.widthOfTextAtSize(s, tam) : x, y, size: tam, font: fonte, color: o.cor ?? PRETO });
+}
+
+function novaPagina(c: Ctx) {
+  c.page = c.doc.addPage(A4);
+  c.paginas.push(c.page);
+  c.y = A4[1] - M;
+}
+function precisa(c: Ctx, alt: number) {
+  if (c.y - alt < M + 24) novaPagina(c);
+}
+
+function paragrafo(c: Ctx, t: string, tam = 9.5, o: { negrito?: boolean; cor?: ReturnType<typeof rgb>; recuo?: number } = {}) {
+  const recuo = o.recuo ?? 0;
+  for (const l of quebrar(t, o.negrito ? c.b : c.f, tam, LARG - recuo)) {
+    precisa(c, tam + 4);
+    texto(c, l, M + recuo, c.y - tam, tam, o);
+    c.y -= tam + 3.5;
+  }
+}
+
+function titulo(c: Ctx, t: string) {
+  precisa(c, 40);
+  c.y -= 8;
+  texto(c, t, M, c.y - 12, 12, { negrito: true, cor: AZUL });
+  c.y -= 18;
+}
+
+function lista(c: Ctx, itens: string[], cor?: ReturnType<typeof rgb>) {
+  for (const i of itens) {
+    const linhas = quebrar(i, c.f, 9.5, LARG - 14);
+    linhas.forEach((l, k) => {
+      precisa(c, 13);
+      if (k === 0) texto(c, "-", M + 2, c.y - 9.5, 9.5, { cor });
+      texto(c, l, M + 12, c.y - 9.5, 9.5, { cor });
+      c.y -= 13;
+    });
+  }
+}
+
+type Col = { t: string; w: number; dir?: boolean };
+function tabela(c: Ctx, cols: Col[], linhas: { cel: string[]; vermelho?: boolean; negrito?: boolean }[]) {
+  const cab = () => {
+    precisa(c, 26);
+    let x = M;
+    for (const col of cols) {
+      texto(c, col.t, x + 3, c.y - 10, 7.5, { negrito: true, cor: CINZA, direita: col.dir ? x + col.w - 3 : undefined });
+      x += col.w;
+    }
+    c.y -= 14;
+    c.page.drawLine({ start: { x: M, y: c.y }, end: { x: M + LARG, y: c.y }, thickness: 0.8, color: CINZA });
+  };
+  cab();
+  for (const l of linhas) {
+    const fonte = l.negrito ? c.b : c.f;
+    const q = cols.map((col, i) => (col.dir ? [textoPdf(l.cel[i] ?? "")] : quebrar(l.cel[i] ?? "", fonte, 8.5, col.w - 6)));
+    const alt = Math.max(...q.map((x) => x.length)) * 10.5 + 5;
+    if (c.y - alt < M + 24) {
+      novaPagina(c);
+      cab();
+    }
+    let x = M;
+    cols.forEach((col, i) => {
+      q[i].forEach((s, k) => texto(c, s, x + 3, c.y - 10.5 - k * 10.5, 8.5, { negrito: l.negrito, cor: l.vermelho ? VERMELHO : PRETO, direita: col.dir ? x + col.w - 3 : undefined }));
+      x += col.w;
+    });
+    c.y -= alt;
+    c.page.drawLine({ start: { x: M, y: c.y }, end: { x: M + LARG, y: c.y }, thickness: 0.4, color: LINHA });
+  }
+  c.y -= 6;
+}
+
+function linhaValor(c: Ctx, rotulo: string, valor: string, forte = false) {
+  precisa(c, 15);
+  texto(c, rotulo, M + 3, c.y - 10.5, 9.5, { negrito: forte });
+  texto(c, valor, 0, c.y - 10.5, 9.5, { negrito: forte, direita: M + LARG - 3 });
+  c.y -= 15;
+  c.page.drawLine({ start: { x: M, y: c.y + 2 }, end: { x: M + LARG, y: c.y + 2 }, thickness: 0.3, color: LINHA });
+}
+
+const pctTxt = (v: number | null) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+const dataBr = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
+
+export type DadosPdf = {
+  calculo: Calculo;
+  parecer: Parecer | null;
+  cor: Cor;
+  versao: number;
+  geradoEm: Date;
+  erroIA?: string | null;
+  modeloIA?: string | null;
+};
+
+/** Gera o PDF da revisão. */
+export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(`Revisão da IA · OS ${d.calculo.os.numero} · v${d.versao}`);
+  doc.setProducer("BSH Norte · Sistema de OS");
+  const c: Ctx = {
+    doc, page: doc.addPage(A4), f: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold),
+    y: A4[1] - M, rodape: `BSH Norte · Revisão da IA · OS ${d.calculo.os.numero} · versão ${d.versao}`, paginas: [],
+  };
+  c.paginas.push(c.page);
+  const k = d.calculo;
+  const o = k.os;
+  const t = k.totais;
+  const quando = d.geradoEm.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  texto(c, `Revisão do orçamento · OS ${o.numero}`, M, c.y - 16, 16, { negrito: true, cor: AZUL });
+  c.y -= 24;
+  paragrafo(c, `${o.equipamento.split(/\r?\n/)[0]} · situação ${o.situacao} · entrada ${dataBr(o.entrada)} · revisão ${d.versao} de ${quando} (Manaus) · BSH Norte`, 8.5, { cor: CINZA });
+  c.y -= 6;
+
+  // Faixa da cor
+  const frase = `SINAL ${NOME_COR[d.cor]} · ${FRASE_COR[d.cor]}`;
+  precisa(c, 26);
+  c.page.drawRectangle({ x: M, y: c.y - 22, width: LARG, height: 22, color: FUNDO[d.cor] });
+  texto(c, frase, M + 8, c.y - 15, 10.5, { negrito: true, cor: TINTA[d.cor] });
+  c.y -= 30;
+  if (d.parecer) paragrafo(c, d.parecer.resumo, 10);
+  else paragrafo(c, `A IA não respondeu (${d.erroIA ?? "erro"}). Abaixo, só o cálculo fixo do sistema.`, 10, { cor: VERMELHO });
+  if (d.parecer?.erroTecnico) {
+    c.y -= 4;
+    paragrafo(c, "Atenção: a IA apontou ERRO TÉCNICO. Nesta 1ª fase a OS vai ao consultor mesmo assim.", 9.5, { negrito: true, cor: VERMELHO });
+  }
+
+  titulo(c, "Lucratividade por peça");
+  tabela(c,
+    [{ t: "PEÇA", w: 128 }, { t: "CÓDIGO", w: 74 }, { t: "QTD", w: 26, dir: true }, { t: "COBRADO", w: 62, dir: true }, { t: "CUSTO", w: 58, dir: true }, { t: "LUCRO", w: 58, dir: true }, { t: "%", w: 38, dir: true }, { t: "ESTOQUE", w: LARG - 444 }],
+    [
+      ...k.pecas.map((p) => ({
+        vermelho: p.margem != null && p.margem < MARGEM_MINIMA,
+        cel: [
+          p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), p.custo == null ? "sem custo" : reais(p.custo),
+          p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem),
+          p.saldo == null ? "não cadastrada" : `${p.saldo}${p.codigoAtual ? ` (${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`,
+        ],
+      })),
+      { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), reais(t.custoPecas), reais(t.lucroPecas), pctTxt(t.margemPecas), ""] },
+    ]);
+  paragrafo(c, `Custo = preço de custo do fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.${t.pecasSemCusto ? ` ${t.pecasSemCusto} peça(s) sem custo ficam fora da margem.` : ""}`, 7.5, { cor: CINZA });
+
+  titulo(c, "Lucratividade da máquina (OS inteira)");
+  linhaValor(c, "Total da OS (peças + serviço)", reais(t.total), true);
+  linhaValor(c, "Custo das peças", reais(t.custoPecas));
+  linhaValor(c, "Lucro nas peças", `${reais(t.lucroPecas)} (${pctTxt(t.margemPecas)})`);
+  linhaValor(c, "Serviço (mão de obra)", reais(t.servicos));
+  linhaValor(c, "Lucro bruto da OS (peças + serviço)", `${reais(t.lucroOs)} (${pctTxt(t.margemOs)})`, true);
+  linhaValor(c, t.pixPercentual ? `Se pagar no Pix (${t.pixPercentual}%)` : "No Pix (desconto da própria OS)", `paga ${reais(t.pixPaga)}, lucro ${reais(t.pixLucro)}`);
+  linhaValor(c, "Máquina nova igual (Bling)", k.maquinaNova ? `${reais(k.maquinaNova.preco)}${k.maquinaNova.saldo != null ? ` (${k.maquinaNova.saldo > 0 ? `estoque ${k.maquinaNova.saldo}` : "sem estoque"})` : ""}` : "não achei no Bling");
+  if (k.historico) {
+    const h = k.historico;
+    linhaValor(c, `Aprovação histórica ${h.modelo} (24 meses)`, `${h.aprovacao}% (${h.aprovadas} de ${h.aprovadas + h.recusadas})${h.faixaDaOs ? ` · ${h.faixaDaOs.rotulo}: ${h.faixaDaOs.aprovacao}% de ${h.faixaDaOs.n}` : ""}`);
+  }
+  paragrafo(c, "O serviço entra sem custo porque o custo da hora do técnico ainda não é medido no sistema.", 7.5, { cor: CINZA });
+
+  const secao = (nome: string, itens: string[] | undefined, cor?: ReturnType<typeof rgb>) => {
+    if (!itens?.length) return;
+    titulo(c, nome);
+    lista(c, itens, cor);
+  };
+  secao("O que bloqueia", d.parecer?.bloqueia, d.parecer?.erroTecnico ? VERMELHO : undefined);
+  secao("Sugestões ao consultor", d.parecer?.sugestoes);
+  secao("Confirmar com o técnico", d.parecer?.confirmar);
+  secao("O que confere", d.parecer?.confere);
+  secao("Alertas do cálculo fixo (sem IA)", k.alertas);
+
+  c.y -= 8;
+  paragrafo(c, `Fontes: OS e cadastros do Bling (só leitura), vista explodida da biblioteca, tabela de/para, histórico de OS e máquinas paradas do Sistema de OS. Nenhum dado pessoal do cliente foi enviado à IA.${d.modeloIA ? ` IA: ${d.modeloIA}.` : ""} Documento interno: mostra custo e margem, não enviar ao cliente.`, 7.5, { cor: CINZA });
+
+  c.paginas.forEach((p, i) => {
+    p.drawText(textoPdf(`${c.rodape} · pág. ${i + 1} de ${c.paginas.length}`), { x: M, y: M - 14, size: 7.5, font: c.f, color: CINZA });
+  });
+  return doc.save();
+}
