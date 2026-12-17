@@ -6,7 +6,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // cadastro ativo) acontece de novo no servidor, em cada tela e ação.
 
 // /api/importacao: chamada pela rotina do banco; confere o segredo da carga ela mesma.
-const ROTAS_ABERTAS = ["/login", "/api/importacao"];
+// /api/revisao-ia/rotina: idem (revisão da IA das OS orçadas, mesmo segredo).
+const ROTAS_ABERTAS = ["/login", "/api/importacao", "/api/revisao-ia/rotina"];
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -43,6 +44,8 @@ export async function proxy(request: NextRequest) {
 
   if (!logado && !aberta) {
     const destino = new URL("/login", request.url);
+    // Link do relatório da IA nas observações do Bling: volta para ele depois do login.
+    if (/^\/revisao-ia\/\d+$/.test(caminho)) destino.searchParams.set("volta", caminho);
     return NextResponse.redirect(destino);
   }
 

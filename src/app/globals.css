@@ -1333,3 +1333,18 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .info-atalhos { display: inline-flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 .info-atalhos button, .info-atalhos a.botao { padding: 6px 12px; font-size: 14px; }
 .info-atalhos-painel { flex-basis: 100%; margin-top: 0.4rem; }
+
+/* Revisão da IA e fila do consultor (17/12/2026) */
+.documentos > a[data-teste="doc-ia"] { text-decoration: none; border: 1px solid transparent; border-radius: 7px; padding: 2px 4px; font-size: 16px; line-height: 1; }
+.documentos > a[data-teste="doc-ia"].apagado { opacity: .35; }
+.documentos > a.ia-verde { border-color: #7bc58a; background: #e3f4e6; }
+.documentos > a.ia-amarelo { border-color: #e6b84a; background: #fff4c2; }
+.documentos > a.ia-vermelho { border-color: #d9534f; background: #fde0e0; }
+.decisao-consultor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.decisao-consultor .form-devolver { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.decisao-consultor .form-devolver input[name="motivo"] { flex: 1 1 260px; min-width: 200px; }
+.tela-revisao-ia .linha-botoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.tela-revisao-ia .colunas-revisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.tela-revisao-ia .colunas-revisao h3 { margin: 0 0 4px; font-size: 14px; }
+.tela-revisao-ia .colunas-revisao ul { margin: 0; padding-left: 18px; }
+.tela-consultor small.bloco, .tela-revisao-ia small.bloco { display: block; }

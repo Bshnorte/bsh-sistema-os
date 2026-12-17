@@ -12,15 +12,16 @@ const AVISOS: Record<string, string> = {
 export default async function PaginaLogin({
   searchParams,
 }: {
-  searchParams: Promise<{ aviso?: string }>;
+  searchParams: Promise<{ aviso?: string; volta?: string }>;
 }) {
-  const { aviso } = await searchParams;
+  const { aviso, volta } = await searchParams;
+  const voltaOk = volta && /^\/revisao-ia\/\d+$/.test(volta) ? volta : undefined;
   const configurado = supabaseConfigurado();
 
   if (configurado) {
     const supabase = await clienteDaSessao();
     const { data } = await supabase.auth.getClaims();
-    if (data?.claims?.sub && !aviso) redirect("/");
+    if (data?.claims?.sub && !aviso) redirect(voltaOk ?? "/");
   }
 
   return (
@@ -34,7 +35,7 @@ export default async function PaginaLogin({
         <p className="suave">BSH Norte · acesso da equipe</p>
         {aviso && AVISOS[aviso] && <p className="mensagem aviso">{AVISOS[aviso]}</p>}
         {configurado ? (
-          <FormLogin />
+          <FormLogin volta={voltaOk} />
         ) : (
           <p className="mensagem erro">
             O sistema ainda não está ligado ao banco de dados (faltam as variáveis do Supabase na Vercel).

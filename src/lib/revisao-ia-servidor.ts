@@ -1,0 +1,542 @@
+import "server-only";
+import { randomBytes } from "node:crypto";
+import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
+import { pausa } from "@/lib/bling-importacao";
+import { relerUmaOs } from "@/lib/bling-situacoes";
+import { situacoesOs } from "@/lib/bling-gravacao";
+import { chaveCodigo } from "@/lib/makita";
+import { consultarDePara } from "@/lib/de-para-servidor";
+import { chaveDePara } from "@/lib/de-para";
+import { notaVista, vistaDaMaquina } from "@/lib/ia-casos";
+import { perguntarIA } from "@/lib/ia-porta";
+import { semDadosPessoais } from "@/lib/ia-precos";
+import { primeiraLinha, lerTensao } from "@/lib/padronizacao";
+import { modelosBoschNoTexto } from "@/lib/biblioteca";
+import { acharChave, type Estimativa } from "@/lib/estimativa-modelo";
+import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
+import { chaveModelo as chaveHunter } from "@/lib/hunter";
+import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
+import {
+  alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
+  NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
+  textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type Parecer, type PecaCalc,
+} from "@/lib/revisao-ia";
+
+// Revisão da IA das OS orçadas (gestor, 17/12/2026). Ver src/lib/revisao-ia.ts.
+// Escrita no Bling (autorizada pelo gestor nesta tarefa):
+//  - linha "REVISÃO IA <cor> dd/mm hh:mm · relatório: <link>" nas OBSERVAÇÕES INTERNAS
+//    (PUT da OS inteira, relida antes e conferida depois: peças, serviços e total iguais);
+//  - situação: Orçada → Aguardando consultor (automático); Liberar → Liberado para
+//    negociação; Devolver → Em aberto. Nunca apaga OS. Nada é anexado na OS (custo/margem).
+//  - Nenhuma mensagem a cliente sai daqui (o Make só age em "Liberado para negociação").
+
+type Admin = ReturnType<typeof clienteAdmin>;
+type Lista<T> = { data?: T[] };
+
+export const BUCKET = "revisoes-ia";
+/** Modelo usado enquanto o gestor não escolhe o provedor da tarefa "Revisão de orçamento" na tela IA. */
+const IA_PADRAO = { provedor: "anthropic" as const, modelo: "claude-opus-5-5" };
+const TENTATIVAS = 3;
+
+export type ConfigRevisao = { ligada: boolean; desde: string | null; mover: boolean; gravar_obs: boolean; devolver_para: string };
+const CONFIG_PADRAO: ConfigRevisao = { ligada: false, desde: null, mover: true, gravar_obs: true, devolver_para: "Em aberto" };
+
+export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<ConfigRevisao> {
+  const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "revisao_ia").maybeSingle();
+  const v = (data?.valor ?? {}) as Partial<ConfigRevisao>;
+  return {
+    ligada: v.ligada === true,
+    desde: typeof v.desde === "string" ? v.desde : null,
+    mover: v.mover !== false,
+    gravar_obs: v.gravar_obs !== false,
+    devolver_para: typeof v.devolver_para === "string" && v.devolver_para.trim() ? v.devolver_para.trim() : CONFIG_PADRAO.devolver_para,
+  };
+}
+
+/** Gestor liga ou desliga. Ao ligar, "desde" vira agora (OS antigas em Orçada não entram). */
+export async function ligarRevisao(ligada: boolean, usuarioId: string): Promise<string | null> {
+  const admin = clienteAdmin();
+  const atual = await lerConfigRevisao(admin);
+  const valor = { ...atual, ligada, desde: ligada && !atual.ligada ? new Date().toISOString() : atual.desde };
+  const { error } = await admin.from("parametros_loja").upsert({ chave: "revisao_ia", valor, atualizado_em: new Date().toISOString(), atualizado_por: usuarioId });
+  return error ? error.message : null;
+}
+
+/** Endereço público do sistema (link do relatório nas observações internas). */
+export function enderecoSistema(): string {
+  const v = process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  return v.replace(/\/+$/, "");
+}
+export const linkRelatorio = (blingId: number) => `${enderecoSistema()}/revisao-ia/${blingId}`;
+
+// ───────────────────────── leitura (Bling e banco) ─────────────────────────
+
+type ProdutoApi = { id: number; codigo?: string; nome?: string; preco?: number; precoCusto?: number; estoque?: { saldoVirtualTotal?: number } };
+type Produto = { id: number; codigo: string; nome: string; preco: number; custo: number | null; saldo: number };
+
+/** Produtos do Bling por código (saldo, preço e custo do fornecedor padrão), 50 por pedido. */
+async function produtosPorCodigo(codigos: string[]): Promise<Map<string, Produto>> {
+  const saida = new Map<string, Produto>();
+  const lista = [...new Set(codigos.map((c) => c.trim()).filter(Boolean))];
+  for (let i = 0; i < lista.length; i += 40) {
+    const parte = lista.slice(i, i + 40);
+    const variantes = [...new Set(parte.flatMap((c) => [c, c.replace(/[^0-9A-Za-z]/g, "")]))];
+    await pausa();
+    const r = await blingGet<Lista<ProdutoApi>>("/produtos", { "codigos[]": variantes, limite: 100, pagina: 1 });
+    for (const p of r.data ?? []) {
+      const k = chaveCodigo(p.codigo ?? "");
+      if (!k) continue;
+      const atual = saida.get(k);
+      const saldo = Number(p.estoque?.saldoVirtualTotal ?? 0);
+      const custo = Number(p.precoCusto ?? 0) > 0 ? Number(p.precoCusto) : null;
+      if (atual) {
+        atual.saldo += saldo;
+        if (!atual.preco && p.preco) atual.preco = Number(p.preco);
+        if (atual.custo == null && custo != null) atual.custo = custo;
+      } else saida.set(k, { id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", preco: Number(p.preco ?? 0) || 0, custo, saldo });
+    }
+  }
+  return saida;
+}
+
+/** Modelo da máquina escrito no equipamento: Bosch ("GBH 2-24 D") ou código Makita ("HR2470"). */
+export function modeloDoEquipamento(equipamento: string): string {
+  const linha = primeiraLinha(equipamento);
+  const bosch = modelosBoschNoTexto(linha)[0];
+  if (bosch) return bosch;
+  const makita = linha.toUpperCase().match(/\b([A-Z]{1,4}\d{3,5}[A-Z]{0,4})\b/);
+  return makita ? makita[1] : "";
+}
+
+/** Máquina nova igual no Bling, pela busca por nome (produtos ativos). */
+async function maquinaNovaNoBling(modelo: string, tensao: "127V" | "220V" | null): Promise<{ escolhida: MaquinaNova | null; candidatas: MaquinaNova[] }> {
+  if (modelo.replace(/[^A-Za-z0-9]/g, "").length < 3) return { escolhida: null, candidatas: [] };
+  await pausa();
+  const r = await blingGet<Lista<ProdutoApi>>("/produtos", { nome: modelo, criterio: 2, tipo: "P", limite: 100, pagina: 1 }).catch(() => ({ data: [] as ProdutoApi[] }));
+  const candidatas: MaquinaNova[] = (r.data ?? [])
+    .filter((p) => Number(p.preco ?? 0) >= 100)
+    .map((p) => ({ nome: p.nome ?? "", codigo: p.codigo ?? "", preco: Number(p.preco ?? 0), saldo: p.estoque?.saldoVirtualTotal ?? null }));
+  return { escolhida: escolherMaquinaNova(candidatas, chaveHunter(modelo), tensao), candidatas: candidatas.slice(0, 8) };
+}
+
+/** Aprovação histórica do modelo (tabela estimativas_modelo, recalculada toda madrugada). */
+async function historicoDoModelo(admin: Admin, equipamento: string, total: number): Promise<Historico | null> {
+  const { data: chaves, error } = await admin.from("estimativas_modelo").select("chave");
+  if (error) return null;
+  const chave = acharChave((chaves ?? []).map((c) => String(c.chave)), primeiraLinha(equipamento));
+  if (!chave) return null;
+  const { data } = await admin.from("estimativas_modelo").select("dados").eq("chave", chave).maybeSingle();
+  const e = data?.dados as Estimativa | undefined;
+  if (!e || e.aprovadas + e.recusadas < 5) return null;
+  return {
+    modelo: e.modelo, aprovadas: e.aprovadas, recusadas: e.recusadas, aprovacao: e.aprovacao, mediana: e.mediana,
+    faixas: e.faixas ?? [], faixaDaOs: faixaDaOs(total, e.faixas ?? []),
+  };
+}
+
+/** Máquinas iguais paradas na loja e o que foi orçado para troca em cada uma (Hunter). */
+async function doadorasDoModelo(modelo: string, blingId: number): Promise<string[]> {
+  const k = chaveHunter(modelo);
+  if (k.length < 4) return [];
+  const { paradas } = await carregarParadas();
+  const iguais = paradas.filter((p) => p.os !== blingId && (chaveHunter(p.modelo).includes(k) || k.includes(chaveHunter(p.modelo))) && chaveHunter(p.modelo).length >= 4);
+  if (!iguais.length) return [];
+  const { maquinas } = await comPecas(iguais.slice(0, 12));
+  const porOs = new Map(iguais.map((p) => [p.os, p]));
+  return maquinas.map((m) => {
+    const p = porOs.get(m.os);
+    return `- [OS ${m.numero}] ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas para troca: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}`;
+  });
+}
+
+type OsCopia = {
+  bling_id: number; numero: string; data: string | null; situacao_id: number | null; situacao_nome: string | null; equipamento: string | null;
+  problema: string | null; observacoes_servico: string | null; total: number | string | null; bruto: { desconto?: { valor?: number } } | null;
+};
+type ItemCopia = { tipo: string; codigo: string | null; nome: string | null; quantidade: number | string | null; valor_unitario: number | string | null; desconto: number | string | null };
+
+/** Cálculo fixo da OS (sem IA). Lê a cópia já relida do Bling, o cadastro dos produtos e o histórico. */
+export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo> {
+  const { data: os } = await admin.from("os_bling")
+    .select("bling_id, numero, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, total, bruto")
+    .eq("bling_id", blingId).maybeSingle<OsCopia>();
+  if (!os) throw new Error("OS não encontrada na cópia do Bling.");
+  const { data: itensBrutos } = await admin.from("os_bling_itens")
+    .select("tipo, codigo, nome, quantidade, valor_unitario, desconto").eq("os_bling_id", blingId).order("tipo").order("ordem");
+  const itens = (itensBrutos ?? []) as ItemCopia[];
+  const pecasOs = itens.filter((i) => i.tipo === "peca");
+  const servicos = itens.filter((i) => i.tipo === "servico").map((s) => ({
+    nome: s.nome ?? "Serviço",
+    valor: Math.round(Number(s.valor_unitario ?? 0) * (Number(s.quantidade) || 1) * (1 - (Number(s.desconto) || 0) / 100) * 100) / 100,
+  }));
+  const equipamento = os.equipamento ?? "";
+  const modelo = modeloDoEquipamento(equipamento);
+  const tensaoLida = lerTensao(equipamento);
+  const tensao = tensaoLida === "127V" || tensaoLida === "220V" ? tensaoLida : null;
+
+  const dePara = await consultarDePara(pecasOs.map((p) => p.codigo ?? ""), equipamento).catch(() => new Map());
+  const atuais = pecasOs.map((p) => dePara.get(chaveDePara(p.codigo))?.atual as string | undefined).filter((x): x is string => Boolean(x));
+  const produtos = await produtosPorCodigo([...pecasOs.map((p) => p.codigo ?? ""), ...atuais]);
+  const vista = await vistaDaMaquina(equipamento).catch(() => null);
+
+  const pecas: PecaCalc[] = pecasOs.map((p) => {
+    const codigo = (p.codigo ?? "").trim();
+    const prod = produtos.get(chaveCodigo(codigo));
+    const r = dePara.get(chaveDePara(codigo));
+    const atual = r?.atual && chaveDePara(r.atual) !== chaveDePara(codigo) ? String(r.atual) : null;
+    const prodAtual = atual ? produtos.get(chaveCodigo(atual)) : undefined;
+    const unit = Number(p.valor_unitario ?? 0) * (1 - (Number(p.desconto) || 0) / 100);
+    const notas: string[] = [];
+    if (r && atual) notas.push(`[De/para] código atual ${atual}`);
+    if (vista && codigo) {
+      const n = notaVista(vista, codigo, p.nome, r?.atual).replace(/^ \| /, "");
+      if (n) notas.push(n);
+    }
+    return calcularPeca({
+      codigo, nome: (p.nome ?? "").trim(), quantidade: Number(p.quantidade) || 1, unitario: Math.round(unit * 100) / 100,
+      custoUnitario: prod?.custo ?? prodAtual?.custo ?? null,
+      saldo: prod ? prod.saldo : null, cadastrada: Boolean(prod), precoCadastro: prod?.preco || null,
+      codigoAtual: atual, saldoAtual: prodAtual ? prodAtual.saldo : null, notas,
+    });
+  });
+  const total = Number(os.total ?? 0) || 0;
+  const desconto = Number(os.bruto?.desconto?.valor ?? 0) || 0;
+  const totais = calcularTotais(pecas, servicos, total, desconto);
+  const nova = await maquinaNovaNoBling(modelo, tensao);
+  const historico = await historicoDoModelo(admin, equipamento, totais.total).catch(() => null);
+  const doadoras = await doadorasDoModelo(modelo, blingId).catch(() => []);
+  const base = { pecas, totais, maquinaNova: nova.escolhida, historico };
+  const fixos = alertasFixos(base);
+  return {
+    os: {
+      blingId, numero: os.numero, equipamento, situacao: os.situacao_nome ?? "?", entrada: os.data,
+      problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto,
+    },
+    pecas, servicos, totais, maquinaNova: nova.escolhida, candidatasNova: nova.candidatas,
+    historico,
+    vista: vista?.nome ?? null, doadoras, alertas: fixos.alertas, corMinima: fixos.cor,
+  };
+}
+
+// ───────────────────────── escrita no Bling ─────────────────────────
+
+type OsBling = Record<string, unknown> & {
+  id?: number; numero?: string; total?: number; situacao?: { id?: number }; observacoesInternas?: string;
+  pecas?: { produto?: { id?: number; codigo?: string }; quantidade?: number }[];
+  servicos?: { produto?: { id?: number }; quantidade?: number; horas?: number }[];
+};
+
+async function lerOsBling(blingId: number): Promise<OsBling> {
+  await pausa();
+  const d = (await blingGet<{ data?: OsBling }>(`/ordens/servico/${blingId}`)).data;
+  if (!d) throw new ErroBling("NAO_ENCONTRADO", "O Bling não encontrou a OS.");
+  return d;
+}
+
+const READONLY = new Set(["id", "situacao", "idNotaFiscal", "idNotaServico", "idOrigem"]);
+/** Corpo do PUT: a OS como o Bling devolveu, sem os campos só de leitura e sem datas vazias. */
+export function corpoParaPut(os: OsBling, observacoesInternas: string): Record<string, unknown> {
+  const corpo: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(os)) {
+    if (READONLY.has(k)) continue;
+    if (typeof v === "string" && /^0000-00-00/.test(v)) continue;
+    corpo[k] = v;
+  }
+  // O GET pode trazer os técnicos como objetos; o PUT espera só os IDs.
+  if (Array.isArray(corpo.tecnicos)) corpo.tecnicos = (corpo.tecnicos as unknown[]).map((t) => (t && typeof t === "object" ? (t as { id?: number }).id : t)).filter((t) => t != null);
+  corpo.observacoesInternas = observacoesInternas;
+  return corpo;
+}
+
+const assinaturaItens = (os: OsBling) => JSON.stringify({
+  p: (os.pecas ?? []).map((i) => [i.produto?.id ?? i.produto?.codigo ?? null, Number(i.quantidade ?? 0)]),
+  s: (os.servicos ?? []).map((i) => [i.produto?.id ?? null, Number(i.horas ?? i.quantidade ?? 0)]),
+  t: Math.round(Number(os.total ?? 0) * 100),
+});
+
+/**
+ * Grava a linha da revisão nas observações internas: relê a OS, troca só a linha
+ * "REVISÃO IA" (ou acrescenta), manda a OS inteira e confere depois. Devolve o erro (ou null).
+ */
+async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string): Promise<string | null> {
+  try {
+    const antes = await lerOsBling(blingId);
+    const nova = linha(String(antes.observacoesInternas ?? ""));
+    if (nova === String(antes.observacoesInternas ?? "")) return null;
+    await pausa();
+    await blingEscrever("PUT", `/ordens/servico/${blingId}`, corpoParaPut(antes, nova));
+    const depois = await lerOsBling(blingId);
+    if (assinaturaItens(depois) !== assinaturaItens(antes)) {
+      await avisar(
+        `CONFERIR A OS ${antes.numero ?? blingId} NO BLING: ao gravar a linha da revisão da IA nas observações internas, as peças, os serviços ou o total ficaram diferentes do que eram. Confira a OS e me avise (desligue a revisão na tela Consultor se acontecer de novo).`,
+        String(antes.numero ?? ""), "critico",
+      );
+      return "Peças/serviços/total mudaram depois de gravar a observação (aviso crítico enviado).";
+    }
+    if (!String(depois.observacoesInternas ?? "").includes(conferir)) return "O Bling não guardou a linha nas observações internas.";
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "erro ao gravar a observação";
+  }
+}
+
+async function mudarSituacao(blingId: number, situacaoId: number): Promise<void> {
+  await pausa();
+  await blingEscrever("PATCH", `/ordens/servico/${blingId}/situacoes/${situacaoId}`);
+}
+
+// ───────────────────────── Chavinha ─────────────────────────
+
+const ROBO_EMAIL = "robo-revisao-ia@sistema-os.invalid";
+
+/** Usuário-robô (sem login) que assina os avisos automáticos. Criado na 1ª vez. */
+async function roboId(admin: Admin): Promise<string | null> {
+  const { data } = await admin.from("usuarios").select("id").eq("email", ROBO_EMAIL).maybeSingle();
+  if (data?.id) return String(data.id);
+  const criado = await admin.auth.admin.createUser({ email: ROBO_EMAIL, password: randomBytes(32).toString("base64url"), email_confirm: true });
+  const id = criado.data.user?.id;
+  if (!id) return null;
+  const { error } = await admin.from("usuarios").insert({ id, nome: "Robô da revisão IA", email: ROBO_EMAIL, perfil: "vendedor", ativo: false });
+  return error ? null : id;
+}
+
+/** Aviso da Chavinha para cada gestor ativo. Nunca lança erro. */
+export async function avisar(texto: string, os: string | null, nivel: "normal" | "urgente" | "critico" = "urgente"): Promise<void> {
+  try {
+    const admin = clienteAdmin();
+    const robo = await roboId(admin);
+    if (!robo) return;
+    const { data: gestores } = await admin.from("usuarios").select("id").eq("perfil", "gestor").eq("ativo", true);
+    for (const g of gestores ?? []) {
+      await admin.rpc("chavinha_aviso_robo", { p_robo: robo, p_para: g.id, p_texto: texto, p_nivel: nivel, p_os: os });
+    }
+  } catch {
+    // aviso é melhor esforço
+  }
+}
+
+// ───────────────────────── a revisão ─────────────────────────
+
+export type ResultadoRevisao =
+  | { ok: true; id: number; versao: number; cor: Cor; movida: boolean; avisos: string[] }
+  | { ok: false; erro: string; id?: number };
+
+const quandoManaus = (d = new Date()) => d.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+
+/**
+ * Revisa uma OS: relê do Bling, calcula, pede o parecer à IA, gera o PDF, grava a linha nas
+ * observações internas e, se a OS está em Orçada, move para Aguardando consultor.
+ * Se a IA falhar: nada muda no Bling (a OS fica em Orçada) e o gestor é avisado.
+ */
+export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "manual"; usuarioId?: string | null; erroAnterior?: number }): Promise<ResultadoRevisao> {
+  const admin = clienteAdmin();
+  const config = await lerConfigRevisao(admin);
+  const { data: ult } = await admin.from("revisoes_ia").select("versao").eq("bling_id", blingId).order("versao", { ascending: false }).limit(1);
+  const versao = Number(ult?.[0]?.versao ?? 0) + 1;
+  const { data: linha, error: eIns } = await admin.from("revisoes_ia")
+    .insert({ bling_id: blingId, versao, origem: opcoes.origem, pedido_por: opcoes.usuarioId ?? null }).select("id").single();
+  if (eIns || !linha) return { ok: false, erro: eIns?.code === "23505" ? "Já há uma revisão desta OS em andamento." : `Não consegui registrar a revisão: ${eIns?.message ?? "?"}` };
+  const id = Number(linha.id);
+  const falhar = async (erro: string): Promise<ResultadoRevisao> => {
+    await admin.from("revisoes_ia").update({ situacao: "erro", erro: erro.slice(0, 500), concluido_em: new Date().toISOString() }).eq("id", id);
+    return { ok: false, erro, id };
+  };
+
+  let calculo: Calculo;
+  try {
+    const achou = await relerUmaOs(blingId);
+    if (!achou) return falhar("O Bling não encontrou esta OS.");
+    calculo = await calcularOs(admin, blingId);
+  } catch (e) {
+    return falhar(`Não consegui ler a OS: ${e instanceof Error ? e.message : e}`);
+  }
+  await admin.from("revisoes_ia").update({ numero: calculo.os.numero, calculo }).eq("id", id);
+
+  const r = await perguntarIA({
+    tarefa: "revisao", instrucoes: INSTRUCOES_REVISAO, texto: textoParaIA(calculo, semDadosPessoais),
+    usuarioId: opcoes.usuarioId ?? null, padrao: IA_PADRAO,
+  });
+  const parecer: Parecer | null = r.ok ? lerParecer(r.texto) : null;
+  if (!parecer) {
+    const erro = r.ok ? "A IA respondeu fora do formato combinado." : r.erro ?? "A IA não respondeu.";
+    const res = await falhar(erro);
+    await admin.from("revisoes_ia").update({ provedor: r.provedor, modelo: r.modelo, custo_usd: r.custoUSD }).eq("id", id);
+    const tentativa = (opcoes.erroAnterior ?? 0) + 1;
+    if (opcoes.origem === "auto" && (tentativa === 1 || tentativa >= TENTATIVAS)) {
+      await avisar(
+        tentativa >= TENTATIVAS
+          ? `Revisão da IA da OS ${calculo.os.numero} falhou ${TENTATIVAS} vezes (${erro}). A OS continua em Orçada. Revise à mão na tela Consultor ou mude a situação no Bling.`
+          : `Revisão da IA da OS ${calculo.os.numero} falhou (${erro}). A OS continua em Orçada; vou tentar de novo em 5 minutos.`,
+        calculo.os.numero,
+      );
+    }
+    return res;
+  }
+
+  const cor = piorCor(parecer.cor, calculo.corMinima);
+  const avisos: string[] = [];
+  const agora = new Date();
+  let pdfCaminho: string | null = `${blingId}/v${versao}.pdf`;
+  try {
+    const pdf = await gerarPdfRevisao({ calculo, parecer, cor, versao, geradoEm: agora, modeloIA: r.modelo });
+    const { error } = await admin.storage.from(BUCKET).upload(pdfCaminho, pdf, { contentType: "application/pdf", upsert: true });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    pdfCaminho = null;
+    avisos.push(`PDF não foi guardado: ${e instanceof Error ? e.message : e}`);
+  }
+
+  await admin.from("revisoes_ia").update({
+    situacao: "ok", cor, erro_tecnico: parecer.erroTecnico, resumo: parecer.resumo, parecer, pdf_caminho: pdfCaminho,
+    provedor: r.provedor, modelo: r.modelo, custo_usd: r.custoUSD, concluido_em: new Date().toISOString(),
+  }).eq("id", id);
+
+  // Observações internas do Bling.
+  let obsErro: string | null = null;
+  if (config.gravar_obs) {
+    const linhaNova = linhaObs(cor, agora, linkRelatorio(blingId));
+    obsErro = await gravarObs(blingId, (atual) => obsComRevisao(atual, linhaNova), linhaNova);
+    if (obsErro) avisos.push(`Observação interna: ${obsErro}`);
+    await admin.from("revisoes_ia").update({ obs_gravada: !obsErro, obs_erro: obsErro }).eq("id", id);
+  }
+
+  // Orçada → Aguardando consultor (mesmo com erro técnico, 1ª fase).
+  let movida = false;
+  if (config.mover) {
+    try {
+      const atual = await lerOsBling(blingId);
+      if (Number(atual.situacao?.id) === SITUACAO_ORCADA) {
+        await mudarSituacao(blingId, SITUACAO_AGUARDANDO_CONSULTOR);
+        movida = true;
+        await admin.from("revisoes_ia").update({ movida_em: new Date().toISOString(), mover_erro: null }).eq("id", id);
+      }
+    } catch (e) {
+      const erro = e instanceof Error ? e.message : "erro";
+      avisos.push(`Não mudei a situação: ${erro}`);
+      await admin.from("revisoes_ia").update({ mover_erro: erro.slice(0, 500) }).eq("id", id);
+      if (opcoes.origem === "auto") {
+        await avisar(`Revisão da IA da OS ${calculo.os.numero} pronta (${NOME_COR[cor]}), mas não consegui mudar para Aguardando consultor (${erro}). Mude à mão no Bling.`, calculo.os.numero);
+      }
+    }
+  }
+  await relerUmaOs(blingId).catch(() => false);
+  return { ok: true, id, versao, cor, movida, avisos };
+}
+
+/** Rotina automática (de 5 em 5 min): revisa as OS que entraram em Orçada depois de ligar. */
+export async function rodadaAutomatica(): Promise<string> {
+  const admin = clienteAdmin();
+  const config = await lerConfigRevisao(admin);
+  if (!config.ligada || !config.desde) return "desligada";
+  // Revisão que travou no meio (servidor caiu) vira erro e pode ser tentada de novo.
+  await admin.from("revisoes_ia").update({ situacao: "erro", erro: "Interrompida (passou de 10 minutos).", concluido_em: new Date().toISOString() })
+    .eq("situacao", "rodando").lt("criado_em", new Date(Date.now() - 10 * 60_000).toISOString());
+  const { data, error } = await admin.rpc("revisao_ia_pendentes", { p_desde: config.desde, p_limite: 5 });
+  if (error) return `erro: ${error.message}`;
+  const inicio = Date.now();
+  const feitas: string[] = [];
+  for (const p of (data ?? []) as { bling_id: number; erros: number }[]) {
+    if (Date.now() - inicio > 150_000) break; // deixa folga para a última terminar dentro do limite
+    const r = await revisarOs(Number(p.bling_id), { origem: "auto", erroAnterior: Number(p.erros) || 0 });
+    feitas.push(r.ok ? `${p.bling_id}:${r.cor}${r.movida ? "→consultor" : ""}` : `${p.bling_id}:erro`);
+  }
+  return feitas.length ? feitas.join(", ") : "nada pendente";
+}
+
+// ───────────────────────── decisão do consultor ─────────────────────────
+
+export type ResultadoDecisao = { ok: true; msg: string } | { ok: false; erro: string };
+
+async function ultimaRevisao(admin: Admin, blingId: number) {
+  const { data } = await admin.from("revisoes_ia").select("id, versao, numero").eq("bling_id", blingId).eq("situacao", "ok")
+    .order("versao", { ascending: false }).limit(1).maybeSingle();
+  return data as { id: number; versao: number; numero: string | null } | null;
+}
+
+/** Liberar: Aguardando consultor → Liberado para negociação (o Make manda o orçamento ao cliente). */
+export async function liberarOs(blingId: number, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
+  const admin = clienteAdmin();
+  try {
+    const os = await lerOsBling(blingId);
+    if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
+      await relerUmaOs(blingId).catch(() => false);
+      return { ok: false, erro: "A OS não está mais em Aguardando consultor no Bling (alguém já mudou). Atualizei a tela." };
+    }
+    await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
+    const rev = await ultimaRevisao(admin, blingId);
+    if (rev) await admin.from("revisoes_ia").update({ decisao: "liberada", decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null }).eq("id", rev.id);
+    await relerUmaOs(blingId).catch(() => false);
+    return { ok: true, msg: `OS ${os.numero ?? blingId} liberada para negociação: o robô do Make manda o orçamento ao cliente.` };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : "erro" };
+  }
+}
+
+/** Devolver: volta para o técnico (situação configurada, padrão "Em aberto") e anota o motivo na OS. */
+export async function devolverOs(blingId: number, motivo: string, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
+  const admin = clienteAdmin();
+  const texto = motivo.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (texto.length < 3) return { ok: false, erro: "Escreva o motivo (o técnico vai ler no Bling)." };
+  try {
+    const config = await lerConfigRevisao(admin);
+    const alvo = (await situacoesOs()).find((s) => s.nome.trim().toLowerCase() === config.devolver_para.toLowerCase());
+    if (!alvo) return { ok: false, erro: `Não achei a situação "${config.devolver_para}" no Bling.` };
+    const os = await lerOsBling(blingId);
+    if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
+      await relerUmaOs(blingId).catch(() => false);
+      return { ok: false, erro: "A OS não está mais em Aguardando consultor no Bling (alguém já mudou). Atualizei a tela." };
+    }
+    const linha = `DEVOLVIDA AO TÉCNICO ${quandoManaus()} (${usuario.nome.split(" ")[0]}): ${texto}`;
+    const obsErro = await gravarObs(blingId, (atual) => (atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha), linha);
+    try {
+      await mudarSituacao(blingId, alvo.id);
+    } catch (e) {
+      return { ok: false, erro: `O Bling não deixou voltar para "${alvo.nome}" (${e instanceof Error ? e.message : e}). Mude à mão no Bling.` };
+    }
+    const rev = await ultimaRevisao(admin, blingId);
+    if (rev) await admin.from("revisoes_ia").update({ decisao: "devolvida", decisao_motivo: texto, decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: obsErro }).eq("id", rev.id);
+    await relerUmaOs(blingId).catch(() => false);
+    return { ok: true, msg: `OS ${os.numero ?? blingId} devolvida ao técnico (${alvo.nome}).${obsErro ? ` O motivo não entrou nas observações internas: ${obsErro}` : " O motivo está nas observações internas."}` };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : "erro" };
+  }
+}
+
+// ───────────────────────── leitura para as telas ─────────────────────────
+
+export type RevisaoResumo = {
+  id: number; bling_id: number; numero: string | null; versao: number; origem: string; situacao: string; cor: Cor | null;
+  erro_tecnico: boolean | null; resumo: string | null; erro: string | null; pdf_caminho: string | null; modelo: string | null;
+  custo_usd: number | null; obs_gravada: boolean; obs_erro: string | null; movida_em: string | null; mover_erro: string | null;
+  decisao: string | null; decisao_motivo: string | null; decidido_em: string | null; criado_em: string;
+};
+const COLS = "id, bling_id, numero, versao, origem, situacao, cor, erro_tecnico, resumo, erro, pdf_caminho, modelo, custo_usd, obs_gravada, obs_erro, movida_em, mover_erro, decisao, decisao_motivo, decidido_em, criado_em";
+
+export async function revisoesDaOs(blingId: number): Promise<RevisaoResumo[]> {
+  const { data } = await clienteAdmin().from("revisoes_ia").select(COLS).eq("bling_id", blingId).order("versao", { ascending: false }).limit(30);
+  return (data ?? []) as RevisaoResumo[];
+}
+
+export async function revisaoCompleta(id: number): Promise<(RevisaoResumo & { calculo: Calculo | null; parecer: Parecer | null }) | null> {
+  const { data } = await clienteAdmin().from("revisoes_ia").select(`${COLS}, calculo, parecer`).eq("id", id).maybeSingle();
+  return (data as (RevisaoResumo & { calculo: Calculo | null; parecer: Parecer | null }) | null) ?? null;
+}
+
+/** Última revisão boa de cada OS da lista (cor para o Painel). */
+export async function coresDasOs(ids: number[]): Promise<Map<number, Cor>> {
+  const mapa = new Map<number, Cor>();
+  if (!ids.length) return mapa;
+  const admin = clienteAdmin();
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data, error } = await admin.from("revisoes_ia").select("bling_id, versao, cor").eq("situacao", "ok").in("bling_id", ids.slice(i, i + 300)).order("versao", { ascending: true });
+    if (error) return mapa;
+    for (const r of data ?? []) if (r.cor) mapa.set(Number(r.bling_id), r.cor as Cor);
+  }
+  return mapa;
+}
+
+export async function baixarPdf(caminho: string): Promise<Uint8Array | null> {
+  const { data, error } = await clienteAdmin().storage.from(BUCKET).download(caminho);
+  if (error || !data) return null;
+  return new Uint8Array(await data.arrayBuffer());
+}

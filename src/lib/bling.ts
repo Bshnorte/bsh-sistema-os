@@ -246,7 +246,7 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
  * criada): quem chama precisa conferir no Bling antes de tentar de novo, para
  * não criar OS duplicada.
  */
-export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH", caminho: string, corpo?: unknown): Promise<{ status: number; json: T | null }> {
+export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT", caminho: string, corpo?: unknown): Promise<{ status: number; json: T | null }> {
   let renovou = false;
   for (let tentativa = 0; tentativa < 4; tentativa++) {
     const token = await tokenDeAcesso(renovou);

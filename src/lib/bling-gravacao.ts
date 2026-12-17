@@ -328,7 +328,7 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
 let cacheSituacoes: { id: number; nome: string }[] | null = null;
 
 /** Situações do módulo de OS no Bling (nomes e IDs). */
-async function situacoesOs(): Promise<{ id: number; nome: string }[]> {
+export async function situacoesOs(): Promise<{ id: number; nome: string }[]> {
   if (cacheSituacoes) return cacheSituacoes;
   const mods = await blingGet<Lista<{ id: number; nome: string }>>("/situacoes/modulos");
   const mod = (mods.data ?? []).find((m) => /ordens?\s*de\s*servi|ordemservico/i.test(m.nome));

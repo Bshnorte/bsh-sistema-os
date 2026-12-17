@@ -1,0 +1,338 @@
+// Revisão da IA das OS orçadas e fila do consultor (gestor, 17/12/2026).
+// Arquivo PURO (sem banco, sem Bling): contas, cor, linha das observações internas e
+// leitura do parecer da IA. Testes: node --experimental-strip-types testes/revisao-ia.mts
+//
+// Regras desta 1ª fase (autorizadas pelo gestor em 17/12/2026):
+//  - toda OS que entra em "Orçada" no Bling passa pela revisão (cálculo fixo + parecer da IA);
+//  - depois vai para "Aguardando consultor" MESMO COM ERRO TÉCNICO (o erro aparece em destaque);
+//  - o consultor libera (Liberado para negociação: o Make manda o orçamento) ou devolve.
+
+export type Cor = "verde" | "amarelo" | "vermelho";
+
+export const SITUACAO_ORCADA = 635;
+export const SITUACAO_AGUARDANDO_CONSULTOR = 968721;
+export const SITUACAO_LIBERADO_NEGOCIACAO = 449531;
+
+/** Margem de peça abaixo desta fica em vermelho na tabela e vira alerta (comercial). */
+export const MARGEM_MINIMA = 40;
+/** Aprovação histórica do modelo, na faixa de valor da OS, abaixo desta vira alerta. */
+export const APROVACAO_BAIXA = 30;
+/** Desconto do Pix quando a OS não tem desconto próprio (piso). */
+export const PIX_PADRAO = 5;
+
+export type PecaCalc = {
+  codigo: string;
+  nome: string;
+  quantidade: number;
+  /** Valor cobrado por unidade na OS (já com o desconto do item). */
+  unitario: number;
+  cobrado: number;
+  /** Custo por unidade (fornecedor padrão do cadastro do Bling). null = sem custo. */
+  custoUnitario: number | null;
+  custo: number | null;
+  lucro: number | null;
+  margem: number | null;
+  /** Saldo da loja no Bling. null = código não cadastrado. */
+  saldo: number | null;
+  cadastrada: boolean;
+  precoCadastro: number | null;
+  /** Código atual quando o de/para indica troca, com o saldo dele. */
+  codigoAtual: string | null;
+  saldoAtual: number | null;
+  notas: string[];
+};
+
+export type ServicoCalc = { nome: string; valor: number };
+
+export type Historico = {
+  modelo: string;
+  aprovadas: number;
+  recusadas: number;
+  aprovacao: number;
+  mediana: number | null;
+  faixas: { rotulo: string; n: number; aprovacao: number }[];
+  /** Faixa de valor desta OS, quando há OS suficientes nela. */
+  faixaDaOs: { rotulo: string; n: number; aprovacao: number } | null;
+};
+
+export type MaquinaNova = { nome: string; codigo: string; preco: number; saldo: number | null };
+
+export type Totais = {
+  cobradoPecas: number;
+  custoPecas: number;
+  /** Lucro e margem só das peças que têm custo. */
+  lucroPecas: number;
+  margemPecas: number | null;
+  pecasSemCusto: number;
+  servicos: number;
+  total: number;
+  lucroOs: number;
+  margemOs: number | null;
+  pixPercentual: number;
+  pixPaga: number;
+  pixLucro: number;
+  semEstoque: number;
+};
+
+export type Calculo = {
+  os: {
+    blingId: number;
+    numero: string;
+    equipamento: string;
+    situacao: string;
+    entrada: string | null;
+    problema: string;
+    obsServico: string;
+    total: number;
+    desconto: number;
+  };
+  pecas: PecaCalc[];
+  servicos: ServicoCalc[];
+  totais: Totais;
+  maquinaNova: MaquinaNova | null;
+  candidatasNova: MaquinaNova[];
+  historico: Historico | null;
+  vista: string | null;
+  doadoras: string[];
+  alertas: string[];
+  corMinima: Cor;
+};
+
+export type Parecer = {
+  cor: Cor;
+  erroTecnico: boolean;
+  resumo: string;
+  bloqueia: string[];
+  sugestoes: string[];
+  confirmar: string[];
+  confere: string[];
+};
+
+export const NOME_COR: Record<Cor, string> = { verde: "VERDE", amarelo: "AMARELO", vermelho: "VERMELHO" };
+const PESO: Record<Cor, number> = { verde: 0, amarelo: 1, vermelho: 2 };
+export const piorCor = (a: Cor, b: Cor): Cor => (PESO[a] >= PESO[b] ? a : b);
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const pct = (lucro: number, base: number) => (base > 0 ? Math.round((lucro / base) * 1000) / 10 : null);
+
+/** Lucro e margem de cada peça (margem = lucro ÷ valor cobrado). */
+export function calcularPeca(p: Omit<PecaCalc, "cobrado" | "custo" | "lucro" | "margem">): PecaCalc {
+  const q = p.quantidade > 0 ? p.quantidade : 1;
+  const cobrado = r2(p.unitario * q);
+  const custo = p.custoUnitario != null && p.custoUnitario > 0 ? r2(p.custoUnitario * q) : null;
+  const lucro = custo != null ? r2(cobrado - custo) : null;
+  return { ...p, quantidade: q, cobrado, custo, lucro, margem: lucro != null ? pct(lucro, cobrado) : null };
+}
+
+/**
+ * Totais da OS. O serviço entra sem custo (a hora do técnico ainda não é medida).
+ * Pix: a OS com desconto próprio já mostra o valor com desconto; sem desconto, 5%.
+ */
+export function calcularTotais(pecas: PecaCalc[], servicos: ServicoCalc[], totalOs: number, descontoOs: number): Totais {
+  const cobradoPecas = r2(pecas.reduce((s, p) => s + p.cobrado, 0));
+  const comCusto = pecas.filter((p) => p.custo != null);
+  const custoPecas = r2(comCusto.reduce((s, p) => s + (p.custo ?? 0), 0));
+  const lucroPecas = r2(comCusto.reduce((s, p) => s + (p.lucro ?? 0), 0));
+  const servicosV = r2(servicos.reduce((s, x) => s + x.valor, 0));
+  const total = totalOs > 0 ? r2(totalOs) : r2(cobradoPecas + servicosV);
+  const lucroOs = r2(total - custoPecas - pecas.filter((p) => p.custo == null).reduce((s, p) => s + p.cobrado, 0));
+  const pixPercentual = descontoOs > 0 ? 0 : PIX_PADRAO;
+  const pixPaga = r2(total * (1 - pixPercentual / 100));
+  return {
+    cobradoPecas,
+    custoPecas,
+    lucroPecas,
+    margemPecas: pct(lucroPecas, comCusto.reduce((s, p) => s + p.cobrado, 0)),
+    pecasSemCusto: pecas.length - comCusto.length,
+    servicos: servicosV,
+    total,
+    lucroOs,
+    margemOs: pct(lucroOs, total - pecas.filter((p) => p.custo == null).reduce((s, p) => s + p.cobrado, 0)),
+    pixPercentual,
+    pixPaga,
+    pixLucro: r2(lucroOs - (total - pixPaga)),
+    semEstoque: pecas.filter((p) => (p.saldo ?? 0) < p.quantidade && (p.saldoAtual ?? 0) < p.quantidade).length,
+  };
+}
+
+const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/**
+ * Alertas do cálculo fixo (sem IA) e a cor mínima que eles impõem.
+ * São todos COMERCIAIS (amarelo): o erro técnico (vermelho) é com a IA.
+ */
+export function alertasFixos(c: Pick<Calculo, "pecas" | "totais" | "maquinaNova" | "historico">): { alertas: string[]; cor: Cor } {
+  const a: string[] = [];
+  const t = c.totais;
+  if (c.maquinaNova && c.maquinaNova.preco > 0 && t.total >= c.maquinaNova.preco * 0.8) {
+    a.push(t.total >= c.maquinaNova.preco
+      ? `Conserto (${reais(t.total)}) custa mais que a máquina nova (${reais(c.maquinaNova.preco)}).`
+      : `Conserto (${reais(t.total)}) passa de 80% da máquina nova (${reais(c.maquinaNova.preco)}).`);
+  }
+  const f = c.historico?.faixaDaOs;
+  if (f && f.n >= 5 && f.aprovacao < APROVACAO_BAIXA) {
+    a.push(`Aprovação baixa: ${c.historico!.modelo} nesta faixa (${f.rotulo}) aprova ${f.aprovacao}% (${f.n} OS em 24 meses).`);
+  }
+  for (const p of c.pecas) {
+    if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
+    else if (p.margem != null && p.margem < MARGEM_MINIMA) a.push(`${p.nome || p.codigo}: margem de só ${p.margem.toLocaleString("pt-BR")}%.`);
+    if (!p.cadastrada) a.push(`${p.codigo || p.nome}: código não cadastrado no Bling.`);
+  }
+  if (t.semEstoque > 0) a.push(`${t.semEstoque} de ${c.pecas.length} peças sem estoque na loja: o prazo depende de compra.`);
+  return { alertas: a, cor: a.length ? "amarelo" : "verde" };
+}
+
+// ───────────────────────── Observações internas do Bling ─────────────────────────
+
+const MARCA_OBS = /^REVIS[ÃA]O IA\b.*$/gim;
+
+/** "REVISÃO IA AMARELO 17/12 09:30 · relatório: <link>" (hora de Manaus). */
+export function linhaObs(cor: Cor, quando: Date, link: string): string {
+  const d = quando.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  return `REVISÃO IA ${NOME_COR[cor]} ${d} · relatório: ${link}`;
+}
+
+/** Troca a linha da revisão anterior (se houver) pela nova; senão acrescenta no fim. Nada mais muda. */
+export function obsComRevisao(obs: string | null | undefined, linha: string): string {
+  const atual = String(obs ?? "");
+  if (MARCA_OBS.test(atual)) {
+    MARCA_OBS.lastIndex = 0;
+    let trocou = false;
+    return atual.replace(MARCA_OBS, () => {
+      if (trocou) return "";
+      trocou = true;
+      return linha;
+    }).replace(/\n{3,}/g, "\n\n");
+  }
+  MARCA_OBS.lastIndex = 0;
+  return atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha;
+}
+
+// ───────────────────────── Parecer da IA ─────────────────────────
+
+/** Lê o JSON do parecer (aceita texto em volta ou bloco ```json). null = não deu para ler. */
+export function lerParecer(texto: string): Parecer | null {
+  const t = String(texto ?? "");
+  const ini = t.indexOf("{");
+  const fim = t.lastIndexOf("}");
+  if (ini < 0 || fim <= ini) return null;
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(t.slice(ini, fim + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).slice(0, 12) : []);
+  const corBruta = String(j.cor ?? "").toLowerCase();
+  const erroTecnico = j.erro_tecnico === true || j.erroTecnico === true;
+  let cor: Cor = corBruta === "vermelho" ? "vermelho" : corBruta === "amarelo" ? "amarelo" : corBruta === "verde" ? "verde" : "amarelo";
+  if (erroTecnico) cor = "vermelho";
+  const resumo = String(j.resumo ?? "").trim().slice(0, 600);
+  if (!resumo) return null;
+  return {
+    cor,
+    erroTecnico,
+    resumo,
+    bloqueia: lista(j.bloqueia),
+    sugestoes: lista(j.sugestoes),
+    confirmar: lista(j.confirmar ?? j.confirmar_com_tecnico),
+    confere: lista(j.confere),
+  };
+}
+
+// ───────────────────────── Modelo da máquina ─────────────────────────
+
+const PALAVRAS_PECA = /\b(INDUZID|ROTOR|ESTATOR|CARCA|ESCOVA|ROLAMENT|ENGRENAG|INTERRUPTOR|CABO|PARAFUSO|MOLA|ANEL|RETENTOR|TAMPA|PUNHO|MAN[IÍ]PULO|BUCHA|EIXO|FLANGE|PROTE[CÇ]|CARV|KIT|JOGO|DISCO|BROCA|BATERIA|CARREGADOR|CHAVE|L[AÂ]MINA|SERRA COPO|BOLSA|MALETA|ACESS)/;
+
+/** Nome de produto do Bling que parece MÁQUINA (não peça nem acessório). */
+export function pareceMaquina(nome: string): boolean {
+  const t = nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+  return !PALAVRAS_PECA.test(t);
+}
+
+/** Tensão escrita num nome: "127V" | "220V" | null. 110 conta como 127. */
+export function tensaoDoNome(nome: string): "127V" | "220V" | null {
+  const t = nome.toUpperCase();
+  if (/(^|[^0-9])220\s?V?([^0-9]|$)/.test(t)) return "220V";
+  if (/(^|[^0-9])(110|127)\s?V?([^0-9]|$)/.test(t)) return "127V";
+  return null;
+}
+
+/**
+ * Escolhe a máquina nova igual: nome com o modelo, sem palavra de peça, mesma tensão
+ * (quando os dois dizem), preço a partir de R$ 100. Prefere a que tem estoque e o nome mais curto.
+ */
+export function escolherMaquinaNova(candidatas: MaquinaNova[], chaveDoModelo: string, tensao: "127V" | "220V" | null): MaquinaNova | null {
+  const chave = chaveDoModelo.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (chave.length < 3) return null;
+  const boas = candidatas.filter((m) => {
+    const k = m.nome.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!k.includes(chave) || !pareceMaquina(m.nome) || !(m.preco >= 100)) return false;
+    const t = tensaoDoNome(m.nome);
+    return !tensao || !t || t === tensao;
+  });
+  boas.sort((a, b) => Number((b.saldo ?? 0) > 0) - Number((a.saldo ?? 0) > 0) || a.nome.length - b.nome.length);
+  return boas[0] ?? null;
+}
+
+/** Faixa de valor da OS nas faixas da estimativa por modelo. */
+export function faixaDaOs(total: number, faixas: { rotulo: string; n: number; aprovacao: number }[]): { rotulo: string; n: number; aprovacao: number } | null {
+  const rotulo = total < 200 ? "até R$ 200" : total < 400 ? "R$ 200 a 400" : total < 700 ? "R$ 400 a 700" : "acima de R$ 700";
+  return faixas.find((f) => f.rotulo === rotulo) ?? null;
+}
+
+// ───────────────────────── Pacote para a IA ─────────────────────────
+
+export const INSTRUCOES_REVISAO = [
+  "Você é o revisor de orçamentos da BSH Norte, assistência técnica Makita e Bosch em Manaus.",
+  "Quem lê é o CONSULTOR da loja (não o cliente). Português do Brasil, frases curtas e diretas.",
+  "Use SOMENTE os dados enviados. Nunca invente código, preço, estoque ou especificação.",
+  "Os números de custo, lucro, estoque, máquina nova e aprovação histórica já foram calculados pelo sistema: use-os como estão, não refaça as contas.",
+  "",
+  "Separe dois tipos de problema:",
+  "1. ERRO TÉCNICO (cor vermelho, erro_tecnico true): peça que não serve no modelo ou na tensão, peça de outra versão da máquina, mesma peça lançada duas vezes, quantidade estranha, código antigo/substituído sem trocar, defeito relatado sem a peça correspondente orçada.",
+  "2. RISCO COMERCIAL (cor amarelo): conserto perto ou acima da máquina nova, aprovação histórica baixa, margem baixa ou peça abaixo do custo, muitas peças sem estoque, peça sem cadastro.",
+  "Sem nenhum dos dois: verde.",
+  "Quando uma peça vier com [De/para], diga o código atual. Quando vier [Vista ...] dizendo que não está na vista, avise que pode ser de outra versão.",
+  "Doadoras: máquinas iguais paradas na loja onde a peça NÃO foi orçada para troca; o técnico confere a peça.",
+  "",
+  "Responda SOMENTE com um JSON, sem texto fora dele, neste formato:",
+  '{"cor":"verde|amarelo|vermelho","erro_tecnico":true|false,"resumo":"2 frases no máximo","bloqueia":["..."],"sugestoes":["..."],"confirmar":["pontos para confirmar com o técnico"],"confere":["o que está certo"]}',
+  "Cada lista com no máximo 5 itens curtos (uma linha cada). Não repita o mesmo ponto em duas listas.",
+].join("\n");
+
+const num = (v: number | null | undefined) => (v == null ? "?" : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+/** Texto com os dados da OS para a IA. Sem nome, celular, CPF nem endereço do cliente. */
+export function textoParaIA(c: Calculo, limpar: (t: string) => string): string {
+  const l: string[] = [];
+  const o = c.os;
+  l.push(`[OS ${o.numero}] situação ${o.situacao} | entrada ${o.entrada ?? "?"}`);
+  l.push(`Equipamento: ${limpar(o.equipamento)}`);
+  l.push(`Problema relatado: ${limpar(o.problema) || "—"}`);
+  l.push(`Anotação do técnico: ${limpar(o.obsServico) || "—"}`);
+  if (c.vista) l.push(`[Vista ${c.vista}]: vista explodida usada para conferir as peças.`);
+  l.push(`Serviços: ${c.servicos.map((s) => `${s.nome} R$ ${num(s.valor)}`).join("; ") || "nenhum"}`);
+  l.push("Peças orçadas (cobrado | custo | lucro | margem | estoque):");
+  if (!c.pecas.length) l.push("- nenhuma");
+  for (const p of c.pecas) {
+    const est = p.saldo == null ? "não cadastrada no Bling" : `estoque ${p.saldo}${p.codigoAtual ? ` (código atual ${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`;
+    const pc = p.precoCadastro != null && Math.abs(p.precoCadastro - p.unitario) > 0.01 ? ` | preço do cadastro R$ ${num(p.precoCadastro)}` : "";
+    l.push(`- ${p.codigo || "(sem código)"} ${p.nome} | qtd ${p.quantidade} | R$ ${num(p.cobrado)} | custo ${p.custo == null ? "sem custo" : `R$ ${num(p.custo)}`} | lucro ${p.lucro == null ? "?" : `R$ ${num(p.lucro)}`} | ${p.margem == null ? "?" : `${p.margem}%`} | ${est}${pc}${p.notas.length ? ` | ${p.notas.join(" | ")}` : ""}`);
+  }
+  const t = c.totais;
+  l.push(`Totais: OS R$ ${num(t.total)} | peças R$ ${num(t.cobradoPecas)} (custo R$ ${num(t.custoPecas)}, margem ${t.margemPecas ?? "?"}%) | serviço R$ ${num(t.servicos)} | lucro bruto da OS R$ ${num(t.lucroOs)} (${t.margemOs ?? "?"}%) | no Pix ${t.pixPercentual ? `(${t.pixPercentual}%)` : "(desconto da OS)"} paga R$ ${num(t.pixPaga)} | ${t.semEstoque} peças sem estoque`);
+  l.push(c.maquinaNova
+    ? `Máquina nova igual no Bling: ${c.maquinaNova.nome} R$ ${num(c.maquinaNova.preco)} (estoque ${c.maquinaNova.saldo ?? "?"})`
+    : `Máquina nova igual no Bling: não achei${c.candidatasNova.length ? ` (parecidas: ${c.candidatasNova.slice(0, 3).map((m) => `${m.nome} R$ ${num(m.preco)}`).join("; ")})` : ""}`);
+  const h = c.historico;
+  l.push(h
+    ? `Aprovação histórica do modelo ${h.modelo} (24 meses): ${h.aprovacao}% (${h.aprovadas} aprovadas, ${h.recusadas} recusadas; mediana das aprovadas R$ ${num(h.mediana)}). Por faixa: ${h.faixas.map((f) => `${f.rotulo} ${f.aprovacao}% de ${f.n}`).join("; ") || "—"}.${h.faixaDaOs ? ` Faixa desta OS: ${h.faixaDaOs.rotulo}, ${h.faixaDaOs.aprovacao}% de ${h.faixaDaOs.n}.` : ""}`
+    : "Aprovação histórica do modelo: sem dados suficientes.");
+  if (c.doadoras.length) {
+    l.push("Máquinas iguais paradas na loja (doadoras possíveis) e o que foi orçado para troca em cada uma:");
+    l.push(...c.doadoras.slice(0, 8));
+  }
+  if (c.alertas.length) l.push(`Alertas do cálculo fixo: ${c.alertas.join(" ")}`);
+  return l.join("\n");
+}
