@@ -119,6 +119,8 @@ export type Calculo = {
     obsServico: string;
     total: number;
     desconto: number;
+    /** OS de garantia (loja ou fábrica, não negada): item a R$ 0,00/0,01 = coberto. */
+    garantia?: boolean;
   };
   pecas: PecaCalc[];
   servicos: ServicoCalc[];
@@ -130,6 +132,8 @@ export type Calculo = {
   doadoras: string[];
   alertas: string[];
   corMinima: Cor;
+  /** Pontos que o próprio sistema pede para confirmar (ex.: cobertura da garantia). */
+  confirmarFixos?: string[];
 };
 
 export type Parecer = {
@@ -192,24 +196,50 @@ export function calcularTotais(pecas: PecaCalc[], servicos: ServicoCalc[], total
 
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+// ───────────────────────── Garantia (Marcus, 17/12/2026) ─────────────────────────
+// Em garantia (da loja, Bosch, Makita), peça e mão de obra cobertas ficam a R$ 0,00 (ou 0,01);
+// o que tem valor cheio é cobrado. Zero coberto NÃO é erro nem "abaixo do custo": o sistema
+// só pede ao consultor confirmar que a peça é mesmo coberta.
+
+/** Valor "zerado" de garantia: R$ 0,00 ou R$ 0,01 por unidade. */
+export const VALOR_COBERTO = 0.01;
+export const coberto = (unitario: number) => unitario <= VALOR_COBERTO + 1e-9;
+
+/**
+ * A OS é de garantia? Mesma regra dos robôs do Make: a palavra "garantia" no texto da OS
+ * (tirando "fora de/sem garantia") ou a categoria Garantia do Bling; "GARANTIA NEGADA" desliga.
+ */
+export function osEmGarantia(texto: string, categoriaGarantia = false): boolean {
+  const t = String(texto ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/garantia\s+negada/.test(t)) return false;
+  if (categoriaGarantia) return true;
+  return /garantia/.test(t.replace(/(fora\s+(da|de)|sem)\s+garantia/g, ""));
+}
+
 /**
  * Alertas do cálculo fixo (sem IA) e a cor mínima que eles impõem.
  * São todos COMERCIAIS (amarelo): o erro técnico (vermelho) é com a IA.
  */
-export function alertasFixos(c: Pick<Calculo, "pecas" | "totais" | "maquinaNova" | "historico">): { alertas: string[]; cor: Cor } {
+export function alertasFixos(
+  c: Pick<Calculo, "pecas" | "totais" | "maquinaNova" | "historico"> & { garantia?: boolean; servicos?: ServicoCalc[] },
+): { alertas: string[]; cor: Cor; confirmar: string[] } {
   const a: string[] = [];
+  const confirmar: string[] = [];
   const t = c.totais;
+  const g = Boolean(c.garantia);
   if (c.maquinaNova && c.maquinaNova.preco > 0 && t.total >= c.maquinaNova.preco * 0.8) {
     a.push(t.total >= c.maquinaNova.preco
       ? `Conserto (${reais(t.total)}) custa mais que a máquina nova (${reais(c.maquinaNova.preco)}).`
       : `Conserto (${reais(t.total)}) passa de 80% da máquina nova (${reais(c.maquinaNova.preco)}).`);
   }
   const f = c.historico?.faixaDaOs;
-  if (f && f.n >= 5 && f.aprovacao < APROVACAO_BAIXA) {
+  if (!g && f && f.n >= 5 && f.aprovacao < APROVACAO_BAIXA) {
     a.push(`Aprovação baixa: ${c.historico!.modelo} nesta faixa (${f.rotulo}) aprova ${f.aprovacao}% (${f.n} OS em 24 meses).`);
   }
   for (const p of c.pecas) {
-    if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
+    if (g && coberto(p.unitario)) {
+      confirmar.push(`${p.nome || p.codigo}: confirme se é mesmo coberta pela garantia (está a ${reais(p.cobrado)}).`);
+    } else if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
     else if (p.margem != null && p.margem < MARGEM_MINIMA) a.push(`${p.nome || p.codigo}: margem de só ${p.margem.toLocaleString("pt-BR")}%.`);
     if (!p.cadastrada) {
       const sug = p.makita?.precoSugerido;
@@ -220,7 +250,12 @@ export function alertasFixos(c: Pick<Calculo, "pecas" | "totais" | "maquinaNova"
     const mk = c.pecas.some((p) => p.makita) ? ` A Makita tem ${t.makitaTem ?? 0} delas no saldo de segunda; faltam também lá: ${t.semEstoque - (t.makitaTem ?? 0)}.` : "";
     a.push(`${t.semEstoque} de ${c.pecas.length} peças sem estoque na loja: o prazo depende de compra.${mk}`);
   }
-  return { alertas: a, cor: a.length ? "amarelo" : "verde" };
+  if (g) {
+    for (const s of c.servicos ?? []) {
+      if (coberto(s.valor)) confirmar.push(`${s.nome}: confirme se a mão de obra é mesmo coberta pela garantia.`);
+    }
+  }
+  return { alertas: a, cor: a.length ? "amarelo" : "verde", confirmar };
 }
 
 // ───────────────────────── Observações internas do Bling ─────────────────────────
@@ -361,6 +396,7 @@ export const INSTRUCOES_REVISAO = [
   "1. ERRO TÉCNICO (cor vermelho, erro_tecnico true): peça que não serve no modelo ou na tensão, peça de outra versão da máquina, mesma peça lançada duas vezes, quantidade estranha, código antigo/substituído sem trocar, defeito relatado sem a peça correspondente orçada.",
   "2. RISCO COMERCIAL (cor amarelo): conserto perto ou acima da máquina nova, aprovação histórica baixa, margem baixa ou peça abaixo do custo, muitas peças sem estoque, peça sem cadastro.",
   "Sem nenhum dos dois: verde.",
+  "OS DE GARANTIA (quando o pacote disser): peça ou serviço a R$ 0,00 ou R$ 0,01 está COBERTO pela garantia. Isso NÃO é erro técnico nem risco comercial (não é \"abaixo do custo\" nem \"margem baixa\"): não mude a cor por isso; o sistema já pede ao consultor confirmar a cobertura. O que tem valor cheio é cobrado do cliente e é revisado normalmente. Continue apontando peça errada para o modelo.",
   "Quando uma peça vier com [De/para], diga o código atual. Quando vier [Vista ...] dizendo que não está na vista, avise que pode ser de outra versão.",
   "Estoque: \"loja\" é o saldo do Bling; \"Makita\" é o saldo da Makita na planilha de segunda. Faltou na loja mas a Makita tem: dá para pedir. Faltou nos dois: avise o prazo. Peça sem cadastro com preço sugerido Makita: compare com o valor cobrado.",
   "Doadoras: máquinas iguais paradas na loja onde a peça NÃO foi orçada para troca; o técnico confere a peça.",
@@ -378,6 +414,7 @@ export function textoParaIA(c: Calculo, limpar: (t: string) => string): string {
   const o = c.os;
   l.push(`[OS ${o.numero}] situação ${o.situacao} | entrada ${o.entrada ?? "?"}`);
   l.push(`Equipamento: ${limpar(o.equipamento)}`);
+  if (o.garantia) l.push("OS DE GARANTIA: itens a R$ 0,00 ou R$ 0,01 estão cobertos pela garantia (não são erro); os demais são cobrados do cliente.");
   l.push(`Problema relatado: ${limpar(o.problema) || "—"}`);
   l.push(`Anotação do técnico: ${limpar(o.obsServico) || "—"}`);
   if (c.vista) l.push(`[Vista ${c.vista}]: vista explodida usada para conferir as peças.`);

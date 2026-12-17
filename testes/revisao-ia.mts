@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import {
-  alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
+  alertasFixos, osEmGarantia, coberto, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
   textoParaIA, type Calculo,
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
   pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
@@ -146,6 +146,22 @@ const mot = motivoDevolverSugerido(["x".repeat(200), "y".repeat(200)]);
 ok(mot.length <= 300 && mot.startsWith("1. x"), `motivo do Devolver cabe em 300 (${mot.length})`);
 ok(motivoDevolverSugerido(["fuso", "serviço"]) === "1. fuso 2. serviço", "motivo do Devolver numerado");
 ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. Ponto: p1\n   Justificativa: r1"), "texto para a IA");
+
+
+// Garantia com valor zero (Marcus, 17/12/2026)
+{
+  ok(osEmGarantia("ESMERILHADEIRA | GARANTIA BOSCH (linha industrial)") && osEmGarantia("x", true), "garantia pela palavra ou pela categoria");
+  ok(!osEmGarantia("GARANTIA NEGADA: mau uso", true) && !osEmGarantia("cliente sem garantia") && !osEmGarantia("fora da garantia"), "negada / sem / fora da garantia não contam");
+  ok(coberto(0) && coberto(0.01) && !coberto(0.5), "zero ou 0,01 = coberto");
+  const zero = calcularPeca({ codigo: "1614010236", nome: "INDUZIDO", quantidade: 1, unitario: 0, custoUnitario: 120, saldo: 3, cadastrada: true, precoCadastro: 250, codigoAtual: null, saldoAtual: null, notas: [] });
+  const cheia = calcularPeca({ codigo: "1607000123", nome: "CABO", quantidade: 1, unitario: 85, custoUnitario: 30, saldo: 3, cadastrada: true, precoCadastro: 85, codigoAtual: null, saldoAtual: null, notas: [] });
+  const tG = calcularTotais([zero, cheia], [{ nome: "MAO DE OBRA", valor: 0 }], 85, 0);
+  const g = alertasFixos({ pecas: [zero, cheia], totais: tG, maquinaNova: null, historico: null, garantia: true, servicos: [{ nome: "MAO DE OBRA", valor: 0 }] });
+  ok(g.cor === "verde" && g.alertas.length === 0, "garantia: peça coberta não vira 'abaixo do custo'");
+  ok(g.confirmar.length === 2 && /INDUZIDO/.test(g.confirmar[0]) && /mão de obra/.test(g.confirmar[1]), "garantia: pede confirmar peça e mão de obra cobertas");
+  const n = alertasFixos({ pecas: [zero, cheia], totais: tG, maquinaNova: null, historico: null });
+  ok(n.cor === "amarelo" && /abaixo do custo/.test(n.alertas.join(" ")), "sem garantia: zero continua sendo alerta");
+}
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
