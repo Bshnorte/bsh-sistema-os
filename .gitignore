@@ -16,3 +16,4 @@ out/
 *.tsbuildinfo
 testes/novo-atendimento/saida/
 testes/chavinha-tela/saida/
+testes/gerencia-tela/saida/

@@ -23,7 +23,8 @@
     "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts",
     "teste:ia": "node --experimental-strip-types testes/ia.mts",
     "teste:informativos": "node --experimental-strip-types testes/informativos.mts",
-    "teste:de-para": "node --experimental-strip-types testes/de-para.mts"
+    "teste:de-para": "node --experimental-strip-types testes/de-para.mts",
+    "teste:gerencia": "node --experimental-strip-types testes/gerencia.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
