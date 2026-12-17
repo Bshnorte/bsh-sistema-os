@@ -2,6 +2,8 @@ import { exigirGestor } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import Importador from "./Importador";
 import { EtiquetaVersao, FotoReferencia } from "./EditorVersao";
+import DePara from "./DePara";
+import { resumoDePara } from "@/lib/de-para-servidor";
 
 // Biblioteca técnica (gestor, 15/12/2026): versões guardadas e o recebimento
 // dos dados copiados do site da Bosch. Só o gestor vê esta tela; a biblioteca
@@ -73,6 +75,7 @@ export default async function PaginaBiblioteca() {
           {coletas && coletas.length > 0 ? ` (${coletas.length} coleta(s) registrada(s)).` : "."}
         </p>
       </section>
+      <DePara resumo={await resumoDePara().catch(() => null)} />
       <Importador />
     </div>
   );
