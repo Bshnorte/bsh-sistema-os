@@ -24,17 +24,16 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await p.waitForTimeout(200);
   ok((await p.locator('[data-teste=chavinha-escrever] button.pessoa.ativo').innerText()) === 'Janderson', '"Janderson," no começo escolhe a pessoa sozinho');
   ok((await p.innerText('[data-teste=chavinha-os]')).includes('98767'), 'OS 98767 reconhecida no texto');
-  ok(await p.isVisible('[data-teste=chavinha-opcoes]'), 'termina com "?": vira pergunta e mostra respostas de um toque');
-  await p.fill('[data-teste=chavinha-opcoes]', 'Danificado; Desgaste normal; Engano, cancelar');
-  await p.click('button.nivel.n-urgente');
+  ok((await p.locator('[data-teste=chavinha-escrever] .chv-chips button', { hasText: 'Oficina' }).count()) === 0, 'sem setores: só nomes no Para (gestor, 17/12)');
+  ok((await p.locator('button.nivel').count()) === 1, 'nível: só o botão Crítico (sem marcar vai normal)');
   await foto('1-gestor-escrevendo');
   await p.click('[data-teste=chavinha-enviar]'); await p.waitForTimeout(400);
   ok((await p.locator('[data-teste=chavinha-cartao]').count()) === 1, 'enviada aparece em Enviadas');
   ok((await p.innerText('[data-teste=chavinha-cartao]')).includes('Sem resposta'), 'fica "Sem resposta" até o técnico responder');
 
-  // Crítico para o setor Oficina
-  await p.locator('[data-teste=chavinha-escrever] .chv-chips button', { hasText: 'Oficina' }).click();
-  await p.click('button.nivel.n-critico');
+  // Crítico para o Janderson (pelo nome)
+  await p.locator('[data-teste=chavinha-escrever] button.pessoa', { hasText: 'Janderson' }).click();
+  await p.click('[data-teste=chavinha-critico]');
   await p.fill('[data-teste=chavinha-texto]', 'Cliente chegando para retirar a OS 95016 agora, ela está pronta?');
   await p.click('[data-teste=chavinha-enviar]'); await p.waitForTimeout(400);
 
@@ -52,9 +51,9 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
   const cartao = p.locator('[data-teste=chavinha-cartao]', { hasText: 'porta-escovas' });
   const rapidas = await cartao.locator('[data-teste=chavinha-resposta-rapida]').allInnerTexts();
-  ok(rapidas[0] === 'Danificado' && rapidas.includes('Desgaste normal'), 'respostas de um toque sugeridas pelo gestor');
+  ok(rapidas[0] === 'Sim' && rapidas.includes('Não'), 'termina com "?": respostas de um toque Sim/Não');
   await foto('4-tecnico-painel');
-  await cartao.locator('[data-teste=chavinha-resposta-rapida]', { hasText: 'Danificado' }).click(); await p.waitForTimeout(400);
+  await cartao.locator('[data-teste=chavinha-resposta-rapida]', { hasText: 'Não' }).click(); await p.waitForTimeout(400);
   await p.click('[data-teste=chavinha-fechar]'); await p.waitForTimeout(300);
   ok(!(await p.isVisible('[data-teste=chavinha-lembretes]')) && !(await p.isVisible('.chv-botao.pendente')), 'técnico respondeu: some o lembrete e o mascote para de piscar');
 
@@ -63,7 +62,7 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   ok((await p.innerText('[data-teste=chavinha-contador]')) === '2', 'gestor: contador mostra as 2 respostas novas');
   await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
   const txt = await p.innerText('[data-teste=chavinha-lista]');
-  ok(txt.includes('Danificado') && txt.includes('Respondida por Janderson'), 'gestor vê "Danificado" e quem respondeu');
+  ok(txt.includes('Não') && txt.includes('Respondida por Janderson'), 'gestor vê a resposta e quem respondeu');
   await foto('5-gestor-resposta');
   await p.locator('[data-teste=chavinha-abrir-os]').first().click(); await p.waitForTimeout(200);
   ok(await p.isVisible('[data-teste=resumo-falso]'), '"OS" na mensagem abre o resumo da OS por cima');

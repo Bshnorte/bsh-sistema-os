@@ -320,8 +320,6 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
   const [para, setPara] = useState<Destino>(null);
   const [paraAuto, setParaAuto] = useState(false);
   const [nivel, setNivel] = useState<Nivel>("normal");
-  const [pergunta, setPergunta] = useState(false);
-  const [opcoes, setOpcoes] = useState("");
   const [texto, setTexto] = useState("");
   const [os, setOs] = useState<string | null>(null);
   const [osTirada, setOsTirada] = useState(false);
@@ -331,7 +329,6 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
   const imgs = useAnexos(supabase, eu.id, setErro);
 
   const osSugerida = osTirada ? null : os ?? osNoTexto(texto) ?? osContexto;
-  const setores = (contatos?.setores ?? []).filter((s) => s.ativo);
   const pessoas = contatos?.pessoas ?? [];
 
   const mudarTexto = (t: string) => {
@@ -343,11 +340,10 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
       if (p) { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(true); }
       else if (paraAuto) { setPara(null); setParaAuto(false); }
     }
-    if (/\?\s*$/.test(t) && !pergunta && !opcoes) setPergunta(true);
   };
 
   const enviar = async () => {
-    if (!para) { setErro("Toque em um setor ou em uma pessoa (Para)."); return; }
+    if (!para) { setErro("Toque no nome de quem vai receber (Para)."); return; }
     if (!texto.trim() && !imgs.caminhos.length) { setErro("Escreva a mensagem ou cole um print."); return; }
     if (imgs.enviando) { setErro("Espere a imagem terminar de subir."); return; }
     setEnviando(true);
@@ -356,18 +352,18 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
       p: {
         para_setor: para.tipo === "setor" ? para.id : null,
         para_usuario: para.tipo === "pessoa" ? para.id : null,
-        nivel, pergunta, texto: texto.trim(),
-        opcoes: pergunta ? opcoes.split(/[;\n]/).map((o) => o.trim()).filter(Boolean).slice(0, 4) : [],
+        // Termina com "?": vira pergunta (respostas de um toque Sim/Não).
+        nivel, pergunta: /\?\s*$/.test(texto), texto: texto.trim(), opcoes: [],
         anexos: imgs.caminhos,
         os_numero: osSugerida, atendimento_id: ligarAtd ? atendimentoId : null, tela: caminho,
       },
     });
     setEnviando(false);
     if (error) { setErro(error.message); return; }
-    const nomeDestino = para.tipo === "setor" ? `setor ${setores.find((s) => s.id === para.id)?.nome ?? ""}` : primeiroNome(pessoas.find((p) => p.id === para.id)?.nome ?? "");
+    const nomeDestino = primeiroNome(pessoas.find((p) => p.id === para.id)?.nome ?? "");
     setOk(`Enviada para ${nomeDestino}.`);
     imgs.limpar();
-    setTexto(""); setOpcoes(""); setPergunta(false); setNivel("normal"); setOs(null); setOsTirada(false); setPara(null); setParaAuto(false);
+    setTexto(""); setNivel("normal"); setOs(null); setOsTirada(false); setPara(null); setParaAuto(false);
     await aoEnviar();
   };
 
@@ -376,12 +372,6 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
       <div className="chv-linha">
         <span className="chv-rot">Para</span>
         <div className="chv-chips">
-          {setores.map((s) => (
-            <button key={`s${s.id}`} type="button" className={para?.tipo === "setor" && para.id === s.id ? "ativo" : ""}
-              onClick={() => { setPara({ tipo: "setor", id: s.id }); setParaAuto(false); }} title={`${s.pessoas} pessoa(s) no setor`}>
-              {s.nome}
-            </button>
-          ))}
           {pessoas.map((p) => (
             <button key={p.id} type="button" className={`pessoa${para?.tipo === "pessoa" && para.id === p.id ? " ativo" : ""}`}
               onClick={() => { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(false); }} title={p.nome}>
@@ -392,25 +382,20 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
         </div>
       </div>
       <div className="chv-linha">
-        <span className="chv-rot">Nível</span>
+        <span className="chv-rot"></span>
         <div className="chv-chips">
-          {(["normal", "urgente", "critico"] as Nivel[]).map((n) => (
-            <button key={n} type="button" className={`nivel n-${n}${nivel === n ? " ativo" : ""}`} onClick={() => setNivel(n)}
-              title={n === "critico" ? "Trava a tela de quem recebe até responder" : n === "urgente" ? "Lembra a cada metade do tempo" : "Lembra até responder"}>
-              {NOME_NIVEL[n]}
-            </button>
-          ))}
-          <button type="button" className={`pergunta${pergunta ? " ativo" : ""}`} onClick={() => setPergunta(!pergunta)}>Pergunta?</button>
+          {/* Gestor, 17/12: só "Crítico" para marcar; sem marcar vai normal. */}
+          <button type="button" className={`nivel n-critico${nivel === "critico" ? " ativo" : ""}`} data-teste="chavinha-critico"
+            onClick={() => setNivel(nivel === "critico" ? "normal" : "critico")} title="Trava a tela de quem recebe até responder">
+            {nivel === "critico" ? "🔴 Crítico (trava a tela)" : "Crítico"}
+          </button>
+          <span className="suave pequeno">{nivel === "critico" ? "" : "sem marcar, vai normal"}</span>
         </div>
       </div>
       <textarea rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
         onPaste={imgs.aoColar}
         placeholder="Ex.: Janderson, por que o porta-escovas da 98767 foi pedido? Está danificado? (Ctrl+V cola um print)"
         onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
-      {pergunta && (
-        <input type="text" value={opcoes} onChange={(e) => setOpcoes(e.target.value)} className="chv-opcoes" data-teste="chavinha-opcoes"
-          placeholder="Respostas de um toque (opcional), separadas por ; ex.: Danificado; Desgaste normal; Engano" />
-      )}
       <div className="chv-linha chv-rodape">
         <div className="chv-chips">
           <BarraAnexos a={imgs} />
