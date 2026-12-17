@@ -2,7 +2,10 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { saldosBling } from "@/lib/makita-bling";
 import { chaveCodigo } from "@/lib/makita";
-import { chaveModelo } from "@/lib/biblioteca";
+import { acharVersoes, chaveModelo } from "@/lib/biblioteca";
+import { versoesAtivas } from "@/lib/biblioteca-servidor";
+import { consultarDePara, linhaDePara } from "@/lib/de-para-servidor";
+import { chaveDePara, codigosNaPergunta, pecaParecidaNaVista } from "@/lib/de-para";
 import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
 import { semDadosPessoais, type Tarefa } from "@/lib/ia-precos";
 
@@ -19,6 +22,8 @@ const BASE = [
   "Nunca invente código de peça, preço, prazo, estoque ou especificação.",
   "Cite a fonte de cada informação entre colchetes, por exemplo [OS 94616], [Bling: saldo], [Catálogo de Produtos Makita 2026, p. 83].",
   "Você só lê e sugere: não diga que alterou, gravou ou enviou nada.",
+  "Quando um código de peça vier marcado [De/para], recomende o código ATUAL indicado e cite a fonte da troca. Se vier \"conferir\", diga que as fontes divergem.",
+  "Quando vier [Vista ...] dizendo que a peça não está na vista da versão, avise que pode ser peça de outra versão da máquina e sugira o código da vista, pedindo ao técnico para confirmar.",
 ].join("\n");
 
 export const INSTRUCOES: Record<Tarefa, string> = {
@@ -35,7 +40,9 @@ Liste só ALERTAS objetivos, cada um com a peça e o motivo, por exemplo:
 - a mesma peça lançada duas vezes ou em duas tensões;
 - quantidade estranha;
 - peça sem saldo na loja (saldo 0 ou não cadastrada no Bling);
-- valor da peça muito diferente do valor de venda do cadastro.
+- valor da peça muito diferente do valor de venda do cadastro;
+- código antigo ou substituído (marcado [De/para]): diga qual é o código atual;
+- peça que não está na vista explodida da versão da máquina (marcada [Vista ...]).
 Se não houver alerta, responda "Sem alertas". Termine com uma linha de resumo.`,
   hunter: `${BASE}
 
@@ -115,6 +122,9 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
       linhas.push("(Não consegui ler o saldo do Bling agora.)");
     }
   }
+  const dePara = await consultarDePara(pecas.map((p) => p.codigo ?? ""), os.equipamento).catch(() => new Map());
+  const vista = opcoes.saldos ? await vistaDaMaquina(os.equipamento).catch(() => null) : null;
+  if (vista) linhas.push(`[Vista ${vista.nome}]: vista explodida da biblioteca usada para conferir as peças.`);
   linhas.push(`Serviços: ${servicos.map((s) => `${s.nome ?? "?"} (R$ ${s.valor_unitario ?? "?"})`).join("; ") || "nenhum"}`);
   linhas.push("Peças orçadas:");
   if (!pecas.length) linhas.push("- nenhuma");
@@ -124,6 +134,9 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
       const s = saldos[chaveCodigo(p.codigo ?? "")];
       extra = s === undefined ? "" : s === null ? " | [Bling: código não cadastrado]" : ` | [Bling: saldo ${s.saldo}, preço de venda do cadastro R$ ${s.preco}]`;
     }
+    const dp = linhaDePara(dePara, p.codigo);
+    if (dp) extra += ` | ${dp}`;
+    if (vista && p.codigo) extra += notaVista(vista, p.codigo, p.nome, dePara.get(chaveDePara(p.codigo))?.atual);
     linhas.push(`- ${p.codigo ?? "(sem código)"} ${p.nome ?? ""} | qtd ${p.quantidade ?? 1} | R$ ${p.valor_unitario ?? "?"} cada${extra}`);
   }
   if (opcoes.historico) {
@@ -136,6 +149,33 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
   return linhas.join("\n");
 }
 
+// Vista explodida da versão da máquina (biblioteca), para achar "peça de outra versão".
+type VistaMaquina = { nome: string; codigos: Set<string>; pecas: { codigo: string; codigoTexto: string; nome: string | null }[] };
+
+async function vistaDaMaquina(equipamento: string | null): Promise<VistaMaquina | null> {
+  if (!equipamento) return null;
+  const admin = clienteAdmin();
+  const { certas } = acharVersoes(await versoesAtivas(admin), { modelo: equipamento });
+  // Só com certeza (modelo e tensão batem): várias versões possíveis = não dá para afirmar.
+  if (certas.length !== 1) return null;
+  const v = certas[0];
+  const { data } = await admin.from("biblioteca_pecas").select("codigo, codigo_formatado, substituto_codigo, substituto_formatado, nome").eq("versao_id", v.id).limit(2000);
+  const pecas = (data ?? []).map((p) => ({
+    codigo: String(p.substituto_codigo || p.codigo), codigoTexto: String(p.substituto_formatado || p.substituto_codigo || p.codigo_formatado || p.codigo), nome: (p.nome as string | null) ?? null,
+  }));
+  const codigos = new Set((data ?? []).flatMap((p) => [p.codigo as string, p.substituto_codigo as string | null].filter(Boolean) as string[]));
+  return { nome: `${v.modelo} ${v.tensao} ${v.codigo_formatado}`.trim(), codigos, pecas };
+}
+
+function notaVista(vista: VistaMaquina, codigo: string, nome: string | null, atual?: string): string {
+  const c = chaveDePara(codigo);
+  if (vista.codigos.has(c) || (atual && vista.codigos.has(atual))) return "";
+  const parecida = pecaParecidaNaVista(nome, vista.pecas);
+  return parecida
+    ? ` | [Vista ${vista.nome}: este código não está na vista desta versão; para "${parecida.nome}" a vista usa ${parecida.codigoTexto}]`
+    : ` | [Vista ${vista.nome}: este código não está na vista desta versão]`;
+}
+
 async function textoAguardando(): Promise<string> {
   const { data } = await clienteAdmin().from("os_bling")
     .select("numero, data, equipamento, total, situacao_nome")
@@ -143,6 +183,14 @@ async function textoAguardando(): Promise<string> {
   if (!data?.length) return "Nenhuma OS na situação Aguardando aprovação.";
   return ["OS na situação Aguardando aprovação (data de entrada, mais antigas primeiro):",
     ...data.map((o) => `- [OS ${o.numero}] entrada ${o.data ?? "?"} | ${o.equipamento ?? "?"} | R$ ${o.total ?? "?"}`)].join("\n");
+}
+
+export async function textoDeParaDaPergunta(pergunta: string): Promise<string> {
+  const codigos = codigosNaPergunta(pergunta);
+  if (!codigos.length) return "";
+  const mapa = await consultarDePara(codigos).catch(() => new Map());
+  const linhas = codigos.map((c) => `- ${c}: ${linhaDePara(mapa, c) || "sem troca registrada no de/para"}`);
+  return ["De/para dos códigos citados na pergunta:", ...linhas].join("\n");
 }
 
 // ---------------- Hunter ----------------
@@ -228,5 +276,7 @@ export async function contextoDoCaso(c: Caso): Promise<string> {
     case "tecnico-9557hn": dados = await textoCatalogo("9557HN"); break;
     default: dados = "";
   }
+  const dp = await textoDeParaDaPergunta(c.pergunta);
+  if (dp) dados += `\n\n${dp}`;
   return `Hoje é ${hojeManaus()} (Manaus).\n\nPergunta: ${c.pergunta}\n\nDados:\n${dados}`;
 }
