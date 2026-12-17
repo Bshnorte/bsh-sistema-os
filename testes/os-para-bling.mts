@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -67,6 +67,13 @@ ok(linhaWhatsapp({ nome: "Pedro Ávila", telefone: "(92) 99999-8743" }) === "WHA
 ok(linhaWhatsapp({ nome: "X", telefone: "123" }) === "" && linhaWhatsapp(null) === "", "sem celular válido: sem marca");
 ok(montarCorpoOs({ ...base, mensagensPara: { nome: "Pedro", telefone: "92999998743" } }).observacoesInternas.endsWith("WHATSAPP: 92999998743 (PEDRO)"), "marca vai nas obs internas");
 ok(!montarCorpoOs(base).observacoesInternas.includes("WHATSAPP"), "sem pessoa escolhida: sem marca");
+
+// Resumo/painel da OS de garantia (Marcus, 17/12/2026)
+ok(nomeVendedorBling(14125501495) === "Marcus" && nomeVendedorBling(999) === null, "vendedor: nome pelo código do Bling");
+ok(ehGarantiaFabrica({ categoria: String(CATEGORIA_GARANTIA), obsInternas: "x" }), "categoria Garantia = garantia de fábrica");
+ok(ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS, tipoSistema: "garantia_fabricante" }), "aberta como garantia no sistema");
+ok(!ehGarantiaFabrica({ categoria: CATEGORIA_GARANTIA, obsInternas: "GARANTIA NEGADA: mau uso" }), "garantia negada volta a cobrar");
+ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não é garantia");
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

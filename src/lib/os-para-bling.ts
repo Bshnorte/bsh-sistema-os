@@ -71,6 +71,22 @@ export function proximoDoRodizio(ultimoDoRodizio: number | null): number {
 export const CATEGORIA_VENDA_SERVICOS = 14023324089; // "Venda de Serviços" (13.414 OS)
 export const CATEGORIA_GARANTIA = 14605195286; // "Garantia" (156 OS)
 
+/** Nome curto do vendedor pelo código do Bling (lista fixa acima); null se não for da lista. */
+export function nomeVendedorBling(codigo: number | null | undefined): string | null {
+  if (codigo == null) return null;
+  return VENDEDORES_BLING.find((v) => v.id === Number(codigo))?.curto ?? null;
+}
+
+/**
+ * Garantia de fábrica: a OS está na categoria "Garantia" do Bling (ou foi aberta como
+ * garantia de fábrica no sistema) e a garantia NÃO foi negada. Nela o cliente não paga,
+ * então "chance de fechar" e "conferir pagamento" não se aplicam (Marcus, 17/12/2026).
+ */
+export function ehGarantiaFabrica(o: { categoria?: number | string | null; obsInternas?: string | null; tipoSistema?: string | null }): boolean {
+  const garantia = Number(o.categoria) === CATEGORIA_GARANTIA || o.tipoSistema === "garantia_fabricante";
+  return garantia && !/GARANTIA\s+NEGADA/i.test(o.obsInternas ?? "");
+}
+
 /** Contato novo: ainda não existe no Bling; o ID real entra na hora de gravar. */
 export const CONTATO_NOVO = 0;
 

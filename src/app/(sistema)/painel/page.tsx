@@ -11,6 +11,7 @@ import FiltroSituacoes, { type OpcaoSituacao } from "./Situacoes";
 import { cookies } from "next/headers";
 import Documentos from "./Documentos";
 import { BotaoResumo } from "../resumo/ResumoOS";
+import { nomeVendedorBling } from "@/lib/os-para-bling";
 
 // Painel de OS, visão operacional (resumo aprovado pelo gestor em 11/12/2026).
 // Só leitura: nada muda no Bling e nenhuma mensagem é enviada.
@@ -35,7 +36,7 @@ const url = (p: Params, muda: Params = {}) => {
 };
 const norm = (t: string) => semAcento(t).toLowerCase().trim();
 const soma = (l: OsPainel[], f: (o: OsPainel) => number | null) => l.reduce((s, o) => s + (f(o) ?? 0), 0);
-const nomeVendedor = (codigo: number, vendedores: Map<number, Vendedor>) => vendedores.get(codigo)?.nome ?? `Vendedor ${codigo}`;
+const nomeVendedor = (codigo: number, vendedores: Map<number, Vendedor>) => vendedores.get(codigo)?.nome ?? nomeVendedorBling(codigo) ?? `Vendedor ${codigo}`;
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const somarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
