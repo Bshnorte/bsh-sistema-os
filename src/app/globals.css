@@ -1359,6 +1359,10 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .trava-reprovado { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; max-width: 46rem; }
 .trava-reprovado textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .trava-reprovado ol { margin: 0; padding-left: 1.2rem; }
+.trava-reprovado .bloco { display: block; margin-top: 0.2rem; }
+.trava-reprovado ol li { margin-bottom: 0.6rem; line-height: 1.4; }
+.trava-reprovado .mensagem.bloco { margin: 0.25rem 0 0; padding: 0.3rem 0.6rem; }
+.trava-reprovado label.bloco { margin-bottom: 0.5rem; }
 
 /* Página Gerência (pedaço 1, 17/12/2026) */
 main:has(.tela-gerencia) { max-width: 1440px; }
