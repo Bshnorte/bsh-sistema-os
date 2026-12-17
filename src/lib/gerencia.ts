@@ -5,7 +5,7 @@
 // O fluxo final aprovado é o MAPA: cada OS anda estação por estação. As regras aqui
 // só leem e apontam; nada muda no Bling e nenhuma mensagem é enviada.
 
-import { semAcento, lojaAberta, type Faixa } from "./painel.ts";
+import { semAcento, lojaAberta, diaManaus, type Faixa } from "./painel.ts";
 
 export type ChaveEstacao =
   | "entrada" | "orcamento" | "consultor" | "negociacao" | "pecas" | "oficina" | "pronta" | "sem_conserto" | "saida";
@@ -236,4 +236,138 @@ export function mediana(v: number[]): number | null {
   const s = [...v].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// ───────────────────── Central Gerencial: G1 Onde estamos (17/12/2026) ─────────────────────
+// Decisão do gestor (17/12/2026): para a meta do mês, a OS conta no MÊS EM QUE FOI APROVADA.
+// O Bling não informa a data da aprovação; o sistema grava cada mudança de situação desde
+// 11/12/2026 (os_bling_situacoes). Antes disso só a data de entrada (safra) é conhecida.
+
+/** Estações que já são "aprovado": Peças, Oficina e Pronta (a Saída aprovada é "Finalizada"). */
+const ESTACOES_APROVADAS: ReadonlySet<ChaveEstacao> = new Set(["pecas", "oficina", "pronta"]);
+
+/** A situação já é de OS aprovada (Peças, Oficina, Pronta ou Finalizada com conserto)? */
+export function situacaoAprovada(situacao: string | null | undefined): boolean {
+  const e = estacaoDe(situacao)?.chave;
+  if (e && ESTACOES_APROVADAS.has(e)) return true;
+  return /^finalizad[ao]s?$/.test(normal(situacao));
+}
+
+/** Situação de quem não foi consertado (não aprovada, remontar, sem conserto, sucata). */
+export function situacaoSemConserto(situacao: string | null | undefined): boolean {
+  const t = normal(situacao);
+  return estacaoDe(t)?.chave === "sem_conserto" || /sem con[cs]erto|^sucata$/.test(t);
+}
+
+export type RegistroSituacao = {
+  bling_id: number;
+  situacao_nome: string | null;
+  situacao_anterior_nome: string | null;
+  visto_em: string;
+  origem: "inicio_registro" | "nova" | "mudanca";
+};
+
+export type AprovacaoNoMes = { bling_id: number; dia: string; estimada: boolean };
+
+/**
+ * OS aprovadas no mês, pelo histórico de situações:
+ * - mudança para situação aprovada vinda de situação NÃO aprovada (vale a 1ª no mês);
+ * - OS que já nasceu aprovada na cópia ("nova");
+ * - início do registro (11/12/2026) já aprovada, para OS que ENTRARAM no próprio mês
+ *   (aprovada entre a entrada e o início do registro, data exata desconhecida: estimada).
+ * entradas = data de entrada de cada OS (para a regra do início do registro).
+ */
+export function aprovacoesNoMes(
+  registros: RegistroSituacao[], inicioMes: string, hoje: string, entradas: ReadonlyMap<number, string | null>,
+): AprovacaoNoMes[] {
+  const vistas = new Map<number, AprovacaoNoMes>();
+  const ordenados = [...registros].sort((a, b) => a.visto_em.localeCompare(b.visto_em));
+  for (const r of ordenados) {
+    if (vistas.has(r.bling_id)) continue;
+    const dia = diaManaus(r.visto_em);
+    if (dia < inicioMes || dia > hoje || !situacaoAprovada(r.situacao_nome)) continue;
+    if (r.origem === "mudanca" && situacaoAprovada(r.situacao_anterior_nome)) continue;
+    if (r.origem === "inicio_registro") {
+      const entrada = entradas.get(r.bling_id);
+      if (!entrada || entrada.slice(0, 10) < inicioMes) continue;
+      vistas.set(r.bling_id, { bling_id: r.bling_id, dia: entrada.slice(0, 10), estimada: true });
+      continue;
+    }
+    vistas.set(r.bling_id, { bling_id: r.bling_id, dia, estimada: false });
+  }
+  return [...vistas.values()];
+}
+
+export type Alavanca = { real: number | null; ritmo: number; razao: number | null };
+export type ParteCascata = { chave: "sem_decisao" | "entradas" | "aprovacao" | "ticket" | "outros_meses"; rotulo: string; valor: number; detalhe: string };
+export type Cascata = { diferenca: number; partes: ParteCascata[] };
+
+/**
+ * Quebra a diferença entre o ritmo esperado hoje e o aprovado no mês em partes que somam
+ * exatamente a diferença (troca uma alavanca por vez, as outras ficam como estão):
+ *   ritmo hoje = entradas esperadas × aprovação meta × ticket meta
+ *   1 Entradas:          (esperadas − entraram) × aprovação meta × ticket meta
+ *   2 Sem decisão ainda: (entraram − decididas) × aprovação meta × ticket meta
+ *   3 Aprovação:         decididas × (aprovação meta − real) × ticket meta
+ *   4 Ticket:            aprovadas × (ticket meta − real)
+ *   5 Outros meses:      aprovadas da safra do mês − aprovado no mês (OS que entraram antes e foram aprovadas agora)
+ * Positivo = falta (atrapalhou); negativo = ajudou.
+ */
+export function cascataDaDiferenca(x: {
+  entradasEsperadas: number; entraram: number; decididas: number; aprovadasSafra: number; valorSafra: number;
+  aprovadoNoMes: number; metas: Pick<Metas, "aprovacao" | "ticket">;
+}): Cascata {
+  const { aprovacao: am, ticket: tm } = x.metas;
+  const v0 = x.entradasEsperadas * am * tm;
+  const v1 = x.entraram * am * tm;
+  const v2 = x.decididas * am * tm;
+  const v3 = x.aprovadasSafra * tm;
+  const v4 = x.valorSafra;
+  const real = x.decididas ? x.aprovadasSafra / x.decididas : null;
+  const ticket = x.aprovadasSafra ? x.valorSafra / x.aprovadasSafra : null;
+  const n = (v: number) => Math.round(v).toLocaleString("pt-BR");
+  const partes: ParteCascata[] = [
+    { chave: "sem_decisao", rotulo: "Sem decisão ainda", valor: v1 - v2, detalhe: `${n(x.entraram - x.decididas)} OS do mês esperando o cliente decidir` },
+    { chave: "entradas", rotulo: "Entradas", valor: v0 - v1, detalhe: `${n(x.entraram)} de ${n(x.entradasEsperadas)} esperadas até hoje` },
+    { chave: "aprovacao", rotulo: "Aprovação", valor: v2 - v3, detalhe: real == null ? "nenhuma OS do mês decidida" : `${Math.round(real * 100)}% de ${Math.round(am * 100)}% nas decididas` },
+    { chave: "ticket", rotulo: "Ticket médio", valor: v3 - v4, detalhe: ticket == null ? "sem aprovadas do mês" : `R$ ${n(ticket)} de R$ ${n(tm)} por OS` },
+    { chave: "outros_meses", rotulo: "Entradas de outros meses", valor: v4 - x.aprovadoNoMes, detalhe: "aprovadas agora, mas que entraram antes" },
+  ];
+  return { diferenca: v0 - x.aprovadoNoMes, partes: partes.map((p) => ({ ...p, valor: Math.round(p.valor) })) };
+}
+
+// ───────────────────── Central Gerencial: G2 Onde o dinheiro está preso ─────────────────────
+
+/** Gargalo da semana: entraram pelo menos este número de OS a mais do que saíram. */
+export const GARGALO_SALDO = 6;
+/** Passivo antigo: OS aberta no caminho aprovado (Peças, Oficina, Pronta) há mais de N dias. */
+export const PASSIVO_DIAS = 90;
+
+export type FluxoEstacao = { entrou: number; saiu: number };
+
+/**
+ * Entradas e saídas de cada estação num período, pelas mudanças de situação gravadas
+ * (só mudanças entre estações diferentes; ficar na mesma estação não conta).
+ */
+export function fluxoDasEstacoes(registros: RegistroSituacao[], desde: string, ate: string): Map<ChaveEstacao, FluxoEstacao> {
+  const f = new Map<ChaveEstacao, FluxoEstacao>(ESTACOES.map((e) => [e.chave, { entrou: 0, saiu: 0 }]));
+  for (const r of registros) {
+    if (r.origem === "inicio_registro") continue;
+    const dia = diaManaus(r.visto_em);
+    if (dia < desde || dia > ate) continue;
+    const para = estacaoDe(r.situacao_nome)?.chave ?? null;
+    const de = r.origem === "mudanca" ? estacaoDe(r.situacao_anterior_nome)?.chave ?? null : null;
+    if (para && para === de) continue;
+    if (para) f.get(para)!.entrou++;
+    if (de) f.get(de)!.saiu++;
+  }
+  return f;
+}
+
+/** Passivo antigo: aberta no caminho aprovado e entrou há mais de PASSIVO_DIAS dias. */
+export function ehPassivo(o: { estacao: ChaveEstacao | null; data: string | null }, hoje: string): boolean {
+  if (!o.estacao || !ESTACOES_APROVADAS.has(o.estacao) || !o.data) return false;
+  const limite = new Date(`${hoje}T12:00:00Z`);
+  limite.setUTCDate(limite.getUTCDate() - PASSIVO_DIAS);
+  return o.data.slice(0, 10) < limite.toISOString().slice(0, 10);
 }

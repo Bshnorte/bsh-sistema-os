@@ -2,17 +2,34 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { hojeManaus } from "@/lib/atendimento";
 import { carregarPainel, type OsPainel } from "../painel/dados";
-import { valorDaOs, valorEstadia, type Estadia } from "@/lib/painel";
+import { diaManaus, semAcento, valorDaOs, valorEstadia, type Estadia } from "@/lib/painel";
 import {
   ALERTAS_DESDE, ESTACOES, desviosDaOs, destinoRecusada, estacaoDe, lerMetas, mediana, metaFaturamento, ritmoDaMeta,
-  type ChaveEstacao, type Desvio, type Metas, type MudancaMapa, type Ritmo,
+  aprovacoesNoMes, cascataDaDiferenca, ehPassivo, fluxoDasEstacoes, situacaoSemConserto, GARGALO_SALDO,
+  type Cascata, type ChaveEstacao, type Desvio, type FluxoEstacao, type Metas, type MudancaMapa, type RegistroSituacao, type Ritmo,
 } from "@/lib/gerencia";
 
 // Página Gerência, pedaço 1 (aprovado pelo gestor em 17/12/2026). Só leitura:
 // usa a cópia das OS do Bling e o histórico de situações; nada vai ao Bling.
 
 export type OsGerencia = OsPainel & { estacao: ChaveEstacao | null; desvios: Desvio[]; dataPrevista: string | null };
-export type CaixaEstacao = { chave: ChaveEstacao; qtd: number; valor: number; atrasadas: number; fora: number };
+export type CaixaEstacao = { chave: ChaveEstacao; qtd: number; valor: number; atrasadas: number; fora: number; semana: FluxoEstacao; gargalo: boolean };
+export type Central = {
+  /** G1: aprovado no mês pela data da aprovação (decisão do gestor, 17/12/2026). */
+  aprovado: { valor: number; qtd: number; estimadas: number; ritmo: Ritmo };
+  alavancas: {
+    entradas: { real: number; esperado: number };
+    aprovacao: { real: number | null; decididas: number; semDecisao: number };
+    ticket: { real: number | null };
+  };
+  cascata: Cascata;
+  /** G2: semana = últimos 7 dias (hoje incluído). */
+  semanaDesde: string;
+  saidaSemana: { qtd: number; valor: number };
+  semConsertoSemana: { qtd: number; taxa: number };
+  estados: { negociacao: { qtd: number; valor: number }; aprovado: { qtd: number; valor: number }; aReceber: { qtd: number; valor: number } };
+  passivo: { lista: OsGerencia[]; conferidas: Set<number>; valor: number };
+};
 export type DadosGerencia = {
   hoje: string;
   metas: Metas;
@@ -32,6 +49,7 @@ export type DadosGerencia = {
   };
   dinheiro: { prontas: number; producao: number; negociacao: number; potencial: number; estadia: number };
   semParametros: boolean;
+  central: Central;
 };
 
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
@@ -47,6 +65,13 @@ async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>): Promis
   return todas;
 }
 
+const menosDias = (dia: string, n: number) => {
+  const d = new Date(`${dia}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+const semAcentoMin = (t: string | null | undefined) => semAcento(String(t ?? "")).toLowerCase();
+
 const PRODUCAO = new Set(["aprovada", "em_andamento", "aguardando_peca", "aguardando_componentes"]);
 const soma = <T,>(l: T[], f: (o: T) => number | null) => l.reduce((s, o) => s + (f(o) ?? 0), 0);
 
@@ -57,7 +82,7 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
 
   const [painel, { data: params }] = await Promise.all([
     carregarPainel(),
-    admin.from("parametros_loja").select("chave, valor").in("chave", ["metas_gerencia", "feriados"]),
+    admin.from("parametros_loja").select("chave, valor").in("chave", ["metas_gerencia", "feriados", "passivo_conferidas"]),
   ]);
   const p = new Map((params ?? []).map((x) => [x.chave as string, x.valor as unknown]));
   const metas = lerMetas(p.get("metas_gerencia"));
@@ -119,14 +144,75 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
     .map((c) => Math.max(0, Math.round((Date.parse(c.data_conclusao!.slice(0, 10)) - Date.parse(c.data!.slice(0, 10))) / 86400000)));
   const saidasMes = concluidas.filter((c) => /^finalizad[ao]s?$/i.test(String(c.situacao_nome ?? "").trim())).length;
 
+
+  // ───── Central Gerencial G1 + G2 ─────
+  const semanaDesde = menosDias(hoje, 6);
+  const lerDesde = (semanaDesde < inicioMes ? semanaDesde : inicioMes);
+  const registros = (await lerTudo<RegistroSituacao>((de, ate) =>
+    admin.from("os_bling_situacoes").select("bling_id, situacao_nome, situacao_anterior_nome, visto_em, origem")
+      .gte("visto_em", `${menosDias(lerDesde, 1)}T00:00:00Z`).order("id").range(de, ate),
+  )).map((r) => ({ ...r, bling_id: Number(r.bling_id) }));
+  const ids = [...new Set(registros.map((r) => r.bling_id))];
+  const osDosRegistros = new Map<number, { data: string | null; total: number | null; situacao: string | null }>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data: lote, error } = await admin.from("os_bling").select("bling_id, data, total, situacao_nome").in("bling_id", ids.slice(i, i + 200));
+    if (error) throw new Error(`Não consegui ler as OS da Gerência: ${error.message}`);
+    for (const o of lote ?? []) osDosRegistros.set(Number(o.bling_id), { data: o.data, total: valorDaOs(o.total), situacao: o.situacao_nome });
+  }
+  const entradasPorOs = new Map([...osDosRegistros].map(([id, o]) => [id, o.data] as const));
+  const aprovacoes = aprovacoesNoMes(registros, inicioMes, hoje, entradasPorOs)
+    .filter((a) => !situacaoSemConserto(osDosRegistros.get(a.bling_id)?.situacao));
+  const valorAprovado = soma(aprovacoes, (a) => osDosRegistros.get(a.bling_id)?.total ?? 0);
+  const ritmoAprovado = ritmoDaMeta(Math.round(valorAprovado), metaFaturamento(metas), hoje, feriados);
+  const ritmoEntradas = ritmoDaMeta(entradas.length, metas.entrada, hoje, feriados);
+  const cascata = cascataDaDiferenca({
+    entradasEsperadas: ritmoEntradas.esperadoAteHoje, entraram: entradas.length, decididas, aprovadasSafra: aprovadas.length,
+    valorSafra: faturado, aprovadoNoMes: valorAprovado, metas,
+  });
+
+  const fluxo = fluxoDasEstacoes(registros, semanaDesde, hoje);
+  const naSemana = registros.filter((r) => r.origem === "mudanca" && diaManaus(r.visto_em) >= semanaDesde && diaManaus(r.visto_em) <= hoje && estacaoDe(r.situacao_nome)?.chave === "saida");
+  const saiuConsertada = [...new Set(naSemana.filter((r) => !situacaoSemConserto(r.situacao_nome)).map((r) => r.bling_id))];
+  const saiuSem = [...new Set(naSemana.filter((r) => /sem con[cs]erto/i.test(semAcentoMin(r.situacao_nome))).map((r) => r.bling_id))];
+
+  const conferidasBruto = p.get("passivo_conferidas");
+  const conferidas = new Set<number>(Array.isArray(conferidasBruto) ? conferidasBruto.map(Number).filter(Number.isFinite) : []);
+  const passivo = lista.filter((o) => ehPassivo(o, hoje));
+  const grupoEst = (chaves: ChaveEstacao[], f: (o: OsGerencia) => number | null) => {
+    const l = lista.filter((o) => o.estacao && chaves.includes(o.estacao) && !ehPassivo(o, hoje));
+    return { qtd: l.length, valor: soma(l, f) };
+  };
+  const central: Central = {
+    aprovado: { valor: Math.round(valorAprovado), qtd: aprovacoes.length, estimadas: aprovacoes.filter((a) => a.estimada).length, ritmo: ritmoAprovado },
+    alavancas: {
+      entradas: { real: entradas.length, esperado: ritmoEntradas.esperadoAteHoje },
+      aprovacao: { real: decididas ? aprovadas.length / decididas : null, decididas, semDecisao: entradas.length - decididas },
+      ticket: { real: aprovadas.length ? faturado / aprovadas.length : null },
+    },
+    cascata,
+    semanaDesde,
+    saidaSemana: { qtd: saiuConsertada.length, valor: soma(saiuConsertada, (id) => osDosRegistros.get(id)?.total ?? 0) },
+    semConsertoSemana: { qtd: saiuSem.length, taxa: soma(saiuSem, (id) => osDosRegistros.get(id)?.total ?? 0) },
+    estados: {
+      negociacao: grupoEst(["orcamento", "consultor", "negociacao"], (o) => o.valor),
+      aprovado: grupoEst(["pecas", "oficina"], (o) => o.valor),
+      aReceber: grupoEst(["pronta"], (o) => o.falta ?? o.valor),
+    },
+    passivo: { lista: passivo, conferidas, valor: soma(passivo, (o) => o.falta ?? o.valor) },
+  };
+
+  // Estações: passivo antigo fica fora (pista separada); valor da Pronta = o que falta receber.
   const caixas: CaixaEstacao[] = ESTACOES.filter((e) => e.chave !== "saida").map((e) => {
-    const l = lista.filter((o) => o.estacao === e.chave);
+    const l = lista.filter((o) => o.estacao === e.chave && !ehPassivo(o, hoje));
+    const semana = fluxo.get(e.chave) ?? { entrou: 0, saiu: 0 };
     return {
       chave: e.chave,
       qtd: l.length,
-      valor: soma(l, (o) => o.valor),
+      valor: soma(l, (o) => (e.chave === "pronta" ? o.falta ?? o.valor : o.valor)),
       atrasadas: l.filter((o) => o.faixa === "vermelho").length,
       fora: l.filter((o) => o.desvios.length > 0).length,
+      semana,
+      gargalo: e.chave !== "sem_conserto" && semana.entrou - semana.saiu >= GARGALO_SALDO,
     };
   });
 
@@ -164,5 +250,6 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
       estadia: soma(prontas, (o) => (o.dias == null ? 0 : valorEstadia(o.dias, estadia))),
     },
     semParametros: painel.semParametros,
+    central,
   };
 }

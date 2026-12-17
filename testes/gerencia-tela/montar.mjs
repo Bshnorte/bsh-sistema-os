@@ -25,7 +25,7 @@ const css = fs.readFileSync(path.join(R, "src/app/globals.css"), "utf8");
 const { chromium } = require("playwright");
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-for (const [nome, params] of [["gerencia-fora-do-mapa", {}], ["gerencia-estacao-pronta", { est: "pronta" }]]) {
+for (const [nome, params] of [["gerencia-fora-do-mapa", {}], ["gerencia-estacao-pronta", { est: "pronta" }], ["gerencia-passivo", { ver: "passivo" }]]) {
   const corpo = await html(params);
   await p.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><header class="topo"><b>Sistema de OS (teste, dados fictícios)</b></header><main>${corpo}</main></body></html>`);
   await p.screenshot({ path: path.join(prints, `${nome}.png`), fullPage: true });

@@ -1,5 +1,5 @@
 // Dados FICTÍCIOS para o teste de tela da Gerência (nomes e números inventados).
-import { desviosDaOs, estacaoDe, ESTACOES, ritmoDaMeta, METAS_INICIAIS, metaFaturamento, type MudancaMapa } from "../../src/lib/gerencia.ts";
+import { desviosDaOs, estacaoDe, ESTACOES, ritmoDaMeta, METAS_INICIAIS, metaFaturamento, cascataDaDiferenca, type MudancaMapa } from "../../src/lib/gerencia.ts";
 import { situacaoDoPainel } from "../../src/lib/painel.ts";
 
 const hoje = "2026-12-17";
@@ -35,9 +35,14 @@ const lista = casos.map(([numero, situacao, data, valor, dias, faixa, hist = [],
     desvios: desviosDaOs({ situacao, data, data_prevista: prevista ?? null, data_conclusao: conclusao ?? null, obs: obs ?? null, dias, faixa }, hist, hoje),
   };
 });
+const SEMANA: Record<string, { entrou: number; saiu: number }> = {
+  entrada: { entrou: 62, saiu: 60 }, orcamento: { entrou: 60, saiu: 57 }, consultor: { entrou: 57, saiu: 48 }, negociacao: { entrou: 48, saiu: 41 },
+  pecas: { entrou: 34, saiu: 29 }, oficina: { entrou: 31, saiu: 33 }, pronta: { entrou: 33, saiu: 27 }, sem_conserto: { entrou: 9, saiu: 7 },
+};
 const caixas = ESTACOES.filter((e) => e.chave !== "saida").map((e) => {
   const l = lista.filter((o) => o.estacao === e.chave);
-  return { chave: e.chave, qtd: l.length * 7 + (e.numero % 3), valor: l.reduce((s, o) => s + (o.valor ?? 0), 0) * 7, atrasadas: l.filter((o) => o.faixa === "vermelho").length, fora: l.filter((o) => o.desvios.length).length };
+  return { chave: e.chave, qtd: l.length * 7 + (e.numero % 3), valor: l.reduce((s, o) => s + (o.valor ?? 0), 0) * 7, atrasadas: l.filter((o) => o.faixa === "vermelho").length, fora: l.filter((o) => o.desvios.length).length,
+    semana: SEMANA[e.chave] ?? { entrou: 0, saiu: 0 }, gargalo: (SEMANA[e.chave]?.entrou ?? 0) - (SEMANA[e.chave]?.saiu ?? 0) >= 6 };
 });
 const feriados = new Set(["2026-12-25"]);
 export const dadosFalsos = {
@@ -50,4 +55,14 @@ export const dadosFalsos = {
   },
   dinheiro: { prontas: 22180, producao: 18950, negociacao: 28600, potencial: 41130, estadia: 146 },
   semParametros: false,
+  central: {
+    aprovado: { valor: 25401, qtd: 89, estimadas: 12, ritmo: ritmoDaMeta(25401, metaFaturamento(METAS_INICIAIS), hoje, feriados) },
+    alavancas: { entradas: { real: 148, esperado: 165 }, aprovacao: { real: 0.84, decididas: 106, semDecisao: 42 }, ticket: { real: 260 } },
+    cascata: cascataDaDiferenca({ entradasEsperadas: 165, entraram: 148, decididas: 106, aprovadasSafra: 89, valorSafra: 23100, aprovadoNoMes: 25401, metas: METAS_INICIAIS }),
+    semanaDesde: "2026-12-11",
+    saidaSemana: { qtd: 27, valor: 18600 },
+    semConsertoSemana: { qtd: 9, taxa: 1400 },
+    estados: { negociacao: { qtd: 42, valor: 13000 }, aprovado: { qtd: 25, valor: 7800 }, aReceber: { qtd: 23, valor: 6900 } },
+    passivo: { lista: lista.slice(10, 13), conferidas: new Set([lista[11].bling_id]), valor: 51500 },
+  },
 };

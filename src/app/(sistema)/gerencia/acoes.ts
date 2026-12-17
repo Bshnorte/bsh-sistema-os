@@ -32,3 +32,30 @@ export async function salvarMetas(form: FormData): Promise<void> {
   revalidatePath("/gerencia");
   redirect("/gerencia?ok=metas");
 }
+
+/**
+ * Pista do passivo antigo (Central Gerencial G2, gestor 17/12/2026): marca ou desmarca
+ * uma OS antiga como "conferida". Só o gestor; grava a lista em parametros_loja
+ * ("passivo_conferidas"). Nada vai ao Bling.
+ */
+export async function marcarPassivoConferida(form: FormData): Promise<void> {
+  const gestor = await exigirGestor();
+  const id = Number(form.get("bling_id"));
+  const marcar = String(form.get("marcar") ?? "") === "1";
+  if (!Number.isFinite(id) || id <= 0) redirect("/gerencia?ver=passivo&erro=passivo");
+  const admin = clienteAdmin();
+  const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "passivo_conferidas").maybeSingle();
+  const atual = new Set<number>(Array.isArray(data?.valor) ? (data!.valor as unknown[]).map(Number).filter(Number.isFinite) : []);
+  if (marcar) atual.add(id);
+  else atual.delete(id);
+  const { error } = await admin.from("parametros_loja").upsert({
+    chave: "passivo_conferidas",
+    valor: [...atual],
+    descricao: "OS do passivo antigo (aberta no caminho aprovado há mais de 90 dias) já conferidas pelo gestor. Central Gerencial, 17/12/2026.",
+    atualizado_em: new Date().toISOString(),
+    atualizado_por: gestor.id,
+  });
+  if (error) redirect("/gerencia?ver=passivo&erro=passivo");
+  revalidatePath("/gerencia");
+  redirect("/gerencia?ver=passivo#lista");
+}

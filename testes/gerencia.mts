@@ -2,7 +2,8 @@
 // Uso: node --experimental-strip-types testes/gerencia.mts
 import {
   estacaoDe, desviosDaOs, lerMetas, metaFaturamento, ritmoDaMeta, destinoRecusada, mediana, METAS_INICIAIS, ESTACOES,
-  type MudancaMapa,
+  aprovacoesNoMes, cascataDaDiferenca, fluxoDasEstacoes, ehPassivo, situacaoAprovada, situacaoSemConserto,
+  type MudancaMapa, type RegistroSituacao,
 } from "../src/lib/gerencia.ts";
 
 let falhas = 0;
@@ -67,6 +68,60 @@ ok(ritmoDaMeta(140, 300, "2026-12-15", feriados).faixa === "amarelo", "140 em 13
 ok(destinoRecusada("Finalizada sem conserto") === "devolvida" && destinoRecusada("Sucata") === "repositorio", "devolvida / repositório");
 ok(destinoRecusada("Não aprovada") === "na_loja" && destinoRecusada("remontado sem conserto") === "na_loja" && destinoRecusada("Finalizada") === null, "na loja / consertada");
 ok(mediana([5, 1, 3]) === 3 && mediana([1, 2, 3, 4]) === 2.5 && mediana([]) === null, "mediana");
+
+// G1: aprovadas no mês pela data da aprovação (decisão do gestor, 17/12/2026)
+ok(situacaoAprovada("Aprovada") && situacaoAprovada("Consertar equipamento") && situacaoAprovada("serviço concluído") && situacaoAprovada("Finalizada"), "situações aprovadas");
+ok(!situacaoAprovada("Finalizada sem conserto") && !situacaoAprovada("Aguardando aprovação") && !situacaoAprovada("Sucata"), "não aprovadas");
+ok(situacaoSemConserto("Finalizada sem conserto") && situacaoSemConserto("Sucata") && situacaoSemConserto("Não aprovada") && !situacaoSemConserto("Finalizada"), "sem conserto");
+const reg = (bling_id: number, situacao_nome: string, anterior: string | null, quando: string, origem: RegistroSituacao["origem"] = "mudanca"): RegistroSituacao =>
+  ({ bling_id, situacao_nome, situacao_anterior_nome: anterior, visto_em: quando, origem });
+const entradasOs = new Map<number, string | null>([[1, "2026-12-12"], [2, "2026-11-20"], [3, "2026-12-03"], [4, "2026-11-10"], [5, "2026-12-12"], [6, "2026-12-01"]]);
+const ap = aprovacoesNoMes([
+  reg(1, "Aguardando aprovação", "Liberado Para Negociação", "2026-12-14T15:00:00Z"),
+  reg(1, "Aprovada", "Aguardando aprovação", "2026-12-15T15:00:00Z"),
+  reg(1, "Consertar equipamento", "Aprovada", "2026-12-16T15:00:00Z"),
+  reg(2, "Aprovada", "Aguardando aprovação", "2026-11-30T15:00:00Z"),
+  reg(2, "Consertar equipamento", "Aprovada", "2026-12-02T15:00:00Z"),
+  reg(3, "Aprovada", null, "2026-12-11T13:00:00Z", "inicio_registro"),
+  reg(4, "Aguardando componentes", null, "2026-12-11T13:00:00Z", "inicio_registro"),
+  reg(5, "Aprovada", "Aguardando aprovação", "2026-12-01T03:30:00Z"),
+  reg(6, "Aprovada", "Aguardando aprovação", "2026-12-18T15:00:00Z"),
+], "2026-12-01", "2026-12-17", entradasOs);
+const apIds = ap.map((a) => a.bling_id).sort();
+ok(JSON.stringify(apIds) === "[1,3]", `aprovadas no mês = [1,3] (veio ${JSON.stringify(apIds)})`);
+ok(ap.find((a) => a.bling_id === 1)?.dia === "2026-12-15" && !ap.find((a) => a.bling_id === 1)?.estimada, "OS 1 aprovada em 15/12 (troca de estação depois não conta de novo)");
+ok(ap.find((a) => a.bling_id === 3)?.estimada === true, "OS 3: entrou no mês e já estava aprovada no início do registro = estimada");
+ok(!apIds.includes(2), "OS 2: aprovada em novembro, mudou de estação em dezembro = não conta");
+ok(!apIds.includes(4), "OS 4: entrou em novembro, aprovada antes do registro = data desconhecida, fica fora");
+ok(!apIds.includes(5), "OS 5: 01/12 03:30 UTC = 30/11 em Manaus = fora do mês");
+ok(!apIds.includes(6), "OS 6: aprovada depois de hoje = fora");
+
+// G1: cascata soma exatamente a diferença
+const c = cascataDaDiferenca({ entradasEsperadas: 165, entraram: 148, decididas: 106, aprovadasSafra: 89, valorSafra: 25365, aprovadoNoMes: 25401, metas: { aprovacao: 0.9, ticket: 350 } });
+const somaPartes = c.partes.reduce((s2, p) => s2 + p.valor, 0);
+ok(Math.abs(somaPartes - c.diferenca) <= 3, `partes somam a diferença (${somaPartes} ≈ ${Math.round(c.diferenca)})`);
+ok(Math.round(c.diferenca) === Math.round(165 * 0.9 * 350 - 25401), "diferença = ritmo hoje − aprovado no mês");
+ok(c.partes.find((p) => p.chave === "entradas")!.valor === Math.round(17 * 0.9 * 350), "entradas: 17 a menos × 90% × R$ 350");
+ok(c.partes.find((p) => p.chave === "sem_decisao")!.valor === Math.round(42 * 0.9 * 350), "sem decisão: 42 OS × 90% × R$ 350");
+ok(c.partes.find((p) => p.chave === "outros_meses")!.valor === -36, "outros meses: negativo = ajudou");
+
+// G2: fluxo da semana e gargalo
+const fl = fluxoDasEstacoes([
+  reg(10, "Orçada", "Em aberto", "2026-12-15T15:00:00Z"),
+  reg(11, "Aguardando consultor", "Orçada", "2026-12-15T16:00:00Z"),
+  reg(12, "Em aberto", null, "2026-12-16T15:00:00Z", "nova"),
+  reg(13, "Aguardando componentes", "Aprovada", "2026-12-16T15:00:00Z"),
+  reg(14, "Aprovada", null, "2026-12-11T13:00:00Z", "inicio_registro"),
+  reg(15, "Orçada", "Em aberto", "2026-12-01T15:00:00Z"),
+], "2026-12-11", "2026-12-17");
+ok(fl.get("entrada")!.entrou === 1 && fl.get("entrada")!.saiu === 1, "Entrada: 1 entrou (nova), 1 saiu");
+ok(fl.get("orcamento")!.entrou === 1 && fl.get("orcamento")!.saiu === 1 && fl.get("consultor")!.entrou === 1, "Orçamento e Consultor");
+ok(fl.get("pecas")!.entrou === 0 && fl.get("pecas")!.saiu === 0, "Aprovada → componentes = mesma estação, não conta");
+
+// G2: passivo antigo (> 90 dias no caminho aprovado)
+ok(ehPassivo({ estacao: "pronta", data: "2026-09-01" }, "2026-12-17"), "pronta desde setembro = passivo");
+ok(!ehPassivo({ estacao: "pronta", data: "2026-10-01" }, "2026-12-17"), "pronta desde outubro (77 dias) = não");
+ok(!ehPassivo({ estacao: "negociacao", data: "2026-01-01" }, "2026-12-17"), "negociação antiga não é passivo (fora do caminho aprovado)");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
