@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { buscarNosInformativos, informativosDaVersao } from "@/app/(sistema)/biblioteca/informativos";
-import { ROTULO_LIGACAO, ROTULO_TIPO, linkNaPagina, type Informativo, type TrechoAchado } from "@/lib/informativos";
+import { buscarNosInformativos, fichaTecnicaDaVersao, informativosDaVersao } from "@/app/(sistema)/biblioteca/informativos";
+import { ROTULO_LIGACAO, ROTULO_TIPO, linkNaPagina, type FichaTecnica, type Informativo, type TrechoAchado } from "@/lib/informativos";
 
 /** Lê os informativos da versão uma vez (para o número no ícone e para o painel). */
 export function useInformativos(versaoId: string) {
@@ -74,6 +74,7 @@ export function PainelInformativos({ itens, erro }: { itens: Informativo[] | nul
                 <a href={d.url} target="_blank" rel="noopener noreferrer" className="info-link">
                   {ROTULO_TIPO[d.tipo]} {d.fabricante}{d.numero ? ` ${d.numero}` : ""}{d.ano ? ` (${d.ano})` : ""}
                 </a>
+                {d.tipo !== "manual" && <span className="pequeno"> {d.titulo.replace(/^Boletim \w+: /, "")}</span>}
                 {d.uso === "interno" && <span className="info-interno pequeno">só uso interno</span>}
                 <span className="pequeno suave"> · {d.paginas ? `${d.paginas} págs · ` : ""}{ROTULO_LIGACAO[d.ligacao]}</span>
                 {d.observacao && <span className="pequeno suave"> · {d.observacao}</span>}
@@ -121,5 +122,39 @@ export function PainelInformativos({ itens, erro }: { itens: Informativo[] | nul
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Atalhos da máquina direto no Atendimento e na OS (gestor, 17/12): sem abrir
+ * a vista explodida, mostra "📄 Informativos (N)" (abre o painel ali mesmo) e
+ * "📋 Ficha técnica" (abre o manual na página dos dados técnicos).
+ * Nada ligado ao modelo: não mostra nada.
+ */
+export function AtalhosModelo({ versaoId }: { versaoId: string }) {
+  const { itens, erro } = useInformativos(versaoId);
+  const [aberto, setAberto] = useState(false);
+  const [ficha, setFicha] = useState<FichaTecnica | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    fichaTecnicaDaVersao(versaoId)
+      .then((r) => { if (vivo) setFicha("ficha" in r ? r.ficha : null); })
+      .catch(() => { if (vivo) setFicha(null); });
+    return () => { vivo = false; };
+  }, [versaoId]);
+  if (!itens?.length && !ficha) return null;
+  return (
+    <>
+      <span className="info-atalhos" data-teste="atalhos-modelo">
+        {ficha && (
+          <a className="botao secundario" href={ficha.url} target="_blank" rel="noopener noreferrer" data-teste="ficha-tecnica"
+            title={`${ficha.titulo}, página ${ficha.pagina}${ficha.fabricante === "Makita" ? " (o PDF da Makita pode baixar em vez de abrir)" : ""}`}>
+            📋 Ficha técnica
+          </a>
+        )}
+        {!!itens?.length && <BotaoInformativos itens={itens} aberto={aberto} alternar={() => setAberto(!aberto)} />}
+      </span>
+      {aberto && <div className="info-atalhos-painel"><PainelInformativos itens={itens} erro={erro} /></div>}
+    </>
   );
 }

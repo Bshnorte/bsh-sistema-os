@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import ListaRapida, { chavePeca } from "./ListaRapida";
 import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
 import VisorDesenho from "./VisorDesenho";
-import { BotaoInformativos, PainelInformativos, useInformativos } from "./Informativos";
+import { AtalhosModelo, BotaoInformativos, PainelInformativos, useInformativos } from "./Informativos";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
 import { abrirBiblioteca, escolherVersaoDaMaquina, fotosDasVersoes, precosDaVista, type BibliotecaAberta, type PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import { reais } from "@/lib/atendimento";
@@ -33,6 +33,8 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
   // Versão marcada para esta máquina (escolha da pessoa > gravada > mais recente).
   const [marcadaAgora, setMarcadaAgora] = useState<string | null>(null);
   const marcada = marcadaAgora && opcoes.some((o) => o.id === marcadaAgora) ? marcadaAgora : versaoPadrao(opcoes, achado?.escolhida);
+  // Versão dos atalhos: a única, ou a marcada quando há mais de uma.
+  const versaoAtalhos = varias ? marcada : opcoes[0]?.id ?? null;
   const [aviso, setAviso] = useState("");
   const [gravando, iniciarGravar] = useTransition();
   const [fotos, setFotos] = useState<Record<string, string>>({});
@@ -88,6 +90,8 @@ export default function BibliotecaTecnica({ achado, buscando = false, mostrarVaz
           </button>
         ))}
         {achado.porCodigo && <span className="pequeno suave">ligada pelo código da plaqueta</span>}
+        {/* Informativos e ficha técnica sem abrir a vista (gestor, 17/12); some com a vista aberta (ela tem o seu). */}
+        {versaoAtalhos && !aberta && <AtalhosModelo key={versaoAtalhos} versaoId={versaoAtalhos} />}
       </div>
       {varias && (
         <div className="biblio-versoes" role="radiogroup" aria-label="Versão da máquina" data-teste="versoes-biblioteca">

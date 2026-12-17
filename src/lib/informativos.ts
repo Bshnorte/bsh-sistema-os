@@ -21,6 +21,8 @@ export type Informativo = {
   ligacao: Ligacao;
 };
 
+export type FichaTecnica = { url: string; pagina: number; titulo: string; fabricante: string };
+
 export type TrechoAchado = { documentoId: string; pagina: number; trecho: string };
 
 export const ROTULO_TIPO: Record<TipoInformativo, string> = {
@@ -91,4 +93,37 @@ export function trechoDaPagina(texto: string, termo: string, tamanho = 220): str
 /** Link para abrir o PDF já na página (os leitores de PDF aceitam #page=N). */
 export function linkNaPagina(url: string, pagina: number): string {
   return /\.pdf$/i.test(url) ? `${url}#page=${pagina}` : url;
+}
+
+// Ficha técnica (gestor, 17/12): a página de "Dados técnicos" / "Especificações"
+// do manual do modelo, para abrir com um toque no Atendimento.
+const TITULO_FICHA = /(^|\n)\s*(dados tecnicos|especificacoes|caracteristicas tecnicas)\b/;
+const CITA_FICHA = /dados tecnicos|especificacoes|caracteristicas tecnicas/;
+const LINHAS_FICHA = [
+  /numero de produto|n. do produto/,
+  /potencia (nominal|absorvida|util)/,
+  /(rotacoes|rotacao) (em vazio|sem carga)|velocidade sem carga/,
+  /tensao nominal|corrente nominal/,
+  /peso (liquido|conforme)/,
+  /frequencia de (impacto|golpes)|energia de impacto/,
+  /capacidade(s)? de (perfura|corte|aperto)|diametro do disco|profundidade de corte/,
+  /\bmodelo\b[^\n]{0,40}\n[^\n]*\b(capacidade|rotacao)/,
+];
+
+/** Pontos da página como ficha técnica (0 = não é). */
+export function pontosFichaTecnica(texto: string): number {
+  const t = semAcento(texto);
+  let p = TITULO_FICHA.test(t) ? 6 : CITA_FICHA.test(t) ? 1 : 0;
+  for (const r of LINHAS_FICHA) if (r.test(t)) p += 2;
+  return p;
+}
+
+/** Página do manual com a ficha técnica (a de mais pontos; empate = a primeira). Nada claro = null. */
+export function paginaFichaTecnica(paginas: { pagina: number; texto: string }[]): { pagina: number; pontos: number } | null {
+  let melhor: { pagina: number; pontos: number } | null = null;
+  for (const p of [...paginas].sort((a, b) => a.pagina - b.pagina)) {
+    const pontos = pontosFichaTecnica(p.texto);
+    if (!melhor || pontos > melhor.pontos) melhor = { pagina: p.pagina, pontos };
+  }
+  return melhor && melhor.pontos >= 6 ? melhor : null;
 }

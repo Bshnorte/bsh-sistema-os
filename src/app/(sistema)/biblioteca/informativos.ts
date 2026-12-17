@@ -4,8 +4,11 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import {
   ligacaoMaisForte,
+  linkNaPagina,
   ordenarInformativos,
+  paginaFichaTecnica,
   trechoDaPagina,
+  type FichaTecnica,
   type Informativo,
   type Ligacao,
   type TrechoAchado,
@@ -73,4 +76,32 @@ export async function buscarNosInformativos(documentos: string[], termo: string)
       trecho: trechoDaPagina(String(p.texto ?? ""), t),
     })),
   };
+}
+
+/**
+ * Ficha técnica da versão (gestor, 17/12): a página de "Dados técnicos" /
+ * "Especificações" do manual ligado a ela. Lê só as páginas que citam isso.
+ * Sem manual ou sem página clara: null (o botão não aparece).
+ */
+export async function fichaTecnicaDaVersao(versaoId: string): Promise<{ ficha: FichaTecnica | null } | { erro: string }> {
+  const r = await informativosDaVersao(versaoId);
+  if ("erro" in r) return r;
+  const manuais = r.itens.filter((d) => d.tipo === "manual" && /\.pdf$/i.test(d.url));
+  if (!manuais.length) return { ficha: null };
+  const supabase = await clienteDaSessao();
+  const { data, error } = await supabase
+    .from("biblioteca_documento_paginas")
+    .select("documento_id, pagina, texto")
+    .in("documento_id", manuais.map((d) => d.id))
+    .or("texto.ilike.%dados t_cnicos%,texto.ilike.%especifica__es%,texto.ilike.%caracter_sticas t_cnicas%")
+    .limit(200);
+  if (error) return { erro: "Não consegui ler a ficha técnica agora." };
+  // Manuais já vêm na ordem da ligação mais forte: fica o 1º que tem a página.
+  for (const m of manuais) {
+    const achou = paginaFichaTecnica(
+      (data ?? []).filter((p) => p.documento_id === m.id).map((p) => ({ pagina: Number(p.pagina), texto: String(p.texto ?? "") })),
+    );
+    if (achou) return { ficha: { url: linkNaPagina(m.url, achou.pagina), pagina: achou.pagina, titulo: m.titulo, fabricante: m.fabricante } };
+  }
+  return { ficha: null };
 }
