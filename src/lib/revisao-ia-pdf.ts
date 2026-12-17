@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { MARGEM_MINIMA, NOME_RESULTADO, textoEstoque, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
+import { MARGEM_MINIMA, NOME_RESULTADO, textoEstoque, type Calculo, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -13,6 +13,7 @@ const CINZA = rgb(0.4, 0.42, 0.45);
 const LINHA = rgb(0.86, 0.88, 0.91);
 const AZUL = rgb(0x01 / 255, 0x3b / 255, 0x6b / 255);
 const VERMELHO = rgb(0.75, 0.12, 0.12);
+const VERDE_PDF = rgb(0.07, 0.45, 0.27);
 const FUNDO: Record<Cor, ReturnType<typeof rgb>> = { verde: rgb(0.86, 0.95, 0.87), amarelo: rgb(1, 0.95, 0.76), vermelho: rgb(0.99, 0.87, 0.87) };
 const TINTA: Record<Cor, ReturnType<typeof rgb>> = { verde: rgb(0.1, 0.45, 0.18), amarelo: rgb(0.55, 0.38, 0), vermelho: VERMELHO };
 const FRASE_COR: Record<Cor, string> = {
@@ -133,6 +134,8 @@ export type DadosPdf = {
   geradoEm: Date;
   erroIA?: string | null;
   modeloIA?: string | null;
+  /** Trava do REPROVADO: justificativa do consultor e avaliação da IA (entra no PDF quando existir). */
+  justificativa?: Justificativa | null;
 };
 
 /** Gera o PDF da revisão. */
@@ -208,6 +211,21 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   secao("Confirmar com o técnico", d.parecer?.confirmar);
   secao("O que confere", d.parecer?.confere);
   secao("Alertas do cálculo fixo (sem IA)", k.alertas);
+
+  const j = d.justificativa;
+  if (j?.itens.length) {
+    titulo(c, "Justificativa do consultor e avaliação da IA");
+    const quando = new Date(j.em).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const fim = j.resultado === "aceita" ? "a IA aceitou todas: o consultor pode liberar" : j.resultado === "sem_ia" ? "a IA não conseguiu avaliar: só o gestor libera" : "a IA não aceitou todas: só o gestor libera";
+    paragrafo(c, `Justificado por ${j.por.nome.split(" ")[0]} em ${quando} (Manaus) · ${fim}.`, 8.5, { cor: CINZA });
+    j.itens.forEach((it, i) => {
+      c.y -= 3;
+      paragrafo(c, `${i + 1}. ${it.ponto}`, 9.5, { negrito: true });
+      paragrafo(c, `Justificativa: ${it.resposta}`, 9.5, { recuo: 12 });
+      const ia = it.procede == null ? "IA não avaliou" : `IA: ${it.procede ? "procede" : "não procede"}${it.comentario ? `: ${it.comentario}` : ""}`;
+      paragrafo(c, ia, 9.5, { recuo: 12, cor: it.procede === false ? VERMELHO : it.procede ? VERDE_PDF : CINZA });
+    });
+  }
 
   c.y -= 8;
   paragrafo(c, `Fontes: OS e cadastros do Bling (só leitura), vista explodida da biblioteca, tabela de/para, histórico de OS e máquinas paradas do Sistema de OS. Nenhum dado pessoal do cliente foi enviado à IA.${d.modeloIA ? ` IA: ${d.modeloIA}.` : ""} Documento interno: mostra custo e margem, não enviar ao cliente.`, 7.5, { cor: CINZA });

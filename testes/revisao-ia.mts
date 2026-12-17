@@ -145,6 +145,12 @@ ok(oQueCorrigir({ bloqueia: ["  a  b ", ""] }).join("|") === "a b", "o que corri
 const mot = motivoDevolverSugerido(["x".repeat(200), "y".repeat(200)]);
 ok(mot.length <= 300 && mot.startsWith("1. x"), `motivo do Devolver cabe em 300 (${mot.length})`);
 ok(motivoDevolverSugerido(["fuso", "serviço"]) === "1. fuso 2. serviço", "motivo do Devolver numerado");
+{
+  const k0 = JSON.parse(JSON.stringify(calculo)) as Calculo;
+  const pdfJ = await gerarPdfRevisao({ calculo: k0, parecer: null, cor: "vermelho", versao: 2, geradoEm: new Date("2026-12-17T15:34:00Z"),
+    justificativa: { itens: [{ ponto: "6072RSF fora da vista", resposta: "rolamento padrão 607 2RS, mesma medida", procede: true, comentario: "607 2RS é a medida da vista" }], por: { id: "u", nome: "vendas" }, em: "2026-12-17T19:50:00Z", resultado: "aceita" } });
+  ok(pdfJ.length > 1000, "PDF com justificativa gera");
+}
 ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. Ponto: p1\n   Justificativa: r1"), "texto para a IA");
 
 

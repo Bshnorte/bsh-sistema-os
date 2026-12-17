@@ -608,6 +608,7 @@ export async function justificarOs(blingId: number, respostas: string[], usuario
   };
   const { error } = await admin.from("revisoes_ia").update({ justificativa: just }).eq("id", rev.id);
   if (error) return { ok: false, erro: `Não consegui guardar a justificativa: ${error.message}` };
+  await refazerPdfComJustificativa(admin, rev.id, just);
 
   const numero = rev.numero ?? String(blingId);
   const quem = usuario.nome.split(" ")[0];
@@ -630,6 +631,23 @@ export async function justificarOs(blingId: number, respostas: string[], usuario
       ? `A IA não conseguiu avaliar (${just.erroIA}). ${usuario.perfil === "gestor" ? "Como gestor, você pode liberar." : "Só o gestor pode liberar; ele foi avisado."}`
       : `A IA não aceitou ${naoProcede} de ${just.itens.length} pontos. ${usuario.perfil === "gestor" ? "Como gestor, você pode liberar mesmo assim." : "Só o gestor pode liberar; ele foi avisado."}`,
   };
+}
+
+/** Regrava o PDF da revisão (mesmo arquivo) já com a justificativa e a avaliação da IA. Melhor esforço. */
+async function refazerPdfComJustificativa(admin: Admin, revId: number, just: Justificativa): Promise<void> {
+  try {
+    const { data } = await admin.from("revisoes_ia").select("bling_id, versao, cor, calculo, parecer, modelo, concluido_em, pdf_caminho").eq("id", revId).maybeSingle();
+    if (!data?.calculo || !data.cor) return;
+    const caminho = (data.pdf_caminho as string | null) ?? `${data.bling_id}/v${data.versao}.pdf`;
+    const pdf = await gerarPdfRevisao({
+      calculo: data.calculo as Calculo, parecer: (data.parecer as Parecer | null) ?? null, cor: data.cor as Cor, versao: Number(data.versao),
+      geradoEm: data.concluido_em ? new Date(String(data.concluido_em)) : new Date(), modeloIA: (data.modelo as string | null) ?? null, justificativa: just,
+    });
+    const { error } = await admin.storage.from(BUCKET).upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
+    if (!error && !data.pdf_caminho) await admin.from("revisoes_ia").update({ pdf_caminho: caminho }).eq("id", revId);
+  } catch {
+    // o PDF antigo continua valendo
+  }
 }
 
 export type Trava = { cor: Cor; pontos: string[]; just: Justificativa | null; colunaOk: boolean; corrigir: string[] };
