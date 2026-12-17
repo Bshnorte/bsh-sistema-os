@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import {
   alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
   textoParaIA, type Calculo,
+  precoSugeridoMakita, textoEstoque,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
 
@@ -96,6 +97,18 @@ ok(lido.getPageCount() >= 1 && pdf.length > 3000, `PDF gerado (${lido.getPageCou
 const pdfErro = await gerarPdfRevisao({ calculo, parecer: null, cor: "amarelo", versao: 2, geradoEm: quando, erroIA: "teste" });
 ok(pdfErro.length > 2000, "PDF sem parecer (só cálculo) também sai");
 if (process.env.SALVAR_PDF) writeFileSync(process.env.SALVAR_PDF, pdf);
+
+// Makita: preço sugerido e estoque da Makita.
+ok(precoSugeridoMakita(10) === 22, "sugerido 10 x 2,2 = 22,00");
+ok(precoSugeridoMakita(10.1) === 22.5, "sugerido arredonda para cima em 0,50 (22,22 -> 22,50)");
+ok(precoSugeridoMakita(null) === null, "sem custo, sem sugerido");
+const mkFalta = calcularPeca({ ...base, nome: "ESCOVA", codigo: "191962-4", quantidade: 1, unitario: 30, custoUnitario: 12, saldo: 0, makita: { saldo: 50, custo: 12, precoSugerido: 26.5 }, origemCusto: "makita" });
+const mkSem = calcularPeca({ ...base, nome: "ROTOR", codigo: "513A", quantidade: 1, unitario: 200, custoUnitario: 80, saldo: null, cadastrada: false, makita: { saldo: 0, custo: 80, precoSugerido: 176 }, origemCusto: "makita" });
+ok(textoEstoque(mkFalta) === "loja 0 · Makita 50", `texto do estoque (${textoEstoque(mkFalta)})`);
+const tMk = calcularTotais([mkFalta, mkSem], [], 0, 0);
+ok(tMk.semEstoque === 2 && tMk.makitaTem === 1, `2 sem estoque na loja, Makita tem 1 (${tMk.semEstoque}/${tMk.makitaTem})`);
+const aMk = alertasFixos({ pecas: [mkFalta, mkSem], totais: tMk, maquinaNova: null, historico: null }).alertas.join(" ");
+ok(aMk.includes("A Makita tem 1 delas") && /preço sugerido R\$\s176,00/.test(aMk), "alertas falam da Makita e do preço sugerido");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

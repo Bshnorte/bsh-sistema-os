@@ -6,7 +6,7 @@ import { relerUmaOs } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { chaveCodigo } from "@/lib/makita";
 import { consultarDePara } from "@/lib/de-para-servidor";
-import { chaveDePara } from "@/lib/de-para";
+import { chaveDePara, textoDePara } from "@/lib/de-para";
 import { notaVista, vistaDaMaquina } from "@/lib/ia-casos";
 import { perguntarIA } from "@/lib/ia-porta";
 import { semDadosPessoais } from "@/lib/ia-precos";
@@ -19,7 +19,7 @@ import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import {
   alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
-  textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type Parecer, type PecaCalc,
+  textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
 } from "@/lib/revisao-ia";
 
 // Revisão da IA das OS orçadas (gestor, 17/12/2026). Ver src/lib/revisao-ia.ts.
@@ -97,6 +97,45 @@ async function produtosPorCodigo(codigos: string[]): Promise<Map<string, Produto
     }
   }
   return saida;
+}
+
+/**
+ * Planilhas Makita ativas (tabela de peças, de máquinas/acessórios e saldo de segunda)
+ * por chave do código. Só leitura das tabelas makita_* (cópia das planilhas enviadas).
+ */
+export async function makitaPorCodigo(admin: Admin, codigos: string[]): Promise<Map<string, InfoMakita>> {
+  const chaves = [...new Set(codigos.map(chaveCodigo).filter((k) => k.length >= 3))];
+  const saida = new Map<string, InfoMakita>();
+  if (!chaves.length) return saida;
+  const { data: lotes } = await admin.from("makita_lotes").select("id, tipo").eq("situacao", "ativo");
+  const lote = (t: string) => (lotes ?? []).find((l) => l.tipo === t)?.id as string | undefined;
+  const custos = new Map<string, number>();
+  for (const t of ["maquinas", "pecas"]) {
+    const id = lote(t);
+    if (!id) continue;
+    const { data } = await admin.from("makita_itens").select("chave, preco").eq("lote_id", id).in("chave", chaves);
+    for (const r of data ?? []) if (Number(r.preco) > 0) custos.set(r.chave as string, Number(r.preco));
+  }
+  const saldos = new Map<string, number>();
+  const le = lote("estoque");
+  if (le) {
+    const { data } = await admin.from("makita_estoque").select("chave, saldo").eq("lote_id", le).in("chave", chaves);
+    for (const r of data ?? []) saldos.set(r.chave as string, (saldos.get(r.chave as string) ?? 0) + Number(r.saldo ?? 0));
+  }
+  for (const k of chaves) {
+    if (!custos.has(k) && !saldos.has(k)) continue;
+    const custo = custos.get(k) ?? null;
+    saida.set(k, { saldo: saldos.has(k) ? saldos.get(k)! : null, custo, precoSugerido: precoSugeridoMakita(custo) });
+  }
+  return saida;
+}
+
+/** OS de máquina Makita: marca escrita no equipamento ou modelo no padrão Makita (sem modelo Bosch). */
+export function osMakita(equipamento: string): boolean {
+  const t = equipamento.toUpperCase();
+  if (/\bMAKITA\b/.test(t)) return true;
+  if (/\b(BOSCH|DREMEL|SKIL|DEWALT)\b/.test(t)) return false;
+  return !modelosBoschNoTexto(primeiraLinha(equipamento))[0] && /\b[A-Z]{1,4}\d{3,5}[A-Z]{0,4}\b/.test(primeiraLinha(equipamento).toUpperCase());
 }
 
 /** Modelo da máquina escrito no equipamento: Bosch ("GBH 2-24 D") ou código Makita ("HR2470"). */
@@ -178,6 +217,10 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
   const atuais = pecasOs.map((p) => dePara.get(chaveDePara(p.codigo))?.atual as string | undefined).filter((x): x is string => Boolean(x));
   const produtos = await produtosPorCodigo([...pecasOs.map((p) => p.codigo ?? ""), ...atuais]);
   const vista = await vistaDaMaquina(equipamento).catch(() => null);
+  const ehMakita = osMakita(equipamento);
+  const makita = ehMakita
+    ? await makitaPorCodigo(admin, [...pecasOs.map((p) => p.codigo ?? ""), ...atuais]).catch(() => new Map<string, InfoMakita>())
+    : new Map<string, InfoMakita>();
 
   const pecas: PecaCalc[] = pecasOs.map((p) => {
     const codigo = (p.codigo ?? "").trim();
@@ -187,14 +230,18 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
     const prodAtual = atual ? produtos.get(chaveCodigo(atual)) : undefined;
     const unit = Number(p.valor_unitario ?? 0) * (1 - (Number(p.desconto) || 0) / 100);
     const notas: string[] = [];
-    if (r && atual) notas.push(`[De/para] código atual ${atual}`);
+    const dp = r ? textoDePara(r) : "";
+    if (dp) notas.push(`[De/para] ${dp}`);
     if (vista && codigo) {
       const n = notaVista(vista, codigo, p.nome, r?.atual).replace(/^ \| /, "");
       if (n) notas.push(n);
     }
+    const mk = makita.get(chaveCodigo(codigo)) ?? (atual ? makita.get(chaveCodigo(atual)) : undefined) ?? null;
+    const custoBling = prod?.custo ?? prodAtual?.custo ?? null;
+    const custoUnitario = mk?.custo ?? custoBling;
     return calcularPeca({
       codigo, nome: (p.nome ?? "").trim(), quantidade: Number(p.quantidade) || 1, unitario: Math.round(unit * 100) / 100,
-      custoUnitario: prod?.custo ?? prodAtual?.custo ?? null,
+      custoUnitario, makita: ehMakita ? mk : null, origemCusto: mk?.custo != null ? "makita" : custoBling != null ? "bling" : null,
       saldo: prod ? prod.saldo : null, cadastrada: Boolean(prod), precoCadastro: prod?.preco || null,
       codigoAtual: atual, saldoAtual: prodAtual ? prodAtual.saldo : null, notas,
     });
