@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { revisaoCompleta, revisoesDaOs } from "@/lib/revisao-ia-servidor";
-import { MARGEM_MINIMA, SITUACAO_AGUARDANDO_CONSULTOR } from "@/lib/revisao-ia";
+import { MARGEM_MINIMA, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 
@@ -106,7 +106,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
                     <td className="num nowrap">{x.custo == null ? "sem custo" : reais(x.custo)}</td>
                     <td className="num nowrap">{reais(x.lucro)}</td>
                     <td className="num">{pct(x.margem)}</td>
-                    <td className="nowrap">{x.saldo == null ? "não cadastrada" : x.saldo}{x.codigoAtual ? ` (${x.codigoAtual}: ${x.saldoAtual ?? "?"})` : ""}</td>
+                    <td className="nowrap">{textoEstoque(x)}</td>
                   </tr>
                 ))}
                 <tr><td><strong>Peças</strong></td><td /><td /><td className="num"><strong>{reais(k.totais.cobradoPecas)}</strong></td><td className="num">{reais(k.totais.custoPecas)}</td><td className="num">{reais(k.totais.lucroPecas)}</td><td className="num">{pct(k.totais.margemPecas)}</td><td /></tr>

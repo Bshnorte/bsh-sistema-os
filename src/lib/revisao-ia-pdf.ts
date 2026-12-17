@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { MARGEM_MINIMA, NOME_COR, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
+import { MARGEM_MINIMA, NOME_COR, textoEstoque, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -177,12 +177,12 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
         cel: [
           p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), p.custo == null ? "sem custo" : reais(p.custo),
           p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem),
-          p.saldo == null ? "não cadastrada" : `${p.saldo}${p.codigoAtual ? ` (${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`,
+          textoEstoque(p),
         ],
       })),
       { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), reais(t.custoPecas), reais(t.lucroPecas), pctTxt(t.margemPecas), ""] },
     ]);
-  paragrafo(c, `Custo = preço de custo do fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.${t.pecasSemCusto ? ` ${t.pecasSemCusto} peça(s) sem custo ficam fora da margem.` : ""}`, 7.5, { cor: CINZA });
+  paragrafo(c, `Custo = planilha Makita (lista -40-5-5-2,5% + IPI + ST) quando a peça está nela; senão, custo do fornecedor padrão no cadastro do Bling (pode estar desatualizado). Estoque: loja (Bling) e Makita (saldo de segunda). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.${t.pecasSemCusto ? ` ${t.pecasSemCusto} peça(s) sem custo ficam fora da margem.` : ""}`, 7.5, { cor: CINZA });
 
   titulo(c, "Lucratividade da máquina (OS inteira)");
   linhaValor(c, "Total da OS (peças + serviço)", reais(t.total), true);

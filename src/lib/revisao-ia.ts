@@ -40,7 +40,39 @@ export type PecaCalc = {
   codigoAtual: string | null;
   saldoAtual: number | null;
   notas: string[];
+  /** Planilhas Makita (saldo de segunda e tabela de peças). null/ausente = código fora das planilhas ou OS não Makita. */
+  makita?: InfoMakita | null;
+  /** De onde veio o custo: planilha Makita (custo flat) ou cadastro do Bling. */
+  origemCusto?: "makita" | "bling" | null;
 };
+
+export type InfoMakita = {
+  /** Saldo da Makita (planilha semanal). null = código não está no saldo. */
+  saldo: number | null;
+  /** Custo flat da planilha (lista −40−5−5−2,5% + IPI + ST). null = sem preço na tabela. */
+  custo: number | null;
+  /** Preço de venda sugerido: custo × 2,2, arredondado para cima em R$ 0,50. */
+  precoSugerido: number | null;
+};
+
+/** Markup das peças Makita (medido nas OS da loja em 15/12/2026). */
+export const MARKUP_MAKITA = 2.2;
+export function precoSugeridoMakita(custo: number | null | undefined): number | null {
+  if (custo == null || !(custo > 0)) return null;
+  return Math.ceil(custo * MARKUP_MAKITA * 2 - 1e-9) / 2;
+}
+
+/** "loja 0 · Makita 12" (ou "não cadastrada" quando não há nenhum dos dois). */
+export function textoEstoque(p: PecaCalc): string {
+  const loja = p.saldo == null ? "não cadastrada" : `loja ${p.saldo}`;
+  const atual = p.codigoAtual ? ` (${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : "";
+  const mk = p.makita ? ` · Makita ${p.makita.saldo ?? "sem saldo"}` : "";
+  return `${loja}${atual}${mk}`;
+}
+
+/** Falta na loja (código pedido e código atual) e também na Makita. */
+const faltaNaLoja = (p: PecaCalc) => (p.saldo ?? 0) < p.quantidade && (p.saldoAtual ?? 0) < p.quantidade;
+const temNaMakita = (p: PecaCalc) => (p.makita?.saldo ?? 0) >= p.quantidade;
 
 export type ServicoCalc = { nome: string; valor: number };
 
@@ -72,6 +104,8 @@ export type Totais = {
   pixPaga: number;
   pixLucro: number;
   semEstoque: number;
+  /** Das que faltam na loja: quantas a Makita tem no saldo de segunda. */
+  makitaTem: number;
 };
 
 export type Calculo = {
@@ -151,7 +185,8 @@ export function calcularTotais(pecas: PecaCalc[], servicos: ServicoCalc[], total
     pixPercentual,
     pixPaga,
     pixLucro: r2(lucroOs - (total - pixPaga)),
-    semEstoque: pecas.filter((p) => (p.saldo ?? 0) < p.quantidade && (p.saldoAtual ?? 0) < p.quantidade).length,
+    semEstoque: pecas.filter(faltaNaLoja).length,
+    makitaTem: pecas.filter((p) => faltaNaLoja(p) && temNaMakita(p)).length,
   };
 }
 
@@ -176,9 +211,15 @@ export function alertasFixos(c: Pick<Calculo, "pecas" | "totais" | "maquinaNova"
   for (const p of c.pecas) {
     if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
     else if (p.margem != null && p.margem < MARGEM_MINIMA) a.push(`${p.nome || p.codigo}: margem de só ${p.margem.toLocaleString("pt-BR")}%.`);
-    if (!p.cadastrada) a.push(`${p.codigo || p.nome}: código não cadastrado no Bling.`);
+    if (!p.cadastrada) {
+      const sug = p.makita?.precoSugerido;
+      a.push(`${p.codigo || p.nome}: código não cadastrado no Bling${sug ? ` (pela planilha Makita: custo ${reais(p.makita!.custo ?? 0)}, preço sugerido ${reais(sug)} por unidade)` : ""}.`);
+    }
   }
-  if (t.semEstoque > 0) a.push(`${t.semEstoque} de ${c.pecas.length} peças sem estoque na loja: o prazo depende de compra.`);
+  if (t.semEstoque > 0) {
+    const mk = c.pecas.some((p) => p.makita) ? ` A Makita tem ${t.makitaTem ?? 0} delas no saldo de segunda; faltam também lá: ${t.semEstoque - (t.makitaTem ?? 0)}.` : "";
+    a.push(`${t.semEstoque} de ${c.pecas.length} peças sem estoque na loja: o prazo depende de compra.${mk}`);
+  }
   return { alertas: a, cor: a.length ? "amarelo" : "verde" };
 }
 
@@ -294,6 +335,7 @@ export const INSTRUCOES_REVISAO = [
   "2. RISCO COMERCIAL (cor amarelo): conserto perto ou acima da máquina nova, aprovação histórica baixa, margem baixa ou peça abaixo do custo, muitas peças sem estoque, peça sem cadastro.",
   "Sem nenhum dos dois: verde.",
   "Quando uma peça vier com [De/para], diga o código atual. Quando vier [Vista ...] dizendo que não está na vista, avise que pode ser de outra versão.",
+  "Estoque: \"loja\" é o saldo do Bling; \"Makita\" é o saldo da Makita na planilha de segunda. Faltou na loja mas a Makita tem: dá para pedir. Faltou nos dois: avise o prazo. Peça sem cadastro com preço sugerido Makita: compare com o valor cobrado.",
   "Doadoras: máquinas iguais paradas na loja onde a peça NÃO foi orçada para troca; o técnico confere a peça.",
   "",
   "Responda SOMENTE com um JSON, sem texto fora dele, neste formato:",
@@ -316,12 +358,12 @@ export function textoParaIA(c: Calculo, limpar: (t: string) => string): string {
   l.push("Peças orçadas (cobrado | custo | lucro | margem | estoque):");
   if (!c.pecas.length) l.push("- nenhuma");
   for (const p of c.pecas) {
-    const est = p.saldo == null ? "não cadastrada no Bling" : `estoque ${p.saldo}${p.codigoAtual ? ` (código atual ${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`;
+    const est = `estoque ${textoEstoque(p)}${p.origemCusto === "makita" ? " | custo pela planilha Makita" : ""}${p.makita?.precoSugerido ? ` | preço sugerido Makita R$ ${num(p.makita.precoSugerido)}` : ""}`;
     const pc = p.precoCadastro != null && Math.abs(p.precoCadastro - p.unitario) > 0.01 ? ` | preço do cadastro R$ ${num(p.precoCadastro)}` : "";
     l.push(`- ${p.codigo || "(sem código)"} ${p.nome} | qtd ${p.quantidade} | R$ ${num(p.cobrado)} | custo ${p.custo == null ? "sem custo" : `R$ ${num(p.custo)}`} | lucro ${p.lucro == null ? "?" : `R$ ${num(p.lucro)}`} | ${p.margem == null ? "?" : `${p.margem}%`} | ${est}${pc}${p.notas.length ? ` | ${p.notas.join(" | ")}` : ""}`);
   }
   const t = c.totais;
-  l.push(`Totais: OS R$ ${num(t.total)} | peças R$ ${num(t.cobradoPecas)} (custo R$ ${num(t.custoPecas)}, margem ${t.margemPecas ?? "?"}%) | serviço R$ ${num(t.servicos)} | lucro bruto da OS R$ ${num(t.lucroOs)} (${t.margemOs ?? "?"}%) | no Pix ${t.pixPercentual ? `(${t.pixPercentual}%)` : "(desconto da OS)"} paga R$ ${num(t.pixPaga)} | ${t.semEstoque} peças sem estoque`);
+  l.push(`Totais: OS R$ ${num(t.total)} | peças R$ ${num(t.cobradoPecas)} (custo R$ ${num(t.custoPecas)}, margem ${t.margemPecas ?? "?"}%) | serviço R$ ${num(t.servicos)} | lucro bruto da OS R$ ${num(t.lucroOs)} (${t.margemOs ?? "?"}%) | no Pix ${t.pixPercentual ? `(${t.pixPercentual}%)` : "(desconto da OS)"} paga R$ ${num(t.pixPaga)} | ${t.semEstoque} peças sem estoque na loja${c.pecas.some((p) => p.makita) ? ` (a Makita tem ${t.makitaTem})` : ""}`);
   l.push(c.maquinaNova
     ? `Máquina nova igual no Bling: ${c.maquinaNova.nome} R$ ${num(c.maquinaNova.preco)} (estoque ${c.maquinaNova.saldo ?? "?"})`
     : `Máquina nova igual no Bling: não achei${c.candidatasNova.length ? ` (parecidas: ${c.candidatasNova.slice(0, 3).map((m) => `${m.nome} R$ ${num(m.preco)}`).join("; ")})` : ""}`);
