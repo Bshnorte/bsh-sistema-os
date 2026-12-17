@@ -13,17 +13,17 @@ import { ligarDesligar } from "./acoes";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-type Os = { bling_id: number; numero: string; equipamento: string | null; total: number | string | null; situacao_id: number; data: string | null };
+type Os = { bling_id: number; numero: string; equipamento: string | null; total: number | string | null; situacao_id: number; data: string | null; contato_bling_id: number | null };
 type Rev = { bling_id: number; versao: number; situacao: string; cor: Cor | null; erro_tecnico: boolean | null; resumo: string | null; erro: string | null; criado_em: string; movida_em: string | null; obs_erro: string | null; mover_erro: string | null };
 
 const reais = (v: number | string | null) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const hora = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—");
-export default async function PaginaConsultor() {
+export default async function PaginaConsultor({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const u = await usuarioAtual();
   if (u.perfil === "pcp") redirect("/");
   const admin = clienteAdmin();
   const config = await lerConfigRevisao(admin);
-  const { data: lista } = await admin.from("os_bling").select("bling_id, numero, equipamento, total, situacao_id, data")
+  const { data: lista } = await admin.from("os_bling").select("bling_id, numero, equipamento, total, situacao_id, data, contato_bling_id")
     .in("situacao_id", [SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA]).order("bling_id").limit(500);
   const oss = (lista ?? []) as Os[];
   const ids = oss.map((o) => o.bling_id);
@@ -40,7 +40,24 @@ export default async function PaginaConsultor() {
   const orcadasComErro = orcadas.filter((o) => revs.get(o.bling_id)?.situacao === "erro");
   const peso = (o: Os) => ({ vermelho: 0, amarelo: 1, verde: 2 } as Record<string, number>)[revs.get(o.bling_id)?.cor ?? ""] ?? 3;
   aguardando.sort((a, b) => peso(a) - peso(b));
-  const travas = await travasDasOs(aguardando.map((o) => o.bling_id));
+  // Nome do cliente: cadastro do sistema (ligado pelo contato do Bling), senão o contato do Bling.
+  const contatos = [...new Set(aguardando.map((o) => Number(o.contato_bling_id)).filter((c) => c > 0))];
+  const nomes = new Map<number, string>();
+  if (contatos.length) {
+    const { data: cb } = await admin.from("contatos_bling").select("bling_id, nome").in("bling_id", contatos);
+    for (const c of cb ?? []) if (c.nome) nomes.set(Number(c.bling_id), String(c.nome));
+    const { data: cl } = await admin.from("clientes").select("bling_contato_id, nome").in("bling_contato_id", contatos);
+    for (const c of cl ?? []) if (c.nome) nomes.set(Number(c.bling_contato_id), String(c.nome));
+  }
+  const cliente = (o: Os) => nomes.get(Number(o.contato_bling_id)) ?? "";
+  // Busca só nas OS com o consultor: nº da OS, cliente ou máquina (sem acento, sem maiúsculas).
+  const q = String((await searchParams).q ?? "").trim().slice(0, 80);
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const termos = norm(q).split(/\s+/).filter(Boolean);
+  const mostrar = termos.length
+    ? aguardando.filter((o) => { const alvo = norm(`${o.numero} ${cliente(o)} ${o.equipamento ?? ""}`); return termos.every((t) => alvo.includes(t)); })
+    : aguardando;
+  const travas = await travasDasOs(mostrar.map((o) => o.bling_id));
 
   return (
     <div className="tela-consultor">
@@ -63,20 +80,28 @@ export default async function PaginaConsultor() {
           ↩ Devolver = volta para <strong>{config.devolver_para}</strong> com o motivo nas observações internas; quando o técnico lançar Orçada de novo, a IA revisa outra vez.
           REPROVADO = a IA viu erro técnico: <strong>não vai ao cliente</strong> sem justificativa ponto a ponto. Se a IA aceitar todas, o consultor libera e o gestor é avisado; senão, só o gestor libera.
         </p>
+        <form method="get" className="linha-botoes" role="search" data-teste="busca-consultor">
+          <input type="search" name="q" defaultValue={q} placeholder="Buscar nas OS do consultor: nº da OS, cliente ou máquina" aria-label="Buscar nas OS do consultor" style={{ flex: "1 1 18rem", maxWidth: "32rem" }} />
+          <button type="submit" className="secundario">Buscar</button>
+          {q && <Link href="/consultor" className="pequeno">Limpar ({mostrar.length} de {aguardando.length})</Link>}
+        </form>
         {aguardando.length === 0 ? (
           <p className="suave">Nenhuma OS aguardando o consultor.</p>
+        ) : mostrar.length === 0 ? (
+          <p className="suave" data-teste="busca-vazia">Nenhuma OS do consultor com “{q}”.</p>
         ) : (
           <div className="tabela-rolagem">
             <table className="tabela-painel" data-teste="fila-consultor">
               <thead>
-                <tr><th>OS</th><th>Máquina</th><th className="num">Total</th><th>Revisão da IA</th><th>Chegou</th><th>Decisão</th></tr>
+                <tr><th>OS</th><th>Cliente</th><th>Máquina</th><th className="num">Total</th><th>Revisão da IA</th><th>Chegou</th><th>Decisão</th></tr>
               </thead>
               <tbody>
-                {aguardando.map((o) => {
+                {mostrar.map((o) => {
                   const r = revs.get(o.bling_id);
                   return (
                     <tr key={o.bling_id} data-teste="linha-consultor">
                       <td className="nowrap"><Link href={`/revisao-ia/${o.bling_id}`} title="Abrir o relatório da IA">{o.numero}</Link></td>
+                      <td data-teste="cliente">{cliente(o) || <span className="suave">—</span>}</td>
                       <td>{(o.equipamento ?? "").split(/\r?\n/)[0]}</td>
                       <td className="num nowrap">{reais(o.total)}</td>
                       <td>
