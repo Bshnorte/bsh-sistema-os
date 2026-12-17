@@ -5,6 +5,9 @@
 // Uso nos testes: node --experimental-strip-types testes/consultas-gerencia.mts
 
 import { semAcento, valorEstadia, type Estadia, type Faixa, type GrupoOp } from "./painel.ts";
+import { ALERTAS_DESDE, lerMetas, metaFaturamento, type Metas } from "./gerencia.ts";
+
+export { lerMetas };
 
 /** OS aberta como o Painel calcula (subconjunto de OsPainel). */
 export type OsConsulta = {
@@ -59,8 +62,7 @@ export const CONSULTAS: Consulta[] = [
 ];
 export const consulta = (chave: string) => CONSULTAS.find((c) => c.chave === chave) ?? null;
 
-/** Alertas de prazo valem só para OS entradas a partir desta data (gestor, 17/12/2026). As antigas = inventário. */
-export const ALERTAS_DESDE = "2026-12-14";
+/** Alertas de prazo valem só para OS entradas a partir de ALERTAS_DESDE (gestor, 17/12/2026). As antigas = inventário. */
 export const ehAntiga = (o: Pick<OsConsulta, "data">) => !o.data || o.data.slice(0, 10) < ALERTAS_DESDE;
 
 const norm = (t: string | null | undefined) => semAcento(String(t ?? "")).toLowerCase().replace(/\s+/g, " ").trim();
@@ -177,18 +179,10 @@ export function situacaoDaOs(lista: OsConsulta[], numero: string, ctx: Ctx, ence
 
 // ───────────────────────── 3. Meta e ritmo ─────────────────────────
 
-export type Metas = { entrada: number; aprovacao: number; ticket: number };
-export const METAS_INICIAIS: Metas = { entrada: 300, aprovacao: 0.9, ticket: 350 };
-export function lerMetas(v: unknown): Metas {
-  const m = (v ?? {}) as Partial<Metas>;
-  const n = (x: unknown, d: number) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : d);
-  return { entrada: n(m.entrada, METAS_INICIAIS.entrada), aprovacao: n(m.aprovacao, METAS_INICIAIS.aprovacao), ticket: n(m.ticket, METAS_INICIAIS.ticket) };
-}
-
 export type Mes = { entraram: number; projecao: number; esperadoAteHoje: number; aprovacao: number | null; ticket: number | null };
 
 export function metaDoMes(mes: Mes, metas: Metas, ctx: Ctx): Resultado {
-  const metaValor = Math.round(metas.entrada * metas.aprovacao * metas.ticket);
+  const metaValor = metaFaturamento(metas);
   const projValor = mes.aprovacao != null && mes.ticket != null ? Math.round(mes.projecao * mes.aprovacao * mes.ticket) : null;
   const pct = (x: number | null) => (x == null ? "—" : `${Math.round(x * 100)}%`);
   return {
