@@ -1,11 +1,60 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { MOTIVOS_INVIAVEL } from "@/lib/revisao-ia";
-import { devolver, inviavel, liberar, revisarAgora, type Retorno } from "./acoes";
+import { MIN_JUSTIFICATIVA, MOTIVOS_INVIAVEL, podeLiberar, type Justificativa } from "@/lib/revisao-ia";
+import { devolver, inviavel, justificar, liberar, revisarAgora, type Retorno } from "./acoes";
+
+/** Trava do REPROVADO (dados vindos do servidor). */
+export type TravaTela = { pontos: string[]; just: Justificativa | null; colunaOk: boolean; ehGestor: boolean };
+
+function PainelTrava({ blingId, trava }: { blingId: number; trava: TravaTela }) {
+  const [rj, acaoJustificar, avaliando] = useActionState<Retorno, FormData>(justificar, {});
+  const [aberto, setAberto] = useState(false);
+  const j = trava.just;
+  if (!trava.colunaOk) {
+    return <p className="mensagem erro pequeno" data-teste="trava-sem-sql">🔒 REPROVADO travado. Falta rodar o SQL da trava no Supabase; até lá o sistema não libera.</p>;
+  }
+  return (
+    <div className="trava-reprovado" data-teste="trava">
+      <p className="mensagem erro pequeno"><strong>🔒 REPROVADO não vai ao cliente.</strong> Para liberar, justifique cada ponto; a IA avalia cada um.</p>
+      {j && (
+        <ol className="pequeno" data-teste="justificativa">
+          {j.itens.map((it, i) => (
+            <li key={i}>
+              <strong>{it.ponto}</strong>
+              <span className="bloco">Justificativa: {it.resposta}</span>
+              {it.procede == null ? <span className="bloco suave">IA não avaliou</span>
+                : <span className={`bloco mensagem ${it.procede ? "ok" : "erro"}`}>IA: {it.procede ? "procede" : "não procede"}{it.comentario ? `: ${it.comentario}` : ""}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {j && <p className="suave pequeno">Justificado por {j.por.nome.split(" ")[0]} · {j.resultado === "aceita" ? "a IA aceitou todas" : j.resultado === "sem_ia" ? "a IA não conseguiu avaliar" : "a IA não aceitou todas"}</p>}
+      {!aberto ? (
+        <button type="button" className="secundario" onClick={() => setAberto(true)} data-teste="justificar">{j ? "✍ Refazer justificativa" : "✍ Justificar ponto a ponto"}</button>
+      ) : (
+        <form action={acaoJustificar} className="form-devolver" data-teste="form-justificar">
+          <input type="hidden" name="bling_id" value={blingId} />
+          <input type="hidden" name="pontos" value={trava.pontos.length} />
+          {trava.pontos.map((ponto, i) => (
+            <label key={i} className="bloco">
+              <span className="bloco"><strong>{i + 1}.</strong> {ponto}</span>
+              <textarea name={`resposta_${i}`} rows={2} required minLength={MIN_JUSTIFICATIVA} maxLength={600} defaultValue={j?.itens[i]?.resposta ?? ""}
+                placeholder="Por que pode seguir mesmo assim? (ou o que já foi corrigido)" aria-label={`Justificativa do ponto ${i + 1}`} />
+            </label>
+          ))}
+          <button type="submit" disabled={avaliando}>{avaliando ? "A IA está avaliando… (até 1 min)" : "Enviar para a IA avaliar"}</button>{" "}
+          <button type="button" className="secundario" onClick={() => setAberto(false)}>Cancelar</button>
+        </form>
+      )}
+      {rj.ok && <p className="mensagem ok pequeno" role="status">{rj.ok}</p>}
+      {rj.erro && <p className="mensagem erro pequeno" role="alert">{rj.erro}</p>}
+    </div>
+  );
+}
 
 /** Liberar / Devolver de uma OS em Aguardando consultor. Mínimo de cliques: Liberar é 1 toque. */
-export function Decisao({ blingId, numero, comInviavel = false }: { blingId: number; numero: string; comInviavel?: boolean }) {
+export function Decisao({ blingId, numero, comInviavel = false, trava = null, motivoDevolver = "" }: { blingId: number; numero: string; comInviavel?: boolean; trava?: TravaTela | null; motivoDevolver?: string }) {
   const [rl, acaoLiberar, liberando] = useActionState<Retorno, FormData>(liberar, {});
   const [rd, acaoDevolver, devolvendo] = useActionState<Retorno, FormData>(devolver, {});
   const [ri, acaoInviavel, avisando] = useActionState<Retorno, FormData>(inviavel, {});
@@ -14,20 +63,27 @@ export function Decisao({ blingId, numero, comInviavel = false }: { blingId: num
   const r = rl.ok || rl.erro ? rl : ri.erro ? ri : rd;
   const ocupado = liberando || devolvendo || avisando;
   if (rl.ok || rd.ok || ri.ok) return <p className="mensagem ok" data-teste="decisao-ok">{rl.ok ?? rd.ok ?? ri.ok}</p>;
+  const regra = trava ? (trava.colunaOk ? podeLiberar("vermelho", trava.just, trava.ehGestor ? "gestor" : "") : { pode: false }) : { pode: true };
+  const rotuloLiberar = !trava ? "✅ Liberar" : trava.just?.resultado === "aceita" ? "✅ Liberar (IA aceitou)" : "✅ Liberar mesmo assim (gestor)";
   return (
     <div className="decisao-consultor" data-teste="decisao">
-      <form action={acaoLiberar} style={{ display: "inline" }}>
-        <input type="hidden" name="bling_id" value={blingId} />
-        <button type="submit" disabled={ocupado} title={`Liberar a OS ${numero}: vai para Liberado para negociação e o robô manda o orçamento ao cliente`} data-teste="liberar">
-          {liberando ? "Liberando…" : "✅ Liberar"}
-        </button>
-      </form>{" "}
+      {trava && <PainelTrava blingId={blingId} trava={trava} />}
+      {regra.pode ? (
+        <form action={acaoLiberar} style={{ display: "inline" }}>
+          <input type="hidden" name="bling_id" value={blingId} />
+          <button type="submit" disabled={ocupado} title={`Liberar a OS ${numero}: vai para Liberado para negociação e o robô manda o orçamento ao cliente`} data-teste="liberar">
+            {liberando ? "Liberando…" : rotuloLiberar}
+          </button>
+        </form>
+      ) : (
+        trava?.just && <span className="suave pequeno" data-teste="liberar-travado">{regra.motivo}</span>
+      )}{" "}
       {!abrirMotivo ? (
         <button type="button" className="secundario" onClick={() => { setAbrirMotivo(true); setAbrirInviavel(false); }} disabled={ocupado} data-teste="devolver">↩ Devolver</button>
       ) : (
         <form action={acaoDevolver} className="form-devolver">
           <input type="hidden" name="bling_id" value={blingId} />
-          <input name="motivo" placeholder="Motivo para o técnico (vai nas observações do Bling)" required minLength={3} maxLength={300} autoFocus aria-label="Motivo da devolução" />
+          <input name="motivo" placeholder="Motivo para o técnico (vai nas observações do Bling)" required minLength={3} maxLength={300} autoFocus aria-label="Motivo da devolução" defaultValue={motivoDevolver} />
           <button type="submit" disabled={devolvendo}>{devolvendo ? "Devolvendo…" : "Devolver ao técnico"}</button>{" "}
           <button type="button" className="secundario" onClick={() => setAbrirMotivo(false)}>Cancelar</button>
         </form>

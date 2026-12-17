@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { MARGEM_MINIMA, NOME_COR, textoEstoque, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
+import { MARGEM_MINIMA, NOME_RESULTADO, textoEstoque, type Calculo, type Cor, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -18,7 +18,7 @@ const TINTA: Record<Cor, ReturnType<typeof rgb>> = { verde: rgb(0.1, 0.45, 0.18)
 const FRASE_COR: Record<Cor, string> = {
   verde: "sem alertas: pode liberar",
   amarelo: "não enviar ao cliente sem o consultor olhar",
-  vermelho: "ERRO TÉCNICO: conferir com o técnico antes de liberar",
+  vermelho: "ERRO TÉCNICO: não vai ao cliente sem corrigir ou justificar",
 };
 
 type Ctx = { doc: PDFDocument; page: PDFPage; f: PDFFont; b: PDFFont; y: number; rodape: string; paginas: PDFPage[] };
@@ -156,7 +156,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   c.y -= 6;
 
   // Faixa da cor
-  const frase = `SINAL ${NOME_COR[d.cor]} · ${FRASE_COR[d.cor]}`;
+  const frase = `${NOME_RESULTADO[d.cor]} · ${FRASE_COR[d.cor]}`;
   precisa(c, 26);
   c.page.drawRectangle({ x: M, y: c.y - 22, width: LARG, height: 22, color: FUNDO[d.cor] });
   texto(c, frase, M + 8, c.y - 15, 10.5, { negrito: true, cor: TINTA[d.cor] });
@@ -165,7 +165,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   else paragrafo(c, `A IA não respondeu (${d.erroIA ?? "erro"}). Abaixo, só o cálculo fixo do sistema.`, 10, { cor: VERMELHO });
   if (d.parecer?.erroTecnico) {
     c.y -= 4;
-    paragrafo(c, "Atenção: a IA apontou ERRO TÉCNICO. Nesta 1ª fase a OS vai ao consultor mesmo assim.", 9.5, { negrito: true, cor: VERMELHO });
+    paragrafo(c, "A IA apontou ERRO TÉCNICO: a OS não vai ao cliente sem correção ou justificativa ponto a ponto do consultor.", 9.5, { negrito: true, cor: VERMELHO });
   }
 
   titulo(c, "Lucratividade por peça");
@@ -203,7 +203,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
     titulo(c, nome);
     lista(c, itens, cor);
   };
-  secao("O que bloqueia", d.parecer?.bloqueia, d.parecer?.erroTecnico ? VERMELHO : undefined);
+  secao("O que corrigir", d.parecer?.bloqueia, d.parecer?.erroTecnico ? VERMELHO : undefined);
   secao("Sugestões ao consultor", d.parecer?.sugestoes);
   secao("Confirmar com o técnico", d.parecer?.confirmar);
   secao("O que confere", d.parecer?.confere);

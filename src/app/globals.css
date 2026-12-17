@@ -1348,3 +1348,13 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .tela-revisao-ia .colunas-revisao h3 { margin: 0 0 4px; font-size: 14px; }
 .tela-revisao-ia .colunas-revisao ul { margin: 0; padding-left: 18px; }
 .tela-consultor small.bloco, .tela-revisao-ia small.bloco { display: block; }
+
+/* Relatório da IA: resultado APROVADO / ATENÇÃO / REPROVADO e trava do REPROVADO (17/12/2026) */
+.resultado-ia { border: 2px solid transparent; }
+.resultado-vermelho { border-color: #b42318; background: #fffafa; }
+.resultado-amarelo { border-color: #f5a524; }
+.resultado-verde { border-color: #12805c; }
+.selo-grande { font-size: 1.15rem; font-weight: 700; padding: 0.35rem 0.8rem; }
+.trava-reprovado { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.5rem; max-width: 46rem; }
+.trava-reprovado textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.trava-reprovado ol { margin: 0; padding-left: 1.2rem; }

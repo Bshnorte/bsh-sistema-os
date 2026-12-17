@@ -2,8 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
-import { SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA, type Cor } from "@/lib/revisao-ia";
+import { lerConfigRevisao, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { motivoDevolverSugerido, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA, type Cor } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "./Botoes";
 import { SeloCor } from "./SeloCor";
 import { ligarDesligar } from "./acoes";
@@ -40,6 +40,7 @@ export default async function PaginaConsultor() {
   const orcadasComErro = orcadas.filter((o) => revs.get(o.bling_id)?.situacao === "erro");
   const peso = (o: Os) => ({ vermelho: 0, amarelo: 1, verde: 2 } as Record<string, number>)[revs.get(o.bling_id)?.cor ?? ""] ?? 3;
   aguardando.sort((a, b) => peso(a) - peso(b));
+  const travas = await travasDasOs(aguardando.map((o) => o.bling_id));
 
   return (
     <div className="tela-consultor">
@@ -60,7 +61,7 @@ export default async function PaginaConsultor() {
         <p className="suave pequeno">
           ✅ Liberar = a OS vai para <strong>Liberado para negociação</strong> e o robô do Make manda o orçamento ao cliente.
           ↩ Devolver = volta para <strong>{config.devolver_para}</strong> com o motivo nas observações internas; quando o técnico lançar Orçada de novo, a IA revisa outra vez.
-          Vermelho = a IA viu erro técnico (nesta fase a OS chega aqui mesmo assim).
+          REPROVADO = a IA viu erro técnico: <strong>não vai ao cliente</strong> sem justificativa ponto a ponto. Se a IA aceitar todas, o consultor libera e o gestor é avisado; senão, só o gestor libera.
         </p>
         {aguardando.length === 0 ? (
           <p className="suave">Nenhuma OS aguardando o consultor.</p>
@@ -86,7 +87,12 @@ export default async function PaginaConsultor() {
                         {!r && <span className="pequeno"> <RevisarAgora blingId={o.bling_id} /></span>}
                       </td>
                       <td className="nowrap pequeno">{hora(r?.movida_em ?? null)}</td>
-                      <td><Decisao blingId={o.bling_id} numero={o.numero} comInviavel={config.inviavel} /></td>
+                      <td>{(() => {
+                        const t = travas.get(o.bling_id);
+                        return <Decisao blingId={o.bling_id} numero={o.numero} comInviavel={config.inviavel}
+                          trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
+                          motivoDevolver={t ? motivoDevolverSugerido(t.corrigir) : ""} />;
+                      })()}</td>
                     </tr>
                   );
                 })}

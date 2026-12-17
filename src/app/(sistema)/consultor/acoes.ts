@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { exigirGestor, usuarioAtual } from "@/lib/usuario";
-import { devolverOs, inviavelOs, ligarRevisao, liberarOs, revisarOs } from "@/lib/revisao-ia-servidor";
+import { devolverOs, inviavelOs, justificarOs, ligarRevisao, liberarOs, revisarOs } from "@/lib/revisao-ia-servidor";
 
 // Fila do consultor e relatório da revisão da IA (gestor, 17/12/2026).
 // Liberar e Devolver mudam a situação da OS no Bling (nunca apagam). Liberar põe a OS em
@@ -31,6 +31,18 @@ export async function liberar(_: Retorno, form: FormData): Promise<Retorno> {
   const id = idDe(form);
   if (!id) return { erro: "OS inválida." };
   const r = await liberarOs(id, u);
+  atualizar(id);
+  return r.ok ? { ok: r.msg } : { erro: r.erro };
+}
+
+/** Trava do REPROVADO: uma justificativa por ponto bloqueado (campos resposta_0, resposta_1...). */
+export async function justificar(_: Retorno, form: FormData): Promise<Retorno> {
+  const u = await quemPode();
+  const id = idDe(form);
+  if (!id) return { erro: "OS inválida." };
+  const n = Math.min(Number(form.get("pontos")) || 0, 12);
+  const respostas = Array.from({ length: n }, (_, i) => String(form.get(`resposta_${i}`) ?? ""));
+  const r = await justificarOs(id, respostas, u);
   atualizar(id);
   return r.ok ? { ok: r.msg } : { erro: r.erro };
 }

@@ -20,7 +20,10 @@ import {
   alertasFixos, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
+  INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
+  textoJustificativa, type Justificativa,
 } from "@/lib/revisao-ia";
+import { linkKommoDoCliente } from "@/lib/kommo";
 
 // Revisão da IA das OS orçadas (gestor, 17/12/2026). Ver src/lib/revisao-ia.ts.
 // Escrita no Bling (autorizada pelo gestor nesta tarefa):
@@ -497,28 +500,170 @@ export async function rodadaAutomatica(): Promise<string> {
 export type ResultadoDecisao = { ok: true; msg: string } | { ok: false; erro: string };
 
 async function ultimaRevisao(admin: Admin, blingId: number) {
-  const { data } = await admin.from("revisoes_ia").select("id, versao, numero").eq("bling_id", blingId).eq("situacao", "ok")
+  const { data } = await admin.from("revisoes_ia").select("id, versao, numero, cor").eq("bling_id", blingId).eq("situacao", "ok")
     .order("versao", { ascending: false }).limit(1).maybeSingle();
-  return data as { id: number; versao: number; numero: string | null } | null;
+  return data as { id: number; versao: number; numero: string | null; cor: Cor | null } | null;
 }
 
+type Usuario = { id: string; nome: string; perfil?: string };
+
+/**
+ * Justificativa do REPROVADO gravada na revisão. colunaOk = false quando o SQL da trava
+ * (20261217040000) ainda não rodou: aí o REPROVADO fica travado e a tela avisa.
+ */
+async function lerJustificativa(admin: Admin, revId: number): Promise<{ colunaOk: boolean; j: Justificativa | null }> {
+  const { data, error } = await admin.from("revisoes_ia").select("justificativa").eq("id", revId).maybeSingle();
+  if (error) return { colunaOk: false, j: null };
+  return { colunaOk: true, j: (data?.justificativa as Justificativa | null) ?? null };
+}
+
+const SEM_SQL_TRAVA = "Falta rodar o SQL da trava do REPROVADO (20261217040000) no Supabase. Até lá, REPROVADO não é liberado pelo sistema.";
+
 /** Liberar: Aguardando consultor → Liberado para negociação (o Make manda o orçamento ao cliente). */
-export async function liberarOs(blingId: number, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
+export async function liberarOs(blingId: number, usuario: Usuario): Promise<ResultadoDecisao> {
   const admin = clienteAdmin();
   try {
+    const rev = await ultimaRevisao(admin, blingId);
+    // Trava do REPROVADO (Marcus, 17/12): só com justificativa ponto a ponto avaliada pela IA.
+    let just: Justificativa | null = null;
+    if (rev?.cor === "vermelho") {
+      const lido = await lerJustificativa(admin, rev.id);
+      if (!lido.colunaOk) return { ok: false, erro: SEM_SQL_TRAVA };
+      just = lido.j;
+      const regra = podeLiberar(rev.cor, just, usuario.perfil ?? "");
+      if (!regra.pode) return { ok: false, erro: regra.motivo ?? "REPROVADO travado." };
+    }
     const os = await lerOsBling(blingId);
     if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
       await relerUmaOs(blingId).catch(() => false);
       return { ok: false, erro: "A OS não está mais em Aguardando consultor no Bling (alguém já mudou). Atualizei a tela." };
     }
+    const peloGestor = usuario.perfil === "gestor";
+    let obsErro: string | null = null;
+    if (rev?.cor === "vermelho" && just) {
+      // A marca vai para a OS antes de mudar a situação: se não gravar, não libera.
+      const linha = linhaLiberadaComJustificativa(usuario.nome, quandoManaus(), just, peloGestor);
+      obsErro = await gravarObs(blingId, (atual) => (atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha), linha);
+      if (obsErro) return { ok: false, erro: `Não consegui gravar a justificativa na OS (${obsErro}). Nada foi mandado ao cliente.` };
+    }
     await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
-    const rev = await ultimaRevisao(admin, blingId);
-    if (rev) await admin.from("revisoes_ia").update({ decisao: "liberada", decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null }).eq("id", rev.id);
+    if (rev) {
+      await admin.from("revisoes_ia").update({
+        decisao: "liberada", decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null,
+        ...(rev.cor === "vermelho" ? { decisao_motivo: `REPROVADO liberado com justificativa (${just?.resultado === "aceita" ? "IA aceitou" : "pelo gestor"})` } : {}),
+      }).eq("id", rev.id);
+    }
+    if (rev?.cor === "vermelho" && !peloGestor) {
+      await avisar(`OS ${os.numero ?? blingId} (REPROVADO) foi liberada ao cliente por ${usuario.nome.split(" ")[0]}, com justificativa aceita pela IA. Confira: ${linkRelatorio(blingId)}`, os.numero ?? null, "normal");
+    }
     await relerUmaOs(blingId).catch(() => false);
     return { ok: true, msg: `OS ${os.numero ?? blingId} liberada para negociação: o robô do Make manda o orçamento ao cliente.` };
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "erro" };
   }
+}
+
+/**
+ * Justificar um REPROVADO: o consultor escreve uma justificativa para cada ponto bloqueado, a IA
+ * avalia cada uma e o resultado fica gravado na revisão. Não muda nada no Bling. Avisa o gestor.
+ */
+export async function justificarOs(blingId: number, respostas: string[], usuario: Usuario): Promise<ResultadoDecisao & { resultado?: Justificativa["resultado"] }> {
+  const admin = clienteAdmin();
+  const rev = await ultimaRevisao(admin, blingId);
+  if (!rev || rev.cor !== "vermelho") return { ok: false, erro: "Esta OS não está REPROVADA: não precisa de justificativa." };
+  const lido = await lerJustificativa(admin, rev.id);
+  if (!lido.colunaOk) return { ok: false, erro: SEM_SQL_TRAVA };
+  const { data } = await admin.from("revisoes_ia").select("calculo, parecer").eq("id", rev.id).maybeSingle();
+  const calculo = (data?.calculo as Calculo | null) ?? null;
+  const pontos = pontosBloqueio((data?.parecer as Parecer | null) ?? null);
+  const limpas = pontos.map((_, i) => String(respostas[i] ?? "").replace(/\s+/g, " ").trim().slice(0, 600));
+  const faltando = limpas.findIndex((r) => r.length < MIN_JUSTIFICATIVA);
+  if (faltando >= 0) return { ok: false, erro: `Justifique o ponto ${faltando + 1} (pelo menos ${MIN_JUSTIFICATIVA} letras). Cada ponto precisa da sua explicação.` };
+
+  const itensBase = pontos.map((ponto, i) => ({ ponto, resposta: limpas[i] }));
+  const r = await perguntarIA({
+    tarefa: "revisao", instrucoes: INSTRUCOES_JUSTIFICATIVA,
+    texto: textoJustificativa(calculo ? textoParaIA(calculo, semDadosPessoais) : "(dados da OS indisponíveis)", itensBase),
+    usuarioId: usuario.id, padrao: IA_PADRAO,
+  });
+  const av = r.ok ? lerAvaliacao(r.texto, pontos.length) : null;
+  const just: Justificativa = {
+    itens: itensBase.map((it, i) => ({ ...it, procede: av ? av[i].procede : null, comentario: av ? av[i].comentario : "" })),
+    por: { id: usuario.id, nome: usuario.nome },
+    em: new Date().toISOString(),
+    resultado: resultadoDaAvaliacao(av),
+    modelo: r.modelo ?? null,
+    custoUSD: r.custoUSD ?? null,
+    erroIA: av ? null : r.ok ? "A IA respondeu fora do formato." : r.erro ?? "A IA não respondeu.",
+  };
+  const { error } = await admin.from("revisoes_ia").update({ justificativa: just }).eq("id", rev.id);
+  if (error) return { ok: false, erro: `Não consegui guardar a justificativa: ${error.message}` };
+
+  const numero = rev.numero ?? String(blingId);
+  const quem = usuario.nome.split(" ")[0];
+  const naoProcede = just.itens.filter((x) => x.procede === false).length;
+  if (just.resultado === "aceita") {
+    if (usuario.perfil !== "gestor") await avisar(`OS ${numero} (REPROVADO): ${quem} justificou ponto a ponto e a IA aceitou. O consultor pode liberar. ${linkRelatorio(blingId)}`, numero, "normal");
+    return { ok: true, resultado: just.resultado, msg: "A IA aceitou todas as justificativas. Já pode liberar." };
+  }
+  if (usuario.perfil !== "gestor") {
+    await avisar(
+      just.resultado === "sem_ia"
+        ? `OS ${numero} (REPROVADO): ${quem} justificou, mas a IA não conseguiu avaliar. Só você pode liberar. ${linkRelatorio(blingId)}`
+        : `OS ${numero} (REPROVADO): ${quem} justificou, mas a IA não aceitou ${naoProcede} de ${just.itens.length} pontos. Só você pode liberar. ${linkRelatorio(blingId)}`,
+      numero, "urgente",
+    );
+  }
+  return {
+    ok: true, resultado: just.resultado,
+    msg: just.resultado === "sem_ia"
+      ? `A IA não conseguiu avaliar (${just.erroIA}). ${usuario.perfil === "gestor" ? "Como gestor, você pode liberar." : "Só o gestor pode liberar; ele foi avisado."}`
+      : `A IA não aceitou ${naoProcede} de ${just.itens.length} pontos. ${usuario.perfil === "gestor" ? "Como gestor, você pode liberar mesmo assim." : "Só o gestor pode liberar; ele foi avisado."}`,
+  };
+}
+
+export type Trava = { cor: Cor; pontos: string[]; just: Justificativa | null; colunaOk: boolean; corrigir: string[] };
+
+/** Trava do REPROVADO das OS (última revisão boa de cada uma). Só entram as vermelhas. */
+export async function travasDasOs(ids: number[]): Promise<Map<number, Trava>> {
+  const mapa = new Map<number, Trava>();
+  if (!ids.length) return mapa;
+  const admin = clienteAdmin();
+  for (let i = 0; i < ids.length; i += 200) {
+    const lote = ids.slice(i, i + 200);
+    let colunaOk = true;
+    let r = await admin.from("revisoes_ia").select("id, bling_id, versao, cor, parecer, justificativa").eq("situacao", "ok").in("bling_id", lote).order("versao", { ascending: true });
+    if (r.error) {
+      colunaOk = false;
+      r = await admin.from("revisoes_ia").select("id, bling_id, versao, cor, parecer").eq("situacao", "ok").in("bling_id", lote).order("versao", { ascending: true }) as typeof r;
+    }
+    const ultima = new Map<number, { cor: Cor | null; parecer: Parecer | null; justificativa?: Justificativa | null }>();
+    for (const x of (r.data ?? []) as { bling_id: number; cor: Cor | null; parecer: Parecer | null; justificativa?: Justificativa | null }[]) ultima.set(Number(x.bling_id), x);
+    for (const [id, x] of ultima) {
+      if (x.cor !== "vermelho") continue;
+      mapa.set(id, { cor: x.cor, pontos: pontosBloqueio(x.parecer), just: x.justificativa ?? null, colunaOk, corrigir: (x.parecer?.bloqueia ?? []).filter(Boolean) });
+    }
+  }
+  return mapa;
+}
+
+export type Cabecalho = { cliente: string | null; celular: string | null; kommo: string | null; entrada: string | null };
+
+/** Cabeçalho do relatório: cliente, contato e Kommo (só para a tela; nada disso vai à IA). */
+export async function cabecalhoDaOs(blingId: number): Promise<Cabecalho> {
+  const admin = clienteAdmin();
+  const { data: os } = await admin.from("os_bling").select("contato_bling_id, data").eq("bling_id", blingId).maybeSingle();
+  const vazio: Cabecalho = { cliente: null, celular: null, kommo: null, entrada: (os?.data as string | null) ?? null };
+  const contato = Number(os?.contato_bling_id);
+  if (!contato) return vazio;
+  const { data: cli } = await admin.from("clientes").select("id, nome, celular, kommo_contato_id").eq("bling_contato_id", contato).maybeSingle();
+  if (cli) {
+    return { ...vazio, cliente: String(cli.nome ?? "") || null, celular: (cli.celular as string | null) ?? null, kommo: linkKommoDoCliente({ id: String(cli.id), kommo_contato_id: cli.kommo_contato_id as number | null, celular: cli.celular as string | null }) };
+  }
+  const { data: cb } = await admin.from("contatos_bling").select("nome, celular, telefone").eq("bling_id", contato).maybeSingle();
+  if (!cb) return vazio;
+  const cel = (cb.celular as string | null) || (cb.telefone as string | null) || null;
+  return { ...vazio, cliente: String(cb.nome ?? "") || null, celular: cel, kommo: linkKommoDoCliente({ celular: cel }) };
 }
 
 /** Devolver: volta para o técnico (situação configurada, padrão "Em aberto") e anota o motivo na OS. */

@@ -405,3 +405,120 @@ export function textoParaIA(c: Calculo, limpar: (t: string) => string): string {
   if (c.alertas.length) l.push(`Alertas do cálculo fixo: ${c.alertas.join(" ")}`);
   return l.join("\n");
 }
+
+// ───────────────────────── resultado e trava do REPROVADO (17/12/2026) ─────────────────────────
+// Marcus: REPROVADO (erro técnico) NÃO vai ao cliente. Para liberar, o consultor justifica CADA
+// ponto bloqueado; a IA avalia cada justificativa. Todas aceitas: o consultor libera e o gestor é
+// avisado. Alguma não procede (ou a IA não respondeu): só o gestor libera.
+
+/** Nome do resultado na tela e no PDF (a linha das observações do Bling segue com a cor). */
+export const NOME_RESULTADO: Record<Cor, string> = { verde: "APROVADO", amarelo: "ATENÇÃO", vermelho: "REPROVADO" };
+export const MIN_JUSTIFICATIVA = 10;
+
+/** Pontos que o consultor precisa justificar: o que a IA bloqueou (ou o resumo, se ela não listou). */
+export function pontosBloqueio(p: Pick<Parecer, "bloqueia" | "resumo"> | null): string[] {
+  const l = (p?.bloqueia ?? []).map((x) => String(x).trim()).filter(Boolean).slice(0, 12);
+  if (l.length) return l;
+  return [`A revisão saiu REPROVADO${p?.resumo ? `: ${p.resumo}` : " (erro técnico)"}`];
+}
+
+export type ItemJustificativa = { ponto: string; resposta: string; procede: boolean | null; comentario: string };
+export type Justificativa = {
+  itens: ItemJustificativa[];
+  por: { id: string; nome: string };
+  em: string;
+  /** aceita = a IA aceitou todas; recusada = alguma não procede; sem_ia = a IA não respondeu. */
+  resultado: "aceita" | "recusada" | "sem_ia";
+  modelo?: string | null;
+  custoUSD?: number | null;
+  erroIA?: string | null;
+};
+
+export const INSTRUCOES_JUSTIFICATIVA = [
+  "Você é o revisor técnico de orçamentos de conserto de ferramentas elétricas (Bosch, Makita) da BSH Norte, em Manaus.",
+  "A revisão anterior saiu REPROVADO (erro técnico) e o orçamento NÃO pode ir ao cliente assim.",
+  "O consultor técnico quer liberar mesmo assim e escreveu uma justificativa para CADA ponto bloqueado.",
+  "Avalie cada justificativa com rigor, usando os dados da OS abaixo:",
+  "- procede = a justificativa explica de forma concreta e plausível por que o ponto não é um erro, ou mostra que já foi corrigido.",
+  "- não procede = é vaga (ex.: \"ok\", \"cliente quer\", \"está certo\"), contradiz os dados, não responde ao ponto, ou o erro continua e chegaria ao cliente.",
+  "Na dúvida, não procede: o gestor decide depois.",
+  "Responda SÓ com JSON, sem texto fora dele:",
+  '{"itens":[{"n":1,"procede":true|false,"motivo":"1 frase curta em português"}]}',
+  "Um item por ponto, na mesma ordem e com o mesmo número.",
+].join("\n");
+
+/** Texto para a IA: os dados da OS (sem dados pessoais) e cada ponto com a justificativa. */
+export function textoJustificativa(dadosOs: string, itens: { ponto: string; resposta: string }[]): string {
+  const l = [dadosOs, "", "PONTOS BLOQUEADOS E JUSTIFICATIVAS DO CONSULTOR:"];
+  itens.forEach((it, i) => {
+    l.push(`${i + 1}. Ponto: ${it.ponto.replace(/\s+/g, " ").trim()}`);
+    l.push(`   Justificativa: ${it.resposta.replace(/\s+/g, " ").trim()}`);
+  });
+  return l.join("\n");
+}
+
+/** Lê a avaliação da IA. Exige exatamente um item por ponto; senão null (conta como "sem IA"). */
+export function lerAvaliacao(texto: string, n: number): { procede: boolean; comentario: string }[] | null {
+  const t = String(texto ?? "");
+  const ini = t.indexOf("{");
+  const fim = t.lastIndexOf("}");
+  if (ini < 0 || fim <= ini) return null;
+  let j: unknown;
+  try {
+    j = JSON.parse(t.slice(ini, fim + 1));
+  } catch {
+    return null;
+  }
+  const lista = (j as { itens?: unknown })?.itens;
+  if (!Array.isArray(lista)) return null;
+  const saida: ({ procede: boolean; comentario: string } | undefined)[] = new Array(n).fill(undefined);
+  lista.forEach((x, i) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const k = Number.isInteger(Number(o.n)) && Number(o.n) >= 1 && Number(o.n) <= n ? Number(o.n) - 1 : i;
+    if (k >= n || saida[k]) return;
+    saida[k] = { procede: o.procede === true, comentario: String(o.motivo ?? o.comentario ?? "").replace(/\s+/g, " ").trim().slice(0, 300) };
+  });
+  return saida.every(Boolean) ? (saida as { procede: boolean; comentario: string }[]) : null;
+}
+
+export function resultadoDaAvaliacao(av: { procede: boolean }[] | null): Justificativa["resultado"] {
+  if (!av) return "sem_ia";
+  return av.every((a) => a.procede) ? "aceita" : "recusada";
+}
+
+/** Quem pode liberar. Fora do REPROVADO, todos (como antes). */
+export function podeLiberar(cor: Cor | null, j: Justificativa | null, perfil: string): { pode: boolean; motivo?: string } {
+  if (cor !== "vermelho") return { pode: true };
+  if (!j) return { pode: false, motivo: "REPROVADO não vai ao cliente: justifique cada ponto bloqueado antes de liberar." };
+  if (j.resultado === "aceita") return { pode: true };
+  if (perfil === "gestor") return { pode: true };
+  return {
+    pode: false,
+    motivo: j.resultado === "sem_ia"
+      ? "A IA não conseguiu avaliar a justificativa: só o gestor pode liberar (ele já foi avisado)."
+      : "A IA não aceitou todas as justificativas: só o gestor pode liberar (ele já foi avisado).",
+  };
+}
+
+/** Linha das observações internas quando um REPROVADO é liberado. */
+export function linhaLiberadaComJustificativa(nome: string, quando: string, j: Justificativa, peloGestor: boolean): string {
+  const ia = j.resultado === "aceita" ? "IA aceitou" : j.resultado === "sem_ia" ? "IA não avaliou" : "IA não aceitou";
+  return limparLinhaObs(`REPROVADO LIBERADO COM JUSTIFICATIVA ${quando} (${nome.split(" ")[0]}) · ${ia}${peloGestor && j.resultado !== "aceita" ? " · liberado pelo gestor" : ""}`);
+}
+
+/** Bloco "O que corrigir": o que a IA bloqueou, numerado, pronto para o técnico. */
+export function oQueCorrigir(p: Pick<Parecer, "bloqueia"> | null): string[] {
+  return (p?.bloqueia ?? []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+/** Motivo sugerido para o Devolver (cabe nos 300 caracteres das observações). */
+export function motivoDevolverSugerido(itens: string[]): string {
+  let s = "";
+  for (let i = 0; i < itens.length; i++) {
+    const parte = `${i + 1}. ${itens[i]}`;
+    const novo = s ? `${s} ${parte}` : parte;
+    if (novo.length > 300) return s || parte.slice(0, 297) + "...";
+    s = novo;
+  }
+  return s;
+}
