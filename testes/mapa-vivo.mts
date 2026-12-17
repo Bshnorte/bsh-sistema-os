@@ -5,6 +5,7 @@ import {
 } from "../src/lib/bi/horizonte.ts";
 import { detectar, CATALOGO, type EntradaRegras, type OsAtual } from "../src/lib/bi/acontecimentos.ts";
 import type { RegistroSituacao, ChaveEstacao } from "../src/lib/gerencia.ts";
+import { planejarAvisos, chaveDoAviso, MAX_AVISOS_POR_RODADA } from "../src/lib/bi/avisos.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -99,6 +100,19 @@ ok(ac.every((a) => a.lado === "problema" || a.gravidade !== "critico"), "oportun
 ok(ac[0].gravidade === "critico" && ac.findIndex((a) => a.lado === "oportunidade") > ac.findLastIndex((a) => a.lado === "problema"), "ordem: crítico primeiro, problemas antes das oportunidades");
 ok(ac.every((a) => CATALOGO.some((c) => c.regra === a.regra && c.lado === a.lado)), "toda regra disparada está no catálogo com o mesmo lado");
 ok(detectar({ ...entrada, desde: "2026-12-18T11:30:00Z" }).filter((a) => a.regra === "aprovadas").length === 0, "janela curta não pega a aprovação de ontem");
+
+// ── Avisos críticos pela Chavinha ──
+const criticos = ac.filter((a) => a.gravidade === "critico");
+const base = planejarAvisos(ac, new Set(), true);
+ok(base.mensagens.length === 0 && base.linhaDeBase.length === criticos.length, "1ª rodada: só linha de base, nenhum aviso");
+const p1a = planejarAvisos(ac, new Set(), false);
+ok(p1a.avisados.length === criticos.length && p1a.mensagens.length === criticos.length && p1a.mensagens[0].texto.startsWith("CRÍTICO"), "crítico novo vira aviso");
+ok(p1a.avisados.every((a) => a.lado === "problema"), "oportunidade nunca vira aviso");
+const p2a = planejarAvisos(ac, new Set(criticos.map(chaveDoAviso)), false);
+ok(p2a.mensagens.length === 0, "já avisado não repete");
+const muitos = Array.from({ length: MAX_AVISOS_POR_RODADA + 2 }, (_, i) => ({ ...criticos[0], visto_em: `2026-12-18T1${i}:00:00Z` }));
+const p3a = planejarAvisos(muitos, new Set(), false);
+ok(p3a.mensagens.length === 1 && p3a.avisados.length === muitos.length, "muitos de uma vez = um aviso com a lista");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
