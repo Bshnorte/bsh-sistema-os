@@ -18,6 +18,7 @@ ok(sit("aguardando peça") === "aguardando_peca" && sit("Aguardando componentes"
 ok(situacaoDoPainel("Aguardando componentes").grupo === "faturar", "componentes vai faturar");
 ok(sit("Aguardando aprovação") === "aguardando_aprovacao" && situacaoDoPainel("Orçada").grupo === "negociacao", "negociação");
 ok(sit("Liberado para negociação") === "orcada", "Liberado para negociação conta com Orçada");
+ok(sit("Aguardando consultor") === "orcada" && sit("Aguardando aprovação") === "aguardando_aprovacao", "Aguardando consultor conta com Orçada");
 ok(sit("Em aberto") === "em_aberto", "Em aberto → a orçar");
 ok(sit("Não aprovada") === "nao_aprovada" && sit("montar equipamento") === "montar", "recusadas");
 ok(sit("remontado sem conserto") === "remontado", "remontado não confunde com montar");

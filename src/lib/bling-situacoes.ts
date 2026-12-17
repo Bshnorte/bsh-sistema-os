@@ -14,7 +14,8 @@ import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 //      para pegar o que muda sem mudar a situação (ex.: "PAGOU R$ 300" nas
 //      Observações internas). ~530 abertas / 60 por rodada = ciclo de ~45 min (gestor, 13/12/2026).
 //   4a. vigia (gestor, 15/12/2026): as OS em negociação, onde mudam peças e valores,
-//      são relidas inteiras com prioridade: Orçada e Liberado para negociação a cada
+//      são relidas inteiras com prioridade: Orçada, Aguardando consultor (17/12/2026)
+//      e Liberado para negociação a cada
 //      rodada (5 min), Aguardando aprovação a cada 10 min.
 //   4b. OS fechadas (situação final) nos últimos 30 dias: relidas uma vez por dia,
 //      até FECHADAS_POR_RODADA por rodada, para pegar correções feitas depois de fechar.
@@ -43,7 +44,7 @@ const RELEITURA_POR_RODADA = 60;
  * leitura tem mais de `minutos`. Com a rotina de 5 em 5 min, 4 = toda rodada e 9 = a cada 10 min.
  */
 export const VIGIADAS: { nome: string; ids: number[]; minutos: number }[] = [
-  { nome: "Orçada e Liberado para negociação", ids: [635, 449531], minutos: 4 },
+  { nome: "Orçada, Aguardando consultor e Liberado para negociação", ids: [635, 968721, 449531], minutos: 4 },
   { nome: "Aguardando aprovação", ids: [42609], minutos: 9 },
 ];
 const FECHADAS_DIAS = 30;

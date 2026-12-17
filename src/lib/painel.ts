@@ -22,7 +22,8 @@ export const SITUACOES_PAINEL: {
   { chave: "aguardando_componentes", rotulo: "Aguardando componentes", grupo: "faturar", limite: "aguardando_componentes", selo: "s-orcada", re: /aguardando (componente|fabricante)/ },
   { chave: "aguardando_aprovacao", rotulo: "Aguardando aprovação", grupo: "negociacao", limite: "aguardando_aprovacao", selo: "s-lib", re: /aguardando aprovac/ },
   // Gestor (valor inicial 8): "Liberado para negociação" conta junto com Orçada.
-  { chave: "orcada", rotulo: "Orçada", grupo: "negociacao", limite: "orcada", selo: "s-lib", re: /^orcad[ao]s?$|liberad[ao] (para|p\/) negocia/ },
+  // Gestor (17/12/2026): "Aguardando consultor" (Bling 968721, baseada em Orçada) também.
+  { chave: "orcada", rotulo: "Orçada", grupo: "negociacao", limite: "orcada", selo: "s-lib", re: /^orcad[ao]s?$|liberad[ao] (para|p\/) negocia|^aguardando consultor$/ },
   { chave: "em_aberto", rotulo: "Em aberto", grupo: "orcar", limite: "em_aberto", selo: "s-aberto", re: /^em aberto$/ },
   { chave: "nao_aprovada", rotulo: "Não aprovada", grupo: "recusadas", limite: "nao_aprovada", selo: "s-recus", re: /nao aprovad/ },
   // "remontado" antes de "montar": as duas palavras casam com /montar/.
