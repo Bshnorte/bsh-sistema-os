@@ -122,8 +122,8 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
 
   // OS que entraram no mês (decisão e destino) e OS concluídas no mês (tempo e saídas).
   const [entradas, concluidas] = await Promise.all([
-    lerTudo<{ situacao_nome: string | null; total: number | string | null }>((de, ate) =>
-      admin.from("os_bling").select("situacao_nome, total").gte("data", inicioMes).order("bling_id").range(de, ate),
+    lerTudo<{ bling_id: number; data: string | null; situacao_nome: string | null; total: number | string | null }>((de, ate) =>
+      admin.from("os_bling").select("bling_id, data, situacao_nome, total").gte("data", inicioMes).order("bling_id").range(de, ate),
     ),
     lerTudo<{ data: string | null; data_conclusao: string | null; situacao_nome: string | null }>((de, ate) =>
       admin.from("os_bling").select("data, data_conclusao, situacao_nome").gte("data_conclusao", inicioMes).lte("data_conclusao", hoje).order("bling_id").range(de, ate),
@@ -131,7 +131,7 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
   ]);
   // Aprovadas = estações Peças, Oficina, Pronta ou Finalizada (mapa v1); não aprovadas pelo destino (devolvida,
   // repositório = Sucata, ainda na loja), para comparar com as metas 90% / 10%.
-  const comValor = entradas.map((m) => ({ valor: valorDaOs(m.total), sit: m.situacao_nome })).filter((m) => m.valor != null);
+  const comValor = entradas.map((m) => ({ id: Number(m.bling_id), data: m.data, valor: valorDaOs(m.total), sit: m.situacao_nome })).filter((m) => m.valor != null);
   const aprovadas = comValor.filter((m) => {
     const e = estacaoDe(m.sit)?.chave;
     return e === "pecas" || e === "oficina" || e === "pronta" || /^finalizad[ao]s?$/i.test(String(m.sit ?? "").trim());
@@ -160,8 +160,14 @@ export async function carregarGerencia(): Promise<DadosGerencia> {
     for (const o of lote ?? []) osDosRegistros.set(Number(o.bling_id), { data: o.data, total: valorDaOs(o.total), situacao: o.situacao_nome });
   }
   const entradasPorOs = new Map([...osDosRegistros].map(([id, o]) => [id, o.data] as const));
-  const aprovacoes = aprovacoesNoMes(registros, inicioMes, hoje, entradasPorOs)
-    .filter((a) => !situacaoSemConserto(osDosRegistros.get(a.bling_id)?.situacao));
+  const comRegistro = new Set(registros.map((r) => r.bling_id));
+  const aprovacoes = [
+    ...aprovacoesNoMes(registros, inicioMes, hoje, entradasPorOs).filter((a) => !situacaoSemConserto(osDosRegistros.get(a.bling_id)?.situacao)),
+    // Entraram no mês e já tinham saído aprovadas antes do registro começar (11/12/2026): sem nenhuma
+    // linha no histórico, foram aprovadas entre a entrada e o início do registro (data estimada).
+    ...aprovadas.filter((m) => !comRegistro.has(m.id)).map((m) => ({ bling_id: m.id, dia: String(m.data ?? "").slice(0, 10), estimada: true })),
+  ];
+  for (const m of aprovadas) if (!osDosRegistros.has(m.id)) osDosRegistros.set(m.id, { data: m.data, total: m.valor, situacao: m.sit });
   const valorAprovado = soma(aprovacoes, (a) => osDosRegistros.get(a.bling_id)?.total ?? 0);
   const ritmoAprovado = ritmoDaMeta(Math.round(valorAprovado), metaFaturamento(metas), hoje, feriados);
   const ritmoEntradas = ritmoDaMeta(entradas.length, metas.entrada, hoje, feriados);

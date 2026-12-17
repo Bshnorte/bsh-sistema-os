@@ -191,7 +191,7 @@ export default async function PaginaGerencia({ searchParams }: { searchParams: P
           </div>
           <p className="cg-nota">
             {g.aprovado.qtd} OS aprovadas no mês, contadas pela data da aprovação (decisão de 17/12). Entradas, aprovação e ticket: OS que entraram neste mês.
-            {g.aprovado.estimadas > 0 && <> {g.aprovado.estimadas} entraram no mês e já estavam aprovadas quando o registro começou (11/12): contam no mês, com data estimada.</>}
+            {g.aprovado.estimadas > 0 && <> {g.aprovado.estimadas} entraram no mês e foram aprovadas antes de o registro começar (11/12): contam no mês, com data estimada.</>}
           </p>
         </section>
 
@@ -233,8 +233,8 @@ export default async function PaginaGerencia({ searchParams }: { searchParams: P
               <div className="sai" style={{ gridColumn: "8 / span 1" }}><span>Recebido</span><b className="cg-mudo">em breve</b>pagamento da OS ainda não é lido (pedaço G5)</div>
             </div>
             <div className="cg-laco">
-              <span>↳ Sem conserto: {semConserto ? <Link href="/gerencia?est=sem_conserto#lista"><b>{semConserto.qtd} máquinas na loja</b></Link> : "—"}{semConserto ? <> ({reais(semConserto.valor)})</> : null}
-                {" "}· <b>{g.semConsertoSemana.qtd}</b> saíram sem conserto na semana, com <b>{reais(g.semConsertoSemana.taxa)}</b> de taxa de análise</span>
+              <span>↳ Sem conserto: {semConserto ? <Link href="/gerencia?est=sem_conserto#lista"><b>{semConserto.qtd} máquinas na loja</b></Link> : "—"}
+                {" "}· <b>{g.semConsertoSemana.qtd}</b> saíram sem conserto na semana (taxa de análise: a conferir)</span>
               <span>Os estados não se somam: cada OS está em um só. O passivo antigo fica fora das estações (pista ao lado).</span>
             </div>
           </div>
