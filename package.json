@@ -26,7 +26,8 @@
     "teste:de-para": "node --experimental-strip-types testes/de-para.mts",
     "teste:revisao-ia": "node --experimental-strip-types testes/revisao-ia.mts",
     "teste:consultas-gerencia": "node --experimental-strip-types testes/consultas-gerencia.mts",
-    "teste:gerencia": "node --experimental-strip-types testes/gerencia.mts"
+    "teste:gerencia": "node --experimental-strip-types testes/gerencia.mts",
+    "teste:mapa-vivo": "node --experimental-strip-types testes/mapa-vivo.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
