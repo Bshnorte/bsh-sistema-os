@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import {
   alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
   textoParaIA, type Calculo,
-  precoSugeridoMakita, textoEstoque,
+  precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
 
@@ -109,6 +109,15 @@ const tMk = calcularTotais([mkFalta, mkSem], [], 0, 0);
 ok(tMk.semEstoque === 2 && tMk.makitaTem === 1, `2 sem estoque na loja, Makita tem 1 (${tMk.semEstoque}/${tMk.makitaTem})`);
 const aMk = alertasFixos({ pecas: [mkFalta, mkSem], totais: tMk, maquinaNova: null, historico: null }).alertas.join(" ");
 ok(aMk.includes("A Makita tem 1 delas") && /preço sugerido R\$\s176,00/.test(aMk), "alertas falam da Makita e do preço sugerido");
+
+// Não vale a pena (conserto inviável).
+const lin = linhasInviavel("o conserto | sai caro\nmuito", { nome: "MARTELETE GBH 2-24 D 127V BOSCH", codigo: "c", preco: 999.99, saldo: 0 });
+ok(lin[0] === "CONSERTO INVIAVEL: o conserto sai caro muito", `linha do inviável numa linha só, sem | (${lin[0]})`);
+ok(lin[1] === "MAQUINA NOVA: MARTELETE GBH 2-24 D 127V BOSCH R$ 999,99", `linha da máquina nova (${lin[1]})`);
+ok(linhasInviavel("x y z", null).length === 1, "sem máquina nova, só a linha do motivo");
+const obsInv = obsComInviavel("CLIENTE LIGA DEPOIS\nCONSERTO INVIAVEL: antigo\nMAQUINA NOVA: X R$ 1,00\nREVISÃO IA VERDE 17/12 09:30 · relatório: x", lin);
+ok(obsInv === "CLIENTE LIGA DEPOIS\nREVISÃO IA VERDE 17/12 09:30 · relatório: x\n" + lin.join("\n"), `troca as linhas antigas (${JSON.stringify(obsInv)})`);
+ok(obsComInviavel("", lin) === lin.join("\n"), "obs vazia");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

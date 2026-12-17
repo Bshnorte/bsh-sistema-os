@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { revisaoCompleta, revisoesDaOs } from "@/lib/revisao-ia-servidor";
+import { lerConfigRevisao, revisaoCompleta, revisoesDaOs } from "@/lib/revisao-ia-servidor";
 import { MARGEM_MINIMA, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
@@ -26,6 +26,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const { data: os } = await clienteAdmin().from("os_bling").select("bling_id, numero, equipamento, situacao_id, situacao_nome, total").eq("bling_id", blingId).maybeSingle();
   if (!os) notFound();
   const versoes = await revisoesDaOs(blingId);
+  const config = await lerConfigRevisao();
   const pedida = Number((await searchParams).v);
   const escolhida = versoes.find((r) => r.versao === pedida) ?? versoes.find((r) => r.situacao === "ok") ?? versoes[0];
   const rev = escolhida ? await revisaoCompleta(escolhida.id) : null;
@@ -63,7 +64,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
           <p className="suave">Esta OS ainda não tem revisão da IA.</p>
         )}
         <div className="linha-botoes">
-          {aguardando && <Decisao blingId={blingId} numero={os.numero} />}
+          {aguardando && <Decisao blingId={blingId} numero={os.numero} comInviavel={config.inviavel} />}
           <RevisarAgora blingId={blingId} rotulo={rev ? "🤖 Revisar de novo" : "🤖 Revisar agora"} />
           {rev?.pdf_caminho && (
             <>

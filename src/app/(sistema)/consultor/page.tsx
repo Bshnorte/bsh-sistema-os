@@ -86,7 +86,7 @@ export default async function PaginaConsultor() {
                         {!r && <span className="pequeno"> <RevisarAgora blingId={o.bling_id} /></span>}
                       </td>
                       <td className="nowrap pequeno">{hora(r?.movida_em ?? null)}</td>
-                      <td><Decisao blingId={o.bling_id} numero={o.numero} /></td>
+                      <td><Decisao blingId={o.bling_id} numero={o.numero} comInviavel={config.inviavel} /></td>
                     </tr>
                   );
                 })}

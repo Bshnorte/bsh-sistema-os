@@ -225,6 +225,33 @@ export function alertasFixos(c: Pick<Calculo, "pecas" | "totais" | "maquinaNova"
 
 // ───────────────────────── Observações internas do Bling ─────────────────────────
 
+/** Motivos de "Não vale a pena" com 1 toque (o consultor pode escrever outro). */
+export const MOTIVOS_INVIAVEL = [
+  "o conserto sai mais caro que uma máquina nova",
+  "a peça necessária não é mais fabricada",
+  "o motor e a carcaça estão muito danificados",
+  "o conserto passa do valor de uso da máquina",
+];
+
+/** Texto numa linha só, sem "|" (o robô do Make corta a marca no fim da linha ou no "|"). */
+export function limparLinhaObs(s: string): string {
+  return String(s ?? "").replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** "CONSERTO INVIAVEL: motivo" e, se houver, "MAQUINA NOVA: nome R$ 999,99". */
+export function linhasInviavel(motivo: string, nova: MaquinaNova | null): string[] {
+  const l = [`CONSERTO INVIAVEL: ${limparLinhaObs(motivo)}`];
+  if (nova && nova.preco > 0) l.push(`MAQUINA NOVA: ${limparLinhaObs(nova.nome)} R$ ${nova.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  return l;
+}
+
+const MARCA_INVIAVEL = /^(CONSERTO INVI[AÁ]VEL|M[AÁ]QUINA NOVA):.*$/gim;
+/** Troca as linhas de conserto inviável que já existirem (ou acrescenta no fim). */
+export function obsComInviavel(atual: string, linhas: string[]): string {
+  const limpo = String(atual ?? "").replace(MARCA_INVIAVEL, "").replace(/\n{2,}/g, "\n").replace(/\s+$/, "");
+  return limpo ? `${limpo}\n${linhas.join("\n")}` : linhas.join("\n");
+}
+
 const MARCA_OBS = /^REVIS[ÃA]O IA\b.*$/gim;
 
 /** "REVISÃO IA AMARELO 17/12 09:30 · relatório: <link>" (hora de Manaus). */

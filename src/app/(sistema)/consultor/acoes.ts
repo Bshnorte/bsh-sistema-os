@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { exigirGestor, usuarioAtual } from "@/lib/usuario";
-import { devolverOs, ligarRevisao, liberarOs, revisarOs } from "@/lib/revisao-ia-servidor";
+import { devolverOs, inviavelOs, ligarRevisao, liberarOs, revisarOs } from "@/lib/revisao-ia-servidor";
 
 // Fila do consultor e relatório da revisão da IA (gestor, 17/12/2026).
 // Liberar e Devolver mudam a situação da OS no Bling (nunca apagam). Liberar põe a OS em
@@ -40,6 +40,16 @@ export async function devolver(_: Retorno, form: FormData): Promise<Retorno> {
   const id = idDe(form);
   if (!id) return { erro: "OS inválida." };
   const r = await devolverOs(id, String(form.get("motivo") ?? ""), u);
+  atualizar(id);
+  return r.ok ? { ok: r.msg } : { erro: r.erro };
+}
+
+export async function inviavel(_: Retorno, form: FormData): Promise<Retorno> {
+  const u = await quemPode();
+  const id = idDe(form);
+  if (!id) return { erro: "OS inválida." };
+  const outro = String(form.get("outro") ?? "").trim();
+  const r = await inviavelOs(id, outro || String(form.get("motivo") ?? ""), u);
   atualizar(id);
   return r.ok ? { ok: r.msg } : { erro: r.erro };
 }

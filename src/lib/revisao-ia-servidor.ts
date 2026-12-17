@@ -17,7 +17,7 @@ import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
 import { chaveModelo as chaveHunter } from "@/lib/hunter";
 import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import {
-  alertasFixos, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
+  alertasFixos, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
 } from "@/lib/revisao-ia";
@@ -38,8 +38,9 @@ export const BUCKET = "revisoes-ia";
 const IA_PADRAO = { provedor: "anthropic" as const, modelo: "claude-opus-5-5" };
 const TENTATIVAS = 3;
 
-export type ConfigRevisao = { ligada: boolean; desde: string | null; mover: boolean; gravar_obs: boolean; devolver_para: string };
-const CONFIG_PADRAO: ConfigRevisao = { ligada: false, desde: null, mover: true, gravar_obs: true, devolver_para: "Em aberto" };
+/** inviavel: botão "Não vale a pena" visível (só depois que o robô de Orçamento do Make sabe tratar a marca). */
+export type ConfigRevisao = { ligada: boolean; desde: string | null; mover: boolean; gravar_obs: boolean; devolver_para: string; inviavel: boolean };
+const CONFIG_PADRAO: ConfigRevisao = { ligada: false, desde: null, mover: true, gravar_obs: true, devolver_para: "Em aberto", inviavel: false };
 
 export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<ConfigRevisao> {
   const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "revisao_ia").maybeSingle();
@@ -50,6 +51,7 @@ export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<C
     mover: v.mover !== false,
     gravar_obs: v.gravar_obs !== false,
     devolver_para: typeof v.devolver_para === "string" && v.devolver_para.trim() ? v.devolver_para.trim() : CONFIG_PADRAO.devolver_para,
+    inviavel: v.inviavel === true,
   };
 }
 
@@ -544,6 +546,42 @@ export async function devolverOs(blingId: number, motivo: string, usuario: { id:
     if (rev) await admin.from("revisoes_ia").update({ decisao: "devolvida", decisao_motivo: texto, decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: obsErro }).eq("id", rev.id);
     await relerUmaOs(blingId).catch(() => false);
     return { ok: true, msg: `OS ${os.numero ?? blingId} devolvida ao técnico (${alvo.nome}).${obsErro ? ` O motivo não entrou nas observações internas: ${obsErro}` : " O motivo está nas observações internas."}` };
+  } catch (e) {
+    return { ok: false, erro: e instanceof Error ? e.message : "erro" };
+  }
+}
+
+/**
+ * Não vale a pena (conserto inviável): grava "CONSERTO INVIAVEL: motivo" (e "MAQUINA NOVA: ..." quando a
+ * revisão achou uma igual no Bling) nas observações internas e libera para negociação. O robô de
+ * Orçamento do Make vê a marca e manda o aviso de conserto inviável (com a taxa de análise) no lugar do
+ * orçamento, e leva a OS para Montar equipamento. Sucata só depois de falar com o cliente.
+ */
+export async function inviavelOs(blingId: number, motivo: string, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
+  const admin = clienteAdmin();
+  const texto = limparLinhaObs(motivo).slice(0, 200);
+  if (texto.length < 3) return { ok: false, erro: "Escolha ou escreva o motivo (vai na mensagem ao cliente)." };
+  try {
+    const config = await lerConfigRevisao(admin);
+    if (!config.inviavel) return { ok: false, erro: "O robô do Make ainda não está pronto para o aviso de conserto inviável." };
+    const os = await lerOsBling(blingId);
+    if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
+      await relerUmaOs(blingId).catch(() => false);
+      return { ok: false, erro: "A OS não está mais em Aguardando consultor no Bling (alguém já mudou). Atualizei a tela." };
+    }
+    const rev = await ultimaRevisao(admin, blingId);
+    let nova: MaquinaNova | null = null;
+    if (rev) {
+      const { data } = await admin.from("revisoes_ia").select("calculo").eq("id", rev.id).maybeSingle();
+      nova = (data?.calculo as Calculo | null)?.maquinaNova ?? null;
+    }
+    const linhas = linhasInviavel(texto, nova);
+    const obsErro = await gravarObs(blingId, (atual) => obsComInviavel(atual, linhas), linhas[0]);
+    if (obsErro) return { ok: false, erro: `Não consegui gravar o motivo na OS (${obsErro}). Nada foi mandado ao cliente.` };
+    await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
+    if (rev) await admin.from("revisoes_ia").update({ decisao: "liberada", decisao_motivo: `CONSERTO INVIÁVEL: ${texto}`, decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null }).eq("id", rev.id);
+    await relerUmaOs(blingId).catch(() => false);
+    return { ok: true, msg: `OS ${os.numero ?? blingId}: o robô do Make avisa o cliente que não vale a pena (com a taxa de análise) e leva a OS para Montar equipamento.` };
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "erro" };
   }
