@@ -279,9 +279,27 @@ export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT
       const detalhe = mensagemErroApi(json);
       throw new ErroBling("HTTP", `O Bling recusou (HTTP ${r.status})${detalhe ? `: ${detalhe}` : "."}`, r.status);
     }
+    await anotarEscrita(metodo, caminho, r.status, json);
     return { status: r.status, json };
   }
   throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Nada foi gravado. Tente de novo em instantes.");
+}
+
+/**
+ * Memória da operação (fase 0, 17/12/2026): anota cada escrita do sistema numa OS do Bling,
+ * para separar depois "mudou pelo sistema" de "mudou direto no Bling". Nunca derruba a escrita.
+ */
+async function anotarEscrita(metodo: string, caminho: string, status: number, json: unknown): Promise<void> {
+  try {
+    const m = /^\/ordens\/servico\/(\d+)/.exec(caminho);
+    const criada = /^\/ordens\/servico\/?$/.test(caminho) ? (json as { data?: { id?: number } } | null)?.data?.id : undefined;
+    const blingId = m ? Number(m[1]) : criada ?? null;
+    if (blingId == null && !caminho.startsWith("/ordens/servico")) return;
+    const { error } = await clienteAdmin().from("escritas_bling").insert({ bling_id: blingId, metodo, caminho: caminho.slice(0, 200), status });
+    if (error) console.error("escritas_bling", error.message);
+  } catch (e) {
+    console.error("escritas_bling", e instanceof Error ? e.message : e);
+  }
 }
 
 /** Texto do erro de validação do Bling (sem dados do token). */
