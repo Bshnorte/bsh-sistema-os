@@ -1344,6 +1344,7 @@ tr.selecionada td { background: rgba(255, 196, 0, 0.15); }
 .decisao-consultor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .decisao-consultor .form-devolver { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
 .decisao-consultor .form-devolver input[name="motivo"] { flex: 1 1 260px; min-width: 200px; }
+.corrigir-fila { margin-bottom: 6px; }
 .tela-revisao-ia .linha-botoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .tela-revisao-ia .colunas-revisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .tela-revisao-ia .colunas-revisao h3 { margin: 0 0 4px; font-size: 14px; }
