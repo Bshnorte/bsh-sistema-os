@@ -7,13 +7,14 @@
 // Se um provedor mudar o preço, basta mudar aqui.
 
 export type Provedor = "openai" | "anthropic";
-export type Tarefa = "chavinha" | "revisao" | "hunter" | "tecnico";
+export type Tarefa = "chavinha" | "revisao" | "hunter" | "tecnico" | "gerencia";
 
 export const TAREFAS: { chave: Tarefa; nome: string; descricao: string }[] = [
   { chave: "chavinha", nome: "Chavinha: consultas", descricao: "Situação e previsão de OS, peças de uma OS" },
   { chave: "revisao", nome: "Revisão de orçamento", descricao: "Alertas na OS orçada" },
   { chave: "hunter", nome: "Hunter", descricao: "Doadoras e peças paradas na loja" },
   { chave: "tecnico", nome: "Ambiente técnico", descricao: "Máquina, acessório, consumível e peça" },
+  { chave: "gerencia", nome: "Assistente da Gerência", descricao: "Perguntas do gestor sobre OS, prazos, dinheiro e peças (só com as consultas prontas)" },
 ];
 
 export const NOME_PROVEDOR: Record<Provedor, string> = { openai: "ChatGPT (OpenAI)", anthropic: "Claude (Anthropic)" };
@@ -49,6 +50,8 @@ export const CONFIG_PADRAO: ConfigIA = {
     revisao: { provedor: null, modelo_openai: "gpt-6.2-sol", modelo_anthropic: "claude-sonnet-5-5" },
     hunter: { provedor: null, modelo_openai: "gpt-6.2-sol", modelo_anthropic: "claude-sonnet-5-5" },
     tecnico: { provedor: null, modelo_openai: "gpt-6.2-sol", modelo_anthropic: "claude-sonnet-5-5" },
+    // Gestor (17/12/2026): começa com Claude Opus 5.5; teste cego contra gpt-6.3-astra depois.
+    gerencia: { provedor: null, modelo_openai: "gpt-6.3-astra", modelo_anthropic: "claude-opus-5-5" },
   },
 };
 
