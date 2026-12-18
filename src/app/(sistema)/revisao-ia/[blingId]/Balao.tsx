@@ -8,7 +8,8 @@ import { useEffect, useRef, useState } from "react";
 // Só ajuda a corrigir à mão no Bling: não grava nada. As marcações ficam guardadas neste navegador.
 
 type Janela = Window & { close(): void };
-const LINK_BLING = "https://www.bling.com.br/ordem.servico.php";
+// Página de edição da OS no Bling web (conferida em 18/12/2026): ordem.servicos.php#edit/<id do Bling>.
+const linkBling = (blingId: number) => `https://www.bling.com.br/ordem.servicos.php#edit/${blingId}`;
 
 const ESTILO = `
 *{box-sizing:border-box}
@@ -70,7 +71,7 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
       const n = itens.filter((_, k) => feitos.includes(k)).length;
       const cont = d.createElement("div"); cont.className = "pq"; cont.textContent = `${n} de ${itens.length} feitos`;
       const barra = d.createElement("div"); barra.className = "barra"; const i = d.createElement("i"); i.style.width = `${(100 * n) / itens.length}%`; barra.append(i);
-      const abrirBling = d.createElement("a"); abrirBling.className = "btn azul"; abrirBling.href = LINK_BLING; abrirBling.target = "_blank"; abrirBling.rel = "noopener"; abrirBling.textContent = `Abrir o Bling (OS ${numero})`;
+      const abrirBling = d.createElement("a"); abrirBling.className = "btn azul"; abrirBling.href = linkBling(blingId); abrirBling.target = "_blank"; abrirBling.rel = "noopener"; abrirBling.textContent = `Abrir o Bling (OS ${numero})`;
       const ul = d.createElement("ul");
       itens.forEach((t, k) => {
         const li = d.createElement("li");
