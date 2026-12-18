@@ -2,10 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { lerConfigRevisao, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { motivoDevolverSugerido, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA, type Cor } from "@/lib/revisao-ia";
+import { corrigirDasOs, lerConfigRevisao, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { linkBling, motivoDevolverSugerido, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA, type Cor } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "./Botoes";
 import { SeloCor } from "./SeloCor";
+import { BalaoCorrecao } from "../revisao-ia/[blingId]/Balao";
 import { ligarDesligar } from "./acoes";
 
 // Fila do consultor (gestor, 17/12/2026): OS em "Aguardando consultor" com a cor e o resumo
@@ -58,6 +59,7 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
     ? aguardando.filter((o) => { const alvo = norm(`${o.numero} ${cliente(o)} ${o.equipamento ?? ""}`); return termos.every((t) => alvo.includes(t)); })
     : aguardando;
   const travas = await travasDasOs(mostrar.map((o) => o.bling_id));
+  const corrigirs = await corrigirDasOs(mostrar.map((o) => o.bling_id));
 
   return (
     <div className="tela-consultor">
@@ -114,9 +116,13 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
                       <td className="nowrap pequeno">{hora(r?.movida_em ?? null)}</td>
                       <td>{(() => {
                         const t = travas.get(o.bling_id);
-                        return <Decisao blingId={o.bling_id} numero={o.numero} comInviavel={config.inviavel}
+                        const itens = corrigirs.get(o.bling_id) ?? [];
+                        const corrigirBling = itens.length > 0
+                          ? <BalaoCorrecao blingId={o.bling_id} numero={o.numero} cor={r?.situacao === "ok" ? r.cor : null} itens={itens} graves={!!r?.erro_tecnico} />
+                          : <a href={linkBling(o.bling_id)} target="bling-os" className="botao secundario" data-teste="abrir-bling">🔗 Abrir no Bling</a>;
+                        return <><div className="corrigir-fila">{corrigirBling}</div><Decisao blingId={o.bling_id} numero={o.numero} comInviavel={config.inviavel}
                           trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
-                          motivoDevolver={t ? motivoDevolverSugerido(t.corrigir) : ""} />;
+                          motivoDevolver={motivoDevolverSugerido(t ? t.corrigir : itens)} /></>;
                       })()}</td>
                     </tr>
                   );

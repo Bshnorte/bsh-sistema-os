@@ -98,7 +98,7 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
       const fim = d.createElement("div"); fim.className = "fim";
       const dica = d.createElement("div"); dica.className = "pq";
       dica.textContent = n === itens.length ? "Tudo feito. Volte ao relatório e aperte \"Revisar de novo\"." : "Corrija no Bling e marque cada item. Ao terminar, volte ao relatório e aperte \"Revisar de novo\".";
-      const voltar = d.createElement("button"); voltar.type = "button"; voltar.className = "btn preto"; voltar.textContent = "Voltar ao relatório";
+      const voltar = d.createElement("button"); voltar.type = "button"; voltar.className = "btn preto"; voltar.textContent = "Voltar ao sistema";
       voltar.onclick = () => { fecharBalao(); try { window.focus(); } catch { /* nada */ } };
       fim.append(dica, voltar);
       raiz.append(top, cont, barra, abrirBling, ul, fim);
