@@ -31,6 +31,7 @@ body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;b
 .balao .cp{min-height:24px;padding:0 6px;border:1px solid #D1D5DB;border-radius:5px;background:#fff;font:600 11px system-ui,sans-serif;cursor:pointer;flex:none}
 .balao .btn{min-height:30px;padding:0 10px;border:0;border-radius:6px;font:600 12px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .balao .azul{background:#1D4ED8;color:#fff}.balao .preto{background:#111827;color:#fff}
+.balao .pulsar{outline:3px solid #F59E0B;animation:p 1s ease-in-out infinite alternate}@keyframes p{from{outline-color:#F59E0B}to{outline-color:transparent}}
 .balao .fim{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E5E7EB;padding-top:6px}
 `;
 
@@ -68,9 +69,8 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
       // quem abre é a janela do relatório (a mesma aba "bling-os" é reaproveitada a cada clique).
       abrirBling.onclick = (e) => {
         e.preventDefault();
-        const aba = window.open(linkBling(blingId), "bling-os");
-        if (aba) { try { aba.focus(); } catch { /* nada */ } }
-        else abrirBling.textContent = "O Chrome bloqueou: use o botão Abrir a OS no Bling do relatório";
+        if (abrirOsNoBling()) { abrirBling.textContent = `Abrir o Bling (OS ${numero})`; abrirBling.classList.remove("pulsar"); }
+        else abrirBling.textContent = "O Chrome bloqueou: permita pop-ups deste site";
       };
       const ul = d.createElement("ul");
       itens.forEach((t, k) => {
@@ -119,7 +119,28 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
     setModo(null);
   }
 
+  /** Abre (ou reaproveita) a aba "bling-os" na OS. Sem clique disponível, o Chrome só deixa reaproveitar a aba. */
+  function abrirOsNoBling(): boolean {
+    const aba = window.open(linkBling(blingId), "bling-os");
+    if (aba) { try { aba.focus(); } catch { /* nada */ } }
+    return !!aba;
+  }
+
+  /** Um botão só (gestor, 18/12/2026): abre o balão e leva ao Bling. O Chrome deixa abrir uma janela por clique:
+   * o balão usa o clique; a aba do Bling abre junto se já existir (é reaproveitada) e, se o Chrome barrar,
+   * o balão pede um toque no "Abrir o Bling" lá dentro (só da primeira vez). */
   async function abrir() {
+    await abrirBalao();
+    if (!abrirOsNoBling()) marcarBlingPendente();
+  }
+
+  function marcarBlingPendente() {
+    const d = janela.current?.document ?? (caixa.current ? document : null);
+    const b = d?.querySelector<HTMLAnchorElement>("a.btn.azul");
+    if (b) { b.textContent = `👉 Toque aqui para abrir o Bling (OS ${numero})`; b.classList.add("pulsar"); }
+  }
+
+  async function abrirBalao() {
     if (janela.current && !janela.current.closed) { janela.current.focus(); return; }
     const titulo = `OS ${numero} · correções`;
     // 1) janela flutuante sempre por cima (Chrome 116+, fora de moldura)

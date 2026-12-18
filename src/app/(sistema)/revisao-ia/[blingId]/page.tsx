@@ -89,7 +89,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
               motivoDevolver={motivoDevolverSugerido(corrigir)} />
           )}
-          <a href={linkBling(blingId)} target="bling-os" className="botao secundario" data-teste="abrir-bling">🔗 Abrir a OS no Bling</a>{" "}
+          {!(p && corrigir.length > 0) && <><a href={linkBling(blingId)} target="bling-os" className="botao secundario" data-teste="abrir-bling">🔗 Abrir a OS no Bling</a>{" "}</>}
           {p && corrigir.length > 0 && <BalaoCorrecao blingId={blingId} numero={os.numero} cor={corOk} itens={corrigir} graves={!!rev?.erro_tecnico} />}{" "}
           <RevisarAgora blingId={blingId} rotulo={rev ? "🤖 Revisar de novo" : "🤖 Revisar agora"} />
           {rev?.pdf_caminho && (
