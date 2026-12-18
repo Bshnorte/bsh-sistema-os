@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -158,6 +158,14 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   paragrafo(c, `${o.equipamento.split(/\r?\n/)[0]} · situação ${o.situacao} · entrada ${dataBr(o.entrada)} · revisão ${d.versao} de ${quando} (Manaus) · BSH Norte`, 8.5, { cor: CINZA });
   c.y -= 6;
 
+  // Faixa de garantia (gestor, 18/12/2026): deixar claro que é garantia
+  const selo = seloGarantia(o);
+  if (selo) {
+    precisa(c, 26);
+    c.page.drawRectangle({ x: M, y: c.y - 22, width: LARG, height: 22, color: rgb(0.114, 0.306, 0.847) });
+    texto(c, `${selo} · zere no Bling as peças cobertas e a mão de obra`, M + 8, c.y - 15, 10.5, { negrito: true, cor: rgb(1, 1, 1) });
+    c.y -= 30;
+  }
   // Faixa da cor
   const frase = `${NOME_RESULTADO[d.cor]} · ${FRASE_COR[d.cor]}`;
   precisa(c, 26);

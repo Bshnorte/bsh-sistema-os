@@ -1512,3 +1512,6 @@ a.cg-estacao:hover, .cg-estacao.ativa { background: var(--marca-clara); }
 
 /* Balão de correção no Bling, plano C (fixo no canto da página) */
 .balao-canto { position: fixed; right: 16px; bottom: 16px; width: 300px; max-height: 80vh; overflow: auto; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); border-radius: 12px; z-index: 50; background: #fff; }
+/* Garantia bem visível (gestor, 18/12/2026) */
+.faixa-garantia { background: #1D4ED8; color: #fff; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; padding: 10px 14px; border-radius: 10px; margin: 8px 0; }
+.selo-garantia { background: #1D4ED8; color: #fff; font-weight: 800; }

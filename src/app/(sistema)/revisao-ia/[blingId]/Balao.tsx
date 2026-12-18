@@ -126,18 +126,21 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
     return !!aba;
   }
 
-  /** Um botão só (gestor, 18/12/2026): abre o balão e leva ao Bling. O Chrome deixa abrir uma janela por clique:
-   * o balão usa o clique; a aba do Bling abre junto se já existir (é reaproveitada) e, se o Chrome barrar,
-   * o balão pede um toque no "Abrir o Bling" lá dentro (só da primeira vez). */
+  /** Um botão só (gestor, 18/12/2026): abre o balão e já carrega a OS na aba do Bling. O Chrome deixa abrir uma
+   * janela por clique e não traz outra aba para a frente sem clique: o balão usa o clique e mostra o botão
+   * azul piscando; um toque nele leva ao Bling. */
   async function abrir() {
     await abrirBalao();
-    if (!abrirOsNoBling()) marcarBlingPendente();
+    // Depois do balão, a aba do Bling até vai para a OS, mas fica ATRÁS: o Chrome não troca de aba sem
+    // um clique novo (teste do gestor, OS 95055). Por isso o balão sempre pede um toque no botão azul.
+    abrirOsNoBling();
+    marcarBlingPendente();
   }
 
   function marcarBlingPendente() {
     const d = janela.current?.document ?? (caixa.current ? document : null);
     const b = d?.querySelector<HTMLAnchorElement>("a.btn.azul");
-    if (b) { b.textContent = `👉 Toque aqui para abrir o Bling (OS ${numero})`; b.classList.add("pulsar"); }
+    if (b) { b.textContent = `👉 Toque aqui para ir ao Bling (OS ${numero})`; b.classList.add("pulsar"); }
   }
 
   async function abrirBalao() {

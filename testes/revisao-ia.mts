@@ -3,6 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import {
+  seloGarantia,
   alertasFixos, osEmGarantia, coberto, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
   textoParaIA, type Calculo,
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
@@ -196,6 +197,13 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   ok(!ag.erroTecnico && ag.bloqueia.length === 0, "garantia: 'confirmar quem paga' não reprova");
   const fx = oQueCorrigir(ag, kg);
   ok(fx.length === 1 && /Garantia de fabricante: zerar no Bling/.test(fx[0]) && /mão de obra R\$/.test(fx[0]), "garantia: ponto fixo 'zerar no Bling'");
+  {
+    const b = { garantia: true, garantiaFabricante: true, problema: "NAO LIGA\nGARANTIA BOSCH (linha profissional)", obsServico: "", equipamento: "GSB 13 RE" };
+    ok(seloGarantia(b) === "GARANTIA BOSCH", "selo GARANTIA BOSCH (OS 95055)");
+    ok(seloGarantia({ ...b, problema: "garantia de fábrica", garantiaFabricante: true }) === "GARANTIA DE FABRICANTE", "selo GARANTIA DE FABRICANTE");
+    ok(seloGarantia({ ...b, problema: "retorno de serviço, garantia", garantiaFabricante: false }) === "GARANTIA DA LOJA", "selo GARANTIA DA LOJA");
+    ok(seloGarantia({ ...b, garantia: false }) === null, "sem garantia, sem selo");
+  }
   ok(garantiaDeFabricante("OBS: GARANTIA MAKITA nf 123") && garantiaDeFabricante("garantia de fábrica") && !garantiaDeFabricante("garantia da loja 90 dias"), "garantia de fabricante pelo texto");
   const tx = textoParaIA({ ...kg, os: { ...kg.os, numero: "1", situacao: "Orçada", entrada: null, equipamento: "GA7020", problema: "", obsServico: "", total: 75, desconto: 0, blingId: 1 }, totais: calcularTotais([loja], [{ nome: "MAO DE OBRA", valor: 45 }], 75, 0), maquinaNova: null, candidatasNova: [], historico: null, vista: null, doadoras: ["- [OS 9]"], alertas: [], corMinima: "verde" } as Calculo, (x) => x);
   ok(/GARANTIA DE FABRICANTE/.test(tx) && !/Máquina nova/.test(tx) && !/margem/.test(tx.split("Peças orçadas")[1] ?? ""), "garantia: IA não recebe máquina nova nem margem");

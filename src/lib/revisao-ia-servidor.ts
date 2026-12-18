@@ -20,7 +20,7 @@ import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import {
   alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
-  textoParaIA, oQueCorrigir, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
+  textoParaIA, oQueCorrigir, seloGarantia, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
   textoJustificativa, type Justificativa,
 } from "@/lib/revisao-ia";
@@ -864,9 +864,9 @@ export async function baixarPdf(caminho: string): Promise<Uint8Array | null> {
   return new Uint8Array(await data.arrayBuffer());
 }
 
-/** "O que corrigir" de cada OS da fila (última revisão boa), para o balão abrir direto da fila do consultor. */
-export async function corrigirDasOs(ids: number[]): Promise<Map<number, string[]>> {
-  const mapa = new Map<number, string[]>();
+/** "O que corrigir" e selo de garantia de cada OS da fila (última revisão boa), para o balão abrir direto da fila. */
+export async function corrigirDasOs(ids: number[]): Promise<Map<number, { itens: string[]; garantia: string | null }>> {
+  const mapa = new Map<number, { itens: string[]; garantia: string | null }>();
   if (!ids.length) return mapa;
   const admin = clienteAdmin();
   for (let i = 0; i < ids.length; i += 100) {
@@ -875,7 +875,7 @@ export async function corrigirDasOs(ids: number[]): Promise<Map<number, string[]
       .eq("situacao", "ok").in("bling_id", ids.slice(i, i + 100)).order("versao", { ascending: true });
     for (const x of (data ?? []) as unknown as { bling_id: number; bloqueia: string[] | null; os: Calculo["os"] | null; pecas: Calculo["pecas"] | null; servicos: Calculo["servicos"] | null }[]) {
       const k = x.os && x.pecas && x.servicos ? { os: x.os, pecas: x.pecas, servicos: x.servicos } : null;
-      mapa.set(Number(x.bling_id), oQueCorrigir({ bloqueia: x.bloqueia ?? [] }, k));
+      mapa.set(Number(x.bling_id), { itens: oQueCorrigir({ bloqueia: x.bloqueia ?? [] }, k), garantia: seloGarantia(x.os) });
     }
   }
   return mapa;

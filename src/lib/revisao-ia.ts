@@ -225,6 +225,20 @@ export function osEmGarantia(texto: string, categoriaGarantia = false): boolean 
   return /garantia/.test(t.replace(/(fora\s+(da|de)|sem)\s+garantia/g, ""));
 }
 
+/**
+ * Selo de garantia bem visível no topo do relatório, no PDF e na fila (gestor, 18/12/2026):
+ * "GARANTIA BOSCH", "GARANTIA MAKITA"..., "GARANTIA DE FABRICANTE", "GARANTIA DA LOJA" (retorno) ou "GARANTIA".
+ */
+export function seloGarantia(o: Pick<Calculo["os"], "garantia" | "garantiaFabricante" | "problema" | "obsServico" | "equipamento"> | null | undefined): string | null {
+  if (!o?.garantia) return null;
+  const t = `${o.problema ?? ""} ${o.obsServico ?? ""} ${o.equipamento ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const m = t.match(/garantia\s*(?:de\s+fabrica\w*\s*|da\s+|do\s+)?(bosch|makita|dewalt|skil|dremel)/) ?? t.match(/(bosch|makita|dewalt|skil|dremel)\s+garantia/);
+  if (m) return `GARANTIA ${m[1].toUpperCase()}`;
+  if (o.garantiaFabricante) return "GARANTIA DE FABRICANTE";
+  if (/retorno|garantia\s+(da\s+loja|do\s+servico|bsh)/.test(t)) return "GARANTIA DA LOJA";
+  return "GARANTIA";
+}
+
 /** Garantia de FABRICANTE escrita na OS ("garantia Makita", "garantia de fábrica", "garantia Bosch"). */
 export function garantiaDeFabricante(texto: string): boolean {
   const t = String(texto ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
