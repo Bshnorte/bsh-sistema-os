@@ -25,8 +25,12 @@ type OsDetalhe = OsLista & {
   pecas?: ItemApi[];
 };
 
-/** Pausa entre pedidos: ~2,6 por segundo, abaixo do limite de 3/s que o Make também usa. */
-const PAUSA_MS = 380;
+/**
+ * Pausa entre pedidos: ~1 por segundo. O limite do Bling (3/s) é dividido com o Make;
+ * com 2,6/s o robô de boas-vindas tomava 429 depois de imprimir a etiqueta e a mensagem
+ * não saía (OS 95056/95060, 18/12/2026). Agora sobram ~2/s para o Make.
+ */
+const PAUSA_MS = 1000;
 export const pausa = () => new Promise((r) => setTimeout(r, PAUSA_MS));
 const data = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && !s.startsWith("0000") ? s.slice(0, 10) : null);
 const item = (i: ItemApi) => ({

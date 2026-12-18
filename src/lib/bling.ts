@@ -205,7 +205,8 @@ export const medidorBling = { chamadas: 0, limites429: 0 };
 
 /**
  * GET na API do Bling (somente leitura). O limite do Bling é 3 pedidos
- * por segundo, dividido com o Make: em 429 espera e tenta de novo.
+ * por segundo, dividido com o Make: em 429 (sinal de que o Make está rodando)
+ * espera mais e tenta de novo, para deixar o Make terminar primeiro.
  */
 export async function blingGet<T = unknown>(caminho: string, params?: Record<string, string | number | string[] | undefined>): Promise<T> {
   const url = new URL(`${BLING_API}${caminho}`);
@@ -225,7 +226,7 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
     });
     if (r.status === 429) {
       medidorBling.limites429++;
-      await espera(700 * (tentativa + 1));
+      await espera(2000 * (tentativa + 1));
       continue;
     }
     if (r.status === 401 && !renovou) {
@@ -264,7 +265,7 @@ export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT
     }
     if (r.status === 429) {
       medidorBling.limites429++;
-      await espera(1000 * (tentativa + 1));
+      await espera(2000 * (tentativa + 1));
       continue;
     }
     if (r.status === 401 && !renovou) {
