@@ -256,10 +256,9 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
   const atuais = pecasOs.map((p) => dePara.get(chaveDePara(p.codigo))?.atual as string | undefined).filter((x): x is string => Boolean(x));
   const produtos = await produtosPorCodigo([...pecasOs.map((p) => p.codigo ?? ""), ...atuais]);
   const vista = await vistaDaMaquina(equipamento).catch(() => null);
-  const ehMakita = osMakita(equipamento);
-  const makita = ehMakita
-    ? await makitaPorCodigo(admin, [...pecasOs.map((p) => p.codigo ?? ""), ...atuais]).catch(() => new Map<string, InfoMakita>())
-    : new Map<string, InfoMakita>();
+  // Planilha Makita para TODA OS (gestor, 18/12/2026, OS 95049): a marca escrita no equipamento pode estar
+  // errada ("4100NH3 ... BOSCH"); se o código da peça está na planilha Makita, é peça Makita (saldo e custo de lá).
+  const makita = await makitaPorCodigo(admin, [...pecasOs.map((p) => p.codigo ?? ""), ...atuais]).catch(() => new Map<string, InfoMakita>());
 
   const pecas: PecaCalc[] = pecasOs.map((p) => {
     const codigo = (p.codigo ?? "").trim();
@@ -280,7 +279,7 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
     const custoUnitario = mk?.custo ?? custoBling;
     return calcularPeca({
       codigo, nome: (p.nome ?? "").trim(), quantidade: Number(p.quantidade) || 1, unitario: Math.round(unit * 100) / 100,
-      custoUnitario, makita: ehMakita ? mk : null, origemCusto: mk?.custo != null ? "makita" : custoBling != null ? "bling" : null,
+      custoUnitario, makita: mk, origemCusto: mk?.custo != null ? "makita" : custoBling != null ? "bling" : null,
       saldo: prod ? prod.saldo : null, cadastrada: Boolean(prod), precoCadastro: prod?.preco || null,
       codigoAtual: atual, saldoAtual: prodAtual ? prodAtual.saldo : null, notas,
     });
