@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
@@ -89,6 +89,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
               motivoDevolver={motivoDevolverSugerido(corrigir)} />
           )}
+          <a href={linkBling(blingId)} target="bling-os" className="botao secundario" data-teste="abrir-bling">🔗 Abrir a OS no Bling</a>{" "}
           {p && corrigir.length > 0 && <BalaoCorrecao blingId={blingId} numero={os.numero} cor={corOk} itens={corrigir} graves={!!rev?.erro_tecnico} />}{" "}
           <RevisarAgora blingId={blingId} rotulo={rev ? "🤖 Revisar de novo" : "🤖 Revisar agora"} />
           {rev?.pdf_caminho && (
