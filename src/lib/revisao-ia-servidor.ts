@@ -621,6 +621,18 @@ export async function liberarOs(blingId: number, usuario: Usuario): Promise<Resu
  * Justificar um REPROVADO: o consultor escreve uma justificativa para cada ponto bloqueado, a IA
  * avalia cada uma e o resultado fica gravado na revisão. Não muda nada no Bling. Avisa o gestor.
  */
+/** Relê a OS no Bling e diz se total ou peças (código e quantidade) mudaram desde o cálculo guardado. */
+async function osMudouNoBling(admin: Admin, blingId: number, calculo: Calculo): Promise<boolean> {
+  const achou = await relerUmaOs(blingId).catch(() => false);
+  if (!achou) return false;
+  const { data: os } = await admin.from("os_bling").select("total").eq("bling_id", blingId).maybeSingle<{ total: number | string | null }>();
+  const { data: itens } = await admin.from("os_bling_itens").select("codigo, quantidade").eq("os_bling_id", blingId).eq("tipo", "peca");
+  const assinatura = (lista: { codigo: string | null; quantidade: number | string | null }[]) =>
+    lista.map((x) => `${String(x.codigo ?? "").trim().toUpperCase()}x${Number(x.quantidade) || 0}`).sort().join(",");
+  const totalMudou = Math.abs((Number(os?.total ?? 0) || 0) - (Number(calculo.os.total) || 0)) > 0.009;
+  return totalMudou || assinatura((itens ?? []) as ItemCopia[]) !== assinatura(calculo.pecas);
+}
+
 export async function justificarOs(blingId: number, respostas: string[], usuario: Usuario): Promise<ResultadoDecisao & { resultado?: Justificativa["resultado"] }> {
   const admin = clienteAdmin();
   const rev = await ultimaRevisao(admin, blingId);
@@ -633,6 +645,15 @@ export async function justificarOs(blingId: number, respostas: string[], usuario
   const limpas = pontos.map((_, i) => String(respostas[i] ?? "").replace(/\s+/g, " ").trim().slice(0, 600));
   const faltando = limpas.findIndex((r) => r.length < MIN_JUSTIFICATIVA);
   if (faltando >= 0) return { ok: false, erro: `Justifique o ponto ${faltando + 1} (pelo menos ${MIN_JUSTIFICATIVA} letras). Cada ponto precisa da sua explicação.` };
+
+  // A justificativa é avaliada sobre a revisão guardada. Se a OS mudou no Bling depois dela
+  // (ex.: valores zerados para garantia, peça trocada), revisa de novo com os dados atuais.
+  if (calculo && await osMudouNoBling(admin, blingId, calculo)) {
+    const nova = await revisarOs(blingId, { origem: "manual", usuarioId: usuario.id });
+    return nova.ok
+      ? { ok: true, msg: "A OS mudou no Bling depois da revisão. Fiz uma revisão nova com os valores atuais: confira o resultado." }
+      : { ok: false, erro: `A OS mudou no Bling e a revisão nova falhou: ${nova.erro ?? "erro"}. Tente "Revisar de novo".` };
+  }
 
   const itensBase = pontos.map((ponto, i) => ({ ponto, resposta: limpas[i] }));
   const r = await perguntarIA({
