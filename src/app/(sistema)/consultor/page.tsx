@@ -107,7 +107,7 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
                       <td>{(o.equipamento ?? "").split(/\r?\n/)[0]}</td>
                       <td className="num nowrap">{reais(o.total)}</td>
                       <td>
-                        <SeloCor cor={r?.situacao === "ok" ? r.cor : null} erroTecnico={r?.erro_tecnico} />{" "}
+                        <SeloCor cor={r?.situacao === "ok" ? r.cor : null} erroTecnico={r?.erro_tecnico} />{" "}{corrigirs.get(o.bling_id)?.garantia && <><span className="selo selo-garantia" data-teste="selo-garantia">🛡 {corrigirs.get(o.bling_id)?.garantia}</span>{" "}</>}{" "}
                         <Link href={`/revisao-ia/${o.bling_id}`} className="pequeno">Relatório IA</Link>
                         {r?.resumo && <small className="bloco">{r.resumo}</small>}
                         {r && !r.resumo && r.erro && <small className="bloco mensagem erro">{r.erro}</small>}
@@ -116,7 +116,7 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
                       <td className="nowrap pequeno">{hora(r?.movida_em ?? null)}</td>
                       <td>{(() => {
                         const t = travas.get(o.bling_id);
-                        const itens = corrigirs.get(o.bling_id) ?? [];
+                        const itens = corrigirs.get(o.bling_id)?.itens ?? [];
                         const corrigirBling = itens.length > 0
                           ? <BalaoCorrecao blingId={o.bling_id} numero={o.numero} cor={r?.situacao === "ok" ? r.cor : null} itens={itens} graves={!!r?.erro_tecnico} />
                           : <a href={linkBling(o.bling_id)} target="bling-os" className="botao secundario" data-teste="abrir-bling">🔗 Abrir no Bling</a>;

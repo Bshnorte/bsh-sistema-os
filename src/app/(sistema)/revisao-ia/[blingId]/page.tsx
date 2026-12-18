@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
@@ -38,6 +38,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const t = (await travasDasOs([blingId])).get(blingId) ?? null;
   const corrigir = oQueCorrigir(p, k);
   const garantia = Boolean(k?.os.garantia);
+  const selo = seloGarantia(k?.os);
   const comMakita = Boolean(k?.pecas.some((x) => x.makita));
   const geral = k && !garantia ? lucratividadeGeral(k) : null;
   const hunter = k && !garantia ? hunterPorPeca(k) : [];
@@ -55,6 +56,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
         <p className="suave">
           {String(os.equipamento ?? "").split(/\r?\n/)[0]} · entrada {dataBr(cab.entrada)} · total {reais(os.total == null ? null : Number(os.total))} · situação no Bling: <strong>{os.situacao_nome ?? "?"}</strong>
         </p>
+        {selo && <p className="faixa-garantia" data-teste="faixa-garantia">🛡 {selo}: zere no Bling as peças cobertas e a mão de obra.</p>}
         <p className="pequeno">
           Contato: {cab.celular ?? "sem celular no cadastro"}
           {cab.kommo && <>{" "}<a href={cab.kommo} target="_blank" rel="noreferrer" className="botao secundario pequeno" data-teste="kommo">💬 Abrir no Kommo</a></>}
