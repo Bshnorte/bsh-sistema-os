@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { codigosParaCopiar } from "@/lib/revisao-ia";
+import { codigosParaCopiar, linkBling } from "@/lib/revisao-ia";
 
 // Balão de correção no Bling (desenho aprovado por Marcus em 17/12/2026).
 // Abre por cima de tudo (Document Picture-in-Picture do Chrome); se o navegador não deixar,
@@ -9,8 +9,6 @@ import { codigosParaCopiar } from "@/lib/revisao-ia";
 // Só ajuda a corrigir à mão no Bling: não grava nada. As marcações ficam guardadas neste navegador.
 
 type Janela = Window & { close(): void };
-// Página de edição da OS no Bling web (conferida em 18/12/2026): ordem.servicos.php#edit/<id do Bling>.
-const linkBling = (blingId: number) => `https://www.bling.com.br/ordem.servicos.php#edit/${blingId}`;
 
 const ESTILO = `
 *{box-sizing:border-box}
@@ -65,7 +63,15 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
       const n = itens.filter((_, k) => feitos.includes(k)).length;
       const cont = d.createElement("div"); cont.className = "pq"; cont.textContent = `${n} de ${itens.length} feitos`;
       const barra = d.createElement("div"); barra.className = "barra"; const i = d.createElement("i"); i.style.width = `${(100 * n) / itens.length}%`; barra.append(i);
-      const abrirBling = d.createElement("a"); abrirBling.className = "btn azul"; abrirBling.href = linkBling(blingId); abrirBling.target = "_blank"; abrirBling.rel = "noopener"; abrirBling.textContent = `Abrir o Bling (OS ${numero})`;
+      const abrirBling = d.createElement("a"); abrirBling.className = "btn azul"; abrirBling.href = linkBling(blingId); abrirBling.target = "bling-os"; abrirBling.textContent = `Abrir o Bling (OS ${numero})`;
+      // Link clicado dentro da janela flutuante (Picture-in-Picture) não abre aba no Chrome:
+      // quem abre é a janela do relatório (a mesma aba "bling-os" é reaproveitada a cada clique).
+      abrirBling.onclick = (e) => {
+        e.preventDefault();
+        const aba = window.open(linkBling(blingId), "bling-os");
+        if (aba) { try { aba.focus(); } catch { /* nada */ } }
+        else abrirBling.textContent = "O Chrome bloqueou: use o botão Abrir a OS no Bling do relatório";
+      };
       const ul = d.createElement("ul");
       itens.forEach((t, k) => {
         const li = d.createElement("li");

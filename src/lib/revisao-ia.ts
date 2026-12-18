@@ -744,3 +744,6 @@ export function codigosParaCopiar(texto: string): string[] {
   const todos = (t.match(RE_CODIGO) ?? []).filter((c) => /\d/.test(c));
   return todos.length ? [todos[todos.length - 1]] : [];
 }
+
+/** Página de edição da OS no Bling web (conferida em 18/12/2026): ordem.servicos.php#edit/<id do Bling>. */
+export const linkBling = (blingId: number) => `https://www.bling.com.br/ordem.servicos.php#edit/${blingId}`;
