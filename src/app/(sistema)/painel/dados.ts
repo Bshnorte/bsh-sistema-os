@@ -10,7 +10,7 @@ import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
   alocarPagamentos, cartoesValidos, chanceDeFechar, decisaoDaOs, desdeQuando, diasNaSituacao, faixaDe, lerEstadia,
   lerLimites, LIMITES_INICIAIS, ESTADIA_INICIAL, metricaDoMes, montarBaseChance, proximaAcao, semAcento,
-  situacaoDoPainel, valorDaOs, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
+  situacaoDoPainel, valorDaOs, ehManutencaoInviavel, taxaAnalise, SITUACAO_INVIAVEL, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
   type MetricaMes, type Mudanca,
 } from "@/lib/painel";
 
@@ -61,7 +61,7 @@ export type DadosPainel = {
 type Linha = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; situacao_nome: string | null;
   equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null;
-  observacoes_internas: string | null; observacoes_servico: string | null; categoria?: number | string | null;
+  observacoes_internas: string | null; observacoes_servico: string | null; categoria?: number | string | null; totalServicos?: number | string | null;
 };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
@@ -219,7 +219,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
     await lerTudo<Linha>((de, ate) =>
       admin
         .from("os_bling")
-        .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id")
+        .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
         .order("bling_id")
         .range(de, ate) as unknown as Resposta<Linha>,
@@ -266,7 +266,10 @@ export async function carregarPainel(): Promise<DadosPainel> {
   );
 
   const lista: OsPainel[] = os.map((o) => {
-    const sit = situacaoDoPainel(o.situacao_nome);
+    // Manutenção inviável (gestor, 18/12/2026): sem manutenção, valor a arrecadar R$ 0; só a taxa de análise a receber
+    // (zera quando o cliente autoriza o descarte: a OS vai para Sucata e sai do Painel). Fica fora das somas de negociação.
+    const inviavel = ehManutencaoInviavel(o.observacoes_internas) && ["negociacao", "recusadas"].includes(situacaoDoPainel(o.situacao_nome).grupo);
+    const sit = inviavel ? SITUACAO_INVIAVEL : situacaoDoPainel(o.situacao_nome);
     const limite = sit.limite ? limites[sit.limite] : null;
     const quando = desdeQuando(o, porOs.get(o.bling_id) ?? []);
     const dias = diasNaSituacao(quando.desde, limite, hoje, feriados);
@@ -274,8 +277,8 @@ export async function carregarPainel(): Promise<DadosPainel> {
     const texto = primeiraLinha(o.equipamento);
     const maquina = pd ? [pd.funcao, pd.modelo, pd.tensao].filter(Boolean).join(" ") : texto;
     const vend = o.vendedor == null || o.vendedor === "" || Number(o.vendedor) === 0 ? null : Number(o.vendedor);
-    const valor = valorDaOs(o.total);
-    const pg = pagamentos.get(o.numero);
+    const valor = inviavel ? taxaAnalise(o.totalServicos) : valorDaOs(o.total);
+    const pg = inviavel ? undefined : pagamentos.get(o.numero);
     const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
     const garantia = ehGarantiaFabrica({ categoria: o.categoria, obsInternas: o.observacoes_internas });
     return {
@@ -287,7 +290,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
       pessoa: cli?.tipo_pessoa === "juridica" ? "juridica" : cli?.tipo_pessoa === "fisica" ? "fisica" : null,
       maquina: maquina || "—",
       marca: pd?.marca || lerMarca(o.equipamento ?? "") || "",
-      situacao: o.situacao_nome ?? "—",
+      situacao: inviavel ? sit.rotulo : o.situacao_nome ?? "—",
       chave: sit.chave,
       grupo: sit.grupo,
       selo: sit.selo,

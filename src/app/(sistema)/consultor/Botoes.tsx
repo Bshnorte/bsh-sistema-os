@@ -98,7 +98,7 @@ export function Decisao({ blingId, numero, comInviavel = false, trava = null, mo
       {comInviavel && abrirInviavel && (
         <form action={acaoInviavel} className="form-devolver" data-teste="form-inviavel">
           <input type="hidden" name="bling_id" value={blingId} />
-          <p className="suave">O cliente recebe que o conserto não vale a pena, com este motivo e a taxa de análise. A OS vai para Montar equipamento.</p>
+          <p className="suave">O cliente recebe que o conserto não é viável, com este motivo, a taxa de análise e a opção de descarte. No Painel a OS vai para Manutenção inviável.</p>
           {MOTIVOS_INVIAVEL.map((m, i) => (
             <label key={m} className="bloco"><input type="radio" name="motivo" value={m} defaultChecked={i === 0} /> {m}</label>
           ))}

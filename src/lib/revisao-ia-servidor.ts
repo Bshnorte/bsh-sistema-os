@@ -728,7 +728,7 @@ export async function devolverOs(blingId: number, motivo: string, usuario: { id:
  * Não vale a pena (conserto inviável): grava "CONSERTO INVIAVEL: motivo" (e "MAQUINA NOVA: ..." quando a
  * revisão achou uma igual no Bling) nas observações internas e libera para negociação. O robô de
  * Orçamento do Make vê a marca e manda o aviso de conserto inviável (com a taxa de análise) no lugar do
- * orçamento, e leva a OS para Montar equipamento. Sucata só depois de falar com o cliente.
+ * orçamento, e leva a OS para Aguardando aprovação (no Painel: Manutenção inviável). Sucata só depois de falar com o cliente.
  */
 export async function inviavelOs(blingId: number, motivo: string, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
   const admin = clienteAdmin();
@@ -754,7 +754,7 @@ export async function inviavelOs(blingId: number, motivo: string, usuario: { id:
     await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
     if (rev) await admin.from("revisoes_ia").update({ decisao: "liberada", decisao_motivo: `CONSERTO INVIÁVEL: ${texto}`, decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null }).eq("id", rev.id);
     await relerUmaOs(blingId).catch(() => false);
-    return { ok: true, msg: `OS ${os.numero ?? blingId}: o robô do Make avisa o cliente que não vale a pena (com a taxa de análise) e leva a OS para Montar equipamento.` };
+    return { ok: true, msg: `OS ${os.numero ?? blingId}: o robô do Make avisa o cliente que a manutenção é inviável (com a taxa de análise). No Painel ela aparece em Manutenção inviável.` };
   } catch (e) {
     return { ok: false, erro: e instanceof Error ? e.message : "erro" };
   }
