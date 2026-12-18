@@ -91,6 +91,10 @@ export function Decisao({ blingId, numero, comInviavel = false, trava = null, mo
       {comInviavel && !abrirInviavel && (
         <>{" "}<button type="button" className="secundario" onClick={() => { setAbrirInviavel(true); setAbrirMotivo(false); }} disabled={ocupado} data-teste="inviavel">🚫 Não vale a pena</button></>
       )}
+      {!comInviavel && (
+        <>{" "}<button type="button" className="secundario" disabled data-teste="inviavel-desligado" title="Liga quando o robô de Orçamento do Make souber mandar o aviso de sem conserto">🚫 Não vale a pena</button>
+        <span className="suave pequeno"> (liga quando o robô do Make estiver ajustado)</span></>
+      )}
       {comInviavel && abrirInviavel && (
         <form action={acaoInviavel} className="form-devolver" data-teste="form-inviavel">
           <input type="hidden" name="bling_id" value={blingId} />
