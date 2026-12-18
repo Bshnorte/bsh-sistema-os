@@ -58,6 +58,10 @@ Tarefa: tirar dúvidas técnicas de máquina, acessório, consumível e peça, a
 Para disco: confira diâmetro, furo e rotação máxima do disco (precisa ser maior ou igual à rotação da máquina).
 Para broca e cinzel: confira o encaixe (SDS-Plus, SDS-Max, mandril) e a capacidade da máquina.
 Se o modelo não aparecer nas páginas, diga que não está no catálogo atual.`,
+  // As instruções reais do assistente ficam em src/lib/assistente-gerencia.ts (duas etapas: escolher consulta e escrever).
+  gerencia: `${BASE}
+
+Tarefa: responder perguntas do gestor sobre a loja usando só o resultado das consultas prontas do sistema.`,
 };
 
 export type Caso = { id: string; tarefa: Tarefa; titulo: string; pergunta: string };

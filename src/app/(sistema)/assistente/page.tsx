@@ -2,13 +2,16 @@ import Link from "next/link";
 import { exigirGestor } from "@/lib/usuario";
 import { CONSULTAS, consulta, reais, type Resultado } from "@/lib/consultas-gerencia";
 import { executarConsulta } from "@/lib/consultas-gerencia-servidor";
+import { Conversa } from "./Conversa";
 
-// Assistente da Gerência, pedaço 1 (gestor, 17/12/2026): as consultas prontas, SEM IA.
-// Aqui o gestor confere os números que a IA vai usar no pedaço 2. Só leitura.
+// Assistente da Gerência. Pedaço 2 (gestor, 18/12/2026): conversa livre no topo (a IA escolhe
+// as consultas e escreve). Pedaço 1 (17/12/2026): as consultas prontas, sem IA, logo abaixo.
+// Só leitura: nenhuma ação, nada vai ao Bling, nenhuma mensagem sai.
 
 type Params = { c?: string; dias?: string; texto?: string; os?: string };
 
-export const maxDuration = 60;
+// Duas chamadas à IA + consultas: pode passar de um minuto.
+export const maxDuration = 120;
 
 export default async function PaginaAssistente({ searchParams }: { searchParams: Promise<Params> }) {
   await exigirGestor();
@@ -30,10 +33,11 @@ export default async function PaginaAssistente({ searchParams }: { searchParams:
 
   return (
     <div className="tela-assistente" data-teste="assistente">
-      <h1>Assistente da Gerência: consultas</h1>
-      <p className="suave">
-        Estas são as respostas prontas do sistema, sem IA. Confira os números: no próximo pedaço a IA só escolhe uma destas consultas e escreve a resposta.
-      </p>
+      <h1>Assistente da Gerência</h1>
+      <Conversa />
+
+      <h2 style={{ marginTop: 24 }}>Consultas prontas (sem IA)</h2>
+      <p className="suave">São as mesmas que a IA usa. Servem para conferir os números.</p>
 
       <section className="cartao">
         <nav className="chips-link" aria-label="Consultas" data-teste="consultas">
