@@ -7,6 +7,7 @@ import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasD
 import { MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, oQueCorrigir, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
+import { BalaoCorrecao } from "./Balao";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
 // Mostra custo e margem: gestor e vendedores. Tudo numa tela: resumo, peças, decisão e versões.
@@ -83,6 +84,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               trava={t ? { pontos: t.pontos, just: t.just, colunaOk: t.colunaOk, ehGestor: u.perfil === "gestor" } : null}
               motivoDevolver={motivoDevolverSugerido(corrigir)} />
           )}
+          {p && corrigir.length > 0 && <BalaoCorrecao blingId={blingId} numero={os.numero} cor={corOk} itens={corrigir} graves={!!rev?.erro_tecnico} />}{" "}
           <RevisarAgora blingId={blingId} rotulo={rev ? "🤖 Revisar de novo" : "🤖 Revisar agora"} />
           {rev?.pdf_caminho && (
             <>
@@ -99,7 +101,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
           {corrigir.length ? (
             <>
               <ol className={rev?.erro_tecnico ? "mensagem erro" : undefined}>{corrigir.map((x, i) => <li key={i}>{x}</li>)}</ol>
-              <p className="suave pequeno">O botão Devolver já leva esta lista para as observações da OS, pronta para o técnico.</p>
+              <p className="suave pequeno">Para corrigir você mesmo: aperte <strong>🎈 Corrigir no Bling</strong> (a lista fica por cima do Bling) e, ao terminar, <strong>🤖 Revisar de novo</strong>. Para mandar ao técnico: o botão Devolver já leva esta lista para as observações da OS.</p>
             </>
           ) : <p className="suave">A IA não apontou nada para corrigir.</p>}
         </section>
