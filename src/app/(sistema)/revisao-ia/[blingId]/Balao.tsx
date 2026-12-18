@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { codigosParaCopiar } from "@/lib/revisao-ia";
 
 // Balão de correção no Bling (desenho aprovado por Marcus em 17/12/2026).
 // Abre por cima de tudo (Document Picture-in-Picture do Chrome); se o navegador não deixar,
@@ -34,13 +35,6 @@ body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;b
 .balao .azul{background:#1D4ED8;color:#fff}.balao .preto{background:#111827;color:#fff}
 .balao .fim{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E5E7EB;padding-top:6px}
 `;
-
-/** Pedaço do texto que vale copiar (código de peça: letras e números, com pelo menos um dígito). */
-export function codigoParaCopiar(texto: string): string | null {
-  const achados = texto.match(/\b[A-Z0-9][A-Z0-9.\-/]{4,}[A-Z0-9]\b/g)?.filter((x) => /\d/.test(x) && /^[A-Z0-9.\-/]+$/.test(x)) ?? [];
-  // Em "Trocar X pelo código atual Y", o certo é o último.
-  return achados.length ? achados[achados.length - 1] : null;
-}
 
 export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId: number; numero: string; cor: "verde" | "amarelo" | "vermelho" | null; itens: string[]; graves: boolean }) {
   const [modo, setModo] = useState<string | null>(null);
@@ -81,8 +75,8 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
         cb.onchange = () => { const f = lerFeitos(); salvarFeitos(cb.checked ? [...new Set([...f, k])] : f.filter((x) => x !== k)); desenhar(); };
         const txt = d.createElement("div"); txt.className = "txt"; txt.textContent = `${k + 1}. ${t}`;
         li.append(cb, txt);
-        const cod = codigoParaCopiar(t);
-        if (cod) {
+        const botoes = d.createElement("div"); botoes.style.cssText = "display:flex;flex-direction:column;gap:4px";
+        for (const cod of codigosParaCopiar(t)) {
           const cp = d.createElement("button"); cp.type = "button"; cp.className = "cp"; cp.textContent = `Copiar ${cod}`;
           cp.onclick = async () => {
             try { await (d.defaultView ?? window).navigator.clipboard.writeText(cod); } catch {
@@ -90,8 +84,9 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
             }
             cp.textContent = "Copiado"; setTimeout(() => { cp.textContent = `Copiar ${cod}`; }, 1500);
           };
-          li.append(cp);
+          botoes.append(cp);
         }
+        if (botoes.childElementCount) li.append(botoes);
         ul.append(li);
       });
       const fim = d.createElement("div"); fim.className = "fim";

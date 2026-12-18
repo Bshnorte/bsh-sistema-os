@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, oQueCorrigir, SITUACAO_AGUARDANDO_CONSULTOR, textoEstoque } from "@/lib/revisao-ia";
+import { type Coluna, coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
@@ -36,7 +36,12 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const aguardando = Number(os.situacao_id) === SITUACAO_AGUARDANDO_CONSULTOR;
   const cab = await cabecalhoDaOs(blingId);
   const t = (await travasDasOs([blingId])).get(blingId) ?? null;
-  const corrigir = oQueCorrigir(p);
+  const corrigir = oQueCorrigir(p, k);
+  const garantia = Boolean(k?.os.garantia);
+  const comMakita = Boolean(k?.pecas.some((x) => x.makita));
+  const geral = k && !garantia ? lucratividadeGeral(k) : null;
+  const hunter = k && !garantia ? hunterPorPeca(k) : [];
+  const faltam = k ? k.pecas.filter((x) => ondeComprar(x).fonte !== "loja").length : 0;
   const corOk = rev?.situacao === "ok" ? rev.cor : null;
   const dataBr = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
@@ -107,56 +112,153 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
         </section>
       )}
 
-      {p && (
-        <section className="cartao colunas-revisao">
-          {[
-            { t: "Sugestões ao consultor", l: p.sugestoes, c: "" },
-            { t: "Confirmar com o técnico", l: p.confirmar, c: "" },
-            { t: "O que confere", l: p.confere, c: "" },
-          ].filter((s) => s.l.length).map((s) => (
-            <div key={s.t}>
-              <h3>{s.t}</h3>
-              <ul className={s.c ? `mensagem ${s.c}` : undefined}>{s.l.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {k && (
-        <section className="cartao">
-          <h2>Lucratividade</h2>
+      {k && garantia && (
+        <section className="cartao" data-teste="bloco-garantia">
+          <h2>{k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia"}</h2>
+          <p className="mensagem aviso">Zere no Bling as peças que a garantia cobre e a mão de obra. Peça que a garantia não cobre continua cobrada. Em garantia não há logística, Hunter nem lucratividade.</p>
           <div className="tabela-rolagem">
-            <table className="tabela-painel" data-teste="tabela-pecas">
-              <thead><tr><th>Peça</th><th>Código</th><th className="num">Qtd</th><th className="num">Cobrado</th><th className="num">Custo</th><th className="num">Lucro</th><th className="num">%</th><th>Estoque</th></tr></thead>
+            <table className="tabela-painel" data-teste="tabela-garantia">
+              <thead><tr><th>Item</th><th>Código</th><th className="num">Qtd</th><th className="num">Lançado</th><th>Situação</th></tr></thead>
               <tbody>
                 {k.pecas.map((x, i) => (
-                  <tr key={i} className={x.margem != null && x.margem < MARGEM_MINIMA ? "linha-vermelho" : undefined}>
+                  <tr key={i}>
                     <td>{x.nome}{x.notas.length ? <small className="bloco suave">{x.notas.join(" · ")}</small> : null}</td>
-                    <td className="nowrap">{x.codigo}</td>
+                    <td className="nowrap">{x.codigo}{x.codigoAtual ? ` → ${x.codigoAtual}` : ""}{x.cadastrada ? "" : " (sem cadastro)"}</td>
                     <td className="num">{x.quantidade}</td>
                     <td className="num nowrap">{reais(x.cobrado)}</td>
-                    <td className="num nowrap">{x.custo == null ? "sem custo" : reais(x.custo)}</td>
-                    <td className="num nowrap">{reais(x.lucro)}</td>
-                    <td className="num">{pct(x.margem)}</td>
-                    <td className="nowrap">{textoEstoque(x)}</td>
+                    <td>{coberto(x.unitario) ? "zerada (coberta)" : "zerar se a garantia cobre"}</td>
                   </tr>
                 ))}
-                <tr><td><strong>Peças</strong></td><td /><td /><td className="num"><strong>{reais(k.totais.cobradoPecas)}</strong></td><td className="num">{reais(k.totais.custoPecas)}</td><td className="num">{reais(k.totais.lucroPecas)}</td><td className="num">{pct(k.totais.margemPecas)}</td><td /></tr>
+                {k.servicos.map((x, i) => (
+                  <tr key={`s${i}`}>
+                    <td>{x.nome}</td><td /><td /><td className="num nowrap">{reais(x.valor)}</td>
+                    <td>{coberto(x.valor) ? "zerada (coberta)" : "zerar a mão de obra"}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-          <p>
-            Total da OS <strong>{reais(k.totais.total)}</strong> · serviço {reais(k.totais.servicos)} · lucro bruto <strong>{reais(k.totais.lucroOs)} ({pct(k.totais.margemOs)})</strong> ·{" "}
-            {k.totais.pixPercentual ? `no Pix (${k.totais.pixPercentual}%)` : "no Pix (desconto da OS)"} {reais(k.totais.pixPaga)} ·{" "}
-            máquina nova: {k.maquinaNova ? `${reais(k.maquinaNova.preco)} (${k.maquinaNova.nome})` : "não achei no Bling"}
+        </section>
+      )}
+
+      {k && !garantia && (
+        <section className="cartao" data-teste="logistica">
+          <h2>Logística de peças</h2>
+          <p className="suave pequeno">Ordem: Loja (estoque do Bling) &gt; Makita (saldo de segunda) &gt; fornecedor local (preço de compra no cadastro do Bling, sem data). {faltam ? `${faltam} de ${k.pecas.length} peças precisam vir de fora.` : "Todas as peças têm estoque na loja."}</p>
+          <div className="tabela-rolagem">
+            <table className="tabela-painel" data-teste="tabela-logistica">
+              <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th className="num">Qtd</th><th className="num">Loja</th>{comMakita && <th className="num">Makita</th>}<th>Fornecedores locais</th><th>Buscar em</th></tr></thead>
+              <tbody>
+                {k.pecas.map((x, i) => {
+                  const o = ondeComprar(x);
+                  return (
+                    <tr key={i} className={o.fonte === "cotar" ? "linha-vermelho" : undefined}>
+                      <td className="num">{i + 1}</td>
+                      <td className="nowrap">{x.codigo}{x.codigoAtual ? <small className="bloco suave">atual {x.codigoAtual} (loja {x.saldoAtual ?? "?"})</small> : null}</td>
+                      <td>{x.nome}</td>
+                      <td className="num">{x.quantidade}</td>
+                      <td className="num">{x.saldo == null ? "sem cadastro" : x.saldo}</td>
+                      {comMakita && <td className="num">{x.makita ? (x.makita.saldo ?? "sem saldo") : "—"}</td>}
+                      <td>{o.fonte === "loja" ? "—" : textoFornecedores(x)}</td>
+                      <td className="nowrap"><strong>{o.texto}</strong></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {k && !garantia && faltam > 0 && (
+        <section className="cartao" data-teste="hunter">
+          <h2>Hunter</h2>
+          {hunter.length ? (
+            <ul>
+              {hunter.map((h, i) => (
+                <li key={i}>
+                  <strong>{h.peca}</strong> ({h.codigo}): {h.doadoras.slice(0, 4).map((d) => `OS ${d.numero}${d.tensao ? ` ${d.tensao}` : ""}, ${d.situacao}${d.dias != null ? `, parada há ${d.dias} dias` : ""}`).join(" · ")}
+                </li>
+              ))}
+            </ul>
+          ) : k.doadorasInfo ? (
+            <p className="suave">Nenhuma máquina igual parada na loja com as peças que faltam.</p>
+          ) : k.doadoras.length ? (
+            <ul className="pequeno">{k.doadoras.map((d, i) => <li key={i}>{d.replace(/^- /, "")}</li>)}</ul>
+          ) : <p className="suave">Nenhuma máquina igual parada na loja.</p>}
+          <p className="suave pequeno">Só sugestão para o consultor e o PCP: o técnico confere a peça na máquina parada. Nada é reservado.</p>
+        </section>
+      )}
+
+      {k && geral && (
+        <section className="cartao" data-teste="lucratividade">
+          <h2>Lucratividade</h2>
+          <h3>OS inteira</h3>
+          <div className="tabela-rolagem">
+            <table className="tabela-painel" data-teste="tabela-geral">
+              <thead><tr><th /><th className="num">Como está</th>{geral.muda && <th className="num">Com o preço certo</th>}</tr></thead>
+              <tbody>
+                {([
+                  ["Total da OS", (c: Coluna) => reais(c.total)],
+                  ["Custo das peças", (c: Coluna) => reais(c.custo)],
+                  ["Lucro bruto", (c: Coluna) => `${reais(c.lucro)} (${pct(c.margem)})`],
+                  [k.totais.pixPercentual ? `No Pix (${k.totais.pixPercentual}%)` : "No Pix (desconto da OS)", (c: Coluna) => `paga ${reais(c.pix)}, lucro ${reais(c.pixLucro)}`],
+                ] as [string, (c: Coluna) => string][]).map(([rot, f]) => (
+                  <tr key={rot}><td>{rot}</td><td className="num nowrap">{f(geral.comoEsta)}</td>{geral.muda && <td className="num nowrap">{f(geral.comPrecoCerto)}</td>}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="pequeno">
+            Serviço {reais(k.totais.servicos)} (sem custo: a hora do técnico ainda não é medida) · máquina nova: {k.maquinaNova ? `${reais(k.maquinaNova.preco)} (${k.maquinaNova.nome})` : "não achei no Bling"}
             {k.historico ? ` · ${k.historico.modelo} aprova ${k.historico.aprovacao}% (${k.historico.aprovadas + k.historico.recusadas} OS)${k.historico.faixaDaOs ? `, nesta faixa ${k.historico.faixaDaOs.aprovacao}%` : ""}` : ""}
           </p>
-          {k.alertas.length > 0 && (
-            <>
-              <h3>Alertas do cálculo fixo (sem IA)</h3>
-              <ul>{k.alertas.map((a, i) => <li key={i}>{a}</li>)}</ul>
-            </>
-          )}
+          <h3>Por item</h3>
+          <div className="tabela-rolagem">
+            <table className="tabela-painel" data-teste="tabela-pecas">
+              <thead><tr><th>Peça</th><th>Código</th><th className="num">Qtd</th><th className="num">Cobrado</th><th className="num">Preço certo</th><th className="num">Custo</th><th>Custo veio de</th><th className="num">Lucro</th><th className="num">%</th></tr></thead>
+              <tbody>
+                {k.pecas.map((x, i) => {
+                  const pc = precoCerto(x);
+                  const difere = pc != null && Math.abs(pc * x.quantidade - x.cobrado) >= 0.01;
+                  return (
+                    <tr key={i} className={x.margem != null && x.margem < MARGEM_MINIMA ? "linha-vermelho" : undefined}>
+                      <td>{x.nome}</td>
+                      <td className="nowrap">{x.codigo}</td>
+                      <td className="num">{x.quantidade}</td>
+                      <td className="num nowrap">{reais(x.cobrado)}</td>
+                      <td className="num nowrap">{pc == null ? "—" : difere ? <strong>{reais(pc * x.quantidade)}</strong> : reais(pc * x.quantidade)}</td>
+                      <td className="num nowrap">{x.custo == null ? "sem custo" : reais(x.custo)}</td>
+                      <td className="pequeno">{fonteCusto(x)}</td>
+                      <td className="num nowrap">{reais(x.lucro)}</td>
+                      <td className="num">{pct(x.margem)}</td>
+                    </tr>
+                  );
+                })}
+                <tr><td><strong>Peças</strong></td><td /><td /><td className="num"><strong>{reais(k.totais.cobradoPecas)}</strong></td><td /><td className="num">{reais(k.totais.custoPecas)}</td><td /><td className="num">{reais(k.totais.lucroPecas)}</td><td className="num">{pct(k.totais.margemPecas)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="suave pequeno">Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Linha vermelha = margem abaixo de {MARGEM_MINIMA}%.</p>
+        </section>
+      )}
+
+      {p && (
+        <section className="cartao" data-teste="observacoes">
+          <h2>Observações da IA</h2>
+          <div className="colunas-revisao">
+            {[
+              { t: "Sugestões ao consultor", l: p.sugestoes },
+              { t: "Confirmar com o técnico", l: p.confirmar },
+              { t: "O que confere", l: p.confere },
+              { t: "Alertas do cálculo fixo (sem IA)", l: k?.alertas ?? [] },
+            ].filter((x) => x.l.length).map((x) => (
+              <div key={x.t}>
+                <h3>{x.t}</h3>
+                <ul>{x.l.map((y, i) => <li key={i}>{y}</li>)}</ul>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
