@@ -44,7 +44,12 @@ export type PecaCalc = {
   makita?: InfoMakita | null;
   /** De onde veio o custo: planilha Makita (custo flat) ou cadastro do Bling. */
   origemCusto?: "makita" | "bling" | null;
+  /** Fornecedores do cadastro do Bling (lidos só para peça que falta na loja e na Makita). */
+  fornecedores?: FornecedorPeca[];
 };
+
+/** Fornecedor da peça no cadastro do Bling: preço de compra do cadastro (o Bling não traz a data). */
+export type FornecedorPeca = { nome: string; preco: number | null; padrao: boolean };
 
 export type InfoMakita = {
   /** Saldo da Makita (planilha semanal). null = código não está no saldo. */
@@ -121,6 +126,8 @@ export type Calculo = {
     desconto: number;
     /** OS de garantia (loja ou fábrica, não negada): item a R$ 0,00/0,01 = coberto. */
     garantia?: boolean;
+    /** Garantia de fabricante (Makita, Bosch...) escrita na OS. */
+    garantiaFabricante?: boolean;
   };
   pecas: PecaCalc[];
   servicos: ServicoCalc[];
@@ -130,6 +137,8 @@ export type Calculo = {
   historico: Historico | null;
   vista: string | null;
   doadoras: string[];
+  /** Doadoras em formato de dados (Hunter por peça). Ausente nas revisões antigas. */
+  doadorasInfo?: Doadora[];
   alertas: string[];
   corMinima: Cor;
   /** Pontos que o próprio sistema pede para confirmar (ex.: cobertura da garantia). */
@@ -216,6 +225,13 @@ export function osEmGarantia(texto: string, categoriaGarantia = false): boolean 
   return /garantia/.test(t.replace(/(fora\s+(da|de)|sem)\s+garantia/g, ""));
 }
 
+/** Garantia de FABRICANTE escrita na OS ("garantia Makita", "garantia de fábrica", "garantia Bosch"). */
+export function garantiaDeFabricante(texto: string): boolean {
+  const t = String(texto ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/garantia\s+negada/.test(t)) return false;
+  return /garantia\s*(de\s+|da\s+|do\s+)?(fabrica|fabricante|makita|bosch|dewalt|skil|dremel)|(makita|bosch)\s+garantia/.test(t);
+}
+
 /**
  * Alertas do cálculo fixo (sem IA) e a cor mínima que eles impõem.
  * São todos COMERCIAIS (amarelo): o erro técnico (vermelho) é com a IA.
@@ -227,6 +243,15 @@ export function alertasFixos(
   const confirmar: string[] = [];
   const t = c.totais;
   const g = Boolean(c.garantia);
+  // Garantia (gestor, 18/12/2026): não há máquina nova, margem, estoque nem lucratividade a avaliar;
+  // o consultor zera no Bling o que a garantia cobre. Fica só o cadastro do código.
+  if (g) {
+    for (const p of c.pecas) {
+      if (!p.cadastrada) a.push(`${p.codigo || p.nome}: código não cadastrado no Bling.`);
+    }
+    const cobrados = itensCobradosNaGarantia(c.pecas, c.servicos ?? []);
+    return { alertas: a, cor: a.length || cobrados.length ? "amarelo" : "verde", confirmar };
+  }
   if (c.maquinaNova && c.maquinaNova.preco > 0 && t.total >= c.maquinaNova.preco * 0.8) {
     a.push(t.total >= c.maquinaNova.preco
       ? `Conserto (${reais(t.total)}) custa mais que a máquina nova (${reais(c.maquinaNova.preco)}).`
@@ -237,9 +262,7 @@ export function alertasFixos(
     a.push(`Aprovação baixa: ${c.historico!.modelo} nesta faixa (${f.rotulo}) aprova ${f.aprovacao}% (${f.n} OS em 24 meses).`);
   }
   for (const p of c.pecas) {
-    if (g && coberto(p.unitario)) {
-      confirmar.push(`${p.nome || p.codigo}: confirme se é mesmo coberta pela garantia (está a ${reais(p.cobrado)}).`);
-    } else if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
+    if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
     else if (p.margem != null && p.margem < MARGEM_MINIMA) a.push(`${p.nome || p.codigo}: margem de só ${p.margem.toLocaleString("pt-BR")}%.`);
     if (!p.cadastrada) {
       const sug = p.makita?.precoSugerido;
@@ -249,11 +272,6 @@ export function alertasFixos(
   if (t.semEstoque > 0) {
     const mk = c.pecas.some((p) => p.makita) ? ` A Makita tem ${t.makitaTem ?? 0} delas no saldo de segunda; faltam também lá: ${t.semEstoque - (t.makitaTem ?? 0)}.` : "";
     a.push(`${t.semEstoque} de ${c.pecas.length} peças sem estoque na loja: o prazo depende de compra.${mk}`);
-  }
-  if (g) {
-    for (const s of c.servicos ?? []) {
-      if (coberto(s.valor)) confirmar.push(`${s.nome}: confirme se a mão de obra é mesmo coberta pela garantia.`);
-    }
   }
   return { alertas: a, cor: a.length ? "amarelo" : "verde", confirmar };
 }
@@ -396,7 +414,9 @@ export const INSTRUCOES_REVISAO = [
   "1. ERRO TÉCNICO (cor vermelho, erro_tecnico true): peça que não serve no modelo ou na tensão, peça de outra versão da máquina, mesma peça lançada duas vezes, quantidade estranha, código antigo/substituído sem trocar, defeito relatado sem a peça correspondente orçada.",
   "2. RISCO COMERCIAL (cor amarelo): conserto perto ou acima da máquina nova, aprovação histórica baixa, margem baixa ou peça abaixo do custo, muitas peças sem estoque, peça sem cadastro.",
   "Sem nenhum dos dois: verde.",
-  "OS DE GARANTIA (quando o pacote disser): peça ou serviço a R$ 0,00 ou R$ 0,01 está COBERTO pela garantia. Isso NÃO é erro técnico nem risco comercial (não é \"abaixo do custo\" nem \"margem baixa\"): não mude a cor por isso; o sistema já pede ao consultor confirmar a cobertura. O que tem valor cheio é cobrado do cliente e é revisado normalmente. Continue apontando peça errada para o modelo.",
+  "OS DE GARANTIA (quando o pacote disser; gestor, 18/12/2026): a regra da loja é o CONSULTOR zerar no Bling as peças que a garantia cobre e a mão de obra. NÃO avalie preço, margem, custo, estoque, máquina nova nem quem paga: valor cheio numa OS de garantia NÃO é erro técnico nem bloqueio (o sistema já manda o consultor zerar). Nunca ponha \"confirmar quem paga\" em bloqueia. Confira só o técnico: peça que serve no modelo e na tensão, código antigo/atual, peça repetida, defeito sem peça.",
+  "CÓDIGO ANTIGO COM ESTOQUE (gestor, 18/12/2026): se a peça lançada tem código antigo/substituído mas a LOJA TEM ESTOQUE desse código (a linha diz \"código antigo COM estoque na loja\"), o procedimento está CERTO: usar o estoque antigo evita cemitério de peças. Não é erro técnico, não é atenção e não é sugestão: ponha só em confere (\"código antigo com estoque: baixa do estoque existente\"). Código antigo SEM estoque na loja continua erro técnico: pedir para lançar o código atual.",
+  "FONTE: termine cada item de bloqueia e de sugestoes com a fonte entre colchetes, uma destas: [fonte: de/para no nome do Bling], [fonte: tabela de/para], [fonte: planilha Makita], [fonte: vista explodida], [fonte: cadastro do Bling], [fonte: anotação da OS], [fonte: histórico de OS], [fonte: análise da IA]. Use a que veio no dado (ex.: a nota [De/para] diz de onde veio).",
   "ROLAMENTOS PADRÃO (17/12/2026): rolamento de série padrão (608, 607, 629, 6000, 6001, 6200, 6201, 6202, 6300, 6301 etc., com 2RS/ZZ) é peça de mercado: o mesmo número tem a mesma medida, seja qual for o código do fabricante. Se o código ou o nome do Bling traz o número do rolamento e a vista usa um código de fabricante de rolamento, NÃO é erro técnico nem \"outra versão\": no máximo ponha em \"confirmar\" que o número bate com a medida da vista. Só é erro técnico se o número for de outra medida que a da vista ou se a vista não tiver rolamento nessa posição.",
   "Quando uma peça vier com [De/para], diga o código atual. Quando vier [Vista ...] dizendo que não está na vista, avise que pode ser de outra versão.",
   "Estoque: \"loja\" é o saldo do Bling; \"Makita\" é o saldo da Makita na planilha de segunda. Faltou na loja mas a Makita tem: dá para pedir. Faltou nos dois: avise o prazo. Peça sem cadastro com preço sugerido Makita: compare com o valor cobrado.",
@@ -415,19 +435,28 @@ export function textoParaIA(c: Calculo, limpar: (t: string) => string): string {
   const o = c.os;
   l.push(`[OS ${o.numero}] situação ${o.situacao} | entrada ${o.entrada ?? "?"}`);
   l.push(`Equipamento: ${limpar(o.equipamento)}`);
-  if (o.garantia) l.push("OS DE GARANTIA: itens a R$ 0,00 ou R$ 0,01 estão cobertos pela garantia (não são erro); os demais são cobrados do cliente.");
+  if (o.garantia) l.push(`OS DE ${o.garantiaFabricante ? "GARANTIA DE FABRICANTE" : "GARANTIA"} (escrito na OS): o consultor zera no Bling as peças cobertas e a mão de obra. Não avalie preço, margem, estoque nem quem paga; confira só se as peças e os códigos estão certos.`);
   l.push(`Problema relatado: ${limpar(o.problema) || "—"}`);
   l.push(`Anotação do técnico: ${limpar(o.obsServico) || "—"}`);
   if (c.vista) l.push(`[Vista ${c.vista}]: vista explodida usada para conferir as peças.`);
   l.push(`Serviços: ${c.servicos.map((s) => `${s.nome} R$ ${num(s.valor)}`).join("; ") || "nenhum"}`);
-  l.push("Peças orçadas (cobrado | custo | lucro | margem | estoque):");
+  l.push(o.garantia ? "Peças lançadas:" : "Peças orçadas (cobrado | custo | lucro | margem | estoque):");
   if (!c.pecas.length) l.push("- nenhuma");
   for (const p of c.pecas) {
-    const est = `estoque ${textoEstoque(p)}${p.origemCusto === "makita" ? " | custo pela planilha Makita" : ""}${p.makita?.precoSugerido ? ` | preço sugerido Makita R$ ${num(p.makita.precoSugerido)}` : ""}`;
+    const antigoComEstoque = p.codigoAtual && (p.saldo ?? 0) >= p.quantidade ? " | código antigo COM estoque na loja (procedimento certo: baixa do estoque existente)" : "";
+    const est = `estoque ${textoEstoque(p)}${antigoComEstoque}${p.origemCusto === "makita" ? " | custo pela planilha Makita" : ""}${p.makita?.precoSugerido ? ` | preço sugerido Makita R$ ${num(p.makita.precoSugerido)}` : ""}`;
+    if (o.garantia) {
+      l.push(`- ${p.codigo || "(sem código)"} ${p.nome} | qtd ${p.quantidade} | lançado R$ ${num(p.cobrado)} | ${p.cadastrada ? "cadastrada" : "SEM cadastro"}${p.codigoAtual ? ` | código atual ${p.codigoAtual}` : ""}${p.notas.length ? ` | ${p.notas.join(" | ")}` : ""}`);
+      continue;
+    }
     const pc = p.precoCadastro != null && Math.abs(p.precoCadastro - p.unitario) > 0.01 ? ` | preço do cadastro R$ ${num(p.precoCadastro)}` : "";
     l.push(`- ${p.codigo || "(sem código)"} ${p.nome} | qtd ${p.quantidade} | R$ ${num(p.cobrado)} | custo ${p.custo == null ? "sem custo" : `R$ ${num(p.custo)}`} | lucro ${p.lucro == null ? "?" : `R$ ${num(p.lucro)}`} | ${p.margem == null ? "?" : `${p.margem}%`} | ${est}${pc}${p.notas.length ? ` | ${p.notas.join(" | ")}` : ""}`);
   }
   const t = c.totais;
+  if (o.garantia) {
+    l.push(`Total lançado na OS: R$ ${num(t.total)} (será zerado no que a garantia cobre).`);
+    return l.join("\n");
+  }
   l.push(`Totais: OS R$ ${num(t.total)} | peças R$ ${num(t.cobradoPecas)} (custo R$ ${num(t.custoPecas)}, margem ${t.margemPecas ?? "?"}%) | serviço R$ ${num(t.servicos)} | lucro bruto da OS R$ ${num(t.lucroOs)} (${t.margemOs ?? "?"}%) | no Pix ${t.pixPercentual ? `(${t.pixPercentual}%)` : "(desconto da OS)"} paga R$ ${num(t.pixPaga)} | ${t.semEstoque} peças sem estoque na loja${c.pecas.some((p) => p.makita) ? ` (a Makita tem ${t.makitaTem})` : ""}`);
   l.push(c.maquinaNova
     ? `Máquina nova igual no Bling: ${c.maquinaNova.nome} R$ ${num(c.maquinaNova.preco)} (estoque ${c.maquinaNova.saldo ?? "?"})`
@@ -545,9 +574,13 @@ export function linhaLiberadaComJustificativa(nome: string, quando: string, j: J
   return limparLinhaObs(`REPROVADO LIBERADO COM JUSTIFICATIVA ${quando} (${nome.split(" ")[0]}) · ${ia}${peloGestor && j.resultado !== "aceita" ? " · liberado pelo gestor" : ""}`);
 }
 
-/** Bloco "O que corrigir": o que a IA bloqueou, numerado, pronto para o técnico. */
-export function oQueCorrigir(p: Pick<Parecer, "bloqueia"> | null): string[] {
-  return (p?.bloqueia ?? []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean);
+/**
+ * Bloco "O que corrigir": os pontos fixos do sistema (ex.: zerar a garantia) e o que a IA bloqueou,
+ * numerado, pronto para o técnico.
+ */
+export function oQueCorrigir(p: Pick<Parecer, "bloqueia"> | null, k?: Pick<Calculo, "os" | "pecas" | "servicos"> | null): string[] {
+  const ia = (p?.bloqueia ?? []).map((x) => String(x).replace(/\s+/g, " ").trim()).filter(Boolean);
+  return [...(k ? corrigirFixos(k) : []), ...ia];
 }
 
 /** Motivo sugerido para o Devolver (cabe nos 300 caracteres das observações). */
@@ -560,4 +593,154 @@ export function motivoDevolverSugerido(itens: string[]): string {
     s = novo;
   }
   return s;
+}
+
+
+// ───────────────────────── relatório no desenho aprovado (gestor, 18/12/2026) ─────────────────────────
+// Ordem: cabeçalho, resultado, o que corrigir, logística de peças, Hunter, lucratividade (OS inteira
+// primeiro, depois por item) e observações da IA no fim. Em OS de garantia: só o técnico e o aviso de zerar.
+
+const reais2 = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Peças e serviços com valor cheio numa OS de garantia (o consultor zera no Bling o que a garantia cobre). */
+export function itensCobradosNaGarantia(pecas: Pick<PecaCalc, "nome" | "codigo" | "unitario" | "cobrado">[], servicos: ServicoCalc[]): string[] {
+  return [
+    ...pecas.filter((p) => !coberto(p.unitario)).map((p) => `${p.nome || p.codigo} ${reais2(p.cobrado)}`),
+    ...servicos.filter((s) => s.valor > VALOR_COBERTO + 1e-9).map((s) => `mão de obra ${reais2(s.valor)}`),
+  ];
+}
+
+/** Pontos que o próprio sistema manda corrigir (vêm antes dos da IA). */
+export function corrigirFixos(k: Pick<Calculo, "os" | "pecas" | "servicos">): string[] {
+  if (!k.os.garantia) return [];
+  const cobrados = itensCobradosNaGarantia(k.pecas, k.servicos ?? []);
+  if (!cobrados.length) return [];
+  const nome = k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia";
+  return [`${nome}: zerar no Bling as peças que a garantia cobre e a mão de obra (hoje com valor: ${cobrados.join(", ")}). Peça que a garantia não cobre continua cobrada. [fonte: anotação da OS]`];
+}
+
+const chave = (c: string | null | undefined) => String(c ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+
+/** Fornecedor local mais barato (Bosch e Makita diretas ficam só de referência). Empate: o padrão. */
+export function melhorFornecedor(p: Pick<PecaCalc, "fornecedores">): FornecedorPeca | null {
+  const locais = (p.fornecedores ?? []).filter((f) => f.preco != null && f.preco > 0 && !/\b(BOSCH|MAKITA)\b/i.test(f.nome));
+  locais.sort((a, b) => (a.preco! - b.preco!) || Number(b.padrao) - Number(a.padrao));
+  return locais[0] ?? null;
+}
+
+export type OndeComprar = { fonte: "loja" | "makita" | "local" | "cotar"; texto: string };
+/** De onde sai a peça, na ordem do gestor: Loja (Bling) > Makita > fornecedor local. */
+export function ondeComprar(p: PecaCalc): OndeComprar {
+  if (p.saldo != null && p.saldo >= p.quantidade) return { fonte: "loja", texto: "Loja" };
+  if (p.codigoAtual && (p.saldoAtual ?? 0) >= p.quantidade) return { fonte: "loja", texto: `Loja (código atual ${p.codigoAtual})` };
+  if ((p.makita?.saldo ?? 0) >= p.quantidade) return { fonte: "makita", texto: "Makita" };
+  const f = melhorFornecedor(p);
+  if (f) return { fonte: "local", texto: `Local: ${f.nome}` };
+  return { fonte: "cotar", texto: "Cotar local" };
+}
+
+/** Texto dos fornecedores locais da peça ("JT R$ 12,00 · Gama R$ 13,50"). */
+export function textoFornecedores(p: Pick<PecaCalc, "fornecedores">): string {
+  const l = (p.fornecedores ?? []).filter((f) => f.preco != null && f.preco > 0);
+  if (!l.length) return "—";
+  return l.sort((a, b) => a.preco! - b.preco!).slice(0, 4).map((f) => `${f.nome} ${reais2(f.preco!)}${f.padrao ? " (padrão)" : ""}`).join(" · ");
+}
+
+/** Preço certo de venda por unidade: sugerido pela planilha Makita, senão o preço do cadastro do Bling. */
+export function precoCerto(p: Pick<PecaCalc, "makita" | "precoCadastro">): number | null {
+  if (p.makita?.precoSugerido) return p.makita.precoSugerido;
+  return p.precoCadastro != null && p.precoCadastro > 0 ? p.precoCadastro : null;
+}
+
+/** De onde veio o custo da peça. */
+export function fonteCusto(p: Pick<PecaCalc, "origemCusto" | "custo">): string {
+  if (p.custo == null) return "sem custo";
+  return p.origemCusto === "makita" ? "planilha Makita" : "fornecedor padrão (Bling)";
+}
+
+export type Coluna = { total: number; custo: number; lucro: number; margem: number | null; pix: number; pixLucro: number };
+/**
+ * Lucratividade da OS inteira em duas colunas: como está e com o preço certo em cada peça.
+ * Peça sem custo fica fora do custo e da margem (como na tabela antiga).
+ */
+export function lucratividadeGeral(k: Pick<Calculo, "pecas" | "totais">): { comoEsta: Coluna; comPrecoCerto: Coluna; muda: boolean } {
+  const t = k.totais;
+  const col = (valorPeca: (p: PecaCalc) => number): Coluna => {
+    const pecasV = r2(k.pecas.reduce((s, p) => s + valorPeca(p), 0));
+    const total = r2(t.total - t.cobradoPecas + pecasV);
+    const semCusto = k.pecas.filter((p) => p.custo == null).reduce((s, p) => s + valorPeca(p), 0);
+    const lucro = r2(total - t.custoPecas - semCusto);
+    const pix = r2(total * (1 - t.pixPercentual / 100));
+    return { total, custo: t.custoPecas, lucro, margem: pct(lucro, total - semCusto), pix, pixLucro: r2(lucro - (total - pix)) };
+  };
+  const comoEsta = col((p) => p.cobrado);
+  const comPrecoCerto = col((p) => { const pc = precoCerto(p); return pc != null ? r2(pc * p.quantidade) : p.cobrado; });
+  return { comoEsta, comPrecoCerto, muda: Math.abs(comoEsta.total - comPrecoCerto.total) >= 0.01 };
+}
+
+/** Máquina igual parada na loja (Hunter): o que foi orçado para troca nela. */
+export type Doadora = { os: number; numero: string; modelo: string; tensao: string; situacao: string; dias: number | null; trocas: string[] };
+
+/** Peça que falta na loja e na Makita e as máquinas paradas onde ela NÃO foi orçada para troca. */
+export function hunterPorPeca(k: Pick<Calculo, "pecas" | "doadorasInfo">): { peca: string; codigo: string; doadoras: Doadora[] }[] {
+  const ds = k.doadorasInfo ?? [];
+  if (!ds.length) return [];
+  return k.pecas.filter((p) => { const f = ondeComprar(p).fonte; return f === "local" || f === "cotar"; }).map((p) => {
+    const cods = [chave(p.codigo), chave(p.codigoAtual)].filter((x) => x.length >= 3);
+    const doadoras = ds.filter((d) => !d.trocas.some((t) => cods.includes(chave(t))));
+    return { peca: p.nome || p.codigo, codigo: p.codigo, doadoras };
+  }).filter((x) => x.doadoras.length > 0);
+}
+
+/**
+ * Ajustes fixos no parecer da IA (gestor, 18/12/2026), para a regra não depender só do texto da IA:
+ *  - garantia: "quem paga"/zerar não bloqueia (vai como ponto fixo do sistema);
+ *  - código antigo COM estoque na loja está CERTO (evita cemitério de peças): sai de bloqueia e de
+ *    sugestões e vai para "o que confere".
+ * Se não sobrar bloqueio, deixa de ser erro técnico (o cálculo fixo ainda pode impor ATENÇÃO).
+ */
+export function ajustarParecer(p: Parecer, k: Pick<Calculo, "os" | "pecas">): Parecer {
+  const confere = [...p.confere];
+  const comEstoque = k.pecas.filter((x) => x.codigoAtual && (x.saldo ?? 0) >= x.quantidade);
+  const semEstoqueAntigo = k.pecas.filter((x) => x.codigoAtual && (x.saldo ?? 0) < x.quantidade);
+  const ehAntigoComEstoque = (b: string) => {
+    if (!/(antig|substitu|atual|de\/para|de-para)/i.test(b)) return false;
+    const cita = (x: PecaCalc) => [x.codigo, x.codigoAtual].some((c) => c && b.toUpperCase().includes(String(c).toUpperCase()));
+    return comEstoque.some(cita) && !semEstoqueAntigo.some(cita);
+  };
+  const jaDito = new Set<string>();
+  const anotar = () => {
+    for (const x of comEstoque) {
+      const t = `${x.nome || x.codigo}: código antigo ${x.codigo} com estoque na loja (${x.saldo}); baixa do estoque existente está certa.`;
+      if (!jaDito.has(t)) { jaDito.add(t); confere.push(t); }
+    }
+  };
+  let mudou = false;
+  const bloqueia = p.bloqueia.filter((b) => {
+    if (k.os.garantia && /(quem paga|garantia|cobran[cç]a|cobrad[oa] do cliente|zerar|zerad)/i.test(b) && !/(n[aã]o serve|outra vers|tens[aã]o|repetid|duplicad)/i.test(b)) { mudou = true; return false; }
+    if (ehAntigoComEstoque(b)) { mudou = true; anotar(); return false; }
+    return true;
+  });
+  const sugestoes = p.sugestoes.filter((b) => {
+    if (ehAntigoComEstoque(b)) { mudou = true; anotar(); return false; }
+    return true;
+  });
+  if (!mudou) return p;
+  const erroTecnico = p.erroTecnico && bloqueia.length > 0;
+  const sobrouAlgo = bloqueia.length > 0 || sugestoes.length > 0;
+  const cor: Cor = erroTecnico ? "vermelho" : p.cor === "verde" ? "verde" : sobrouAlgo ? "amarelo" : "verde";
+  return { ...p, bloqueia, sugestoes, confere: confere.slice(0, 8), erroTecnico, cor };
+}
+
+const RE_CODIGO = /\b[A-Z0-9][A-Z0-9.\-/]{4,}[A-Z0-9]\b/g;
+/**
+ * Códigos para os botões "Copiar" do balão: em "A→B" vale o B (o novo); sem seta, o último código.
+ * Só tokens com dígito (evita palavras em maiúsculas).
+ */
+export function codigosParaCopiar(texto: string): string[] {
+  const t = String(texto ?? "").replace(/\[fonte:[^\]]*\]/gi, "");
+  const novos = [...t.matchAll(/(?:→|->|=>|\bpelo\b|\bpor\b)\s*(?:o\s+|código\s+(?:atual\s+)?)?([A-Z0-9][A-Z0-9.\-/]{4,}[A-Z0-9])/g)].map((m) => m[1]).filter((c) => /\d/.test(c));
+  if (novos.length) return [...new Set(novos)];
+  const todos = (t.match(RE_CODIGO) ?? []).filter((c) => /\d/.test(c));
+  return todos.length ? [todos[todos.length - 1]] : [];
 }

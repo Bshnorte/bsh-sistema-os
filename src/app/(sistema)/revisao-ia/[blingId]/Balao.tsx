@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { codigosParaCopiar } from "@/lib/revisao-ia";
 
 // Balão de correção no Bling (desenho aprovado por Marcus em 17/12/2026).
 // Abre por cima de tudo (Document Picture-in-Picture do Chrome); se o navegador não deixar,
@@ -14,33 +15,26 @@ const linkBling = (blingId: number) => `https://www.bling.com.br/ordem.servicos.
 const ESTILO = `
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff;color:#111827}
-.balao{font-size:14px;display:flex;flex-direction:column;gap:10px;padding:14px;background:#fff;min-height:100%}
+.balao{font-size:12px;display:flex;flex-direction:column;gap:6px;padding:8px;background:#fff;min-height:100%}
 .balao .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.balao .tit{font-weight:700;font-size:15px}
-.balao .sel{color:#fff;font-weight:700;font-size:12px;padding:3px 8px;border-radius:6px}
+.balao .tit{font-weight:700;font-size:12px}
+.balao .sel{color:#fff;font-weight:700;font-size:10px;padding:2px 6px;border-radius:5px}
 .balao .sel-vermelho{background:#B91C1C}.balao .sel-amarelo{background:#B45309}.balao .sel-verde{background:#15803D}
-.balao .pq{font-size:12px;color:#6B7280}
-.balao .barra{height:8px;background:#E5E7EB;border-radius:4px;overflow:hidden}
+.balao .pq{font-size:11px;color:#6B7280}
+.balao .barra{height:5px;background:#E5E7EB;border-radius:4px;overflow:hidden}
 .balao .barra i{display:block;height:100%;background:#15803D;width:0}
-.balao ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
-.balao li{border:1px solid #E5E7EB;border-radius:8px;padding:8px 10px;display:flex;gap:10px;align-items:flex-start}
+.balao ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.balao li{border:1px solid #E5E7EB;border-radius:6px;padding:5px 6px;display:flex;gap:6px;align-items:flex-start}
 .balao li.grave{border-left:4px solid #B91C1C}
 .balao li.feito{background:#F0FDF4;border-color:#86EFAC}
 .balao li.feito .txt{color:#6B7280;text-decoration:line-through}
-.balao input[type=checkbox]{width:22px;height:22px;margin-top:2px;flex:none}
+.balao input[type=checkbox]{width:16px;height:16px;margin-top:1px;flex:none}
 .balao .txt{flex:1}
-.balao .cp{min-height:32px;padding:0 10px;border:1px solid #D1D5DB;border-radius:6px;background:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;flex:none}
-.balao .btn{min-height:40px;padding:0 14px;border:0;border-radius:8px;font:600 14px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.balao .cp{min-height:24px;padding:0 6px;border:1px solid #D1D5DB;border-radius:5px;background:#fff;font:600 11px system-ui,sans-serif;cursor:pointer;flex:none}
+.balao .btn{min-height:30px;padding:0 10px;border:0;border-radius:6px;font:600 12px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .balao .azul{background:#1D4ED8;color:#fff}.balao .preto{background:#111827;color:#fff}
-.balao .fim{display:flex;flex-direction:column;gap:6px;border-top:1px solid #E5E7EB;padding-top:10px}
+.balao .fim{display:flex;flex-direction:column;gap:4px;border-top:1px solid #E5E7EB;padding-top:6px}
 `;
-
-/** Pedaço do texto que vale copiar (código de peça: letras e números, com pelo menos um dígito). */
-export function codigoParaCopiar(texto: string): string | null {
-  const achados = texto.match(/\b[A-Z0-9][A-Z0-9.\-/]{4,}[A-Z0-9]\b/g)?.filter((x) => /\d/.test(x) && /^[A-Z0-9.\-/]+$/.test(x)) ?? [];
-  // Em "Trocar X pelo código atual Y", o certo é o último.
-  return achados.length ? achados[achados.length - 1] : null;
-}
 
 export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId: number; numero: string; cor: "verde" | "amarelo" | "vermelho" | null; itens: string[]; graves: boolean }) {
   const [modo, setModo] = useState<string | null>(null);
@@ -81,8 +75,8 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
         cb.onchange = () => { const f = lerFeitos(); salvarFeitos(cb.checked ? [...new Set([...f, k])] : f.filter((x) => x !== k)); desenhar(); };
         const txt = d.createElement("div"); txt.className = "txt"; txt.textContent = `${k + 1}. ${t}`;
         li.append(cb, txt);
-        const cod = codigoParaCopiar(t);
-        if (cod) {
+        const botoes = d.createElement("div"); botoes.style.cssText = "display:flex;flex-direction:column;gap:4px";
+        for (const cod of codigosParaCopiar(t)) {
           const cp = d.createElement("button"); cp.type = "button"; cp.className = "cp"; cp.textContent = `Copiar ${cod}`;
           cp.onclick = async () => {
             try { await (d.defaultView ?? window).navigator.clipboard.writeText(cod); } catch {
@@ -90,8 +84,9 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
             }
             cp.textContent = "Copiado"; setTimeout(() => { cp.textContent = `Copiar ${cod}`; }, 1500);
           };
-          li.append(cp);
+          botoes.append(cp);
         }
+        if (botoes.childElementCount) li.append(botoes);
         ul.append(li);
       });
       const fim = d.createElement("div"); fim.className = "fim";
@@ -125,7 +120,7 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
     const dpip = (window as unknown as { documentPictureInPicture?: { requestWindow(o: { width: number; height: number }): Promise<Janela> } }).documentPictureInPicture;
     if (dpip && window.top === window) {
       try {
-        const w = await dpip.requestWindow({ width: 400, height: 640 });
+        const w = await dpip.requestWindow({ width: 300, height: 420 });
         preparar(w.document, titulo);
         w.document.body.append(montar(w.document));
         w.addEventListener("pagehide", () => { janela.current = null; setModo(null); });
@@ -134,7 +129,7 @@ export function BalaoCorrecao({ blingId, numero, cor, itens, graves }: { blingId
     }
     // 2) janela pequena separada
     try {
-      const w = window.open("", `balao${blingId}`, "width=420,height=680") as Janela | null;
+      const w = window.open("", `balao${blingId}`, "width=320,height=460") as Janela | null;
       if (w && w.document) {
         w.document.body.textContent = "";
         preparar(w.document, titulo);

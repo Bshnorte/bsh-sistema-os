@@ -20,7 +20,7 @@ import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import {
   alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
-  textoParaIA, type Calculo, type Cor, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
+  textoParaIA, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
   textoJustificativa, type Justificativa,
 } from "@/lib/revisao-ia";
@@ -180,18 +180,50 @@ async function historicoDoModelo(admin: Admin, equipamento: string, total: numbe
 }
 
 /** Máquinas iguais paradas na loja e o que foi orçado para troca em cada uma (Hunter). */
-async function doadorasDoModelo(modelo: string, blingId: number): Promise<string[]> {
+async function doadorasDoModelo(modelo: string, blingId: number): Promise<{ textos: string[]; info: Doadora[] }> {
   const k = chaveHunter(modelo);
-  if (k.length < 4) return [];
+  if (k.length < 4) return { textos: [], info: [] };
   const { paradas } = await carregarParadas();
   const iguais = paradas.filter((p) => p.os !== blingId && (chaveHunter(p.modelo).includes(k) || k.includes(chaveHunter(p.modelo))) && chaveHunter(p.modelo).length >= 4);
-  if (!iguais.length) return [];
+  if (!iguais.length) return { textos: [], info: [] };
   const { maquinas } = await comPecas(iguais.slice(0, 12));
   const porOs = new Map(iguais.map((p) => [p.os, p]));
-  return maquinas.map((m) => {
+  const info: Doadora[] = maquinas.map((m) => ({
+    os: m.os, numero: String(m.numero), modelo: porOs.get(m.os)?.modelo ?? "", tensao: m.tensao || "", situacao: m.situacao,
+    dias: m.dias ?? null, trocas: m.pecas.map((x) => String(x.codigo ?? "")).filter(Boolean),
+  }));
+  const textos = maquinas.map((m) => {
     const p = porOs.get(m.os);
     return `- [OS ${m.numero}] ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas para troca: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}`;
   });
+  return { textos, info };
+}
+
+// Fornecedores conhecidos (IDs dos contatos no Bling, conferidos em 15/12/2026).
+const NOMES_FORNECEDOR: Record<string, string> = {
+  "14069594315": "BOSCH", "14131578480": "JT (Xavier)", "15975027270": "ABA", "14131570524": "Gama", "17120089097": "TV Lar",
+};
+const nomesContato = new Map<string, string>();
+type FornecedorApi = { precoCompra?: number; precoCusto?: number; padrao?: boolean; fornecedor?: { id?: number | string; nome?: string } };
+
+/** Fornecedores da peça no cadastro do Bling (preço de compra do cadastro). Falha = lista vazia. */
+async function fornecedoresDoProduto(idProduto: number): Promise<FornecedorPeca[]> {
+  await pausa();
+  const r = await blingGet<Lista<FornecedorApi>>("/produtos/fornecedores", { idProduto, limite: 100, pagina: 1 });
+  const saida: FornecedorPeca[] = [];
+  for (const f of r.data ?? []) {
+    const id = String(f.fornecedor?.id ?? "");
+    let nome = f.fornecedor?.nome || NOMES_FORNECEDOR[id] || nomesContato.get(id) || "";
+    if (!nome && id && nomesContato.size < 40) {
+      await pausa();
+      const c = await blingGet<{ data?: { nome?: string; fantasia?: string } }>(`/contatos/${id}`).catch(() => null);
+      nome = String(c?.data?.fantasia || c?.data?.nome || "").trim();
+      if (nome) nomesContato.set(id, nome);
+    }
+    const preco = Number(f.precoCompra ?? 0) > 0 ? Number(f.precoCompra) : Number(f.precoCusto ?? 0) > 0 ? Number(f.precoCusto) : null;
+    saida.push({ nome: nome || `fornecedor ${id || "?"}`, preco, padrao: f.padrao === true });
+  }
+  return saida;
 }
 
 type OsCopia = {
@@ -253,26 +285,36 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
       codigoAtual: atual, saldoAtual: prodAtual ? prodAtual.saldo : null, notas,
     });
   });
+  const textoGarantia = [equipamento, os.problema, os.observacoes, os.observacoes_internas, os.observacoes_servico].join(" | ");
+  const garantia = osEmGarantia(textoGarantia, Number(os.bruto?.categoria?.id) === CATEGORIA_GARANTIA);
+  // Logística (18/12/2026): peça que falta na loja e na Makita mostra os fornecedores do cadastro do Bling.
+  if (!garantia) {
+    for (const [i, p] of pecas.entries()) {
+      if (i >= 15) break;
+      const faltaLoja = (p.saldo ?? 0) < p.quantidade && (p.saldoAtual ?? 0) < p.quantidade;
+      if (!faltaLoja || (p.makita?.saldo ?? 0) >= p.quantidade) continue;
+      const prod = produtos.get(chaveCodigo(p.codigo)) ?? (p.codigoAtual ? produtos.get(chaveCodigo(p.codigoAtual)) : undefined);
+      if (!prod) continue;
+      p.fornecedores = await fornecedoresDoProduto(prod.id).catch(() => []);
+    }
+  }
   const total = Number(os.total ?? 0) || 0;
   const desconto = Number(os.bruto?.desconto?.valor ?? 0) || 0;
   const totais = calcularTotais(pecas, servicos, total, desconto);
   const nova = await maquinaNovaNoBling(modelo, tensao);
   const historico = await historicoDoModelo(admin, equipamento, totais.total).catch(() => null);
-  const doadoras = await doadorasDoModelo(modelo, blingId).catch(() => []);
-  const garantia = osEmGarantia(
-    [equipamento, os.problema, os.observacoes, os.observacoes_internas, os.observacoes_servico].join(" | "),
-    Number(os.bruto?.categoria?.id) === CATEGORIA_GARANTIA,
-  );
+  const hunter = garantia ? { textos: [], info: [] } : await doadorasDoModelo(modelo, blingId).catch(() => ({ textos: [] as string[], info: [] as Doadora[] }));
+  const garantiaFabricante = garantia && garantiaDeFabricante(textoGarantia);
   const base = { pecas, totais, maquinaNova: nova.escolhida, historico, garantia, servicos };
   const fixos = alertasFixos(base);
   return {
     os: {
       blingId, numero: os.numero, equipamento, situacao: os.situacao_nome ?? "?", entrada: os.data,
-      problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto, garantia,
+      problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto, garantia, garantiaFabricante,
     },
     pecas, servicos, totais, maquinaNova: nova.escolhida, candidatasNova: nova.candidatas,
     historico,
-    vista: vista?.nome ?? null, doadoras, alertas: fixos.alertas, corMinima: fixos.cor, confirmarFixos: fixos.confirmar,
+    vista: vista?.nome ?? null, doadoras: hunter.textos, doadorasInfo: hunter.info, alertas: fixos.alertas, corMinima: fixos.cor, confirmarFixos: fixos.confirmar,
   };
 }
 
@@ -414,7 +456,9 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
     tarefa: "revisao", instrucoes: INSTRUCOES_REVISAO, texto: textoParaIA(calculo, semDadosPessoais),
     usuarioId: opcoes.usuarioId ?? null, padrao: IA_PADRAO,
   });
-  const lido: Parecer | null = r.ok ? lerParecer(r.texto) : null;
+  const lidoBruto: Parecer | null = r.ok ? lerParecer(r.texto) : null;
+  // Regras fixas sobre o parecer (garantia e código antigo com estoque não bloqueiam).
+  const lido: Parecer | null = lidoBruto ? ajustarParecer(lidoBruto, calculo) : null;
   // Garantia: o pedido de confirmar a cobertura vem do sistema, sempre, antes do que a IA pediu.
   const parecer: Parecer | null = lido && calculo.confirmarFixos?.length
     ? { ...lido, confirmar: [...calculo.confirmarFixos, ...lido.confirmar.filter((x) => !/garantia/i.test(x))].slice(0, 8) }

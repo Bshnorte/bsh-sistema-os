@@ -8,6 +8,7 @@ import {
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
   pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
   textoJustificativa, NOME_RESULTADO, type Justificativa,
+  ondeComprar, textoFornecedores, ajustarParecer, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
 
@@ -163,10 +164,59 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   const cheia = calcularPeca({ codigo: "1607000123", nome: "CABO", quantidade: 1, unitario: 85, custoUnitario: 30, saldo: 3, cadastrada: true, precoCadastro: 85, codigoAtual: null, saldoAtual: null, notas: [] });
   const tG = calcularTotais([zero, cheia], [{ nome: "MAO DE OBRA", valor: 0 }], 85, 0);
   const g = alertasFixos({ pecas: [zero, cheia], totais: tG, maquinaNova: null, historico: null, garantia: true, servicos: [{ nome: "MAO DE OBRA", valor: 0 }] });
-  ok(g.cor === "verde" && g.alertas.length === 0, "garantia: peça coberta não vira 'abaixo do custo'");
-  ok(g.confirmar.length === 2 && /INDUZIDO/.test(g.confirmar[0]) && /mão de obra/.test(g.confirmar[1]), "garantia: pede confirmar peça e mão de obra cobertas");
+  ok(g.alertas.length === 0 && g.confirmar.length === 0, "garantia: sem alerta de custo/margem nem 'confirmar' (18/12)");
+  ok(g.cor === "amarelo", "garantia com peça com valor: ATENÇÃO (consultor precisa zerar)");
+  const gTudoZero = alertasFixos({ pecas: [zero], totais: calcularTotais([zero], [], 0, 0), maquinaNova: null, historico: null, garantia: true, servicos: [{ nome: "MAO DE OBRA", valor: 0 }] });
+  ok(gTudoZero.cor === "verde", "garantia tudo zerado: APROVADO");
   const n = alertasFixos({ pecas: [zero, cheia], totais: tG, maquinaNova: null, historico: null });
   ok(n.cor === "amarelo" && /abaixo do custo/.test(n.alertas.join(" ")), "sem garantia: zero continua sendo alerta");
+}
+
+// Desenho aprovado do relatório (18/12/2026)
+{
+  const b0 = { cadastrada: true, precoCadastro: null, codigoAtual: null, saldoAtual: null, notas: [] as string[] };
+  const loja = calcularPeca({ ...b0, codigo: "AAA111", nome: "ESCOVA", quantidade: 1, unitario: 30, custoUnitario: 10, saldo: 2 });
+  const mk = calcularPeca({ ...b0, codigo: "324954-0", nome: "FUSO", quantidade: 1, unitario: 27, custoUnitario: 12, saldo: 0, makita: { saldo: 5, custo: 12, precoSugerido: 26.5 } });
+  const local = calcularPeca({ ...b0, codigo: "1619P1", nome: "ANEL", quantidade: 1, unitario: 20, custoUnitario: 8, saldo: 0, fornecedores: [{ nome: "BOSCH", preco: 5, padrao: true }, { nome: "Gama", preco: 9, padrao: false }, { nome: "JT (Xavier)", preco: 7.5, padrao: false }] });
+  const nada = calcularPeca({ ...b0, codigo: "ZZZ999", nome: "MOLA", quantidade: 1, unitario: 5, custoUnitario: null, saldo: 0 });
+  ok(ondeComprar(loja).fonte === "loja" && ondeComprar(mk).fonte === "makita", "logística: loja, depois Makita");
+  ok(ondeComprar(local).texto === "Local: JT (Xavier)", `logística: local mais barato, sem Bosch direta (${ondeComprar(local).texto})`);
+  ok(ondeComprar(nada).fonte === "cotar", "logística: sem fornecedor = cotar local");
+  ok(textoFornecedores(local).startsWith("BOSCH R$"), "fornecedores listados do mais barato");
+  const antigo = calcularPeca({ ...b0, codigo: "F000632031", nome: "MANDRIL", quantidade: 1, unitario: 60, custoUnitario: 20, saldo: 3, codigoAtual: "F000632019", saldoAtual: 0 });
+  ok(ondeComprar(antigo).fonte === "loja", "código antigo com estoque sai da loja");
+  const k = { os: { garantia: false }, pecas: [antigo, mk] } as unknown as Calculo;
+  const par = { cor: "vermelho" as const, erroTecnico: true, resumo: "x", bloqueia: ["Trocar F000632031 pelo código atual F000632019 [fonte: de/para no nome do Bling]"], sugestoes: [], confirmar: [], confere: [] };
+  const aj = ajustarParecer(par, k);
+  ok(!aj.erroTecnico && aj.cor === "verde" && aj.bloqueia.length === 0 && /baixa do estoque existente/.test(aj.confere.join(" ")), "código antigo com estoque: aprovado, vai para 'confere'");
+  const semEst = { ...antigo, saldo: 0 };
+  ok(ajustarParecer(par, { os: { garantia: false }, pecas: [semEst] } as unknown as Calculo).erroTecnico, "código antigo sem estoque continua erro técnico");
+  const kg = { os: { garantia: true, garantiaFabricante: true }, pecas: [loja], servicos: [{ nome: "MAO DE OBRA", valor: 45 }] } as unknown as Calculo;
+  const ag = ajustarParecer({ ...par, bloqueia: ["A anotação diz GARANTIA MAKITA, mas a OS está orçada para cobrança: confirmar quem paga"] }, kg);
+  ok(!ag.erroTecnico && ag.bloqueia.length === 0, "garantia: 'confirmar quem paga' não reprova");
+  const fx = oQueCorrigir(ag, kg);
+  ok(fx.length === 1 && /Garantia de fabricante: zerar no Bling/.test(fx[0]) && /mão de obra R\$/.test(fx[0]), "garantia: ponto fixo 'zerar no Bling'");
+  ok(garantiaDeFabricante("OBS: GARANTIA MAKITA nf 123") && garantiaDeFabricante("garantia de fábrica") && !garantiaDeFabricante("garantia da loja 90 dias"), "garantia de fabricante pelo texto");
+  const tx = textoParaIA({ ...kg, os: { ...kg.os, numero: "1", situacao: "Orçada", entrada: null, equipamento: "GA7020", problema: "", obsServico: "", total: 75, desconto: 0, blingId: 1 }, totais: calcularTotais([loja], [{ nome: "MAO DE OBRA", valor: 45 }], 75, 0), maquinaNova: null, candidatasNova: [], historico: null, vista: null, doadoras: ["- [OS 9]"], alertas: [], corMinima: "verde" } as Calculo, (x) => x);
+  ok(/GARANTIA DE FABRICANTE/.test(tx) && !/Máquina nova/.test(tx) && !/margem/.test(tx.split("Peças orçadas")[1] ?? ""), "garantia: IA não recebe máquina nova nem margem");
+  const lg = lucratividadeGeral({ pecas: [loja, mk], totais: calcularTotais([loja, mk], [{ nome: "MO", valor: 40 }], 97, 0) });
+  ok(lg.comoEsta.total === 97 && lg.comPrecoCerto.total === 96.5 && lg.muda, `lucratividade: como está x preço certo (${lg.comoEsta.total} x ${lg.comPrecoCerto.total})`);
+  const kh = { pecas: [nada, mk, loja], doadorasInfo: [
+    { os: 1, numero: "94207", modelo: "9557", tensao: "127V", situacao: "Não aprovada", dias: 110, trocas: ["ZZZ999"] },
+    { os: 2, numero: "94300", modelo: "9557", tensao: "127V", situacao: "Remontar", dias: 30, trocas: ["999"] },
+  ] } as unknown as Calculo;
+  const h = hunterPorPeca(kh);
+  ok(h.length === 1 && h[0].codigo === "ZZZ999" && h[0].doadoras.map((x) => x.numero).join() === "94300", "Hunter: só peça que falta na loja e na Makita, e só doadora onde ela não foi trocada");
+  ok(codigosParaCopiar("Trocar códigos antigos: 227541-3→227464-5, 256486-8→256546-6, 195001-2→1918K5-7.").join() === "227464-5,256546-6,1918K5-7", "balão: copia cada código novo");
+  ok(codigosParaCopiar("Trocar F000632031 pelo código atual F000632019 [fonte: de/para]").join() === "F000632019", "balão: 'pelo código atual'");
+  ok(codigosParaCopiar("Defeito relatado vazio: preencher").length === 0, "balão: sem código, sem botão");
+  ok(precoCerto(mk) === 26.5 && fonteCusto(mk) === "fornecedor padrão (Bling)" && fonteCusto(nada) === "sem custo", "preço certo e fonte do custo");
+  const pdfG = await gerarPdfRevisao({ calculo: { ...kg, os: { ...kg.os, numero: "1", situacao: "Orçada", entrada: null, equipamento: "GA7020", problema: "", obsServico: "", total: 75, desconto: 0, blingId: 1 }, totais: calcularTotais([loja], [{ nome: "MAO DE OBRA", valor: 45 }], 75, 0), maquinaNova: null, candidatasNova: [], historico: null, vista: null, doadoras: [], alertas: [], corMinima: "amarelo" } as Calculo, parecer: ag, cor: "amarelo", versao: 1, geradoEm: new Date() });
+  ok(pdfG.length > 1000, "PDF de garantia gera");
+  const kn = { os: { numero: "2", situacao: "Orçada", entrada: null, equipamento: "9557 MAKITA", problema: "", obsServico: "", total: 152, desconto: 0, blingId: 2 }, pecas: [loja, mk, local, nada, antigo], servicos: [{ nome: "MO", valor: 10 }], totais: calcularTotais([loja, mk, local, nada, antigo], [{ nome: "MO", valor: 10 }], 152, 0), maquinaNova: null, candidatasNova: [], historico: null, vista: null, doadoras: [], doadorasInfo: kh.doadorasInfo, alertas: ["a"], corMinima: "amarelo" } as unknown as Calculo;
+  const pdfN = await gerarPdfRevisao({ calculo: kn, parecer: aj, cor: "amarelo", versao: 1, geradoEm: new Date() });
+  writeFileSync("/tmp/revisao-ia-desenho.pdf", pdfN);
+  ok(pdfN.length > 1000, "PDF no desenho novo gera (/tmp/revisao-ia-desenho.pdf)");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");

@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { MARGEM_MINIMA, NOME_RESULTADO, textoEstoque, type Calculo, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -171,42 +171,87 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
     paragrafo(c, "A IA apontou ERRO TÉCNICO: a OS não vai ao cliente sem correção ou justificativa ponto a ponto do consultor.", 9.5, { negrito: true, cor: VERMELHO });
   }
 
-  titulo(c, "Lucratividade por peça");
-  tabela(c,
-    [{ t: "PEÇA", w: 128 }, { t: "CÓDIGO", w: 74 }, { t: "QTD", w: 26, dir: true }, { t: "COBRADO", w: 62, dir: true }, { t: "CUSTO", w: 58, dir: true }, { t: "LUCRO", w: 58, dir: true }, { t: "%", w: 38, dir: true }, { t: "ESTOQUE", w: LARG - 444 }],
-    [
-      ...k.pecas.map((p) => ({
-        vermelho: p.margem != null && p.margem < MARGEM_MINIMA,
-        cel: [
-          p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), p.custo == null ? "sem custo" : reais(p.custo),
-          p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem),
-          textoEstoque(p),
-        ],
-      })),
-      { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), reais(t.custoPecas), reais(t.lucroPecas), pctTxt(t.margemPecas), ""] },
-    ]);
-  paragrafo(c, `Custo = planilha Makita (lista -40-5-5-2,5% + IPI + ST) quando a peça está nela; senão, custo do fornecedor padrão no cadastro do Bling (pode estar desatualizado). Estoque: loja (Bling) e Makita (saldo de segunda). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.${t.pecasSemCusto ? ` ${t.pecasSemCusto} peça(s) sem custo ficam fora da margem.` : ""}`, 7.5, { cor: CINZA });
-
-  titulo(c, "Lucratividade da máquina (OS inteira)");
-  linhaValor(c, "Total da OS (peças + serviço)", reais(t.total), true);
-  linhaValor(c, "Custo das peças", reais(t.custoPecas));
-  linhaValor(c, "Lucro nas peças", `${reais(t.lucroPecas)} (${pctTxt(t.margemPecas)})`);
-  linhaValor(c, "Serviço (mão de obra)", reais(t.servicos));
-  linhaValor(c, "Lucro bruto da OS (peças + serviço)", `${reais(t.lucroOs)} (${pctTxt(t.margemOs)})`, true);
-  linhaValor(c, t.pixPercentual ? `Se pagar no Pix (${t.pixPercentual}%)` : "No Pix (desconto da própria OS)", `paga ${reais(t.pixPaga)}, lucro ${reais(t.pixLucro)}`);
-  linhaValor(c, "Máquina nova igual (Bling)", k.maquinaNova ? `${reais(k.maquinaNova.preco)}${k.maquinaNova.saldo != null ? ` (${k.maquinaNova.saldo > 0 ? `estoque ${k.maquinaNova.saldo}` : "sem estoque"})` : ""}` : "não achei no Bling");
-  if (k.historico) {
-    const h = k.historico;
-    linhaValor(c, `Aprovação histórica ${h.modelo} (24 meses)`, `${h.aprovacao}% (${h.aprovadas} de ${h.aprovadas + h.recusadas})${h.faixaDaOs ? ` · ${h.faixaDaOs.rotulo}: ${h.faixaDaOs.aprovacao}% de ${h.faixaDaOs.n}` : ""}`);
-  }
-  paragrafo(c, "O serviço entra sem custo porque o custo da hora do técnico ainda não é medido no sistema.", 7.5, { cor: CINZA });
-
   const secao = (nome: string, itens: string[] | undefined, cor?: ReturnType<typeof rgb>) => {
     if (!itens?.length) return;
     titulo(c, nome);
     lista(c, itens, cor);
   };
-  secao("O que corrigir", d.parecer?.bloqueia, d.parecer?.erroTecnico ? VERMELHO : undefined);
+  const corrigir = oQueCorrigir(d.parecer, k);
+  if (corrigir.length) {
+    titulo(c, "O que corrigir");
+    corrigir.forEach((x, i) => paragrafo(c, `${i + 1}. ${x}`, 9.5, { cor: d.parecer?.erroTecnico ? VERMELHO : undefined }));
+  }
+
+  if (o.garantia) {
+    titulo(c, o.garantiaFabricante ? "Garantia de fabricante" : "Garantia");
+    paragrafo(c, "Zere no Bling as peças que a garantia cobre e a mão de obra. Peça que a garantia não cobre continua cobrada. Em garantia não há logística, Hunter nem lucratividade.", 9.5, { negrito: true });
+    tabela(c,
+      [{ t: "ITEM", w: 190 }, { t: "CÓDIGO", w: 120 }, { t: "QTD", w: 30, dir: true }, { t: "LANÇADO", w: 70, dir: true }, { t: "SITUAÇÃO", w: LARG - 410 }],
+      [
+        ...k.pecas.map((p) => ({ cel: [p.nome, `${p.codigo}${p.codigoAtual ? ` > ${p.codigoAtual}` : ""}${p.cadastrada ? "" : " (sem cadastro)"}`, String(p.quantidade).replace(".", ","), reais(p.cobrado), coberto(p.unitario) ? "zerada (coberta)" : "zerar se a garantia cobre"] })),
+        ...k.servicos.map((s) => ({ cel: [s.nome, "", "", reais(s.valor), coberto(s.valor) ? "zerada (coberta)" : "zerar a mão de obra"] })),
+      ]);
+  } else {
+    titulo(c, "Logística de peças");
+    const mk = k.pecas.some((p) => p.makita);
+    const cols = mk
+      ? [{ t: "CÓDIGO", w: 78 }, { t: "DESCRIÇÃO", w: 132 }, { t: "QTD", w: 26, dir: true }, { t: "LOJA", w: 34, dir: true }, { t: "MAKITA", w: 40, dir: true }, { t: "FORNECEDORES LOCAIS", w: 125 }, { t: "BUSCAR EM", w: LARG - 435 }]
+      : [{ t: "CÓDIGO", w: 78 }, { t: "DESCRIÇÃO", w: 150 }, { t: "QTD", w: 26, dir: true }, { t: "LOJA", w: 40, dir: true }, { t: "FORNECEDORES LOCAIS", w: 150 }, { t: "BUSCAR EM", w: LARG - 444 }];
+    tabela(c, cols, k.pecas.map((p) => {
+      const on = ondeComprar(p);
+      const cel = [
+        `${p.codigo}${p.codigoAtual ? ` (atual ${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`, p.nome, String(p.quantidade).replace(".", ","),
+        p.saldo == null ? "s/ cad." : String(p.saldo),
+        ...(mk ? [p.makita ? String(p.makita.saldo ?? "sem") : "—"] : []),
+        on.fonte === "loja" ? "—" : textoFornecedores(p), on.texto,
+      ];
+      return { cel, vermelho: on.fonte === "cotar" };
+    }));
+    paragrafo(c, "Ordem: Loja (estoque do Bling) > Makita (saldo de segunda) > fornecedor local (preço de compra no cadastro do Bling, sem data). Bosch e Makita diretas ficam só de referência.", 7.5, { cor: CINZA });
+
+    const hunter = hunterPorPeca(k);
+    if (hunter.length) {
+      titulo(c, "Hunter (máquinas iguais paradas na loja)");
+      lista(c, hunter.map((h) => `${h.peca} (${h.codigo}): ${h.doadoras.slice(0, 4).map((x) => `OS ${x.numero}${x.tensao ? ` ${x.tensao}` : ""}, ${x.situacao}${x.dias != null ? `, parada há ${x.dias} dias` : ""}`).join("; ")}`));
+      paragrafo(c, "Só sugestão para o consultor e o PCP: o técnico confere a peça na máquina parada.", 7.5, { cor: CINZA });
+    }
+
+    const g = lucratividadeGeral(k);
+    titulo(c, "Lucratividade da OS inteira");
+    const linhasG: [string, (x: Coluna) => string][] = [
+      ["Total da OS", (x) => reais(x.total)],
+      ["Custo das peças", (x) => reais(x.custo)],
+      ["Lucro bruto", (x) => `${reais(x.lucro)} (${pctTxt(x.margem)})`],
+      [t.pixPercentual ? `No Pix (${t.pixPercentual}%)` : "No Pix (desconto da OS)", (x) => `paga ${reais(x.pix)}, lucro ${reais(x.pixLucro)}`],
+    ];
+    tabela(c,
+      g.muda ? [{ t: "", w: 180 }, { t: "COMO ESTÁ", w: (LARG - 180) / 2, dir: true }, { t: "COM O PREÇO CERTO", w: (LARG - 180) / 2, dir: true }] : [{ t: "", w: 180 }, { t: "COMO ESTÁ", w: LARG - 180, dir: true }],
+      linhasG.map(([r, f], i) => ({ negrito: i === 2, cel: g.muda ? [r, f(g.comoEsta), f(g.comPrecoCerto)] : [r, f(g.comoEsta)] })));
+    linhaValor(c, "Serviço (mão de obra, sem custo medido)", reais(t.servicos));
+    linhaValor(c, "Máquina nova igual (Bling)", k.maquinaNova ? `${reais(k.maquinaNova.preco)}${k.maquinaNova.saldo != null ? ` (${k.maquinaNova.saldo > 0 ? `estoque ${k.maquinaNova.saldo}` : "sem estoque"})` : ""}` : "não achei no Bling");
+    if (k.historico) {
+      const h = k.historico;
+      linhaValor(c, `Aprovação histórica ${h.modelo} (24 meses)`, `${h.aprovacao}% (${h.aprovadas} de ${h.aprovadas + h.recusadas})${h.faixaDaOs ? ` · ${h.faixaDaOs.rotulo}: ${h.faixaDaOs.aprovacao}% de ${h.faixaDaOs.n}` : ""}`);
+    }
+
+    titulo(c, "Lucratividade por item");
+    tabela(c,
+      [{ t: "PEÇA", w: 118 }, { t: "CÓDIGO", w: 66 }, { t: "QTD", w: 24, dir: true }, { t: "COBRADO", w: 56, dir: true }, { t: "PREÇO CERTO", w: 58, dir: true }, { t: "CUSTO", w: 52, dir: true }, { t: "CUSTO DE", w: 62 }, { t: "LUCRO", w: 50, dir: true }, { t: "%", w: LARG - 486, dir: true }],
+      [
+        ...k.pecas.map((p) => {
+          const pc = precoCerto(p);
+          return {
+            vermelho: p.margem != null && p.margem < MARGEM_MINIMA,
+            cel: [p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), pc == null ? "—" : reais(pc * p.quantidade),
+              p.custo == null ? "sem custo" : reais(p.custo), fonteCusto(p), p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem)],
+          };
+        }),
+        { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), "", reais(t.custoPecas), "", reais(t.lucroPecas), pctTxt(t.margemPecas)] },
+      ]);
+    paragrafo(c, `Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Custo = planilha Makita quando a peça está nela; senão, fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.`, 7.5, { cor: CINZA });
+  }
+
+  if (d.parecer || k.alertas.length) titulo(c, "Observações da IA");
   secao("Sugestões ao consultor", d.parecer?.sugestoes);
   secao("Confirmar com o técnico", d.parecer?.confirmar);
   secao("O que confere", d.parecer?.confere);
