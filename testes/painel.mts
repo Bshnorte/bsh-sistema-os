@@ -155,5 +155,14 @@ const mm2 = metricaDoMes(new Map([...porDia].map(([k, v]) => [k, k >= "2026-12-0
 ok(mm2.faixa === "vermelho", "ritmo 80% do esperado: vermelho");
 ok(cartoesValidos(["hoje", "xx"]).join() === "hoje,em_aberto" && cartoesValidos(null).join() === "atrasadas,em_aberto", "cartões escolhidos com padrão");
 
+// Manutenção inviável (gestor, 18/12/2026)
+{
+  const { ehManutencaoInviavel, taxaAnalise, SITUACAO_INVIAVEL } = await import("../src/lib/painel.ts");
+  ok(ehManutencaoInviavel("REVISÃO IA X\nCONSERTO INVIAVEL: Não existem mais peças") && ehManutencaoInviavel("conserto inviável: x"), "marca CONSERTO INVIAVEL reconhecida");
+  ok(!ehManutencaoInviavel("cliente disse que o conserto inviavel seria ruim") && !ehManutencaoInviavel(null), "só a marca no começo da linha");
+  ok(taxaAnalise(85) === 60 && taxaAnalise(100) === 70 && taxaAnalise(0) === 0 && taxaAnalise(null) === 0, "taxa 70% arredondada para cima de 5 em 5");
+  ok(SITUACAO_INVIAVEL.grupo === "recusadas" && SITUACAO_INVIAVEL.rotulo === "Manutenção inviável", "fora das somas, com nome próprio");
+}
+
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

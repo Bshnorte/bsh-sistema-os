@@ -262,10 +262,8 @@ export function alertasFixos(
 
 /** Motivos de "Não vale a pena" com 1 toque (o consultor pode escrever outro). */
 export const MOTIVOS_INVIAVEL = [
-  "o conserto sai mais caro que uma máquina nova",
-  "a peça necessária não é mais fabricada",
-  "o motor e a carcaça estão muito danificados",
-  "o conserto passa do valor de uso da máquina",
+  "Diversas peças importantes danificadas; o conserto sairia mais caro que uma máquina nova",
+  "Não existem mais peças para esta manutenção",
 ];
 
 /** Texto numa linha só, sem "|" (o robô do Make corta a marca no fim da linha ou no "|"). */
@@ -274,9 +272,11 @@ export function limparLinhaObs(s: string): string {
 }
 
 /** "CONSERTO INVIAVEL: motivo" e, se houver, "MAQUINA NOVA: nome R$ 999,99". */
+const OFERECER_MAQUINA_NOVA = false;
 export function linhasInviavel(motivo: string, nova: MaquinaNova | null): string[] {
   const l = [`CONSERTO INVIAVEL: ${limparLinhaObs(motivo)}`];
-  if (nova && nova.preco > 0) l.push(`MAQUINA NOVA: ${limparLinhaObs(nova.nome)} R$ ${nova.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  // Gestor (18/12/2026): a mensagem ao cliente não oferece máquina nova; a linha só entra se pedirem de novo.
+  if (OFERECER_MAQUINA_NOVA && nova && nova.preco > 0) l.push(`MAQUINA NOVA: ${limparLinhaObs(nova.nome)} R$ ${nova.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   return l;
 }
 

@@ -115,7 +115,7 @@ ok(aMk.includes("A Makita tem 1 delas") && /preço sugerido R\$\s176,00/.test(aM
 // Não vale a pena (conserto inviável).
 const lin = linhasInviavel("o conserto | sai caro\nmuito", { nome: "MARTELETE GBH 2-24 D 127V BOSCH", codigo: "c", preco: 999.99, saldo: 0 });
 ok(lin[0] === "CONSERTO INVIAVEL: o conserto sai caro muito", `linha do inviável numa linha só, sem | (${lin[0]})`);
-ok(lin[1] === "MAQUINA NOVA: MARTELETE GBH 2-24 D 127V BOSCH R$ 999,99", `linha da máquina nova (${lin[1]})`);
+ok(lin.length === 1, "gestor 18/12: sem linha de máquina nova na OS");
 ok(linhasInviavel("x y z", null).length === 1, "sem máquina nova, só a linha do motivo");
 const obsInv = obsComInviavel("CLIENTE LIGA DEPOIS\nCONSERTO INVIAVEL: antigo\nMAQUINA NOVA: X R$ 1,00\nREVISÃO IA VERDE 17/12 09:30 · relatório: x", lin);
 ok(obsInv === "CLIENTE LIGA DEPOIS\nREVISÃO IA VERDE 17/12 09:30 · relatório: x\n" + lin.join("\n"), `troca as linhas antigas (${JSON.stringify(obsInv)})`);

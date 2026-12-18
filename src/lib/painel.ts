@@ -30,6 +30,8 @@ export const SITUACOES_PAINEL: {
   { chave: "remontado", rotulo: "Remontado sem conserto", grupo: "recusadas", limite: "remontado", selo: "s-recus", re: /remontad/ },
   { chave: "montar", rotulo: "Montar equipamento", grupo: "recusadas", limite: "nao_aprovada", selo: "s-recus", re: /(montar|consertar) (o )?equipamento/ },
 ];
+/** OS com a marca CONSERTO INVIAVEL: linha própria, fora das somas de negociação; valor = taxa de análise a receber. */
+export const SITUACAO_INVIAVEL = { chave: "inviavel", rotulo: "Manutenção inviável", grupo: "recusadas" as GrupoOp, limite: null, selo: "s-recus", re: /$^/ };
 const OUTRA = { chave: "outra", rotulo: "Outra situação", grupo: "outras" as GrupoOp, limite: null, selo: "s-aberto", re: /$^/ };
 
 export const GRUPOS_OP: { grupo: GrupoOp; rotulo: string; explica: string }[] = [
@@ -38,6 +40,18 @@ export const GRUPOS_OP: { grupo: GrupoOp; rotulo: string; explica: string }[] = 
   { grupo: "negociacao", rotulo: "Em negociação", explica: "Orçadas ou aguardando a aprovação do cliente" },
   { grupo: "orcar", rotulo: "A orçar", explica: "Em aberto: a oficina ainda não orçou" },
 ];
+
+/** Marca do consultor "CONSERTO INVIAVEL: motivo" nas observações internas (gestor, 18/12/2026). */
+export function ehManutencaoInviavel(obsInternas: string | null | undefined): boolean {
+  return /^\s*CONSERTO INVI[AÁ]VEL\s*:/im.test(String(obsInternas ?? ""));
+}
+
+/** Taxa de análise: 70% da mão de obra, arredondada para cima de R$ 5 em R$ 5 (mesma conta do robô do Make). */
+export function taxaAnalise(totalServicos: number | string | null | undefined): number {
+  const n = Number(totalServicos ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.ceil(Math.round(n * 70) / 100 / 5) * 5;
+}
 
 /** OS com total a partir deste valor ficam fora das somas (peças marcadoras de R$ 100 mil etc.). */
 export const TETO_VALOR = 20000;
@@ -154,6 +168,8 @@ export function proximaAcao(chave: string, dias: number | null, limite: Limite |
       return f === "vermelho" ? "Peça atrasada: cobrar fornecedor e avisar cliente" : "Acompanhar a peça";
     case "aguardando_componentes":
       return f === "ok" ? "Acompanhar componentes" : "Cobrar retorno do fabricante";
+    case "inviavel":
+      return "Manutenção inviável: receber a taxa ou aguardar o descarte";
     case "aguardando_aprovacao":
       if (f === "vermelho") return `Ligar: sem resposta há ${d} dias`;
       if (f === "amarelo") return "Make enviando lembretes: acompanhar";
