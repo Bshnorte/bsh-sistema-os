@@ -6,7 +6,7 @@ import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 // secreta; as telas leem dessas cópias.
 
 type Lista<T> = { data?: T[] };
-const pausa = (ms = 380) => new Promise((r) => setTimeout(r, ms));
+const pausa = (ms = 600) => new Promise((r) => setTimeout(r, ms));
 const so = (s?: string | null) => (s ?? "").replace(/\D/g, "");
 /** O Bling devolve "0000-00-00" para data vazia. */
 const data = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) && !s.startsWith("0000") ? s.slice(0, 10) : null);
