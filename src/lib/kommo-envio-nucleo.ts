@@ -155,3 +155,75 @@ export async function enviarBoasVindasPeloKommo(pedido: PedidoKommo, p: PedidoEn
   }
   return { ok: true, leadId, passos };
 }
+
+// ---------------- orçamento ----------------
+// Como o Make: grava o orçamento no campo "Orcamento WhatsApp" e leva o lead para "Orçamento
+// enviado"; a automação do funil roda o Salesbot #4 sozinha nessa etapa. Por isso o sistema NÃO
+// roda o salesbot quando move o lead (sairia em dobro). Só roda direto quando o lead JÁ está em
+// "Orçamento enviado" e o gestor pediu para enviar de novo (mover não dispararia nada).
+
+export const ETAPA_ORCAMENTO_ENVIADO = 114219859;
+
+export async function moverLead(pedido: PedidoKommo, leadId: number, etapa: number): Promise<void> {
+  const r = await pedido(`/api/v4/leads/${leadId}`, { method: "PATCH", body: JSON.stringify({ pipeline_id: FUNIL_OS, status_id: etapa }) });
+  if (!ok2xx(r)) throw new Error(`Mover o lead falhou (${resumoResposta(r)})`);
+}
+
+export type PedidoOrcamento = { numero: string; contatoKommoId: number; mensagem: string; reenviar: boolean };
+
+export async function enviarOrcamentoPeloKommo(pedido: PedidoKommo, p: PedidoOrcamento): Promise<ResultadoEnvio> {
+  const passos: Passo[] = [];
+  let leadId: number | null = null;
+  let etapa: number | undefined;
+  const falha = (nome: string, e: unknown): ResultadoEnvio => {
+    passos.push({ nome, ok: false, detalhe: e instanceof Error ? e.message : "erro inesperado" });
+    return { ok: false, leadId, passos };
+  };
+
+  try {
+    const { doContato, deOutros } = await leadsDaOs(pedido, p.numero, p.contatoKommoId);
+    if (doContato.length > 1) return falha("Lead da OS", new Error(`Há ${doContato.length} leads "${nomeLeadOs(p.numero)}" neste contato (${doContato.map((l) => l.id).join(", ")}). Junte no Kommo antes.`));
+    if (deOutros.length > 0) return falha("Lead da OS", new Error(`Já existe lead "${nomeLeadOs(p.numero)}" em outro contato (${deOutros.map((l) => l.id).join(", ")}). Nada enviado.`));
+    if (doContato[0]) {
+      leadId = doContato[0].id;
+      etapa = doContato[0].status_id;
+      if (etapa === ETAPA_ORCAMENTO_ENVIADO && valorCampo(doContato[0], CAMPO_MENSAGEM).trim() === p.mensagem.trim() && !p.reenviar) {
+        passos.push({ nome: "Lead da OS", ok: false, detalhe: `O lead ${leadId} já está em Orçamento enviado com este mesmo orçamento. Nada enviado. Marque "Enviar de novo" para repetir.` });
+        return { ok: false, leadId, passos, jaEnviada: true };
+      }
+      passos.push({ nome: "Lead da OS", ok: true, detalhe: `Usei o lead que já existia (${leadId}).` });
+    } else {
+      leadId = await criarLeadOs(pedido, p.numero, p.contatoKommoId);
+      etapa = ETAPA_MAQUINA_RECEBIDA;
+      passos.push({ nome: "Lead da OS", ok: true, detalhe: `Lead ${leadId} criado em Máquina recebida.` });
+    }
+  } catch (e) {
+    return falha("Lead da OS", e);
+  }
+
+  try {
+    const r = await pedido(`/api/v4/leads/${leadId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ custom_fields_values: [{ field_id: CAMPO_MENSAGEM, values: [{ value: p.mensagem }] }] }),
+    });
+    if (!ok2xx(r)) throw new Error(`Gravar o orçamento no lead falhou (${resumoResposta(r)})`);
+    const lido = await lerLead(pedido, leadId);
+    if (valorCampo(lido, CAMPO_MENSAGEM) !== p.mensagem) return falha("Texto no lead", new Error("O Kommo gravou o orçamento diferente do enviado (emoji apagado?). Nada enviado."));
+    passos.push({ nome: "Texto no lead", ok: true, detalhe: "Orçamento gravado e relido igual." });
+  } catch (e) {
+    return falha("Texto no lead", e);
+  }
+
+  try {
+    if (etapa !== ETAPA_ORCAMENTO_ENVIADO) {
+      await moverLead(pedido, leadId, ETAPA_ORCAMENTO_ENVIADO);
+      passos.push({ nome: "Envio", ok: true, detalhe: "Lead levado para Orçamento enviado: a automação do Kommo roda o Salesbot #4 e manda o orçamento." });
+    } else {
+      const r = await rodarSalesbot(pedido, leadId);
+      passos.push({ nome: "Envio", ok: true, detalhe: `Lead já estava em Orçamento enviado: rodei o Salesbot #4 direto (${r}).` });
+    }
+  } catch (e) {
+    return falha("Envio", e);
+  }
+  return { ok: true, leadId, passos };
+}

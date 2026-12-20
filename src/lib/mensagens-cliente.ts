@@ -75,3 +75,68 @@ export function temEmojiQueOKommoApaga(t: string): boolean {
 export function nomeLeadOs(numero: string): string {
   return `OS ${String(numero).trim()}`;
 }
+
+// ---------------- orçamento ----------------
+// Igual ao que o Make grava no campo "Orcamento WhatsApp" (cenário Orçamento 7073664, módulo 10),
+// conferido em 2 orçamentos reais de 19/12/2026 (OS 95065 e 94687). Só o formato normal, sem
+// desconto na OS (Pix = 5% do total). Garantia negada e conserto inviável ainda não.
+
+export type ItemOrcamento = { nome: string; valor: number };
+export type DadosOrcamento = {
+  numero: string;
+  saudacao: string;
+  equipamento: string | null;
+  problema: string | null;
+  pecas: ItemOrcamento[];
+  maoDeObra: number;
+};
+
+/** "CABECA DA BOMBA" -> "Cabeca da bomba" (como as peças aparecem no orçamento do Make). */
+export function nomePecaOrcamento(nome: string): string {
+  const t = nome.trim().replace(/\s+/g, " ").toLowerCase();
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
+}
+
+/** Nome da saudação: nome fantasia, se houver; senão o 1º nome com só a inicial maiúscula. */
+export function saudacaoOrcamento(nome: string | null | undefined, fantasia?: string | null): string {
+  const f = String(fantasia ?? "").trim();
+  if (f) return f;
+  const primeiro = String(nome ?? "").trim().split(/\s+/)[0] ?? "";
+  return primeiro ? primeiro[0].toUpperCase() + primeiro.slice(1).toLowerCase() : "";
+}
+
+const centavos = (v: number) => Math.round(v * 100);
+
+export function totaisOrcamento(d: Pick<DadosOrcamento, "pecas" | "maoDeObra">) {
+  const total = (d.pecas.reduce((s, p) => s + centavos(p.valor), 0) + centavos(d.maoDeObra)) / 100;
+  const pix = Math.round(total * 95) / 100;
+  return { total, pix, economia: Math.round((total - pix) * 100) / 100 };
+}
+
+export function textoOrcamento(d: DadosOrcamento): string {
+  const { total, pix, economia } = totaisOrcamento(d);
+  const defeito = primeiraLinhaTexto(d.problema) || "conforme avaliação técnica";
+  const linhas = [
+    `Olá, ${d.saudacao}!  Aqui é a BSH Norte, assistência autorizada Bosch.`,
+    "",
+    `Seu equipamento *${primeiraLinhaTexto(d.equipamento)}* (OS ${String(d.numero).trim()}) já foi avaliado.`,
+    ` *Defeito:* ${defeito}`,
+    "",
+  ];
+  if (d.pecas.length) {
+    linhas.push("*Peças:*", ...d.pecas.map((p) => `• ${nomePecaOrcamento(p.nome)}: R$ ${reais(p.valor)}`));
+  }
+  linhas.push(
+    `*Mão de obra:* R$ ${reais(d.maoDeObra)}`,
+    "",
+    `*Total: R$ ${reais(total)}*`,
+    "",
+    `*Pagando via Pix na aprovação: R$ ${reais(pix)}* (você economiza R$ ${reais(economia)}) e sua máquina tem *prioridade na fila de conserto*.`,
+    "",
+    "✅ Garantia de 90 dias",
+    "⏱️ Prazo: até 4 dias úteis após a aprovação (ou a combinar)",
+    "",
+    "Posso autorizar o conserto? Responda *SIM* e nos diga *para quando você precisa da máquina* (ex.: 28/11).",
+  );
+  return linhas.join("\n");
+}
