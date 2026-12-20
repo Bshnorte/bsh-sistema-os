@@ -66,6 +66,8 @@ export type TesteDocumento = {
   numero: string; versaoRevisao: number; revisadaEm: string | null; versaoDocumento: number;
   antes: { cor: Cor; parecer: Parecer }; depois: { cor: Cor; parecer: Parecer } | null;
   erro?: string; custoUSD: number; modelo: string;
+  /** Relatório completo em PDF (base64), no formato de hoje: antes = parecer guardado; depois = com o documento. */
+  pdfAntes: string | null; pdfDepois: string | null;
 };
 
 /**
@@ -90,11 +92,23 @@ export async function testarDocumentoMestre(numero: string, usuarioId: string): 
   });
   const bruto = r.ok ? lerParecer(r.texto) : null;
   const ajustado = bruto ? ajustarParecer(bruto, calculo) : null;
+  const corDepois = ajustado ? piorCor(ajustado.cor, calculo.corMinima) : null;
+  const pdf = async (parecer: Parecer, cor: Cor, faixa: string) => {
+    try {
+      const b = await gerarPdfRevisao({ calculo, parecer, cor, versao: Number(data.versao), geradoEm: new Date(), modeloIA: r.modelo || null, faixaTeste: faixa });
+      return Buffer.from(b).toString("base64");
+    } catch { return null; }
+  };
+  const [pdfAntes, pdfDepois] = await Promise.all([
+    pdf(data.parecer as Parecer, data.cor as Cor, "COMO É HOJE · regras do programa, sem documento mestre"),
+    ajustado && corDepois ? pdf(ajustado, corDepois, `TESTE · com o documento mestre v${doc.versao} · nada foi gravado no Bling`) : Promise.resolve(null),
+  ]);
   return {
     teste: {
+      pdfAntes, pdfDepois,
       numero: n, versaoRevisao: Number(data.versao), revisadaEm: (data.concluido_em as string | null) ?? null, versaoDocumento: doc.versao,
       antes: { cor: data.cor as Cor, parecer: data.parecer as Parecer },
-      depois: ajustado ? { cor: piorCor(ajustado.cor, calculo.corMinima), parecer: ajustado } : null,
+      depois: ajustado && corDepois ? { cor: corDepois, parecer: ajustado } : null,
       erro: ajustado ? undefined : (r.ok ? "A IA respondeu fora do formato combinado." : r.erro ?? "A IA não respondeu."),
       custoUSD: r.custoUSD, modelo: r.modelo,
     },

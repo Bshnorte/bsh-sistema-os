@@ -136,6 +136,8 @@ export type DadosPdf = {
   modeloIA?: string | null;
   /** Trava do REPROVADO: justificativa do consultor e avaliação da IA (entra no PDF quando existir). */
   justificativa?: Justificativa | null;
+  /** Teste do documento mestre (20/12/2026): faixa laranja no topo; nada disso vai ao Bling. */
+  faixaTeste?: string | null;
 };
 
 /** Gera o PDF da revisão. */
@@ -153,6 +155,11 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   const t = k.totais;
   const quando = d.geradoEm.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+  if (d.faixaTeste) {
+    c.page.drawRectangle({ x: M, y: c.y - 22, width: LARG, height: 22, color: rgb(0.851, 0.467, 0.024) });
+    texto(c, d.faixaTeste, M + 8, c.y - 15, 10.5, { negrito: true, cor: rgb(1, 1, 1) });
+    c.y -= 30;
+  }
   texto(c, `Revisão do orçamento · OS ${o.numero}`, M, c.y - 16, 16, { negrito: true, cor: AZUL });
   c.y -= 24;
   paragrafo(c, `${o.equipamento.split(/\r?\n/)[0]} · situação ${o.situacao} · entrada ${dataBr(o.entrada)} · revisão ${d.versao} de ${quando} (Manaus) · BSH Norte`, 8.5, { cor: CINZA });

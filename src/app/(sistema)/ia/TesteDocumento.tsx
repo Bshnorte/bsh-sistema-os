@@ -26,14 +26,26 @@ function Coluna({ titulo, cor, p }: { titulo: string; cor: keyof typeof NOME; p:
   );
 }
 
+const urlPdf = (b64: string | null | undefined) => {
+  if (!b64) return null;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+};
+
 export function TesteDocumento({ temDocumento }: { temDocumento: boolean }) {
   const [numero, setNumero] = useState("95036");
   const [res, setRes] = useState<Teste | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, iniciar] = useTransition();
+  const [links, setLinks] = useState<{ antes: string | null; depois: string | null }>({ antes: null, depois: null });
   const rodar = () => iniciar(async () => {
     setErro(null); setRes(null);
     const r = await testarDocumento(numero);
+    if (links.antes) URL.revokeObjectURL(links.antes);
+    if (links.depois) URL.revokeObjectURL(links.depois);
+    setLinks({ antes: urlPdf(r.teste?.pdfAntes), depois: urlPdf(r.teste?.pdfDepois) });
     if (r.erro) setErro(r.erro); else setRes(r.teste ?? null);
   });
 
@@ -57,6 +69,11 @@ export function TesteDocumento({ temDocumento }: { temDocumento: boolean }) {
           <p className="pequeno suave">
             OS {res.numero} · revisão v{res.versaoRevisao}{res.revisadaEm ? ` de ${new Date(res.revisadaEm).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
             {" "}x documento versão {res.versaoDocumento} · {res.modelo || "—"} · US$ {res.custoUSD.toFixed(3)}
+          </p>
+          <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {links.depois && <a className="botao" href={links.depois} target="_blank" rel="noopener">📄 Relatório completo COM o documento</a>}
+            {links.antes && <a className="botao-secundario" href={links.antes} target="_blank" rel="noopener">📄 Relatório como é hoje</a>}
+            {!links.depois && !links.antes && <span className="pequeno suave">O PDF não foi gerado; veja o comparativo abaixo.</span>}
           </p>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <Coluna titulo="Antes (regras do programa)" cor={res.antes.cor} p={res.antes.parecer} />
