@@ -284,3 +284,12 @@ export async function contextoDoCaso(c: Caso): Promise<string> {
   if (dp) dados += `\n\n${dp}`;
   return `Hoje é ${hojeManaus()} (Manaus).\n\nPergunta: ${c.pergunta}\n\nDados:\n${dados}`;
 }
+
+/** Versão da biblioteca da máquina da OS, só com certeza (mesma regra da revisão): id e nome. */
+export async function versaoUnicaDaMaquina(equipamento: string | null): Promise<{ id: string; nome: string } | null> {
+  if (!equipamento) return null;
+  const { certas } = acharVersoes(await versoesAtivas(clienteAdmin()), { modelo: equipamento });
+  if (certas.length !== 1) return null;
+  const v = certas[0];
+  return { id: v.id, nome: `${v.modelo} ${v.tensao} ${v.codigo_formatado}`.trim() };
+}

@@ -1515,3 +1515,12 @@ a.cg-estacao:hover, .cg-estacao.ativa { background: var(--marca-clara); }
 /* Garantia bem visível (gestor, 18/12/2026) */
 .faixa-garantia { background: #1D4ED8; color: #fff; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; padding: 10px 14px; border-radius: 10px; margin: 8px 0; }
 .selo-garantia { background: #1D4ED8; color: #fff; font-weight: 800; }
+
+/* Vista explodida colorida na revisão (gestor, 20/12/2026): vermelho = pedida; contorno verde = Hunter. */
+.vc-marca { position: absolute; border: 2px solid #d92d20; background: rgba(217, 45, 32, 0.22); border-radius: 4px; pointer-events: auto; }
+.vc-marca.hunter { border: 3px solid #12b76a; box-shadow: 0 0 0 2px rgba(18, 183, 106, 0.35); }
+.vc-legenda { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0.4rem 0 0; }
+.vc-legenda span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.vc-marca.exemplo { position: static; display: inline-block; width: 14px; height: 14px; }
+.vista-colorida .biblio-tabela tr { cursor: default; }
+.vista-colorida tr.vc-pendente td { background: #fff8eb; }
