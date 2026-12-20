@@ -6,9 +6,8 @@ import type { PedidoKommo } from "@/lib/kommo-envio-nucleo";
 // 20/12/2026, "pode sim"). Só o gestor, só a OS do cliente TESTE BSH, só para o contato do
 // Kommo de Marcus. Clientes reais continuam recebendo pelo botão do Make até novo OK.
 
-/** Contato "TESTE BSH" no Bling (celular de Marcus). */
-export const CONTATO_BLING_ENSAIO = 25978;
-/** Contato "Marcus" no Kommo (mesmo celular). */
+/** Contato "Marcus" no Kommo. A OS do ensaio tem de ser de um cliente "TESTE BSH" no Bling
+ *  com o MESMO celular deste contato (não há ID fixo no Bling: a OS 95066 usou o 18597773706). */
 export const CONTATO_KOMMO_ENSAIO = 24962;
 
 const ESPERA_MS = 10_000;
@@ -29,3 +28,14 @@ export const pedidoKommo: PedidoKommo = async (caminho, init) => {
   try { json = texto ? JSON.parse(texto) : null; } catch { json = null; }
   return { status: r.status, json, texto };
 };
+
+/** Celulares (8 dígitos finais) do contato do Kommo do ensaio. */
+export async function finaisDoContatoEnsaio(): Promise<string[]> {
+  const r = await pedidoKommo(`/api/v4/contacts/${CONTATO_KOMMO_ENSAIO}`);
+  if (r.status !== 200) throw new Error(`Não consegui ler o contato do ensaio no Kommo (HTTP ${r.status}).`);
+  const c = r.json as { custom_fields_values?: { field_code?: string | null; values?: { value?: unknown }[] }[] | null };
+  return (c.custom_fields_values ?? [])
+    .filter((f) => f.field_code === "PHONE")
+    .flatMap((f) => (f.values ?? []).map((v) => String(v.value ?? "").replace(/\D/g, "").slice(-8)))
+    .filter((d) => d.length === 8);
+}

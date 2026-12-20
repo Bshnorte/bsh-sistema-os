@@ -2,7 +2,9 @@ import "server-only";
 import { blingGet } from "@/lib/bling";
 import { buscarOsBlingPorNumero } from "@/lib/bling-leitura";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { CONTATO_BLING_ENSAIO } from "@/lib/kommo-envio";
+import { finaisDoContatoEnsaio } from "@/lib/kommo-envio";
+import { finalCelular } from "@/lib/kommo";
+import { ehClienteTeste } from "@/lib/os-para-bling";
 import { pareceGarantia, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado } from "@/lib/mensagens-cliente";
 
 type ItemApi = { valorTotal?: number; valorUnitario?: number; horas?: number; quantidade?: number };
@@ -41,14 +43,18 @@ export async function lerOsDoEnsaio(numero: string): Promise<OsEnsaio> {
   const os = (await blingGet<{ data?: OsApi }>(`/ordens/servico/${ids[0]}`)).data;
   if (!os) throw new Error("O Bling não devolveu a OS.");
   const contatoId = Number(os.contato?.id ?? 0);
-  let cliente = String(os.contato?.nome ?? "").trim();
-  if (!cliente && contatoId) cliente = String((await blingGet<{ data?: { nome?: string } }>(`/contatos/${contatoId}`)).data?.nome ?? "").trim();
+  const contato = contatoId ? (await blingGet<{ data?: { nome?: string; celular?: string; telefone?: string } }>(`/contatos/${contatoId}`)).data : undefined;
+  const cliente = String(contato?.nome ?? os.contato?.nome ?? "").trim();
+  const finaisBling = [contato?.celular, contato?.telefone].map((t) => finalCelular(t)).filter((t): t is string => Boolean(t));
+  const finaisKommo = await finaisDoContatoEnsaio();
   const valorServico = Number(os.totalServicos ?? 0) || (os.servicos ?? []).reduce((s, i) => s + Number(i.valorTotal ?? i.valorUnitario ?? 0), 0);
 
   const mensagem = textoBoasVindas({ numero: String(os.numero ?? alvo), cliente, equipamento: os.equipamento ?? "", problema: os.descricaoProblema ?? "" });
   const combinado = textoCombinado(valorServico);
   const bloqueios: string[] = [];
-  if (contatoId !== CONTATO_BLING_ENSAIO) bloqueios.push(`Esta OS é de outro cliente (contato ${contatoId || "?"}). O ensaio só roda com OS do cliente TESTE BSH.`);
+  // Trava: nome "TESTE BSH" no cadastro do Bling E o mesmo celular do contato Marcus no Kommo.
+  if (!ehClienteTeste(cliente)) bloqueios.push(`Esta OS é de outro cliente (${cliente || `contato ${contatoId || "?"}`}). O ensaio só roda com OS do cliente TESTE BSH.`);
+  else if (!finaisBling.some((f) => finaisKommo.includes(f))) bloqueios.push("O cadastro TESTE BSH desta OS no Bling não tem o mesmo celular do seu contato no Kommo. Ensaio não roda.");
   if (!(valorServico > 0)) bloqueios.push("A OS está sem valor de serviço: o Combinado sairia com taxa R$ 0,00 (o Make também não envia).");
   if (pareceGarantia(os.equipamento, os.descricaoProblema, os.observacoes, os.observacoesServico, os.observacoesInternas)) bloqueios.push("A OS fala em garantia: o ensaio é só do formato normal (garantia usa outro texto e não leva Combinado).");
   if (!String(os.descricaoProblema ?? "").trim()) bloqueios.push("A OS está sem problema relatado.");
