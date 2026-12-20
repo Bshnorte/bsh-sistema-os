@@ -6,6 +6,7 @@ import { dolar, dolarFino, modelo, NOME_PROVEDOR, situacaoTeto, TAREFAS, type Pr
 import { Configuracao } from "./Configuracao";
 import { TesteCego, type RespostaTeste } from "./TesteCego";
 import { DocumentoMestre } from "./DocumentoMestre";
+import { TesteDocumento } from "./TesteDocumento";
 import { lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
 import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
 
@@ -136,6 +137,8 @@ export default async function PaginaIA() {
         faltaSql={Boolean(docAtual.erro)}
         maximo={TAMANHO_MAXIMO}
       />
+
+      <TesteDocumento temDocumento={Boolean(docAtual.doc)} />
 
       <Configuracao config={config} />
     </div>
