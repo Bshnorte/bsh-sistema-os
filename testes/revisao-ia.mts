@@ -9,7 +9,7 @@ import {
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
   pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
   textoJustificativa, NOME_RESULTADO, type Justificativa,
-  instrucoesComDocumento, INSTRUCOES_REVISAO,
+  instrucoesComDocumento, instrucoesComEnsinamentos, INSTRUCOES_REVISAO,
   ondeComprar, textoFornecedores, ajustarParecer, sinteseRevisao, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
@@ -246,6 +246,13 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   ok(instrucoesComDocumento(INSTRUCOES_REVISAO, { versao: 3, texto: "   " }) === INSTRUCOES_REVISAO, "documento mestre: texto vazio é ignorado");
   const c = instrucoesComDocumento(INSTRUCOES_REVISAO, { versao: 3, texto: "Meta global de margem de peças: 50%." });
   ok(c.startsWith(INSTRUCOES_REVISAO) && c.includes("versão 3") && c.includes("Meta global de margem de peças: 50%.") && c.includes("formato da resposta"), "documento mestre: entra depois das instruções, com versão e a exceção do formato");
+}
+
+// Ensinar à IA (BSH Flow): só entra o que veio (validado); sem nada, instruções iguais.
+{
+  ok(instrucoesComEnsinamentos("BASE", []) === "BASE", "ensinamentos: lista vazia não muda as instruções");
+  const c = instrucoesComEnsinamentos("BASE", [{ tipo: "tecnico", escopo: "modelo", modelo: "GBH 2-24 D", decisao: "Manter induzido", motivo: "queima junto", recomendacao: "tirar induzido" }]);
+  ok(c.startsWith("BASE") && c.includes("modelo GBH 2-24 D") && c.includes("Decisão da loja: Manter induzido") && c.includes("Não valem mais que o documento mestre"), "ensinamentos: entram depois, com modelo, decisão e limite");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");

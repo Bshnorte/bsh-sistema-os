@@ -8,7 +8,9 @@ import { TesteCego, type RespostaTeste } from "./TesteCego";
 import { DocumentoMestre } from "./DocumentoMestre";
 import { TesteDocumento } from "./TesteDocumento";
 import { faltaTabela, lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
-import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
+import { lerConfigRevisao, lerLimitesRisco, listarEnsinamentos } from "@/lib/revisao-ia-servidor";
+import { LIMITES_PADRAO, ROTULO_LIMITE, type LimitesRisco } from "@/lib/riscos-revisao";
+import { salvarLimites, validarEnsino } from "./acoes";
 
 // Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
 // Gasto do mês e teto (só o gestor vê), provedor por tarefa e o teste cego.
@@ -22,6 +24,8 @@ const nomeModelo = (id: string) => modelo(id)?.nome ?? id;
 
 export default async function PaginaIA() {
   await exigirGestor();
+  const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
+  const ensinos = await listarEnsinamentos().catch(() => ({ lista: [], faltaSql: false }));
   const [config, gasto, docAtual, versoesDoc, configRevisao] = await Promise.all([
     lerConfigIA(), gastoDoMes(), lerDocumentoAtual(), listarVersoes(), lerConfigRevisao(),
   ]);
@@ -140,6 +144,56 @@ export default async function PaginaIA() {
       />
 
       <TesteDocumento temDocumento={Boolean(docAtual.doc)} />
+
+      <section className="cartao" data-teste="limites-risco">
+        <h2>Limites do radar de riscos</h2>
+        <p className="pequeno suave">Proposta inicial para aprovar ou mudar. Valem para o radar do relatório da revisão (financeiro, prazo, fechamento) na próxima vez que ele for aberto. Sem dado, o risco aparece como indeterminado.</p>
+        <form action={salvarLimites} className="form-limites">
+          {(Object.keys(LIMITES_PADRAO) as (keyof LimitesRisco)[]).map((k) => (
+            <label key={k}>
+              <span>{ROTULO_LIMITE[k]}</span>
+              <input type="number" name={k} step="any" min={0} defaultValue={limites[k]} />
+              {limites[k] !== LIMITES_PADRAO[k] && <small className="suave">proposta: {LIMITES_PADRAO[k]}</small>}
+            </label>
+          ))}
+          <div className="linha-botoes">
+            <button type="submit">Salvar limites</button>
+            <button type="submit" name="padrao" value="1" className="secundario">Voltar à proposta</button>
+          </div>
+        </form>
+      </section>
+
+      <section className="cartao" data-teste="ensinamentos">
+        <h2>Ensinamentos da IA de revisão ({ensinos.lista.length})</h2>
+        <p className="pequeno suave">Decisões registradas no relatório (&quot;Ensinar à IA&quot;). Só as validadas, de um modelo ou regra geral, entram nas próximas revisões. &quot;Só esta OS&quot; fica como exceção registrada. O documento mestre não muda.</p>
+        {ensinos.faltaSql && <p className="mensagem aviso">Falta rodar o SQL do BSH Flow (bsh-os-dev_2026-12-20_bsh_flow_acoes_ensinamentos.sql).</p>}
+        {ensinos.lista.length > 0 && (
+          <div className="tabela-rolagem">
+            <table className="tabela-painel">
+              <thead><tr><th>Quando</th><th>Vale para</th><th>Decisão e motivo</th><th>Situação</th></tr></thead>
+              <tbody>
+                {ensinos.lista.map((e) => (
+                  <tr key={e.id}>
+                    <td className="nowrap pequeno">{new Date(e.criado_em).toLocaleDateString("pt-BR", { timeZone: "America/Manaus" })}<br />{e.autor ?? "?"}</td>
+                    <td className="pequeno">{e.escopo === "esta_os" ? "Só a OS" : e.escopo === "modelo" ? `Modelo ${e.modelo ?? "?"}` : "Regra geral"} · {e.tipo}</td>
+                    <td className="pequeno"><strong>{e.decisao}</strong><br />{e.motivo}{e.recomendacao ? <><br /><span className="suave">IA: {e.recomendacao}</span></> : null}</td>
+                    <td>
+                      {e.escopo === "esta_os" ? <span className="suave pequeno">exceção</span> : (
+                        <form action={validarEnsino}>
+                          <input type="hidden" name="id" value={e.id} />
+                          <input type="hidden" name="validar" value={e.validado ? "0" : "1"} />
+                          <span className="pequeno">{e.validado ? "✅ validado " : "⏳ aguardando "}</span>
+                          <button type="submit" className="secundario pequeno">{e.validado ? "Retirar" : "Validar"}</button>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <Configuracao config={config} />
     </div>

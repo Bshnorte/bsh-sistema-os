@@ -153,7 +153,11 @@ export type Parecer = {
   sugestoes: string[];
   confirmar: string[];
   confere: string[];
+  /** Conserto menor sugerido pela IA (BSH Flow, 20/12/2026): só hipótese, condicionada; nunca altera a OS. */
+  alternativa?: AlternativaIA | null;
 };
+
+export type AlternativaIA = { descricao: string; remover: string[]; servico: number | null; condicao: string };
 
 export const NOME_COR: Record<Cor, string> = { verde: "VERDE", amarelo: "AMARELO", vermelho: "VERMELHO" };
 const PESO: Record<Cor, number> = { verde: 0, amarelo: 1, vermelho: 2 };
@@ -372,7 +376,20 @@ export function lerParecer(texto: string): Parecer | null {
     sugestoes: lista(j.sugestoes),
     confirmar: lista(j.confirmar ?? j.confirmar_com_tecnico),
     confere: lista(j.confere),
+    alternativa: lerAlternativa(j.alternativa),
   };
+}
+
+/** Alternativa da IA: precisa de descrição e de ao menos um código a remover ou serviço novo. */
+export function lerAlternativa(v: unknown): AlternativaIA | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const descricao = String(o.descricao ?? "").trim().slice(0, 300);
+  const remover = Array.isArray(o.remover) ? o.remover.map((x) => String(x ?? "").trim()).filter(Boolean).slice(0, 20) : [];
+  const sv = o.servico == null || o.servico === "" ? null : Number(o.servico);
+  const servico = sv != null && Number.isFinite(sv) && sv >= 0 && sv < 100000 ? Math.round(sv * 100) / 100 : null;
+  if (!descricao || (!remover.length && servico == null)) return null;
+  return { descricao, remover, servico, condicao: String(o.condicao ?? "").trim().slice(0, 300) };
 }
 
 // ───────────────────────── Modelo da máquina ─────────────────────────
@@ -437,9 +454,28 @@ export const INSTRUCOES_REVISAO = [
   "Doadoras: máquinas iguais paradas na loja onde a peça NÃO foi orçada para troca; o técnico confere a peça.",
   "",
   "Responda SOMENTE com um JSON, sem texto fora dele, neste formato:",
-  '{"cor":"verde|amarelo|vermelho","erro_tecnico":true|false,"resumo":"2 frases no máximo","bloqueia":["..."],"sugestoes":["..."],"confirmar":["pontos para confirmar com o técnico"],"confere":["o que está certo"]}',
+  '{"cor":"verde|amarelo|vermelho","erro_tecnico":true|false,"resumo":"2 frases no máximo","bloqueia":["..."],"sugestoes":["..."],"confirmar":["pontos para confirmar com o técnico"],"confere":["o que está certo"],"alternativa":null}',
+  "ALTERNATIVA (BSH Flow, 20/12/2026): só quando os dados indicarem que um conserto MENOR resolve (ex.: peça cara sem relação com o defeito relatado), preencha \"alternativa\" com {\"descricao\":\"1 frase\",\"remover\":[\"CÓDIGOS das peças que sairiam, exatamente como na OS\"],\"servico\":valor da mão de obra na alternativa ou null para manter,\"condicao\":\"o que o técnico precisa confirmar\"}. Não invente peça nova nem preço. Sem indício: null. Em garantia: sempre null.",
   "Cada lista com no máximo 5 itens curtos (uma linha cada). Não repita o mesmo ponto em duas listas.",
 ].join("\n");
+
+export type Ensinamento = { tipo: string; escopo: string; modelo: string | null; decisao: string; motivo: string; recomendacao: string | null };
+
+/**
+ * Ensinar à IA (BSH Flow, 20/12/2026): decisões humanas VALIDADAS pelo gestor entram depois das
+ * instruções (e do documento mestre). Não valem mais que o documento mestre nem mudam o formato.
+ */
+export function instrucoesComEnsinamentos(base: string, lista: Ensinamento[]): string {
+  if (!lista.length) return base;
+  const linhas = lista.slice(0, 15).map((e) => `- [${e.tipo}${e.escopo === "modelo" && e.modelo ? `, modelo ${e.modelo}` : ", regra geral"}] ${e.recomendacao ? `IA tinha dito: ${e.recomendacao.slice(0, 200)}. ` : ""}Decisão da loja: ${e.decisao}. Motivo: ${e.motivo}`);
+  return [
+    base, "",
+    "===== ENSINAMENTOS VALIDADOS PELA LOJA =====",
+    "Decisões humanas anteriores, validadas pelo gestor. Aplique quando o caso for parecido (mesmo modelo ou regra geral). Não valem mais que o documento mestre nem mudam o formato da resposta.",
+    ...linhas,
+    "===== FIM DOS ENSINAMENTOS =====",
+  ].join("\n");
+}
 
 /**
  * Documento mestre do gestor (20/12/2026) junto das instruções fixas. O documento vale mais que
