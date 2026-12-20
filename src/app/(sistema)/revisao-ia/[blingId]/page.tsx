@@ -9,7 +9,7 @@ import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
 import { VistaColorida } from "./VistaColorida";
-import { versaoUnicaDaMaquina } from "@/lib/ia-casos";
+import { versoesParaVista } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
 // Mostra custo e margem: gestor e vendedores. Tudo numa tela: resumo, peças, decisão e versões.
@@ -46,8 +46,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const hunter = k && !garantia ? hunterPorPeca(k) : [];
   const faltam = k ? k.pecas.filter((x) => ondeComprar(x).fonte !== "loja").length : 0;
   const corOk = rev?.situacao === "ok" ? rev.cor : null;
-  // Vista colorida (gestor, 20/12/2026): só com versão certa na biblioteca (mesma regra da revisão).
-  const versaoVista = k && k.pecas.length ? await versaoUnicaDaMaquina(String(os.equipamento ?? "")).catch(() => null) : null;
+  // Vista colorida (gestor, 20/12/2026): versões da biblioteca para a máquina; sem nenhuma, aviso na tela.
+  const vista = k && k.pecas.length ? await versoesParaVista(String(os.equipamento ?? "")).catch(() => null) : null;
   const dataBr = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
   return (
@@ -177,12 +177,28 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
         </section>
       )}
 
-      {k && versaoVista && (
+      {k && (
         <section className="cartao" data-teste="vista-explodida-revisao">
           <h2>Vista explodida</h2>
-          <VistaColorida versaoId={versaoVista.id} versaoNome={versaoVista.nome}
-            pecas={k.pecas.map((x) => ({ codigo: x.codigo, codigoAtual: x.codigoAtual, nome: x.nome }))}
-            hunter={hunter.map((h) => h.codigo)} />
+          {!k.pecas.length ? (
+            <p className="mensagem aviso">Vista não exibida: a OS não tem peças lançadas.</p>
+          ) : !vista ? (
+            <p className="mensagem aviso">Vista não exibida: a Biblioteca técnica não respondeu agora. Recarregue a página.</p>
+          ) : !vista.versoes.length ? (
+            <p className="mensagem aviso">
+              Vista não exibida: não achei esta máquina na Biblioteca técnica (equipamento na OS: “{String(os.equipamento ?? "").split(/\r?\n/)[0] || "vazio"}”).
+              Se o modelo existe na biblioteca, confira como está escrito na OS.
+            </p>
+          ) : (
+            <>
+              {!vista.certa && (
+                <p className="mensagem aviso">Não achei a versão exata desta máquina (modelo e tensão). Mostrando a mais parecida: confira antes de usar.</p>
+              )}
+              <VistaColorida versoes={vista.versoes}
+                pecas={k.pecas.map((x) => ({ codigo: x.codigo, codigoAtual: x.codigoAtual, nome: x.nome }))}
+                hunter={hunter.map((h) => h.codigo)} />
+            </>
+          )}
         </section>
       )}
 
