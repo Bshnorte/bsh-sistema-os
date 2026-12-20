@@ -75,6 +75,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const acoes = plano.length ? await lerEstadosAcoes(blingId).catch(() => ({ estados: new Map(), faltaSql: false })) : { estados: new Map(), faltaSql: false };
   const indicadores: Indicador[] = k && !garantia ? [
     { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
+    { rotulo: "Mão de obra cobrada (% do orçamento)", valor: `${reais(k.totais.servicos)}${k.totais.total > 0 ? ` · ${pct(Math.round((k.totais.servicos / k.totais.total) * 1000) / 10)}` : ""}` },
     // Lucro da OS inteira (peças + serviço) menos o custo das peças; antes de impostos e comissão.
     { rotulo: "Lucro da OS (antes de impostos)", valor: geral ? `${reais(geral.comoEsta.lucro)}${geral.comoEsta.margem != null ? ` · ${pct(geral.comoEsta.margem)}` : ""}` : "—" },
     { rotulo: "Margem só das peças", valor: `${pct(k.totais.margemPecas)}${k.totais.margemPecas != null ? ` · ${reais(k.totais.lucroPecas)}` : ""}`, alerta: k.totais.margemPecas != null && k.totais.margemPecas < REGRA_PRECO_PADRAO.margemLocal },
