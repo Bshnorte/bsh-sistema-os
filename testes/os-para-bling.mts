@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { retornoEmGarantia, ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { retornoEmGarantia, ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, conferirOsGravada, ehOsDoAtendimento, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -88,6 +88,29 @@ ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não 
   ok(!retornoEmGarantia({ tipoAtendimento: "retorno", retornoDentroPrazo: true, mauUso: null }), "mau uso não informado: não é garantia");
   const fab = montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "industrial", notaFiscal: "545545" });
   ok(/GARANTIA BOSCH/.test(fab.descricaoProblema), "garantia de fábrica continua com a palavra GARANTIA");
+}
+
+// Conferência depois de gravar (20/12/2026): OS relida igual ao Bling devolve (formato real da 95063).
+{
+  const env = { numero: "95063", ...montarCorpoOs({ ...base, teste: false, prazoCliente: "2026-12-21", notaFiscal: "8134" }) };
+  const lida = {
+    id: 1, numero: "95063", data: env.data, dataPrevista: env.dataPrevista, equipamento: env.equipamento,
+    numeroSerieEquipamento: env.numeroSerieEquipamento!.replace(/\s+/g, " "), descricaoProblema: env.descricaoProblema,
+    observacoes: env.observacoes.replace(/\n/g, "\r\n"), observacoesInternas: "Taxa de orçamento informada ao cliente: R$ 35,00. " + env.observacoesInternas,
+    contato: { id: 999, nome: "TESTE" }, vendedor: { id: 14125501495 }, categoria: { id: CATEGORIA_VENDA_SERVICOS },
+    situacao: { id: 632, nome: "Em aberto" }, pecas: [], total: 150, totalServicos: 150,
+    servicos: [{ horas: 1, produto: { id: 555, nome: "X" }, precoLista: 150, valorTotal: 150, valorUnitario: 150 }],
+  };
+  ok(conferirOsGravada(env, lida).length === 0, "conferência: OS igual = confirmada (espaços, \\r\\n e linha do Make na frente não contam)");
+  const zero = conferirOsGravada(env, { ...lida, total: 0, totalServicos: 0 });
+  ok(zero.some((x) => x.campo === "Total da OS" && x.noBling === "R$ 0,00"), "conferência: total R$ 0,00 no Bling = divergente (caso 95032)");
+  ok(conferirOsGravada(env, { ...lida, contato: { id: 1 } }).some((x) => x.campo === "Cliente (contato)"), "conferência: cliente trocado = divergente");
+  ok(conferirOsGravada(env, { ...lida, observacoesInternas: "outra coisa" }).some((x) => x.campo === "Observações internas"), "conferência: obs internas sem o texto do sistema = divergente");
+  ok(conferirOsGravada(env, { ...lida, dataPrevista: "0000-00-00" }).some((x) => x.campo === "Data prevista"), "conferência: data prevista perdida = divergente");
+  ok(conferirOsGravada(env, { ...lida, servicos: [] }).some((x) => x.campo.startsWith("Serviços")), "conferência: serviço sumiu = divergente");
+  ok(conferirOsGravada(env, { ...lida, situacao: { nome: "Orçada" } }).some((x) => x.campo === "Situação"), "conferência: nasceu fora de Em aberto = divergente");
+  ok(conferirOsGravada({ ...env, dataPrevista: undefined }, { ...lida, dataPrevista: "0000-00-00" }).length === 0, "conferência: sem prazo e Bling 0000-00-00 = igual");
+  ok(ehOsDoAtendimento(lida.observacoesInternas, "ATD-000123") && !ehOsDoAtendimento(lida.observacoesInternas, "ATD-000012"), "código ATD identifica a OS (sem confundir ATD-000012 com ATD-000123)");
 }
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");

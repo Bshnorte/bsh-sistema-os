@@ -262,3 +262,68 @@ export function ehClienteTeste(nome: string): boolean {
 
 /** Limite do protocolo de teste: no máximo 3 OS gravadas na conta real. */
 export const LIMITE_OS_TESTE = 3;
+
+/**
+ * Conferência depois de gravar (gestor, 20/12/2026): compara o que foi enviado ao Bling
+ * com a OS relida logo em seguida. Devolve só o que ficou diferente (vazio = confirmada).
+ * Texto é comparado sem diferença de espaços/quebras; as observações internas só precisam
+ * CONTER o que o sistema mandou (os robôs do Make acrescentam linhas na frente depois).
+ */
+export type Divergencia = { campo: string; enviado: string; noBling: string };
+
+type OsRelida = {
+  numero?: unknown; data?: unknown; dataPrevista?: unknown; equipamento?: unknown; numeroSerieEquipamento?: unknown;
+  descricaoProblema?: unknown; observacoes?: unknown; observacoesInternas?: unknown; total?: unknown; totalServicos?: unknown;
+  contato?: { id?: unknown } | null; vendedor?: { id?: unknown } | null; categoria?: { id?: unknown } | null;
+  situacao?: { nome?: unknown } | null;
+  servicos?: { produto?: { id?: unknown } | null; horas?: unknown; quantidade?: unknown; valorUnitario?: unknown; valorTotal?: unknown }[] | null;
+  pecas?: unknown[] | null;
+};
+
+const txt = (v: unknown) => (v === null || v === undefined ? "" : String(v)).replace(/\s+/g, " ").trim();
+const dia = (v: unknown) => { const s = txt(v); return /^0000-00-00/.test(s) ? "" : s.slice(0, 10); };
+const centavos = (v: unknown) => Math.round(Number(v ?? 0) * 100);
+const reais = (v: unknown) => `R$ ${(centavos(v) / 100).toFixed(2).replace(".", ",")}`;
+const ident = (v: unknown) => (v === null || v === undefined || v === "" ? "" : String(Number(v)));
+
+export function conferirOsGravada(enviado: CorpoOsBling, lida: OsRelida, situacaoEsperada = "Em aberto"): Divergencia[] {
+  const d: Divergencia[] = [];
+  const igual = (campo: string, a: string, b: string) => { if (a !== b) d.push({ campo, enviado: a || "(vazio)", noBling: b || "(vazio)" }); };
+  igual("Número da OS", txt(enviado.numero), txt(lida.numero));
+  igual("Cliente (contato)", ident(enviado.contato?.id), ident(lida.contato?.id));
+  igual("Vendedor", ident(enviado.vendedor?.id), ident(lida.vendedor?.id));
+  igual("Categoria", ident(enviado.categoria?.id), ident(lida.categoria?.id));
+  igual("Data", dia(enviado.data), dia(lida.data));
+  igual("Data prevista", dia(enviado.dataPrevista), dia(lida.dataPrevista));
+  igual("Equipamento", txt(enviado.equipamento), txt(lida.equipamento));
+  igual("Nº de série", txt(enviado.numeroSerieEquipamento), txt(lida.numeroSerieEquipamento));
+  igual("Descrição do problema", txt(enviado.descricaoProblema), txt(lida.descricaoProblema));
+  igual("Observações", txt(enviado.observacoes), txt(lida.observacoes));
+  const obsEnviada = txt(enviado.observacoesInternas);
+  if (obsEnviada && !txt(lida.observacoesInternas).includes(obsEnviada)) {
+    d.push({ campo: "Observações internas", enviado: obsEnviada, noBling: txt(lida.observacoesInternas) || "(vazio)" });
+  }
+  const servicos = lida.servicos ?? [];
+  if (servicos.length !== enviado.servicos.length) {
+    d.push({ campo: "Serviços (quantidade de linhas)", enviado: String(enviado.servicos.length), noBling: String(servicos.length) });
+  } else {
+    enviado.servicos.forEach((s, i) => {
+      const l = servicos[i];
+      igual(`Serviço ${i + 1}: produto`, ident(s.produto.id), ident(l?.produto?.id));
+      igual(`Serviço ${i + 1}: horas`, String(s.horas), String(Number(l?.horas ?? l?.quantidade ?? 0)));
+      igual(`Serviço ${i + 1}: valor`, reais(s.valorUnitario), reais(l?.valorUnitario));
+      igual(`Serviço ${i + 1}: total da linha`, reais(s.valorTotal), reais(l?.valorTotal));
+    });
+  }
+  if ((lida.pecas ?? []).length) d.push({ campo: "Peças", enviado: "nenhuma", noBling: `${(lida.pecas ?? []).length} linha(s)` });
+  igual("Total dos serviços", reais(enviado.totalServicos), reais(lida.totalServicos));
+  igual("Total da OS", reais(enviado.total), reais(lida.total));
+  const sit = txt(lida.situacao?.nome);
+  if (sit && sit.toLowerCase() !== situacaoEsperada.toLowerCase()) d.push({ campo: "Situação", enviado: situacaoEsperada, noBling: sit });
+  return d;
+}
+
+/** A OS relida no Bling é a desta entrada? (o código ATD vai nas observações internas). */
+export function ehOsDoAtendimento(observacoesInternas: unknown, codigo: string): boolean {
+  return Boolean(codigo) && String(observacoesInternas ?? "").includes(`(${codigo})`);
+}

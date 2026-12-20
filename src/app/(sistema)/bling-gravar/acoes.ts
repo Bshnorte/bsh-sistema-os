@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { exigirGestor, usuarioAtual } from "@/lib/usuario";
-import { cancelarTesteNoBling, gravarNoBling } from "@/lib/bling-gravacao";
+import { aceitarConferencia, cancelarTesteNoBling, conferirTentativa, gravarNoBling, ligarAOsDoBling, reconferirGravacao } from "@/lib/bling-gravacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { semAcentoMaiusculo } from "@/lib/os-para-bling";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
@@ -25,7 +25,9 @@ export async function confirmarGravacao(form: FormData) {
     const volta: Record<string, string> = { os: id, vendedor: String(vendedor ?? "") };
     if (contato) volta.contato = contato;
     destino = r.ok
-      ? voltar({ ok: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}.${r.aviso ? " " + r.aviso : ""} Boas-vindas e etiqueta continuam no botão do Make.` })
+      ? voltar({
+          [r.conferencia === "confirmada" ? "ok" : "erro"]: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.conferencia === "confirmada" ? "Conferida no Bling: tudo igual ao enviado." : r.aviso ?? ""} Boas-vindas e etiqueta continuam no botão do Make.`,
+        })
       : voltar({ ...volta, erro: r.erro });
   } catch (e) {
     destino = voltar({ os: id, erro: mensagemErroBling(e) });
@@ -70,4 +72,49 @@ export async function removerNomeEquipamento(form: FormData) {
   const { error } = await supabase.from("nomes_equipamento_bling").delete().eq("de", de);
   revalidatePath("/bling-gravar");
   redirect(voltar(error ? { nomes: "1", erro: "Não consegui remover." } : { nomes: "1", ok: `Removido: ${de}.` }));
+}
+
+// ───────── quadro "Gravações para conferir" (20/12/2026): só o gestor resolve ─────────
+
+async function noQuadro(acao: () => Promise<string>) {
+  let destino: string;
+  try {
+    destino = voltar({ ok: await acao() });
+  } catch (e) {
+    destino = voltar({ erro: mensagemErroBling(e) });
+  }
+  revalidatePath("/bling-gravar");
+  redirect(destino);
+}
+
+const idGravacao = (form: FormData) => {
+  const n = Number(form.get("gravacao"));
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+};
+
+export async function conferirAgora(form: FormData) {
+  const eu = await exigirGestor();
+  const id = idGravacao(form);
+  const liberar = form.get("liberar") === "1";
+  await noQuadro(() => conferirTentativa(id, eu.id, liberar));
+}
+
+export async function eDestaOs(form: FormData) {
+  const eu = await exigirGestor();
+  const id = idGravacao(form);
+  const numero = String(form.get("numero") ?? "").replace(/\D/g, "");
+  if (!numero) redirect(voltar({ erro: "Digite o número da OS no Bling." }));
+  await noQuadro(() => ligarAOsDoBling(id, numero, eu.id));
+}
+
+export async function aceitar(form: FormData) {
+  const eu = await exigirGestor();
+  const id = idGravacao(form);
+  await noQuadro(async () => { await aceitarConferencia(id, eu.id); return "Anotado: você conferiu no Bling e está certo."; });
+}
+
+export async function reconferir(form: FormData) {
+  const eu = await exigirGestor();
+  const id = idGravacao(form);
+  await noQuadro(() => reconferirGravacao(id, eu.id));
 }
