@@ -10,9 +10,11 @@ import { soDigitos } from "@/lib/formatos";
 // pedido no cadastro, CRIA o contato (nome e celular). Não cria lead, não
 // mexe em funil, não roda salesbot e NUNCA envia mensagem ao cliente
 // (decisão do gestor, 09/12/2026: mensagens continuam só pelo Make).
+// Exceção única: o ENSAIO de boas-vindas (src/lib/kommo-envio.ts, autorizado por
+// Marcus em 20/12/2026), travado no cliente TESTE BSH e no contato Kommo de Marcus.
 
 const SIMULADO = process.env.KOMMO_API_SIMULADO_LOCAL ?? "";
-const KOMMO_API = /^http:\/\/127\.0\.0\.1:\d+$/.test(SIMULADO) ? SIMULADO : `https://${KOMMO_SUBDOMINIO}.kommo.com`;
+export const KOMMO_API = /^http:\/\/127\.0\.0\.1:\d+$/.test(SIMULADO) ? SIMULADO : `https://${KOMMO_SUBDOMINIO}.kommo.com`;
 const ESPERA_MS = 6000;
 
 export function kommoConfigurado(): boolean {

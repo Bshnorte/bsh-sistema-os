@@ -215,6 +215,7 @@ export default async function Diagnostico({
           {conexao.conectado && <a className="botao secundario" href="/diagnostico?teste=bling#bling">Testar leitura do Bling</a>}
           {conexao.conectado && <a className="botao secundario" href="/diagnostico?servicos=atualizar#bling">Atualizar serviços do Bling</a>}
           {conexao.conectado && <a className="botao secundario" href="/bling-gravar" data-teste="link-gravar-bling">Gravar OS no Bling</a>}
+          {conexao.conectado && <a className="botao secundario" href="/ensaio-mensagens" data-teste="link-ensaio-mensagens">Ensaio: boas-vindas pelo Kommo</a>}
         </p>
         {resultadoServicos && <p className="mensagem aviso" data-teste="resultado-servicos">{resultadoServicos} A tabela também se atualiza sozinha a cada 12 horas, quando alguém abre um atendimento.</p>}
         {verificacoes && (
