@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
-import { limitesValidos, type LimitesRisco } from "@/lib/riscos-revisao";
+import { limitesValidos, NOME_ESTADO, type EstadoAcao, type LimitesRisco } from "@/lib/riscos-revisao";
 import { pausa } from "@/lib/bling-importacao";
 import { relerUmaOs } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
@@ -198,6 +198,31 @@ export async function salvarLimitesRisco(valores: Record<string, unknown>, usuar
   const { error } = await clienteAdmin().from("parametros_loja").upsert({
     chave: "revisao_ia_riscos", valor: limites, descricao: "Limites do radar de riscos da revisão da IA (financeiro, prazo, fechamento).",
     atualizado_em: new Date().toISOString(), atualizado_por: usuarioId,
+  });
+  return error ? { erro: error.message } : { ok: true };
+}
+
+/** Estado atual de cada ação do plano da OS (linha mais recente por chave). faltaSql = tabela ainda não criada. */
+export async function lerEstadosAcoes(blingId: number): Promise<{ estados: Map<string, { estado: EstadoAcao; por: string | null; em: string; nota: string | null }>; faltaSql: boolean }> {
+  const admin = clienteAdmin();
+  const { data, error } = await admin.from("revisao_ia_acoes").select("chave, estado, nota, criado_por, criado_em").eq("bling_id", blingId).order("criado_em", { ascending: false }).limit(200);
+  const estados = new Map<string, { estado: EstadoAcao; por: string | null; em: string; nota: string | null }>();
+  if (error) return { estados, faltaSql: /revisao_ia_acoes|does not exist|schema cache|42P01|PGRST205/.test(error.message) };
+  const ids = [...new Set((data ?? []).map((r) => r.criado_por as string | null).filter(Boolean))] as string[];
+  const nomes = new Map<string, string>();
+  if (ids.length) { const { data: us } = await admin.from("usuarios").select("id, nome").in("id", ids); for (const u of us ?? []) nomes.set(u.id as string, String(u.nome ?? "")); }
+  for (const r of data ?? []) {
+    if (estados.has(r.chave as string)) continue;
+    estados.set(r.chave as string, { estado: r.estado as EstadoAcao, por: r.criado_por ? nomes.get(r.criado_por as string) ?? null : null, em: String(r.criado_em), nota: (r.nota as string | null) ?? null });
+  }
+  return { estados, faltaSql: false };
+}
+
+export async function salvarEstadoAcao(d: { blingId: number; revisaoId: number | null; chave: string; texto: string; responsavel: string; estado: EstadoAcao; nota: string | null }, usuarioId: string): Promise<{ ok: true } | { erro: string }> {
+  if (!(d.estado in NOME_ESTADO)) return { erro: "Estado inválido." };
+  const { error } = await clienteAdmin().from("revisao_ia_acoes").insert({
+    bling_id: d.blingId, revisao_id: d.revisaoId, chave: d.chave.slice(0, 40), texto: d.texto.slice(0, 300), responsavel: d.responsavel.slice(0, 40) || "Consultor",
+    estado: d.estado, nota: d.nota ? d.nota.slice(0, 300) : null, criado_por: usuarioId,
   });
   return error ? { erro: error.message } : { ok: true };
 }

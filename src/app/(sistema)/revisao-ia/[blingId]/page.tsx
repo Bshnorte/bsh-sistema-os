@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { cabecalhoDaOs, lerConfigRevisao, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { cabecalhoDaOs, lerConfigRevisao, lerEstadosAcoes, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
 import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
@@ -13,7 +13,8 @@ import { Abas } from "./Abas";
 import { TabelaCenarios, textoOportunidade } from "./Cenarios";
 import { cenariosDaOs } from "@/lib/cenarios-revisao";
 import { EvidenciasRisco, Indicadores, RadarRiscos, type Indicador } from "./RadarRiscos";
-import { LIMITES_PADRAO, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
+import { LIMITES_PADRAO, planoDeAcao, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
+import { PlanoAcao } from "./PlanoAcao";
 import { versoesParaVista } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
@@ -67,6 +68,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const dominante = riscoDominante(riscos);
   const cenarios = k ? cenariosDaOs(k, p?.alternativa) : [];
   const oportunidade = textoOportunidade(cenarios);
+  const plano = k ? planoDeAcao(riscos, cenarios.some((c) => c.id === "alternativa")) : [];
+  const acoes = plano.length ? await lerEstadosAcoes(blingId).catch(() => ({ estados: new Map(), faltaSql: false })) : { estados: new Map(), faltaSql: false };
   const indicadores: Indicador[] = k && !garantia ? [
     { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
     { rotulo: "Saldo antes dos demais custos", valor: geral ? reais(geral.comoEsta.lucro) : "—" },
@@ -332,7 +335,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
 
       {k && (
         <Abas abas={[
-          { id: "resumo", titulo: "Resumo", painel: <><TabelaCenarios cenarios={cenarios} />{painelObs}</> },
+          { id: "resumo", titulo: "Resumo", painel: <><PlanoAcao blingId={blingId} revisaoId={rev?.id ?? null} itens={plano} estados={Object.fromEntries(acoes.estados)} faltaSql={acoes.faltaSql} /><TabelaCenarios cenarios={cenarios} />{painelObs}</> },
           ...(garantia ? [{ id: "garantia", titulo: k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia", painel: painelGarantia }] : []),
           ...(!garantia ? [{ id: "financeiro", titulo: "Financeiro", nivel: nivelDe("financeiro"), painel: <><EvidenciasRisco risco={riscoDe("financeiro")} />{painelLucro}</> }] : []),
           { id: "prazo", titulo: "Prazo", nivel: nivelDe("prazo"), painel: <><EvidenciasRisco risco={riscoDe("prazo")} />{painelLogistica}</> },

@@ -1,7 +1,7 @@
 // Radar de riscos da revisão (BSH Flow v1.0): níveis, indeterminado sem dado, limites editáveis.
 // Uso: node --experimental-strip-types testes/riscos-revisao.mts
 import { calcularPeca, calcularTotais, type Calculo, type Parecer } from "../src/lib/revisao-ia.ts";
-import { divergenciaTotal, idadeDias, LIMITES_PADRAO, limitesValidos, radarRiscos, riscoDominante, riscoFechamento, riscoFinanceiro, riscoPrazo, riscoTecnico } from "../src/lib/riscos-revisao.ts";
+import { planoDeAcao, divergenciaTotal, idadeDias, LIMITES_PADRAO, limitesValidos, radarRiscos, riscoDominante, riscoFechamento, riscoFinanceiro, riscoPrazo, riscoTecnico } from "../src/lib/riscos-revisao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -50,6 +50,12 @@ const L = limitesValidos({ margem_moderado: 50, idade_alto_dias: "abc", nova_alt
 ok(L.margem_moderado === 50 && L.idade_alto_dias === 30 && L.nova_alto_pct === 100, "limites: valor válido entra, inválido volta ao padrão");
 ok(riscoFinanceiro(k, { ...LIMITES_PADRAO, margem_moderado: 70 }).nivel === "moderado", "limite editado muda o nível");
 ok(idadeDias("2026-12-19", hoje) === 1 && idadeDias(null, hoje) === null, "idade em dias");
+
+const plano = planoDeAcao(radar, true);
+ok(plano.map((x) => x.chave).join(",") === "tecnico,financeiro,alternativa,prazo,liberar", `plano na ordem da especificação (${plano.map((x) => x.chave).join(",")})`);
+ok(plano.at(-1)!.texto.includes("aprovação humana") && plano.every((x) => x.responsavel), "plano termina em liberar após aprovação humana; todo passo tem responsável");
+const tudoBaixo = radar.map((r) => ({ ...r, nivel: "baixo" as const }));
+ok(planoDeAcao(tudoBaixo, false).length === 1, "tudo baixo: só o passo de liberar");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

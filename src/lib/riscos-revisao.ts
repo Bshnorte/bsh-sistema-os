@@ -218,3 +218,26 @@ export function riscoDominante(rs: Risco[]): Risco | null {
   for (const r of rs) if (!melhor || PESO[r.nivel] > PESO[melhor.nivel]) melhor = r;
   return melhor && PESO[melhor.nivel] >= 2 ? melhor : null;
 }
+
+// ───────────── Plano de ação (BSH Flow v1.0, seção 5) ─────────────
+
+export type EstadoAcao = "pendente" | "andamento" | "feito" | "nao_se_aplica";
+export const NOME_ESTADO: Record<EstadoAcao, string> = { pendente: "Pendente", andamento: "Em andamento", feito: "Feito", nao_se_aplica: "Não se aplica" };
+export type ItemPlano = { chave: string; texto: string; responsavel: string };
+
+/**
+ * Passos na ordem da especificação: confirmar diagnóstico (técnico), conciliar valores
+ * (financeiro), validar a alternativa, definir prazo, fechamento e, por último, liberar o
+ * orçamento após aprovação humana. Só entram os riscos moderado ou pior (e o indeterminado
+ * financeiro, que pede cadastro de custo). Nada é marcado como feito sozinho.
+ */
+export function planoDeAcao(riscos: Risco[], temAlternativa: boolean): ItemPlano[] {
+  const r = (c: ChaveRisco) => riscos.find((x) => x.chave === c);
+  const pesa = (x: Risco | undefined) => !!x && (PESO[x.nivel] >= 2 || (x.chave === "financeiro" && x.nivel === "indeterminado" && x.principal.includes("custo")));
+  const plano: ItemPlano[] = [];
+  for (const c of ["tecnico", "financeiro"] as ChaveRisco[]) { const x = r(c); if (pesa(x)) plano.push({ chave: c, texto: x!.acao, responsavel: x!.responsavel }); }
+  if (temAlternativa) plano.push({ chave: "alternativa", texto: "Validar a composição alternativa com o técnico.", responsavel: "Consultor" });
+  for (const c of ["prazo", "fechamento"] as ChaveRisco[]) { const x = r(c); if (pesa(x)) plano.push({ chave: c, texto: x!.acao, responsavel: x!.responsavel }); }
+  plano.push({ chave: "liberar", texto: "Liberar o orçamento após aprovação humana.", responsavel: "Consultor" });
+  return plano;
+}

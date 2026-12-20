@@ -1570,3 +1570,8 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .evidencias-risco { border-left: 6px solid #98a2b3; background: #f8fafc; border-radius: 8px; padding: 0.4rem 0.8rem; margin-bottom: 0.75rem; }
 .evidencias-risco ul { margin: 0.2rem 0 0.2rem 1rem; padding: 0; }
 .oportunidade { background: #ecfdf3; border-radius: 8px; padding: 0.45rem 0.7rem; margin: 0.4rem 0; }
+.plano-acao ol { margin: 0.3rem 0 0.75rem 1.2rem; padding: 0; }
+.plano-item { margin-bottom: 0.4rem; }
+.plano-item select { margin-left: 0.5rem; font-size: 0.85rem; padding: 0.1rem 0.3rem; }
+.plano-item.estado-feito .plano-texto, .plano-item.estado-nao_se_aplica .plano-texto { text-decoration: line-through; color: #667085; }
+.plano-item.estado-andamento .plano-texto { font-weight: 600; }
