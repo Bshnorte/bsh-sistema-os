@@ -240,6 +240,9 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
   throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Tente de novo em instantes.");
 }
 
+/** Tempo máximo de espera por uma escrita no Bling (depois disso o resultado é INCERTO). */
+export const TEMPO_LIMITE_ESCRITA_MS = 25_000;
+
 /**
  * POST/PATCH na API do Bling (pedaço 5). Diferente do GET, NUNCA repete às
  * cegas: só tenta de novo quando o Bling recusou sem fazer nada (429 limite ou
@@ -253,26 +256,46 @@ export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT
     const token = await tokenDeAcesso(renovou);
     medidorBling.chamadas++;
     let r: Response;
+    // Tempo limite (20/12/2026): sem ele, um Bling travado segurava a gravação até o servidor
+    // derrubar a função no meio, deixando a tentativa pendurada.
+    const parar = new AbortController();
+    const relogio = setTimeout(() => parar.abort(), TEMPO_LIMITE_ESCRITA_MS);
     try {
       r = await fetch(`${BLING_API}${caminho}`, {
         method: metodo,
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
         body: corpo === undefined ? undefined : JSON.stringify(corpo),
         cache: "no-store",
+        signal: parar.signal,
       });
     } catch {
-      throw new ErroBling("INCERTO", "A ligação com o Bling caiu no meio do envio. Confira no Bling antes de tentar de novo.");
+      clearTimeout(relogio);
+      throw new ErroBling("INCERTO", "A ligação com o Bling caiu ou demorou demais no meio do envio. O Bling pode ter gravado: confira antes de tentar de novo.");
     }
     if (r.status === 429) {
+      clearTimeout(relogio);
       medidorBling.limites429++;
       await espera(2000 * (tentativa + 1));
       continue;
     }
     if (r.status === 401 && !renovou) {
+      clearTimeout(relogio);
       renovou = true;
       continue;
     }
-    const texto = await r.text();
+    let texto: string;
+    try {
+      texto = await r.text();
+    } catch {
+      throw new ErroBling("INCERTO", `O Bling respondeu (HTTP ${r.status}), mas a resposta chegou cortada. Confira no Bling antes de tentar de novo.`, r.status);
+    } finally {
+      clearTimeout(relogio);
+    }
+    // Erro do lado do Bling (500, 502, 503, 504) ou demora (408): o pedido pode ter sido gravado
+    // mesmo assim. Nunca tratar como "não gravou" (auditoria de 20/12/2026).
+    if (r.status >= 500 || r.status === 408) {
+      throw new ErroBling("INCERTO", `O Bling deu erro do lado dele (HTTP ${r.status}). Pode ter gravado mesmo assim: confira antes de tentar de novo.`, r.status);
+    }
     let json: T | null = null;
     try { json = texto ? (JSON.parse(texto) as T) : null; } catch { json = null; }
     if (r.status === 403) throw new ErroBling("SEM_PERMISSAO", "O Bling recusou: o aplicativo do sistema não tem permissão de escrita em Ordens de Serviço (escopo). Libere o escopo e conecte de novo no Diagnóstico.", 403);

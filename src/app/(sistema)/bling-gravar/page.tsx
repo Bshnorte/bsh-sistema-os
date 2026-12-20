@@ -1,12 +1,27 @@
 import Link from "next/link";
 import { usuarioAtual } from "@/lib/usuario";
-import { LIMITE_OS_TESTE, listarNomesEquipamento, listarOsParaGravar, MODO_TESTE, previaGravacao, type OsParaGravar, type Previa } from "@/lib/bling-gravacao";
+import { LIMITE_OS_TESTE, listarNomesEquipamento, listarOsParaGravar, listarParaConferir, MODO_TESTE, previaGravacao, type ItemConferir, type OsParaGravar, type Previa } from "@/lib/bling-gravacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
-import { confirmarGravacao, cancelarTeste, removerNomeEquipamento, salvarNomeEquipamento } from "./acoes";
+import { aceitar, confirmarGravacao, cancelarTeste, conferirAgora, eDestaOs, reconferir, removerNomeEquipamento, salvarNomeEquipamento } from "./acoes";
 import BotaoEnviar from "./BotaoEnviar";
 
 const UUID = /^[0-9a-f-]{36}$/i;
+
+// Gravar, conferir e procurar no Bling (com esperas de limite) cabe folgado em 2 minutos.
+// A conferência automática só trata uma tentativa "enviando" como morta depois de 5 minutos.
+export const maxDuration = 120;
+
+const NOME_SITUACAO: Record<string, string> = {
+  enviando: "sem resposta (envio não terminou)", incerta: "incerta (falhou no meio do envio)",
+};
+const NOME_CONFERENCIA: Record<string, string> = {
+  confirmada: "confirmada", divergente: "DIVERGENTE", nao_conferida: "não relida", aceita: "conferida pelo gestor",
+};
+function textoConferencia(i: ItemConferir | undefined) {
+  if (!i?.conferencia) return "—";
+  return NOME_CONFERENCIA[i.conferencia] ?? i.conferencia;
+}
 
 function dataHora(iso?: string | null) {
   if (!iso) return "—";
@@ -21,7 +36,8 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
   const eu = await usuarioAtual();
   const gestor = eu.perfil === "gestor";
   const { os, ok, erro, vendedor, contato, nomes } = await searchParams;
-  const lista = await listarOsParaGravar();
+  const [lista, conferir] = await Promise.all([listarOsParaGravar(), listarParaConferir()]);
+  const conferenciaPorOs = new Map(conferir.recentes.map((i) => [i.ordemId, i]));
   let previa: Previa | null = null;
   let erroPrevia = "";
   const contatoEscolha = contato && /^(novo|\d{1,15})$/.test(contato) ? contato : undefined;
@@ -48,6 +64,66 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
       )}
       {ok && <p className="mensagem ok" role="status" data-teste="ok">{ok}</p>}
       {(erro || erroPrevia) && <p className="mensagem erro" role="alert" data-teste="erro">{erro || erroPrevia}</p>}
+
+
+      {conferir.atencao.length > 0 && (
+        <div className="cartao" data-teste="quadro-conferir" style={{ borderLeft: "6px solid #c0392b" }}>
+          <h2>Gravações para conferir ({conferir.atencao.length})</h2>
+          <p className="pequeno">
+            Sem resposta ou incerta = o Bling pode ter criado a OS. Para não duplicar, a OS fica travada até conferir: o sistema procura sozinho
+            pelo número tentado e pelo código ATD nas observações internas. Divergente = a OS foi criada, mas algum campo ficou diferente do enviado.
+            {!gestor && " Só o gestor resolve aqui."}
+          </p>
+          <table className="pequeno">
+            <thead><tr><th>Quando</th><th>Código</th><th>Cliente</th><th>Nº</th><th>O que houve</th><th>{gestor ? "Resolver" : ""}</th></tr></thead>
+            <tbody>
+              {conferir.atencao.map((i) => {
+                const pendente = i.situacao === "enviando" || i.situacao === "incerta";
+                const cedo = i.cedo;
+                const novo = i.podeReconferir;
+                return (
+                  <tr key={i.id} data-teste="item-conferir">
+                    <td>{dataHora(i.criadoEm)}</td><td>{i.codigo}</td><td>{i.cliente}</td>
+                    <td>{i.blingNumero ?? (i.numeroTentado ? `${i.numeroTentado} (tentado)` : "—")}</td>
+                    <td>
+                      <strong>{pendente ? NOME_SITUACAO[i.situacao] : `Conferência ${textoConferencia(i)}`}</strong>
+                      {i.erro && <div className="suave">{i.erro}</div>}
+                      {i.divergencias.length > 0 && (
+                        <table className="pequeno">
+                          <thead><tr><th>Campo</th><th>Enviado</th><th>No Bling</th></tr></thead>
+                          <tbody>{i.divergencias.map((d, k) => <tr key={k}><td>{d.campo}</td><td style={{ whiteSpace: "pre-line" }}>{d.enviado}</td><td style={{ whiteSpace: "pre-line" }}>{d.noBling}</td></tr>)}</tbody>
+                        </table>
+                      )}
+                      {cedo && <div className="suave">O Bling pode estar terminando: conferência a partir das {new Date(i.liberaEm!).toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" })}.</div>}
+                    </td>
+                    <td>
+                      {gestor && pendente && (
+                        <>
+                          <form action={conferirAgora}><input type="hidden" name="gravacao" value={i.id} />
+                            <BotaoEnviar texto="Conferir no Bling agora" enviando="Procurando no Bling…" teste="conferir-agora" /></form>
+                          <form action={eDestaOs} className="acoes"><input type="hidden" name="gravacao" value={i.id} />
+                            <input name="numero" inputMode="numeric" placeholder="nº no Bling" size={8} defaultValue={i.numeroTentado ?? ""} />
+                            <BotaoEnviar texto="Conferi no Bling: é esta OS" enviando="Conferindo…" teste="e-desta-os" secundario /></form>
+                          <form action={conferirAgora}><input type="hidden" name="gravacao" value={i.id} /><input type="hidden" name="liberar" value="1" />
+                            <BotaoEnviar texto="Não foi criada, liberar" enviando="Procurando antes de liberar…" teste="liberar" secundario /></form>
+                        </>
+                      )}
+                      {gestor && !pendente && (
+                        <>
+                          <form action={aceitar}><input type="hidden" name="gravacao" value={i.id} />
+                            <BotaoEnviar texto="Conferi no Bling, está certo" enviando="Anotando…" teste="aceitar" /></form>
+                          {novo && <form action={reconferir}><input type="hidden" name="gravacao" value={i.id} />
+                            <BotaoEnviar texto="Conferir de novo" enviando="Relendo…" teste="reconferir" secundario /></form>}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="grade-duas">
         <div className="cartao">
@@ -135,13 +211,14 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
         <h2>Já gravadas no Bling</h2>
         {lista.gravadas.length === 0 ? <p className="suave pequeno">Nenhuma ainda.</p> : (
           <table className="pequeno" data-teste="gravadas">
-            <thead><tr><th>Nº Bling</th><th>ID Bling</th><th>Código</th><th>Cliente</th><th>Máquina</th><th>Gravada</th><th>Situação no Bling</th><th></th></tr></thead>
+            <thead><tr><th>Nº Bling</th><th>ID Bling</th><th>Código</th><th>Cliente</th><th>Máquina</th><th>Gravada</th><th>Situação no Bling</th><th>Conferência</th><th></th></tr></thead>
             <tbody>
               {lista.gravadas.map((o: OsParaGravar) => (
                 <tr key={o.id}>
                   <td><strong>{o.blingNumero ?? "?"}</strong></td><td>{o.blingOsId}</td><td>{o.codigo}</td><td>{o.cliente}</td><td>{o.maquina}</td>
                   <td>{dataHora(o.blingGravadaEm)}</td>
                   <td>{o.blingSituacao ?? "—"}{o.blingTeste && <> <span className="etiqueta nao">teste</span></>}</td>
+                  <td data-teste="conferencia">{textoConferencia(conferenciaPorOs.get(o.id))}</td>
                   <td>
                     {gestor && o.blingTeste && !o.blingCanceladaEm && (
                       <form action={cancelarTeste}>

@@ -5,7 +5,7 @@ import { hojeManaus, type Acessorio } from "@/lib/atendimento";
 import { paraLinha, normalizar } from "@/lib/bling-leitura";
 import {
   CATEGORIA_GARANTIA, CONTATO_NOVO, ehClienteTeste, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoDoRodizio, proximoNumeroLivre,
-  RODIZIO_VENDEDORES, VENDEDORES_BLING, type CorpoOsBling, type EntradaParaBling,
+  RODIZIO_VENDEDORES, VENDEDORES_BLING, conferirOsGravada, ehOsDoAtendimento, type CorpoOsBling, type Divergencia, type EntradaParaBling,
 } from "@/lib/os-para-bling";
 
 // Pedaço 5 (gestor, 16/12/2026): gravar no Bling a OS aberta no balcão.
@@ -280,7 +280,14 @@ export type Previa = {
 
 /** Prévia do que vai ao Bling. Nada é gravado aqui (só leituras no Bling). */
 export async function previaGravacao(ordemId: string, vendedor?: unknown, contatoEscolha?: string): Promise<Previa> {
-  const l = await lerLinha(ordemId);
+  let l = await lerLinha(ordemId);
+  // Tentativa anterior sem resposta: confere no Bling antes de qualquer coisa (nunca libera às cegas).
+  let pendente: TentativaPendente | null = null;
+  if (l.situacao === "aguardando_bling" && !l.bling_os_id) {
+    const r = await resolverTentativasPendentes(ordemId).catch(() => null);
+    pendente = await tentativaPendente(ordemId);
+    if (r?.achadas) l = await lerLinha(ordemId);
+  }
   let vendedorId = vendedorValido(vendedor);
   let vendedorOrigem: Previa["vendedorOrigem"] = "previa";
   if (!vendedorId && vendedorValido(l.vendedor_bling_id)) { vendedorId = Number(l.vendedor_bling_id); vendedorOrigem = "atendimento"; }
@@ -289,6 +296,7 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
   let bloqueio: string | null = null;
   if (l.situacao !== "aguardando_bling") bloqueio = "A OS ainda não foi aberta (está em rascunho ou desistiu na entrada).";
   else if (l.bling_os_id) bloqueio = `Esta OS já está no Bling (nº ${l.bling_numero}).`;
+  else if (pendente) bloqueio = textoPendente(pendente);
   else if (MODO_TESTE && !ehClienteTeste(l.clientes?.nome ?? "")) bloqueio = "Fase de teste: só o cliente TESTE BSH pode ser gravado no Bling.";
 
   const contato = bloqueio ? null : await planoContato(l, contatoEscolha);
@@ -351,7 +359,153 @@ async function lerOsBling(id: number): Promise<{ numero: string | null; situacao
   return { numero: d?.numero ?? null, situacao: nome ?? (sid ? `ID ${sid}` : null), situacaoId: sid, total: typeof d?.total === "number" ? d.total : null };
 }
 
-export type ResultadoGravacao = { ok: true; numero: string | null; blingId: number; situacao: string | null; aviso?: string } | { ok: false; erro: string };
+export type ResultadoGravacao =
+  | { ok: true; numero: string | null; blingId: number; situacao: string | null; conferencia: Conferencia; aviso?: string }
+  | { ok: false; erro: string };
+
+export type Conferencia = "confirmada" | "divergente" | "nao_conferida";
+
+// ───────────── travas contra OS duplicada e conferência depois de gravar (20/12/2026) ─────────────
+
+/** Tentativa "incerta" (o envio falhou no meio): espera o Bling terminar antes de procurar. */
+const ESPERA_INCERTA_MS = 60_000;
+/** Tentativa "enviando" sem fim: só é tratada como morta depois do tempo máximo da tela + folga. */
+const ESPERA_ENVIANDO_MS = 5 * 60_000;
+
+type LinhaGravacao = {
+  id: number; ordem_id: string; situacao: string; corpo: (CorpoOsBling & { numero?: string }) | null; criado_por: string | null;
+  criado_em: string; terminado_em: string | null; teste: boolean; bling_os_id: number | null;
+};
+
+export type TentativaPendente = { id: number; situacao: string; numero: string | null; criadoEm: string; liberaEm: number };
+
+const prontaParaConferir = (g: Pick<LinhaGravacao, "situacao" | "criado_em" | "terminado_em">) =>
+  g.situacao === "incerta"
+    ? new Date(g.terminado_em ?? g.criado_em).getTime() + ESPERA_INCERTA_MS
+    : new Date(g.criado_em).getTime() + ESPERA_ENVIANDO_MS;
+
+async function pendentesDaOs(ordemId: string): Promise<LinhaGravacao[]> {
+  const { data } = await clienteAdmin().from("gravacoes_bling")
+    .select("id, ordem_id, situacao, corpo, criado_por, criado_em, terminado_em, teste, bling_os_id")
+    .eq("ordem_id", ordemId).eq("acao", "criar").in("situacao", ["enviando", "incerta"]).order("id");
+  return (data ?? []) as LinhaGravacao[];
+}
+
+async function tentativaPendente(ordemId: string): Promise<TentativaPendente | null> {
+  const g = (await pendentesDaOs(ordemId))[0];
+  return g ? { id: g.id, situacao: g.situacao, numero: g.corpo?.numero ?? null, criadoEm: g.criado_em, liberaEm: prontaParaConferir(g) } : null;
+}
+
+function horaManaus(ms: number): string {
+  return new Date(ms).toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
+}
+
+function textoPendente(p: TentativaPendente): string {
+  const quando = p.liberaEm > Date.now() ? ` O sistema confere no Bling a partir das ${horaManaus(p.liberaEm)}: abra a prévia de novo depois disso.` : " O sistema não conseguiu conferir no Bling agora: tente abrir a prévia de novo em instantes.";
+  return `A última tentativa de gravar esta OS (nº ${p.numero ?? "?"}) ficou sem resposta do Bling. Para não criar OS duplicada, nada é gravado até conferir se ela foi criada.${quando} Não crie esta OS à mão no Bling. O gestor também pode resolver no quadro "Gravações para conferir".`;
+}
+
+type OsCompleta = Record<string, unknown> & {
+  id?: number; numero?: string; observacoesInternas?: string; situacao?: { id?: number; nome?: string }; total?: number;
+};
+
+async function lerOsCompleta(id: number): Promise<OsCompleta> {
+  const d = (await blingGet<{ data?: OsCompleta }>(`/ordens/servico/${id}`)).data;
+  if (!d) throw new ErroBling("NAO_ENCONTRADO", "O Bling não encontrou a OS.");
+  if (!d.situacao?.nome && d.situacao?.id) {
+    const nome = (await situacoesOs().catch(() => [])).find((s) => s.id === d.situacao!.id)?.nome;
+    if (nome) d.situacao = { ...d.situacao, nome };
+  }
+  return d;
+}
+
+type Procura = { tipo: "achada"; os: OsCompleta } | { tipo: "nao_existe" } | { tipo: "outra"; numero: string };
+
+/**
+ * Procura no Bling a OS que uma tentativa pode ter criado: pelo número tentado (filtro do Bling,
+ * as 100 OS mais recentes e a cópia local) e confirma pelo código ATD nas observações internas.
+ */
+async function procurarOsDaTentativa(numero: string, codigo: string): Promise<Procura> {
+  const ids = new Set<number>();
+  const doNumero = (l: { id?: number; numero?: string }[]) => l.filter((o) => String(o.numero) === numero && o.id).forEach((o) => ids.add(Number(o.id)));
+  doNumero((await blingGet<Lista<{ id?: number; numero?: string }>>("/ordens/servico", { numero, limite: 100, pagina: 1 })).data ?? []);
+  doNumero((await blingGet<Lista<{ id?: number; numero?: string }>>("/ordens/servico", { limite: 100, pagina: 1 })).data ?? []);
+  const { data: local } = await clienteAdmin().from("os_bling").select("bling_id").eq("numero", numero);
+  ((local ?? []) as { bling_id: number }[]).forEach((o) => ids.add(Number(o.bling_id)));
+  let outra = false;
+  for (const id of ids) {
+    const os = await lerOsCompleta(id).catch((e) => { if (e instanceof ErroBling && e.codigo === "NAO_ENCONTRADO") return null; throw e; });
+    if (!os) continue;
+    if (ehOsDoAtendimento(os.observacoesInternas, codigo)) return { tipo: "achada", os };
+    outra = true;
+  }
+  return outra ? { tipo: "outra", numero } : { tipo: "nao_existe" };
+}
+
+/** Compara o que foi enviado com a OS relida e guarda o resultado na gravação. */
+async function anotarConferencia(idGravacao: number, corpo: CorpoOsBling | null, os: OsCompleta | null, usuarioId: string | null): Promise<{ conferencia: Conferencia; divergencias: Divergencia[] }> {
+  let conferencia: Conferencia = "nao_conferida";
+  let divergencias: Divergencia[] = [];
+  if (corpo && os) {
+    divergencias = conferirOsGravada(corpo, os);
+    conferencia = divergencias.length ? "divergente" : "confirmada";
+  }
+  const { error } = await clienteAdmin().from("gravacoes_bling").update({
+    conferencia, conferencia_detalhe: divergencias.length ? divergencias : null, conferida_em: new Date().toISOString(), conferida_por: usuarioId,
+  }).eq("id", idGravacao);
+  if (error) console.error("anotar conferencia", idGravacao, error.message);
+  return { conferencia, divergencias };
+}
+
+async function registrar(ordemId: string, idGravacao: number, os: OsCompleta, blingId: number, usuarioId: string | null, teste: boolean): Promise<string | null> {
+  const args = {
+    p_ordem: ordemId, p_bling_id: blingId, p_numero: os.numero ?? null, p_situacao_nome: os.situacao?.nome ?? null,
+    p_usuario: usuarioId, p_teste: teste, p_gravacao: idGravacao,
+  };
+  let { error } = await clienteAdmin().rpc("registrar_os_bling", args);
+  if (error && !/GRAVACAO:/.test(error.message)) {
+    await new Promise((r) => setTimeout(r, 1000));
+    ({ error } = await clienteAdmin().rpc("registrar_os_bling", args));
+  }
+  if (error) console.error("registrar_os_bling", ordemId, blingId, error.message);
+  return error ? error.message : null;
+}
+
+export type ResolucaoTentativas = { achadas: number; liberadas: number; aguardando: number; problemas: string[] };
+
+/**
+ * Resolve as tentativas sem resposta de uma OS: procura no Bling; se a OS existe (com o código ATD),
+ * liga ao sistema e confere; se não existe, libera nova tentativa. Nunca antes do tempo de espera.
+ * usuarioId null = conferência automática (abrir a prévia).
+ */
+export async function resolverTentativasPendentes(ordemId: string, usuarioId: string | null = null, nota?: string): Promise<ResolucaoTentativas> {
+  const res: ResolucaoTentativas = { achadas: 0, liberadas: 0, aguardando: 0, problemas: [] };
+  const pend = await pendentesDaOs(ordemId);
+  if (!pend.length) return res;
+  const l = await lerLinha(ordemId);
+  for (const g of pend) {
+    if (prontaParaConferir(g) > Date.now()) { res.aguardando++; continue; }
+    const numero = g.corpo?.numero;
+    if (!numero) { res.problemas.push(`Tentativa ${g.id} sem número anotado: confira no Bling pelo código ${l.codigo}.`); continue; }
+    const achou = await procurarOsDaTentativa(String(numero), l.codigo);
+    if (achou.tipo === "achada") {
+      const blingId = Number(achou.os.id);
+      const erro = await registrar(ordemId, g.id, achou.os, blingId, g.criado_por, g.teste);
+      if (erro) { res.problemas.push(`A OS nº ${achou.os.numero} existe no Bling com o código ${l.codigo}, mas não consegui ligar: ${erro.replace(/^.*GRAVACAO: /, "")}`); continue; }
+      await clienteAdmin().from("gravacoes_bling").update({ nota: `Sem resposta na hora; achada no Bling na conferência ${usuarioId ? "do gestor" : "automática"} (${new Date().toISOString()}).` }).eq("id", g.id);
+      await anotarConferencia(g.id, g.corpo, achou.os, usuarioId);
+      res.achadas++;
+    } else {
+      const motivo = achou.tipo === "outra" ? `o nº ${numero} existe no Bling, mas é de outra OS (sem o código ${l.codigo})` : `não existe OS nº ${numero} no Bling`;
+      const { error } = await clienteAdmin().rpc("liberar_gravacao_bling", {
+        p_ordem: ordemId, p_gravacao: g.id, p_usuario: usuarioId,
+        p_nota: `${nota ?? (usuarioId ? "Gestor pediu liberar" : "Conferência automática")}: ${motivo}. Nova tentativa liberada.`,
+      });
+      if (error) res.problemas.push(error.message.replace(/^.*GRAVACAO: /, "")); else res.liberadas++;
+    }
+  }
+  return res;
+}
 
 /**
  * Grava a OS no Bling. O "Confirmar" da tela manda de volta o corpo que o gestor
@@ -373,6 +527,7 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
   });
   if (eRes) {
     const m = eRes.message.match(/GRAVACAO: (.*)/);
+    if (!m && /gravacoes_bling_numero_vivo|duplicate key/i.test(eRes.message)) return { ok: false, erro: `O número ${numero} acabou de ser usado por outra gravação. Clique em Confirmar de novo.` };
     return { ok: false, erro: m ? m[1] : "Não consegui reservar a gravação (banco). Avise o suporte." };
   }
   const idGravacao = Number(gravacao);
@@ -395,41 +550,153 @@ export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVis
     await admin.rpc("soltar_gravacao_bling", { p_ordem: ordemId, p_gravacao: idGravacao, p_incerta: false, p_status: 0, p_erro: "sem contato" });
     return { ok: false, erro: "O cliente não tem contato no Bling. Veja a prévia de novo." };
   }
+  // O diário guarda exatamente o que vai ao Bling (com o contato real do cliente novo).
+  if (plano && plano.tipo !== "ligado") {
+    const { error } = await admin.from("gravacoes_bling").update({ corpo }).eq("id", idGravacao);
+    if (error) console.error("corpo final da gravação", idGravacao, error.message);
+  }
 
   let blingId: number;
   try {
     const r = await blingEscrever<{ data?: { id?: number } }>("POST", "/ordens/servico", corpo);
     const id = r.json?.data?.id;
-    if (!id) {
-      await admin.rpc("soltar_gravacao_bling", { p_ordem: ordemId, p_gravacao: idGravacao, p_incerta: true, p_status: r.status, p_erro: "Bling respondeu sem o ID da OS" });
-      return { ok: false, erro: "O Bling respondeu, mas sem o ID da OS. Confira no Bling se a OS foi criada antes de tentar de novo." };
-    }
+    if (!id) throw new ErroBling("INCERTO", "O Bling respondeu, mas sem o ID da OS.", r.status);
     blingId = Number(id);
   } catch (e) {
     const incerta = e instanceof ErroBling && e.codigo === "INCERTO";
     const status = e instanceof ErroBling ? e.status ?? 0 : 0;
     const msg = e instanceof ErroBling ? e.message : "Erro inesperado ao gravar no Bling.";
     await admin.rpc("soltar_gravacao_bling", { p_ordem: ordemId, p_gravacao: idGravacao, p_incerta: incerta, p_status: status, p_erro: msg });
-    return { ok: false, erro: msg };
+    if (!incerta) return { ok: false, erro: msg };
+    // Incerto: dá uns segundos ao Bling e procura a OS pelo número + código ATD.
+    await new Promise((r) => setTimeout(r, 4000));
+    try {
+      const achou = await procurarOsDaTentativa(String(numero), previa.os.codigo);
+      if (achou.tipo === "achada") {
+        const id = Number(achou.os.id);
+        const erro = await registrar(ordemId, idGravacao, achou.os, id, usuarioId, MODO_TESTE);
+        if (!erro) {
+          await admin.from("gravacoes_bling").update({ nota: "Resposta do Bling falhou; OS achada pelo número e código ATD logo em seguida." }).eq("id", idGravacao);
+          const c = await anotarConferencia(idGravacao, corpo, achou.os, usuarioId);
+          return { ok: true, numero: achou.os.numero ?? null, blingId: id, situacao: achou.os.situacao?.nome ?? null, conferencia: c.conferencia, aviso: avisoConferencia(c) };
+        }
+      }
+    } catch { /* fica incerta: a conferência automática resolve depois */ }
+    return { ok: false, erro: `${msg} Para não duplicar, esta OS fica travada até o sistema conferir no Bling (a partir das ${horaManaus(Date.now() + ESPERA_INCERTA_MS)}). Não crie a OS à mão no Bling.` };
   }
 
-  // Confere no Bling o número e a situação que a OS recebeu.
-  let lida: { numero: string | null; situacao: string | null; total?: number | null } = { numero: null, situacao: null };
-  try { lida = await lerOsBling(blingId); } catch { lida = { numero: String(numero), situacao: null }; }
-  // Confere o total: o Bling já gravou OS com serviço e total R$ 0,00 (95032, 95033).
-  const esperado = previa.corpo.total;
-  const aviso = typeof lida.total === "number" && Math.abs(lida.total - esperado) > 0.009
-    ? `Atenção: no Bling o total ficou R$ ${lida.total.toFixed(2).replace(".", ",")} (esperado R$ ${esperado.toFixed(2).replace(".", ",")}). Confira a OS no Bling.`
-    : undefined;
-  const { error: eReg } = await admin.rpc("registrar_os_bling", {
-    p_ordem: ordemId, p_bling_id: blingId, p_numero: lida.numero, p_situacao_nome: lida.situacao,
-    p_usuario: usuarioId, p_teste: MODO_TESTE, p_gravacao: idGravacao,
-  });
-  if (eReg) {
-    console.error("registrar_os_bling", ordemId, blingId, eReg.message);
-    return { ok: false, erro: `A OS FOI criada no Bling (ID ${blingId}${lida.numero ? `, nº ${lida.numero}` : ""}), mas não consegui anotar no sistema. Não tente de novo: avise o suporte.` };
+  // Conferência: relê a OS inteira e compara com o que foi enviado.
+  let os: OsCompleta | null = null;
+  try { os = await lerOsCompleta(blingId); } catch { os = null; }
+  const erroReg = await registrar(ordemId, idGravacao, os ?? { numero: String(numero) }, blingId, usuarioId, MODO_TESTE);
+  if (erroReg) {
+    return { ok: false, erro: `A OS FOI criada no Bling (ID ${blingId}, nº ${os?.numero ?? numero}), mas não consegui anotar no sistema. Não tente de novo e não crie à mão: o sistema liga sozinho na próxima conferência (em até 5 minutos, ao abrir a prévia) ou o gestor resolve no quadro "Gravações para conferir".` };
   }
-  return { ok: true, numero: lida.numero, blingId, situacao: lida.situacao, aviso };
+  const c = await anotarConferencia(idGravacao, corpo, os, usuarioId);
+  return { ok: true, numero: os?.numero ?? String(numero), blingId, situacao: os?.situacao?.nome ?? null, conferencia: c.conferencia, aviso: avisoConferencia(c) };
+}
+
+function avisoConferencia(c: { conferencia: Conferencia; divergencias: Divergencia[] }): string | undefined {
+  if (c.conferencia === "confirmada") return undefined;
+  if (c.conferencia === "nao_conferida") return "Não consegui reler a OS no Bling para conferir. Ela aparece no quadro \"Gravações para conferir\".";
+  return `CONFIRA NO BLING: depois de gravar, ${c.divergencias.length} campo(s) ficaram diferentes do que foi enviado (${c.divergencias.map((d) => d.campo).join(", ")}). Detalhes no quadro "Gravações para conferir".`;
+}
+
+// ───────────── quadro "Gravações para conferir" (pedaço 3, 20/12/2026) ─────────────
+
+export const PRAZO_RECONFERIR_MS = 2 * 60 * 60_000;
+
+export type ItemConferir = {
+  id: number; ordemId: string; codigo: string; cliente: string; situacao: string; conferencia: string | null;
+  numeroTentado: string | null; blingNumero: string | null; blingOsId: number | null; criadoEm: string;
+  erro: string | null; nota: string | null; divergencias: Divergencia[]; liberaEm: number | null;
+  /** Ainda dentro da espera (o Bling pode estar terminando de gravar). */
+  cedo: boolean;
+  /** Ainda vale reler e comparar (até 2 h da gravação). */
+  podeReconferir: boolean;
+};
+
+/** Gravações que pedem atenção: sem resposta, divergentes ou não conferidas. Mais as últimas conferências. */
+export async function listarParaConferir(): Promise<{ atencao: ItemConferir[]; recentes: ItemConferir[] }> {
+  const sel = "id, ordem_id, situacao, conferencia, conferencia_detalhe, corpo, bling_numero, bling_os_id, criado_em, terminado_em, erro, nota, ordens_servico(codigo, clientes(nome))";
+  const admin = clienteAdmin();
+  const [{ data: a }, { data: r }] = await Promise.all([
+    admin.from("gravacoes_bling").select(sel).eq("acao", "criar").or("situacao.in.(enviando,incerta),conferencia.in.(divergente,nao_conferida)").order("id", { ascending: false }).limit(50),
+    admin.from("gravacoes_bling").select(sel).eq("acao", "criar").not("conferencia", "is", null).order("id", { ascending: false }).limit(15),
+  ]);
+  type L = { id: number; ordem_id: string; situacao: string; conferencia: string | null; conferencia_detalhe: Divergencia[] | null; corpo: { numero?: string } | null;
+    bling_numero: string | null; bling_os_id: number | null; criado_em: string; terminado_em: string | null; erro: string | null; nota: string | null;
+    ordens_servico: { codigo: string; clientes: { nome: string } | null } | null };
+  const agora = Date.now();
+  const conv = (g: L): ItemConferir => ({
+    id: g.id, ordemId: g.ordem_id, codigo: g.ordens_servico?.codigo ?? "?", cliente: g.ordens_servico?.clientes?.nome ?? "?",
+    situacao: g.situacao, conferencia: g.conferencia, numeroTentado: g.corpo?.numero ?? null, blingNumero: g.bling_numero, blingOsId: g.bling_os_id,
+    criadoEm: g.criado_em, erro: g.erro, nota: g.nota, divergencias: g.conferencia_detalhe ?? [],
+    liberaEm: g.situacao === "enviando" || g.situacao === "incerta" ? prontaParaConferir(g) : null,
+    cedo: (g.situacao === "enviando" || g.situacao === "incerta") && prontaParaConferir(g) > agora,
+    podeReconferir: agora - new Date(g.criado_em).getTime() <= PRAZO_RECONFERIR_MS,
+  });
+  return { atencao: ((a ?? []) as unknown as L[]).map(conv), recentes: ((r ?? []) as unknown as L[]).map(conv) };
+}
+
+async function gravacaoPorId(id: number): Promise<LinhaGravacao & { conferencia: string | null }> {
+  const { data } = await clienteAdmin().from("gravacoes_bling")
+    .select("id, ordem_id, situacao, corpo, criado_por, criado_em, terminado_em, teste, bling_os_id, conferencia").eq("id", id).eq("acao", "criar").maybeSingle();
+  if (!data) throw new ErroBling("NAO_ENCONTRADO", "Gravação não encontrada.");
+  return data as LinhaGravacao & { conferencia: string | null };
+}
+
+/** Gestor: "Conferi no Bling, é a OS nº X". Só liga se a OS tiver o código ATD desta entrada. */
+export async function ligarAOsDoBling(idGravacao: number, numero: string, usuarioId: string): Promise<string> {
+  const g = await gravacaoPorId(idGravacao);
+  if (g.situacao !== "enviando" && g.situacao !== "incerta") throw new ErroBling("RESOLVIDA", "Esta tentativa já foi resolvida.");
+  const l = await lerLinha(g.ordem_id);
+  const achou = await procurarOsDaTentativa(numero, l.codigo);
+  if (achou.tipo !== "achada") {
+    throw new ErroBling("NAO_E", achou.tipo === "outra"
+      ? `A OS nº ${numero} do Bling não tem o código ${l.codigo} nas observações internas: não é desta entrada. Nada foi ligado.`
+      : `Não achei a OS nº ${numero} no Bling. Nada foi ligado.`);
+  }
+  const erro = await registrar(g.ordem_id, g.id, achou.os, Number(achou.os.id), g.criado_por, g.teste);
+  if (erro) throw new ErroBling("LIGAR", erro.replace(/^.*GRAVACAO: /, ""));
+  await clienteAdmin().from("gravacoes_bling").update({ nota: `Gestor conferiu no Bling: é a OS nº ${achou.os.numero}.` }).eq("id", g.id);
+  const c = await anotarConferencia(g.id, g.corpo, achou.os, usuarioId);
+  return `Ligada à OS nº ${achou.os.numero} do Bling (conferência: ${c.conferencia === "confirmada" ? "tudo igual" : c.conferencia === "divergente" ? `${c.divergencias.length} diferença(s)` : "não relida"}).`;
+}
+
+/** Gestor: "Conferir no Bling agora" / "Não foi criada, liberar". O sistema procura antes de liberar. */
+export async function conferirTentativa(idGravacao: number, usuarioId: string, pedidoLiberar: boolean): Promise<string> {
+  const g = await gravacaoPorId(idGravacao);
+  if (g.situacao !== "enviando" && g.situacao !== "incerta") throw new ErroBling("RESOLVIDA", "Esta tentativa já foi resolvida.");
+  if (prontaParaConferir(g) > Date.now()) {
+    throw new ErroBling("CEDO", `Ainda é cedo: o Bling pode estar terminando de gravar. Confira a partir das ${horaManaus(prontaParaConferir(g))}.`);
+  }
+  const r = await resolverTentativasPendentes(g.ordem_id, usuarioId, pedidoLiberar ? "Gestor pediu liberar (não foi criada)" : "Gestor pediu conferir");
+  if (r.problemas.length) throw new ErroBling("CONFERIR", r.problemas.join(" "));
+  if (r.achadas) return "A OS EXISTE no Bling com o código desta entrada: foi ligada ao sistema (não liberei nova gravação).";
+  if (r.liberadas) return "Conferido no Bling: a OS não foi criada. Nova gravação liberada.";
+  return "Nada a resolver agora.";
+}
+
+/** Gestor: "Conferi no Bling, está certo" (aceita a divergência ou a falta de releitura). */
+export async function aceitarConferencia(idGravacao: number, usuarioId: string): Promise<void> {
+  const g = await gravacaoPorId(idGravacao);
+  if (g.situacao !== "ok") throw new ErroBling("SITUACAO", "Só gravações concluídas podem ser aceitas.");
+  const { error } = await clienteAdmin().from("gravacoes_bling")
+    .update({ conferencia: "aceita", conferida_por: usuarioId, conferida_em: new Date().toISOString(), nota: "Gestor conferiu no Bling e aceitou." }).eq("id", idGravacao);
+  if (error) throw new ErroBling("BANCO", "Não consegui anotar.");
+}
+
+/** Reler a OS e comparar de novo (vale logo depois de gravar: depois a OS muda pelo trabalho normal). */
+export async function reconferirGravacao(idGravacao: number, usuarioId: string): Promise<string> {
+  const g = await gravacaoPorId(idGravacao);
+  if (g.situacao !== "ok" || !g.bling_os_id) throw new ErroBling("SITUACAO", "Esta gravação não tem OS no Bling para conferir.");
+  if (Date.now() - new Date(g.criado_em).getTime() > PRAZO_RECONFERIR_MS) {
+    throw new ErroBling("TARDE", "Passou de 2 horas da gravação: a OS já mudou pelo trabalho normal (orçamento, robôs). Confira no Bling e use \"Conferi, está certo\".");
+  }
+  const os = await lerOsCompleta(Number(g.bling_os_id));
+  const c = await anotarConferencia(g.id, g.corpo, os, usuarioId);
+  return c.conferencia === "confirmada" ? "Conferido de novo: tudo igual ao enviado." : `Conferido de novo: ${c.divergencias.length} diferença(s).`;
 }
 
 /**
