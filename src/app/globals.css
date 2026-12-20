@@ -1526,8 +1526,8 @@ a.cg-estacao:hover, .cg-estacao.ativa { background: var(--marca-clara); }
 .vista-colorida tr.vc-pendente td { background: #fff8eb; }
 
 /* Relatório da revisão: topo de 5 segundos e assuntos recolhidos (gestor, 20/12/2026) */
-.sintese-revisao { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.sintese-revisao li { background: #f2f4f7; border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.9rem; }
+.sintese-revisao { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.sintese-revisao li { background: #f2f4f7; border-radius: 8px; padding: 0.3rem 0.7rem; font-size: 0.9rem; }
 .sintese-revisao li.alerta { background: #fef3f2; color: #b42318; font-weight: 600; }
 details.recolhido > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 0.5rem; }
 details.recolhido > summary::-webkit-details-marker { display: none; }

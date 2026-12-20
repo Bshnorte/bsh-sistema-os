@@ -227,11 +227,17 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   writeFileSync("/tmp/revisao-ia-desenho.pdf", pdfN);
   ok(pdfN.length > 1000, "PDF no desenho novo gera (/tmp/revisao-ia-desenho.pdf)");
   const sn = sinteseRevisao(kn);
-  const fora = kn.pecas.filter((x) => ondeComprar(x).fonte !== "loja").length;
-  ok(sn[0]?.texto.startsWith(`Peças: ${fora} de 5 vêm de fora`), `síntese: peças de fora (${sn[0]?.texto})`);
-  ok(sn.some((x) => x.texto.startsWith("Hunter:")) === (hunterPorPeca(kn).length > 0), "síntese: linha do Hunter só quando há doadora");
-  ok(sn.some((x) => x.texto.startsWith("Margem da OS:")), "síntese: margem da OS");
-  ok(sinteseRevisao({ ...kn, os: { ...kn.os, garantia: true } } as Calculo).length === 0, "síntese: garantia não mostra peças/Hunter/margem");
+  const fin = sn.find((x) => x.texto.startsWith("Risco financeiro:"));
+  const prazo = sn.find((x) => x.texto.startsWith("Risco de prazo:"));
+  ok(!!fin && /margem/.test(fin.texto), `síntese: risco financeiro com margem (${fin?.texto})`);
+  ok(!!prazo && prazo.texto.includes("prazo indeterminado") && prazo.alerta, `síntese: risco de prazo, sem fornecedor = indeterminado (${prazo?.texto})`);
+  ok(prazo!.texto.includes("Hunter pode cobrir") === (hunterPorPeca(kn).length > 0), "síntese: Hunter no prazo só quando há doadora");
+  const caro = sinteseRevisao({ ...kn, maquinaNova: { nome: "nova", codigo: "x", preco: 160, saldo: 1 }, historico: { faixaDaOs: { rotulo: "x", n: 10, aprovacao: 10 } } } as unknown as Calculo);
+  const finCaro = caro.find((x) => x.texto.startsWith("Risco financeiro:"))!;
+  ok(finCaro.alerta && finCaro.texto.includes("95% da máquina nova") && finCaro.texto.includes("só 10% aprovam"), `síntese: perto da nova e aprovação baixa = alerta (${finCaro.texto})`);
+  const soLoja = sinteseRevisao({ ...kn, pecas: [loja] } as unknown as Calculo).find((x) => x.texto.startsWith("Risco de prazo:"))!;
+  ok(soLoja.texto.includes("está na loja, sem espera") && !soLoja.alerta, `síntese: tudo na loja (${soLoja.texto})`);
+  ok(sinteseRevisao({ ...kn, os: { ...kn.os, garantia: true } } as Calculo).length === 0, "síntese: garantia não mostra riscos");
 }
 
 // Documento mestre do gestor (20/12/2026): sem documento = instruções de sempre; com documento, vem depois, com a versão.
