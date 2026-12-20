@@ -1,8 +1,8 @@
 // Textos das boas-vindas e do Combinado: têm de sair IGUAIS aos do Make (Boas-vindas 7083441).
 // E o envio pelo Kommo (lead, texto, salesbot) contra um Kommo SIMULADO (nada sai de verdade).
 // Uso: node --experimental-strip-types testes/mensagens-cliente.mts
-import { pareceGarantia, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado } from "../src/lib/mensagens-cliente.ts";
-import { CAMPO_COMBINADO, CAMPO_MENSAGEM, enviarBoasVindasPeloKommo, ETAPA_MAQUINA_RECEBIDA, FUNIL_OS, mensagensQueSairam, SALESBOT_BOAS_VINDAS, type PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
+import { pareceGarantia, saudacaoOrcamento, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado, textoOrcamento, totaisOrcamento } from "../src/lib/mensagens-cliente.ts";
+import { CAMPO_COMBINADO, CAMPO_MENSAGEM, enviarBoasVindasPeloKommo, enviarOrcamentoPeloKommo, ETAPA_ORCAMENTO_ENVIADO, ETAPA_MAQUINA_RECEBIDA, FUNIL_OS, mensagensQueSairam, SALESBOT_BOAS_VINDAS, type PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -18,15 +18,25 @@ ok(taxaAnalise(50) === 35 && taxaAnalise(120) === 85 && taxaAnalise(0) === 0 && 
 ok(!temEmojiQueOKommoApaga(real + combinadoReal) && temEmojiQueOKommoApaga("👉"), "sem emoji de 4 bytes (o Kommo apagaria)");
 ok(pareceGarantia("Garantia Bosch") && !pareceGarantia("fora de garantia", "sem garantia") && pareceGarantia("GARANTIA NEGADA"), "regra da garantia igual à do Make");
 
+// Orçamento real do Make (OS 95065, 19/12/2026), com nome fictício.
+const orcReal = "Olá, Fulano!  Aqui é a BSH Norte, assistência autorizada Bosch.\n\nSeu equipamento *LAVADORA DE ALTA PRESSAO GHP 180 127V BOSCH* (OS 95065) já foi avaliado.\n *Defeito:* Sem força\n\n*Peças:*\n• Cabeca da bomba: R$ 96,50\n• Guia do embolo: R$ 89,50\n• Anel oring: R$ 25,00\n• Valvula de retencao rvr: R$ 22,00\n*Mão de obra:* R$ 100,00\n\n*Total: R$ 333,00*\n\n*Pagando via Pix na aprovação: R$ 316,35* (você economiza R$ 16,65) e sua máquina tem *prioridade na fila de conserto*.\n\n✅ Garantia de 90 dias\n⏱️ Prazo: até 4 dias úteis após a aprovação (ou a combinar)\n\nPosso autorizar o conserto? Responda *SIM* e nos diga *para quando você precisa da máquina* (ex.: 28/11).";
+const orc = { numero: "95065", saudacao: saudacaoOrcamento("FULANO DE TAL"), equipamento: "LAVADORA DE ALTA PRESSAO GHP 180 127V BOSCH", problema: "Sem força", maoDeObra: 100,
+  pecas: [{ nome: "CABECA DA BOMBA", valor: 96.5 }, { nome: "GUIA DO EMBOLO", valor: 89.5 }, { nome: "ANEL ORING", valor: 25 }, { nome: "VALVULA DE RETENCAO RVR", valor: 22 }] };
+ok(textoOrcamento(orc) === orcReal, "orçamento igual ao do Make (peças, mão de obra, total, Pix 5%)");
+ok(JSON.stringify(totaisOrcamento({ pecas: [{ nome: "a", valor: 31 }, { nome: "b", valor: 150.03 }, { nome: "c", valor: 20 }], maoDeObra: 45 })) === JSON.stringify({ total: 246.03, pix: 233.73, economia: 12.3 }), "Pix e economia iguais à OS 94687 (R$ 233,73 / R$ 12,30)");
+ok(textoOrcamento({ ...orc, problema: "" }).includes(" *Defeito:* conforme avaliação técnica"), "sem problema: 'conforme avaliação técnica'");
+ok(saudacaoOrcamento("SV SILVA LTDA", "SV SILVA") === "SV SILVA" && saudacaoOrcamento("MAURILIO SOUZA") === "Maurilio", "saudação: fantasia ou 1º nome");
+ok(!temEmojiQueOKommoApaga(orcReal), "orçamento sem emoji que o Kommo apaga");
+
 // ---------- Kommo simulado ----------
 type Chamada = { metodo: string; caminho: string; corpo: unknown };
-function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; contato: number; msg?: string }[], opcoes: { salesbot?: number; apagaEmoji?: boolean } = {}) {
+function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; contato: number; msg?: string; status_id?: number }[], opcoes: { salesbot?: number; apagaEmoji?: boolean } = {}) {
   const chamadas: Chamada[] = [];
   const campos = new Map<number, Record<number, string>>();
   for (const l of leads) if (l.msg) campos.set(l.id, { [CAMPO_MENSAGEM]: l.msg });
   const resp = (status: number, json: unknown) => ({ status, json, texto: json === null ? "" : JSON.stringify(json) });
   const leadApi = (l: (typeof leads)[number]) => ({
-    id: l.id, name: l.name, pipeline_id: l.pipeline_id,
+    id: l.id, name: l.name, pipeline_id: l.pipeline_id, status_id: l.status_id,
     custom_fields_values: Object.entries(campos.get(l.id) ?? {}).map(([k, v]) => ({ field_id: Number(k), values: [{ value: v }] })),
     _embedded: { contacts: [{ id: l.contato }] },
   });
@@ -46,8 +56,13 @@ function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; c
       return resp(200, { _embedded: { leads: [{ id: novo.id }] } });
     }
     let m = /^\/api\/v4\/leads\/(\d+)$/.exec(u.pathname);
+    if (m && metodo === "PATCH" && corpo.status_id) {
+      const l = leads.find((x) => x.id === Number(m![1]));
+      if (l) l.status_id = corpo.status_id;
+      return resp(200, { id: Number(m[1]) });
+    }
     if (m && metodo === "PATCH") {
-      const c: Record<number, string> = {};
+      const c: Record<number, string> = { ...(campos.get(Number(m[1])) ?? {}) };
       for (const f of corpo.custom_fields_values) c[f.field_id] = opcoes.apagaEmoji ? String(f.values[0].value).replace(/⚠/g, "") : f.values[0].value;
       campos.set(Number(m[1]), c);
       return resp(200, { id: Number(m[1]) });
@@ -110,6 +125,28 @@ const base = { numero: "95100", contatoKommoId: 24962, mensagem: msg, combinado:
   const k = kommoSimulado([], { salesbot: 400 });
   const r = await enviarBoasVindasPeloKommo(k.pedido, base);
   ok(!r.ok && /HTTP 400.*bot not found/.test(r.passos.at(-1)?.detalhe ?? ""), "salesbot recusado: mostra o que o Kommo respondeu");
+}
+
+// ---------- orçamento pelo Kommo ----------
+const textoOrc = textoOrcamento({ ...orc, numero: "95100" });
+const baseOrc = { numero: "95100", contatoKommoId: 24962, mensagem: textoOrc, reenviar: false };
+{
+  const k = kommoSimulado([{ id: 5, name: "OS 95100", pipeline_id: FUNIL_OS, contato: 24962, msg, status_id: ETAPA_MAQUINA_RECEBIDA }]);
+  const r = await enviarOrcamentoPeloKommo(k.pedido, baseOrc);
+  ok(r.ok && k.campos.get(5)?.[CAMPO_MENSAGEM] === textoOrc, "orçamento: grava o texto no campo do lead");
+  const mover = k.chamadas.findIndex((c) => c.metodo === "PATCH" && (c.corpo as { status_id?: number }).status_id === ETAPA_ORCAMENTO_ENVIADO);
+  const gravar = k.chamadas.findIndex((c) => c.metodo === "PATCH" && (c.corpo as { custom_fields_values?: unknown }).custom_fields_values);
+  ok(gravar >= 0 && mover > gravar, "orçamento: grava o texto ANTES de mover para Orçamento enviado");
+  ok(!k.chamadas.some((c) => c.caminho === "/api/v2/salesbot/run"), "orçamento: ao mover, NÃO roda o salesbot (a automação já roda; sairia em dobro)");
+  const r2 = await enviarOrcamentoPeloKommo(k.pedido, baseOrc);
+  ok(!r2.ok && r2.jaEnviada === true, "orçamento já enviado: não reenvia sozinho");
+  const r3 = await enviarOrcamentoPeloKommo(k.pedido, { ...baseOrc, reenviar: true });
+  ok(r3.ok && k.chamadas.filter((c) => c.caminho === "/api/v2/salesbot/run").length === 1, "reenvio com lead já em Orçamento enviado: roda o salesbot uma vez");
+}
+{
+  const k = kommoSimulado([{ id: 7, name: "OS 95100", pipeline_id: FUNIL_OS, contato: 111 }]);
+  const r = await enviarOrcamentoPeloKommo(k.pedido, baseOrc);
+  ok(!r.ok && !k.chamadas.some((c) => c.metodo !== "GET"), "orçamento: lead da OS em outro contato, para sem gravar");
 }
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
