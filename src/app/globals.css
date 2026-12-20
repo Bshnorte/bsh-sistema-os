@@ -1575,3 +1575,4 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .plano-item select { margin-left: 0.5rem; font-size: 0.85rem; padding: 0.1rem 0.3rem; }
 .plano-item.estado-feito .plano-texto, .plano-item.estado-nao_se_aplica .plano-texto { text-decoration: line-through; color: #667085; }
 .plano-item.estado-andamento .plano-texto { font-weight: 600; }
+.modo-cliente textarea { width: 100%; font-family: inherit; font-size: 0.9rem; margin: 0.3rem 0; }

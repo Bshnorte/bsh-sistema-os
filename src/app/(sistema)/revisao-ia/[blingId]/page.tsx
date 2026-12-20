@@ -15,6 +15,8 @@ import { cenariosDaOs } from "@/lib/cenarios-revisao";
 import { EvidenciasRisco, Indicadores, RadarRiscos, type Indicador } from "./RadarRiscos";
 import { LIMITES_PADRAO, planoDeAcao, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
 import { PlanoAcao } from "./PlanoAcao";
+import { ModoCliente } from "./ModoCliente";
+import { rascunhoCliente } from "@/lib/modo-cliente";
 import { versoesParaVista } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
@@ -253,6 +255,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
         <li className="suave">Histórico individual do cliente (pagamento e retirada): ainda não medido pelo sistema.</li>
       </ul>
       <p className="suave pequeno">Taxa histórica não é garantia de aprovação deste cliente.</p>
+      <ModoCliente texto={rascunhoCliente(k, cenarios)} />
     </>
   ) : null;
   const riscoDe = (c: string) => riscos.find((r) => r.chave === c) ?? null;
