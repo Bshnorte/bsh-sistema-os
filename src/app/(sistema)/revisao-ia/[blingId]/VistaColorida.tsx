@@ -9,7 +9,28 @@ import { casarVista, marcadasPorPagina, type PecaDaOs } from "@/lib/vista-revisa
 // mestre): vermelho = peça pedida pelo técnico; contorno verde = Hunter possível. Só leitura,
 // sem IA. Peça sem posição confiável no desenho fica na lista como pendência, sem marcar.
 
-export function VistaColorida({ versaoId, versaoNome, pecas, hunter }: { versaoId: string; versaoNome: string; pecas: PecaDaOs[]; hunter: string[] }) {
+type Versao = { id: string; nome: string; etiqueta: string | null };
+
+export function VistaColorida({ versoes, pecas, hunter }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[] }) {
+  const [escolhida, setEscolhida] = useState(versoes[0]?.id ?? "");
+  return (
+    <>
+      {versoes.length > 1 && (
+        <p className="biblio-paginas pequeno" data-teste="vista-versoes">
+          Versões possíveis:{" "}
+          {versoes.map((v) => (
+            <button key={v.id} type="button" className={`secundario${v.id === escolhida ? " ativo" : ""}`} onClick={() => setEscolhida(v.id)}>
+              {v.nome}{v.etiqueta === "mais_recente" ? " (mais recente)" : v.etiqueta === "mais_antiga" ? " (mais antiga)" : ""}
+            </button>
+          ))}
+        </p>
+      )}
+      {escolhida && <VistaDaVersao key={escolhida} versaoId={escolhida} versaoNome={versoes.find((v) => v.id === escolhida)?.nome ?? ""} pecas={pecas} hunter={hunter} />}
+    </>
+  );
+}
+
+function VistaDaVersao({ versaoId, versaoNome, pecas, hunter }: { versaoId: string; versaoNome: string; pecas: PecaDaOs[]; hunter: string[] }) {
   const [dados, setDados] = useState<BibliotecaAberta | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, iniciar] = useTransition();

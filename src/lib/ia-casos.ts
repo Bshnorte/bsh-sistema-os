@@ -286,10 +286,27 @@ export async function contextoDoCaso(c: Caso): Promise<string> {
 }
 
 /** Versão da biblioteca da máquina da OS, só com certeza (mesma regra da revisão): id e nome. */
-export async function versaoUnicaDaMaquina(equipamento: string | null): Promise<{ id: string; nome: string } | null> {
-  if (!equipamento) return null;
-  const { certas } = acharVersoes(await versoesAtivas(clienteAdmin()), { modelo: equipamento });
-  if (certas.length !== 1) return null;
-  const v = certas[0];
-  return { id: v.id, nome: `${v.modelo} ${v.tensao} ${v.codigo_formatado}`.trim() };
+export type VersaoParaVista = { id: string; nome: string; etiqueta: string | null };
+
+/**
+ * Versões da biblioteca para a vista colorida do relatório (gestor, 20/12/2026). Tenta a 1ª
+ * linha do equipamento e depois o texto todo. Mais de uma versão certa (ex.: antiga e
+ * recente) = mostra todas, a "Mais recente" primeiro, e o consultor troca com um toque.
+ * Sem versão certa, oferece as parecidas (aviso na tela). Vazio = não achou a máquina.
+ */
+export async function versoesParaVista(equipamento: string | null): Promise<{ versoes: VersaoParaVista[]; certa: boolean }> {
+  const texto = String(equipamento ?? "").trim();
+  if (!texto) return { versoes: [], certa: false };
+  const todas = await versoesAtivas(clienteAdmin());
+  const primeira = texto.split(/\r?\n/)[0] ?? "";
+  let achado = acharVersoes(todas, { modelo: primeira });
+  if (!achado.certas.length) {
+    const tudo = acharVersoes(todas, { modelo: texto });
+    if (tudo.certas.length || !achado.parecidas.length) achado = tudo;
+  }
+  const lista = achado.certas.length ? achado.certas : achado.parecidas;
+  return {
+    versoes: lista.slice(0, 6).map((v) => ({ id: v.id, nome: `${v.modelo} ${v.tensao} ${v.codigo_formatado}`.trim(), etiqueta: v.etiqueta ?? null })),
+    certa: achado.certas.length > 0,
+  };
 }
