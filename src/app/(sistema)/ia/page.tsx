@@ -8,9 +8,10 @@ import { TesteCego, type RespostaTeste } from "./TesteCego";
 import { DocumentoMestre } from "./DocumentoMestre";
 import { TesteDocumento } from "./TesteDocumento";
 import { faltaTabela, lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
-import { lerConfigRevisao, lerLimitesRisco, listarEnsinamentos } from "@/lib/revisao-ia-servidor";
+import { lerConfigRevisao, lerLimitesRisco, lerLinhasMaquina, listarEnsinamentos } from "@/lib/revisao-ia-servidor";
+import { LINHAS_PADRAO } from "@/lib/chance-fechar";
 import { LIMITES_PADRAO, ROTULO_LIMITE, type LimitesRisco } from "@/lib/riscos-revisao";
-import { salvarLimites, validarEnsino } from "./acoes";
+import { salvarLimites, salvarLinhas, validarEnsino } from "./acoes";
 
 // Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
 // Gasto do mês e teto (só o gestor vê), provedor por tarefa e o teste cego.
@@ -25,6 +26,7 @@ const nomeModelo = (id: string) => modelo(id)?.nome ?? id;
 export default async function PaginaIA() {
   await exigirGestor();
   const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
+  const linhas = await lerLinhasMaquina().catch(() => LINHAS_PADRAO);
   const ensinos = await listarEnsinamentos().catch(() => ({ lista: [], faltaSql: false }));
   const [config, gasto, docAtual, versoesDoc, configRevisao] = await Promise.all([
     lerConfigIA(), gastoDoMes(), lerDocumentoAtual(), listarVersoes(), lerConfigRevisao(),
@@ -159,6 +161,19 @@ export default async function PaginaIA() {
           <div className="linha-botoes">
             <button type="submit">Salvar limites</button>
             <button type="submit" name="padrao" value="1" className="secundario">Voltar à proposta</button>
+          </div>
+        </form>
+      </section>
+
+      <section className="cartao" data-teste="linhas-maquina">
+        <h2>Chance de fechar: linhas de máquina</h2>
+        <p className="pequeno suave">Começo do nome do modelo, um por linha ou separado por vírgula (ex.: PSB, GSH 11, M95). Se casar nas duas listas, vale hobby. Fora das listas, a classe sai pelo preço da máquina nova (limites acima). Lista inicial escolhida pelo Claude: ajuste à vontade.</p>
+        <form action={salvarLinhas} className="form-limites">
+          <label><span>Indústria (nota maior: quem usa sabe a importância)</span><textarea name="industria" rows={4} defaultValue={linhas.industria.join(", ")} /></label>
+          <label><span>Hobby (nota menor: máquina barata, aprovação difícil)</span><textarea name="hobby" rows={4} defaultValue={linhas.hobby.join(", ")} /></label>
+          <div className="linha-botoes">
+            <button type="submit">Salvar linhas</button>
+            <button type="submit" name="padrao" value="1" className="secundario">Voltar à lista inicial</button>
           </div>
         </form>
       </section>

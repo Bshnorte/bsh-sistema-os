@@ -28,7 +28,7 @@ ok(prz.nivel === "alto" && prz.motivos[0].includes("2 peças sem estoque e sem f
 const fec = riscoFechamento(k, LIMITES_PADRAO);
 ok(fec.nivel === "indeterminado" && fec.motivos.some((m) => m.includes("máquina nova indisponível")), "fechamento sem dado = indeterminado e declara a indisponibilidade");
 const fec2 = riscoFechamento({ ...k, historico: { modelo: "GWS 850", aprovadas: 50, recusadas: 9, aprovacao: 85, mediana: null, faixas: [], faixaDaOs: { rotulo: "R$ 200-300", n: 20, aprovacao: 85 } }, maquinaNova: { nome: "nova", codigo: "x", preco: 300, saldo: 1 } } as Calculo, LIMITES_PADRAO);
-ok(fec2.nivel === "moderado" && fec2.motivos[0].includes("85% aprovam") && fec2.motivos[0].includes("não garantia"), `fechamento: 78% da nova = moderado; aprovação é histórico (${fec2.motivos.join(" | ")})`);
+ok(fec2.nivel === "alto" && fec2.chance === 45 && fec2.motivos.some((m) => m.includes("85% aprovam") && m.includes("não garantia")) && fec2.motivos.some((m) => m.startsWith("Cliente: sem dado")), `fechamento = chance de fechar 45% (máquina hobby 60, financeiro 30, cliente sem dado) (${fec2.motivos.join(" | ")})`);
 
 const parecer: Parecer = { cor: "amarelo", erroTecnico: true, resumo: "", bloqueia: ["Induzido sem justificativa no diagnóstico"], sugestoes: [], confirmar: ["medida do rolamento"], confere: [] };
 ok(riscoTecnico(parecer).nivel === "alto", "técnico: erro técnico = alto");
@@ -46,8 +46,8 @@ const semCusto = calcularPeca({ ...base, nome: "X", codigo: "1", quantidade: 1, 
 const kSem = { ...k, pecas: [semCusto], servicos: [], totais: calcularTotais([semCusto], [], 10, 0) } as unknown as Calculo;
 ok(riscoFinanceiro(kSem, LIMITES_PADRAO).nivel === "indeterminado", "financeiro sem custo = indeterminado");
 
-const L = limitesValidos({ margem_moderado: 50, idade_alto_dias: "abc", nova_alto_pct: -3 });
-ok(L.margem_moderado === 50 && L.idade_alto_dias === 30 && L.nova_alto_pct === 100, "limites: valor válido entra, inválido volta ao padrão");
+const L = limitesValidos({ margem_moderado: 50, idade_alto_dias: "abc", hunter_nova_pct: -3 });
+ok(L.margem_moderado === 50 && L.idade_alto_dias === 30 && L.hunter_nova_pct === 50, "limites: valor válido entra, inválido volta ao padrão");
 ok(riscoFinanceiro(k, { ...LIMITES_PADRAO, margem_moderado: 70 }).nivel === "moderado", "limite editado muda o nível");
 ok(idadeDias("2026-12-19", hoje) === 1 && idadeDias(null, hoje) === null, "idade em dias");
 

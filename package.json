@@ -32,7 +32,8 @@
     "teste:vista-revisao": "node --experimental-strip-types testes/vista-revisao.mts",
     "teste:riscos-revisao": "node --experimental-strip-types testes/riscos-revisao.mts",
     "teste:cenarios-revisao": "node --experimental-strip-types testes/cenarios-revisao.mts",
-    "teste:modo-cliente": "node --experimental-strip-types testes/modo-cliente.mts"
+    "teste:modo-cliente": "node --experimental-strip-types testes/modo-cliente.mts",
+    "teste:chance-fechar": "node --experimental-strip-types testes/chance-fechar.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
