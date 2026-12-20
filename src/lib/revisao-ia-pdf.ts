@@ -4,8 +4,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
 import { cenariosDaOs } from "./cenarios-revisao.ts";
-import { radarRiscos, rotuloNivel, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
-import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { LIMITES_PADRAO, radarRiscos, regraPreco, rotuloNivel, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, legendaPrecoPecas, pecaPesa, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -185,6 +185,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
 
   // Radar de riscos (BSH Flow v1.0, gestor 20/12/2026): o mesmo do topo da tela.
   const riscos = radarRiscos(k, d.parecer, d.limites, d.geradoEm);
+  const regra = regraPreco(d.limites ?? LIMITES_PADRAO), legenda = legendaPrecoPecas(regra);
   c.y -= 4;
   for (const r of riscos) {
     const forte = r.nivel === "alto" || r.nivel === "critico";
@@ -265,14 +266,14 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
         ...k.pecas.map((p) => {
           const pc = precoCerto(p);
           return {
-            vermelho: (() => { const a = avaliarPrecoPeca(p, k.totais.total); return !!a.problema && !a.pequena; })(),
+            vermelho: pecaPesa(p, k.totais.total, regra),
             cel: [p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), pc == null ? "—" : reais(pc * p.quantidade),
               p.custo == null ? "sem custo" : reais(p.custo), fonteCusto(p), p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem)],
           };
         }),
         { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), "", reais(t.custoPecas), "", reais(t.lucroPecas), pctTxt(t.margemPecas)] },
       ]);
-    paragrafo(c, `Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Custo = planilha Makita quando a peça está nela; senão, fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = abaixo do custo, peça Makita abaixo do preço da planilha ou compra local com margem abaixo de ${REGRA_PRECO_PADRAO.margemLocal}% (peça pequena não fica vermelha).`, 7.5, { cor: CINZA });
+    paragrafo(c, `${legenda.precoCerto} Custo = planilha Makita quando a peça está nela; senão, fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = ${legenda.vermelho}`, 7.5, { cor: CINZA });
   }
 
   if (d.parecer || k.alertas.length) titulo(c, "Observações da IA");

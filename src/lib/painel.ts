@@ -56,6 +56,9 @@ export function taxaAnalise(totalServicos: number | string | null | undefined): 
 /** OS com total a partir deste valor ficam fora das somas (peças marcadoras de R$ 100 mil etc.). */
 export const TETO_VALOR = 20000;
 
+/** "1 peça" / "3 peças". */
+export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
 export function semAcento(t: string): string {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
