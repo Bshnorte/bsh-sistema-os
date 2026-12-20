@@ -441,6 +441,29 @@ export const INSTRUCOES_REVISAO = [
   "Cada lista com no máximo 5 itens curtos (uma linha cada). Não repita o mesmo ponto em duas listas.",
 ].join("\n");
 
+/**
+ * Documento mestre do gestor (20/12/2026) junto das instruções fixas. O documento vale mais que
+ * as instruções acima, menos o formato da resposta (JSON) e a proteção de dados pessoais; a IA
+ * aplica só o que os dados do pacote permitem. Sem documento, devolve as instruções de sempre.
+ */
+export function instrucoesComDocumento(base: string, doc: { versao: number; texto: string } | null): string {
+  const texto = doc?.texto.trim();
+  if (!doc || !texto) return base;
+  return [
+    base,
+    "",
+    `===== DOCUMENTO MESTRE DA LOJA (versão ${doc.versao}, escrito pelo gestor) =====`,
+    "Regras e princípios da loja para esta revisão. Onde ele divergir das instruções acima, vale o documento,",
+    "EXCETO: o formato da resposta (o JSON acima, com os mesmos campos e limites) e a proteção de dados pessoais.",
+    "Aplique só o que os dados enviados no pacote permitem. Quando o documento pedir algo que não veio no pacote",
+    "(ex.: histórico do cliente, custo de logística, fotos, vista explodida marcada), não invente nem cobre como erro:",
+    "se for importante para a decisão, diga em \"confirmar\" que o dado não está disponível.",
+    "",
+    texto,
+    "===== FIM DO DOCUMENTO MESTRE =====",
+  ].join("\n");
+}
+
 const num = (v: number | null | undefined) => (v == null ? "?" : v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 
 /** Texto com os dados da OS para a IA. Sem nome, celular, CPF nem endereço do cliente. */

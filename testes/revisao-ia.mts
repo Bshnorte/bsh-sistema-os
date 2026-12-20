@@ -9,6 +9,7 @@ import {
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
   pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
   textoJustificativa, NOME_RESULTADO, type Justificativa,
+  instrucoesComDocumento, INSTRUCOES_REVISAO,
   ondeComprar, textoFornecedores, ajustarParecer, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
@@ -225,6 +226,14 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   const pdfN = await gerarPdfRevisao({ calculo: kn, parecer: aj, cor: "amarelo", versao: 1, geradoEm: new Date() });
   writeFileSync("/tmp/revisao-ia-desenho.pdf", pdfN);
   ok(pdfN.length > 1000, "PDF no desenho novo gera (/tmp/revisao-ia-desenho.pdf)");
+}
+
+// Documento mestre do gestor (20/12/2026): sem documento = instruções de sempre; com documento, vem depois, com a versão.
+{
+  ok(instrucoesComDocumento(INSTRUCOES_REVISAO, null) === INSTRUCOES_REVISAO, "documento mestre: sem documento, instruções iguais");
+  ok(instrucoesComDocumento(INSTRUCOES_REVISAO, { versao: 3, texto: "   " }) === INSTRUCOES_REVISAO, "documento mestre: texto vazio é ignorado");
+  const c = instrucoesComDocumento(INSTRUCOES_REVISAO, { versao: 3, texto: "Meta global de margem de peças: 50%." });
+  ok(c.startsWith(INSTRUCOES_REVISAO) && c.includes("versão 3") && c.includes("Meta global de margem de peças: 50%.") && c.includes("formato da resposta"), "documento mestre: entra depois das instruções, com versão e a exceção do formato");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");

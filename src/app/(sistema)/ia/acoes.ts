@@ -6,6 +6,8 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { lerConfigIA, perguntarIA, salvarConfigIA } from "@/lib/ia-porta";
 import { caso, contextoDoCaso, INSTRUCOES } from "@/lib/ia-casos";
 import { normalizarConfig, TAREFAS, type Provedor } from "@/lib/ia-precos";
+import { lerVersao, salvarVersao } from "@/lib/revisao-ia-documento";
+import { usarDocumentoMestre } from "@/lib/revisao-ia-servidor";
 
 // Tela IA (só gestor). Nada aqui grava no Bling nem manda mensagem: só configura a
 // porta de IA e roda/avalia o teste cego.
@@ -95,6 +97,31 @@ export async function revelar(rodada: number): Promise<{ erro?: string }> {
   const { error } = await clienteAdmin().from("ia_testes")
     .update({ revelado: true, revelado_em: new Date().toISOString() }).eq("rodada", rodada);
   if (error) return { erro: `Não consegui revelar: ${error.message}` };
+  revalidatePath("/ia");
+  return {};
+}
+
+// ───────────── Documento mestre da revisão da IA (gestor, 20/12/2026) ─────────────
+
+export async function salvarDocumentoMestre(texto: string, nota: string): Promise<{ erro?: string; ok?: string }> {
+  const usuario = await exigirGestor();
+  const r = await salvarVersao(String(texto ?? ""), String(nota ?? ""), usuario.id);
+  if (r.erro) return { erro: /revisao_ia_documentos/.test(r.erro) ? "Falta rodar o SQL do documento mestre no Supabase." : `Não consegui salvar: ${r.erro}` };
+  revalidatePath("/ia");
+  return { ok: r.igual ? `Nada mudou: o texto é igual à versão ${r.versao}.` : `Versão ${r.versao} salva.` };
+}
+
+export async function verVersaoDocumento(versao: number): Promise<{ erro?: string; texto?: string }> {
+  await exigirGestor();
+  if (!Number.isSafeInteger(versao)) return { erro: "Versão inválida." };
+  const d = await lerVersao(versao);
+  return d ? { texto: d.texto } : { erro: "Versão não encontrada." };
+}
+
+export async function usarDocumentoNasRevisoes(usar: boolean): Promise<{ erro?: string }> {
+  const usuario = await exigirGestor();
+  const erro = await usarDocumentoMestre(Boolean(usar), usuario.id);
+  if (erro) return { erro: `Não consegui mudar: ${erro}` };
   revalidatePath("/ia");
   return {};
 }

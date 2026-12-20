@@ -17,8 +17,9 @@ import { acharChave, type Estimativa } from "@/lib/estimativa-modelo";
 import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
 import { chaveModelo as chaveHunter } from "@/lib/hunter";
 import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
+import { lerDocumentoAtual } from "@/lib/revisao-ia-documento";
 import {
-  alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
+  instrucoesComDocumento, alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, oQueCorrigir, seloGarantia, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
@@ -43,8 +44,9 @@ const IA_PADRAO = { provedor: "anthropic" as const, modelo: "claude-opus-5-5" };
 const TENTATIVAS = 3;
 
 /** inviavel: botão "Não vale a pena" visível (só depois que o robô de Orçamento do Make sabe tratar a marca). */
-export type ConfigRevisao = { ligada: boolean; desde: string | null; mover: boolean; gravar_obs: boolean; devolver_para: string; inviavel: boolean };
-const CONFIG_PADRAO: ConfigRevisao = { ligada: false, desde: null, mover: true, gravar_obs: true, devolver_para: "Em aberto", inviavel: false };
+/** documento_mestre: a revisão manda junto o documento mestre do gestor (tela IA). Começa desligado (20/12/2026). */
+export type ConfigRevisao = { ligada: boolean; desde: string | null; mover: boolean; gravar_obs: boolean; devolver_para: string; inviavel: boolean; documento_mestre: boolean };
+const CONFIG_PADRAO: ConfigRevisao = { ligada: false, desde: null, mover: true, gravar_obs: true, devolver_para: "Em aberto", inviavel: false, documento_mestre: false };
 
 export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<ConfigRevisao> {
   const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "revisao_ia").maybeSingle();
@@ -56,7 +58,16 @@ export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<C
     gravar_obs: v.gravar_obs !== false,
     devolver_para: typeof v.devolver_para === "string" && v.devolver_para.trim() ? v.devolver_para.trim() : CONFIG_PADRAO.devolver_para,
     inviavel: v.inviavel === true,
+    documento_mestre: v.documento_mestre === true,
   };
+}
+
+/** Gestor liga ou desliga o uso do documento mestre nas revisões (tela IA). */
+export async function usarDocumentoMestre(usar: boolean, usuarioId: string): Promise<string | null> {
+  const admin = clienteAdmin();
+  const atual = await lerConfigRevisao(admin);
+  const { error } = await admin.from("parametros_loja").upsert({ chave: "revisao_ia", valor: { ...atual, documento_mestre: usar }, atualizado_em: new Date().toISOString(), atualizado_por: usuarioId });
+  return error ? error.message : null;
 }
 
 /** Gestor liga ou desliga. Ao ligar, "desde" vira agora (OS antigas em Orçada não entram). */
@@ -451,8 +462,11 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
   }
   await admin.from("revisoes_ia").update({ numero: calculo.os.numero, calculo }).eq("id", id);
 
+  // Documento mestre do gestor: só quando ligado na tela IA. Falha ao ler = segue sem ele.
+  const doc = config.documento_mestre ? (await lerDocumentoAtual().catch(() => ({ doc: null }))).doc : null;
+  if (doc) await admin.from("revisoes_ia").update({ documento_versao: doc.versao }).eq("id", id);
   const r = await perguntarIA({
-    tarefa: "revisao", instrucoes: INSTRUCOES_REVISAO, texto: textoParaIA(calculo, semDadosPessoais),
+    tarefa: "revisao", instrucoes: instrucoesComDocumento(INSTRUCOES_REVISAO, doc), texto: textoParaIA(calculo, semDadosPessoais),
     usuarioId: opcoes.usuarioId ?? null, padrao: IA_PADRAO,
   });
   const lidoBruto: Parecer | null = r.ok ? lerParecer(r.texto) : null;

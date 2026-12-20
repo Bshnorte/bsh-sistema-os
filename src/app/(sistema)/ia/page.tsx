@@ -5,6 +5,9 @@ import { CASOS } from "@/lib/ia-casos";
 import { dolar, dolarFino, modelo, NOME_PROVEDOR, situacaoTeto, TAREFAS, type Provedor } from "@/lib/ia-precos";
 import { Configuracao } from "./Configuracao";
 import { TesteCego, type RespostaTeste } from "./TesteCego";
+import { DocumentoMestre } from "./DocumentoMestre";
+import { lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
+import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
 
 // Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
 // Gasto do mês e teto (só o gestor vê), provedor por tarefa e o teste cego.
@@ -18,7 +21,9 @@ const nomeModelo = (id: string) => modelo(id)?.nome ?? id;
 
 export default async function PaginaIA() {
   await exigirGestor();
-  const [config, gasto] = await Promise.all([lerConfigIA(), gastoDoMes()]);
+  const [config, gasto, docAtual, versoesDoc, configRevisao] = await Promise.all([
+    lerConfigIA(), gastoDoMes(), lerDocumentoAtual(), listarVersoes(), lerConfigRevisao(),
+  ]);
   const admin = clienteAdmin();
   const { data: rodadas } = await admin.from("ia_testes").select("rodada, criado_em, revelado").order("rodada", { ascending: false }).limit(5);
   const atual = rodadas?.[0] ?? null;
@@ -123,6 +128,14 @@ export default async function PaginaIA() {
           <p className="pequeno suave">Com o placar, escolha abaixo o provedor de cada tarefa.</p>
         </section>
       )}
+
+      <DocumentoMestre
+        atual={docAtual.doc ? { versao: docAtual.doc.versao, texto: docAtual.doc.texto } : null}
+        versoes={versoesDoc}
+        usando={configRevisao.documento_mestre}
+        faltaSql={Boolean(docAtual.erro)}
+        maximo={TAMANHO_MAXIMO}
+      />
 
       <Configuracao config={config} />
     </div>
