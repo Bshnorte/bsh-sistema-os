@@ -186,6 +186,18 @@ export async function makitaPorCodigo(admin: Admin, codigos: string[]): Promise<
   return saida;
 }
 
+/** Planilha de saldo Makita em uso: data (Manaus), vigência e idade em dias. null = nenhuma carregada. */
+export async function planilhaEstoqueMakita(): Promise<{ data: string; vigencia: string; dias: number } | null> {
+  const { data: lote } = await clienteAdmin().from("makita_lotes").select("ativado_em, criado_em, vigencia").eq("tipo", "estoque").eq("situacao", "ativo").maybeSingle();
+  const quando = (lote?.ativado_em ?? lote?.criado_em) as string | undefined;
+  if (!quando) return null;
+  return {
+    data: new Date(quando).toLocaleDateString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit" }),
+    vigencia: String(lote?.vigencia ?? ""),
+    dias: Math.floor((Date.now() - Date.parse(quando)) / 86400000),
+  };
+}
+
 /** OS de máquina Makita: marca escrita no equipamento ou modelo no padrão Makita (sem modelo Bosch). */
 export function osMakita(equipamento: string): boolean {
   const t = equipamento.toUpperCase();

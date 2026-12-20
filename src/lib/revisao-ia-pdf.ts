@@ -183,7 +183,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   const sintese = sinteseRevisao(k);
   if (sintese.length) {
     c.y -= 4;
-    paragrafo(c, sintese.map((x) => x.texto).join("  ·  "), 9, { negrito: true, cor: sintese.some((x) => x.alerta) ? VERMELHO : CINZA });
+    for (const x of sintese) paragrafo(c, x.texto, 9, { negrito: true, cor: x.alerta ? VERMELHO : CINZA });
   }
 
   const secao = (nome: string, itens: string[] | undefined, cor?: ReturnType<typeof rgb>) => {

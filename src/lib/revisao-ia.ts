@@ -733,21 +733,47 @@ export function hunterPorPeca(k: Pick<Calculo, "pecas" | "doadorasInfo">): { pec
  * Síntese de 5 segundos do relatório (gestor, 20/12/2026): uma linha por assunto, para o topo da
  * tela e do PDF. O detalhe fica nos blocos recolhidos (tela) ou nas seções (PDF).
  */
-export function sinteseRevisao(k: Pick<Calculo, "os" | "pecas" | "totais" | "doadorasInfo">): { texto: string; alerta: boolean }[] {
+export function sinteseRevisao(k: Pick<Calculo, "os" | "pecas" | "totais" | "doadorasInfo"> & Partial<Pick<Calculo, "maquinaNova" | "historico">>): { texto: string; alerta: boolean }[] {
   if (k.os.garantia) return [];
   const linhas: { texto: string; alerta: boolean }[] = [];
+  const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const h = k.pecas.length ? hunterPorPeca(k) : [];
+
+  // Risco financeiro (documento mestre, seções 7 e 12): margem, venda abaixo do custo, custo
+  // ausente (indeterminado), peso frente à máquina nova e chance de aprovação do modelo na faixa.
+  const fin: string[] = [];
+  let alertaFin = false;
+  const m = lucratividadeGeral(k).comoEsta.margem;
+  if (m != null) { fin.push(`margem ${num(m)}%${m < MARGEM_MINIMA ? ` (abaixo de ${MARGEM_MINIMA}%)` : ""}`); if (m < MARGEM_MINIMA) alertaFin = true; }
+  else fin.push("margem indeterminada (sem custo)");
+  const abaixo = k.pecas.filter((p) => p.lucro != null && p.lucro < 0).length;
+  if (abaixo) { fin.push(`${abaixo} peça${abaixo > 1 ? "s" : ""} abaixo do custo`); alertaFin = true; }
+  const semCusto = k.pecas.filter((p) => p.custo == null).length;
+  if (semCusto && m != null) fin.push(`${semCusto} sem custo (lucro indeterminado nelas)`);
+  const nova = k.maquinaNova?.preco;
+  if (nova && nova > 0 && k.totais.total > 0) {
+    const pn = Math.round((k.totais.total / nova) * 100);
+    fin.push(`${pn}% da máquina nova`);
+    if (pn >= 70) alertaFin = true;
+  }
+  const ap = k.historico?.faixaDaOs?.aprovacao ?? null;
+  if (ap != null && ap < 30) { fin.push(`só ${ap}% aprovam nesta faixa de valor`); alertaFin = true; }
+  linhas.push({ texto: `Risco financeiro: ${alertaFin ? "" : "baixo · "}${fin.join(" · ")}`, alerta: alertaFin });
+
+  // Risco de prazo (seção 9): loja = sem espera; Makita Manaus ≈ 24 h; fornecedor local e
+  // sem fornecedor = prazo indeterminado (não inventar). Hunter pode encurtar.
   if (k.pecas.length) {
     const fontes = k.pecas.map((p) => ondeComprar(p).fonte);
-    const fora = fontes.filter((f) => f !== "loja").length;
-    const cotar = fontes.filter((f) => f === "cotar").length;
-    linhas.push(fora
-      ? { texto: `Peças: ${fora} de ${k.pecas.length} vêm de fora${cotar ? ` (${cotar} sem fornecedor, cotar)` : ""}`, alerta: cotar > 0 }
-      : { texto: `Peças: todas as ${k.pecas.length} na loja`, alerta: false });
-    const h = hunterPorPeca(k);
-    if (h.length) linhas.push({ texto: `Hunter: ${h.length} peça${h.length > 1 ? "s" : ""} pode${h.length > 1 ? "m" : ""} sair de máquina parada`, alerta: false });
+    const n = (f: string) => fontes.filter((x) => x === f).length;
+    const mk = n("makita"), local = n("local"), cotar = n("cotar");
+    const partes: string[] = [];
+    if (!mk && !local && !cotar) partes.push(k.pecas.length === 1 ? "a peça está na loja, sem espera" : `todas as ${k.pecas.length} peças na loja, sem espera`);
+    if (mk) partes.push(`${mk} da Makita (cerca de 24 h)`);
+    if (local) partes.push(`${local} de fornecedor local (prazo indeterminado)`);
+    if (cotar) partes.push(`${cotar} sem fornecedor, cotar (prazo indeterminado)`);
+    if (h.length) partes.push(`Hunter pode cobrir ${h.length}`);
+    linhas.push({ texto: `Risco de prazo: ${partes.join(" · ")}`, alerta: cotar > 0 });
   }
-  const m = lucratividadeGeral(k).comoEsta.margem;
-  if (m != null) linhas.push({ texto: `Margem da OS: ${m.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%${m < MARGEM_MINIMA ? ` (abaixo de ${MARGEM_MINIMA}%)` : ""}`, alerta: m < MARGEM_MINIMA });
   return linhas;
 }
 
