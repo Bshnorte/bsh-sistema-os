@@ -1,7 +1,7 @@
 // Radar de riscos da revisão (BSH Flow v1.0): níveis, indeterminado sem dado, limites editáveis.
 // Uso: node --experimental-strip-types testes/riscos-revisao.mts
 import { calcularPeca, calcularTotais, type Calculo, type Parecer } from "../src/lib/revisao-ia.ts";
-import { planoDeAcao, divergenciaTotal, idadeDias, LIMITES_PADRAO, limitesValidos, radarRiscos, riscoDominante, riscoFechamento, riscoFinanceiro, riscoPrazo, riscoTecnico } from "../src/lib/riscos-revisao.ts";
+import { rotuloNivel, planoDeAcao, divergenciaTotal, idadeDias, LIMITES_PADRAO, limitesValidos, radarRiscos, riscoDominante, riscoFechamento, riscoFinanceiro, riscoPrazo, riscoTecnico } from "../src/lib/riscos-revisao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -22,7 +22,7 @@ const k = {
 const d = divergenciaTotal(k);
 ok(d.diferenca === 12.3 && !d.explicada, `divergência de R$ 12,30 (${d.diferenca})`);
 const fin = riscoFinanceiro(k, LIMITES_PADRAO);
-ok(fin.nivel === "moderado" && fin.motivos.some((m) => m.includes("Escovas") && m.includes("33,8")) && fin.motivos.some((m) => /Divergência de R\$\s12,30/.test(m)), `financeiro moderado: escova 33,8% e divergência (${fin.nivel})`);
+ok(fin.nivel === "moderado" && !fin.motivos.some((m) => m.includes("Escovas")) && fin.motivos.some((m) => /Divergência de R\$\s12,30/.test(m)), `financeiro moderado só pela divergência: escova local 33,8% passa nos 30% (${fin.nivel})`);
 const prz = riscoPrazo(k, LIMITES_PADRAO, hoje);
 ok(prz.nivel === "alto" && prz.motivos[0].includes("2 peças sem estoque e sem fornecedor") && prz.motivos.some((m) => m.includes("40 dias")), `prazo alto: 2 sem estoque e OS antiga (${prz.motivos.join(" | ")})`);
 const fec = riscoFechamento(k, LIMITES_PADRAO);
@@ -56,6 +56,28 @@ ok(plano.map((x) => x.chave).join(",") === "tecnico,financeiro,alternativa,prazo
 ok(plano.at(-1)!.texto.includes("aprovação humana") && plano.every((x) => x.responsavel), "plano termina em liberar após aprovação humana; todo passo tem responsável");
 const tudoBaixo = radar.map((r) => ({ ...r, nivel: "baixo" as const }));
 ok(planoDeAcao(tudoBaixo, false).length === 1, "tudo baixo: só o passo de liberar");
+
+ok(rotuloNivel({ chave: "fechamento", nivel: "baixo" }) === "Alta chance de fechar" && rotuloNivel({ chave: "fechamento", nivel: "alto" }) === "Baixa chance de fechar", "fechamento mostra a chance de fechar (risco baixo = alta chance)");
+ok(rotuloNivel({ chave: "prazo", nivel: "baixo" }) === "Risco baixo", "demais cartões dizem 'Risco ...'");
+// Regra por origem e peça pequena (gestor, 20/12/2026)
+const mkBarata = calcularPeca({ ...base, nome: "Escova Makita", codigo: "CB-419", quantidade: 1, unitario: 10, custoUnitario: 6, saldo: 0, makita: { saldo: 50, custo: 6, precoSugerido: 13.5 } });
+const mkCara = calcularPeca({ ...base, nome: "Rotor Makita", codigo: "513866-4", quantidade: 1, unitario: 120, custoUnitario: 75.55, saldo: 0, makita: { saldo: 103, custo: 75.55, precoSugerido: 166.5 } });
+const loc25 = calcularPeca({ ...base, nome: "Induzido local", codigo: "X1", quantidade: 1, unitario: 200, custoUnitario: 150, saldo: 0 });
+const pecas2 = [mkBarata, mkCara, loc25];
+const sv2 = [{ nome: "Mão de obra", valor: 300 }];
+const k2 = { ...k, os: { ...k.os, entrada: "2026-12-18", total: 630 }, pecas: pecas2, servicos: sv2, totais: calcularTotais(pecas2, sv2, 630, 0) } as unknown as Calculo;
+const f2 = riscoFinanceiro(k2, LIMITES_PADRAO);
+ok(f2.nivel === "moderado" && f2.motivos.some((m) => m.includes("Makita abaixo do preço da planilha") && m.includes("Rotor")) && f2.motivos.some((m) => m.includes("compra local") && m.includes("Induzido")), `financeiro: Makita pela planilha e local pelos 30% (${f2.motivos.join(" | ")})`);
+ok(f2.motivos.some((m) => m.includes("valor pequeno") && m.includes("Escova Makita")) && !f2.motivos.some((m) => m.includes("planilha") && m.includes("Escova")), "peça pequena aparece só como informação, não pesa");
+const k3 = { ...k2, pecas: [mkBarata], totais: calcularTotais([mkBarata], sv2, 310, 0), os: { ...k2.os, total: 310 } } as unknown as Calculo;
+ok(riscoFinanceiro(k3, LIMITES_PADRAO).nivel === "baixo", "só peça pequena abaixo da planilha = financeiro baixo");
+const p2 = riscoPrazo(k2, LIMITES_PADRAO, hoje);
+ok(p2.motivos.some((m) => m.includes("Makita com saldo") && m.includes("risco baixo")), "prazo: Makita com saldo lá = risco baixo");
+const kLoc = { ...k2, pecas: [{ ...loc25, fornecedores: [{ nome: "JT", preco: 150, padrao: true }] }] } as unknown as Calculo;
+ok(riscoPrazo(kLoc, LIMITES_PADRAO, hoje).nivel === "moderado", "prazo: compra local sem giro = moderado");
+const kGiro = { ...kLoc, historico: { modelo: "GWS 850", aprovadas: 30, recusadas: 10, aprovacao: 75, mediana: null, faixas: [], faixaDaOs: null } } as unknown as Calculo;
+const pg = riscoPrazo(kGiro, LIMITES_PADRAO, hoje);
+ok(pg.nivel === "baixo" && pg.motivos.some((m) => m.includes("máquina de giro")), `prazo: máquina de giro = compra local risco baixo (${pg.nivel})`);
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

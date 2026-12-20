@@ -4,8 +4,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
 import { cenariosDaOs } from "./cenarios-revisao.ts";
-import { NOME_NIVEL, radarRiscos, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
-import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { radarRiscos, rotuloNivel, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -188,7 +188,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   c.y -= 4;
   for (const r of riscos) {
     const forte = r.nivel === "alto" || r.nivel === "critico";
-    paragrafo(c, `${r.titulo}: ${NOME_NIVEL[r.nivel].toUpperCase()} · ${r.principal}`, 9, { negrito: forte, cor: forte ? VERMELHO : CINZA });
+    paragrafo(c, `${r.titulo}: ${rotuloNivel(r).toUpperCase()} · ${r.principal}`, 9, { negrito: forte, cor: forte ? VERMELHO : CINZA });
   }
   const alt = cenariosDaOs(k, d.parecer?.alternativa).find((x) => x.id === "alternativa");
   if (alt) paragrafo(c, `Oportunidade (condicionada): ${alt.descricao.replace(/\.$/, "")}, por aproximadamente ${reais(alt.receita)} (atual ${reais(k.totais.total)}). ${alt.condicao}`, 9, { negrito: true });
@@ -265,14 +265,14 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
         ...k.pecas.map((p) => {
           const pc = precoCerto(p);
           return {
-            vermelho: p.margem != null && p.margem < MARGEM_MINIMA,
+            vermelho: (() => { const a = avaliarPrecoPeca(p, k.totais.total); return !!a.problema && !a.pequena; })(),
             cel: [p.nome, p.codigo, String(p.quantidade).replace(".", ","), reais(p.cobrado), pc == null ? "—" : reais(pc * p.quantidade),
               p.custo == null ? "sem custo" : reais(p.custo), fonteCusto(p), p.lucro == null ? "—" : reais(p.lucro), pctTxt(p.margem)],
           };
         }),
         { negrito: true, cel: ["Total das peças", "", "", reais(t.cobradoPecas), "", reais(t.custoPecas), "", reais(t.lucroPecas), pctTxt(t.margemPecas)] },
       ]);
-    paragrafo(c, `Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Custo = planilha Makita quando a peça está nela; senão, fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = margem abaixo de ${MARGEM_MINIMA}%.`, 7.5, { cor: CINZA });
+    paragrafo(c, `Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Custo = planilha Makita quando a peça está nela; senão, fornecedor padrão no cadastro do Bling (pode estar desatualizado). Linha em vermelho = abaixo do custo, peça Makita abaixo do preço da planilha ou compra local com margem abaixo de ${REGRA_PRECO_PADRAO.margemLocal}% (peça pequena não fica vermelha).`, 7.5, { cor: CINZA });
   }
 
   if (d.parecer || k.alertas.length) titulo(c, "Observações da IA");

@@ -15,6 +15,36 @@ export const SITUACAO_LIBERADO_NEGOCIACAO = 449531;
 
 /** Margem de peça abaixo desta fica em vermelho na tabela e vira alerta (comercial). */
 export const MARGEM_MINIMA = 40;
+
+/**
+ * Regra de preço por peça (gestor, 20/12/2026): compra LOCAL precisa de margem mínima de 30%;
+ * peça MAKITA é avaliada pela planilha (preço sugerido = custo × 2,2); peça de valor pequeno
+ * (até R$ 50 e até 5% do total da OS) tem risco muito baixo e não eleva o risco financeiro.
+ * Peça cobrada a R$ 0 nunca conta como pequena: é preço esquecido.
+ * Valores padrão; o radar usa os limites editáveis da tela IA.
+ */
+export type RegraPreco = { margemLocal: number; toleranciaPlanilhaPct: number; pequenaReais: number; pequenaPct: number };
+export const REGRA_PRECO_PADRAO: RegraPreco = { margemLocal: 30, toleranciaPlanilhaPct: 5, pequenaReais: 50, pequenaPct: 5 };
+export type ProblemaPreco = "abaixo_custo" | "abaixo_planilha" | "margem_baixa";
+export type PrecoPeca = { problema: ProblemaPreco | null; pequena: boolean; texto: string | null };
+
+/** Avalia o preço cobrado de uma peça pela origem (Makita = planilha; demais = margem local). */
+export function avaliarPrecoPeca(
+  p: Pick<PecaCalc, "nome" | "codigo" | "unitario" | "cobrado" | "custo" | "lucro" | "margem" | "makita">,
+  totalOs: number,
+  r: RegraPreco = REGRA_PRECO_PADRAO,
+): PrecoPeca {
+  const nome = p.nome || p.codigo;
+  const pequena = p.cobrado > 0 && p.cobrado <= r.pequenaReais && (totalOs > 0 ? (p.cobrado / totalOs) * 100 <= r.pequenaPct : true);
+  const sug = p.makita?.precoSugerido ?? null;
+  if (p.lucro != null && p.lucro < 0) return { problema: "abaixo_custo", pequena, texto: `${nome}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).` };
+  if (sug != null && sug > 0) {
+    if (p.unitario < sug * (1 - r.toleranciaPlanilhaPct / 100)) return { problema: "abaixo_planilha", pequena, texto: `${nome}: ${reais(p.unitario)} por unidade, abaixo do preço da planilha Makita (${reais(sug)}).` };
+    return { problema: null, pequena, texto: null };
+  }
+  if (p.margem != null && p.margem < r.margemLocal) return { problema: "margem_baixa", pequena, texto: `${nome}: margem de só ${p.margem.toLocaleString("pt-BR")}% (compra local pede ${r.margemLocal}%).` };
+  return { problema: null, pequena, texto: null };
+}
 /** Aprovação histórica do modelo, na faixa de valor da OS, abaixo desta vira alerta. */
 export const APROVACAO_BAIXA = 30;
 /** Desconto do Pix quando a OS não tem desconto próprio (piso). */
@@ -280,8 +310,8 @@ export function alertasFixos(
     a.push(`Aprovação baixa: ${c.historico!.modelo} nesta faixa (${f.rotulo}) aprova ${f.aprovacao}% (${f.n} OS em 24 meses).`);
   }
   for (const p of c.pecas) {
-    if (p.lucro != null && p.lucro < 0) a.push(`${p.nome || p.codigo}: cobrada abaixo do custo (${reais(p.cobrado)} x custo ${reais(p.custo ?? 0)}).`);
-    else if (p.margem != null && p.margem < MARGEM_MINIMA) a.push(`${p.nome || p.codigo}: margem de só ${p.margem.toLocaleString("pt-BR")}%.`);
+    const ap = avaliarPrecoPeca(p, t.total);
+    if (ap.texto && !ap.pequena) a.push(ap.texto);
     if (!p.cadastrada) {
       const sug = p.makita?.precoSugerido;
       a.push(`${p.codigo || p.nome}: código não cadastrado no Bling${sug ? ` (pela planilha Makita: custo ${reais(p.makita!.custo ?? 0)}, preço sugerido ${reais(sug)} por unidade)` : ""}.`);

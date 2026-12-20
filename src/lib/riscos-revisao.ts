@@ -4,7 +4,7 @@
 // Os limites são propostas editáveis pelo gestor (parametros_loja 'revisao_ia_riscos');
 // sem dado, o nível é "indeterminado" (não se inventa número).
 
-import { hunterPorPeca, lucratividadeGeral, ondeComprar, type Calculo, type Parecer } from "./revisao-ia.ts";
+import { avaliarPrecoPeca, hunterPorPeca, lucratividadeGeral, ondeComprar, REGRA_PRECO_PADRAO, type Calculo, type Parecer } from "./revisao-ia.ts";
 
 export type NivelRisco = "baixo" | "moderado" | "alto" | "critico" | "indeterminado";
 export type ChaveRisco = "financeiro" | "prazo" | "fechamento" | "tecnico";
@@ -39,6 +39,15 @@ export type LimitesRisco = {
   /** Aprovação histórica da faixa (%) abaixo disto = fechamento MODERADO / ALTO. */
   aprovacao_moderado: number;
   aprovacao_alto: number;
+  /** Regra por peça (gestor, 20/12/2026): margem mínima da compra local (%). */
+  margem_local: number;
+  /** Peça Makita: quanto abaixo do preço da planilha (%) ainda é aceito. */
+  planilha_tolerancia_pct: number;
+  /** Peça pequena (até R$ e até % do total da OS) não eleva o risco financeiro. */
+  peca_pequena_reais: number;
+  peca_pequena_pct: number;
+  /** Modelo com pelo menos estas OS decididas em 24 meses = máquina de giro (peça na praça). */
+  giro_min_os: number;
 };
 
 export const LIMITES_PADRAO: LimitesRisco = {
@@ -51,6 +60,11 @@ export const LIMITES_PADRAO: LimitesRisco = {
   nova_alto_pct: 100,
   aprovacao_moderado: 60,
   aprovacao_alto: 30,
+  margem_local: REGRA_PRECO_PADRAO.margemLocal,
+  planilha_tolerancia_pct: REGRA_PRECO_PADRAO.toleranciaPlanilhaPct,
+  peca_pequena_reais: REGRA_PRECO_PADRAO.pequenaReais,
+  peca_pequena_pct: REGRA_PRECO_PADRAO.pequenaPct,
+  giro_min_os: 20,
 };
 
 export const ROTULO_LIMITE: Record<keyof LimitesRisco, string> = {
@@ -63,6 +77,11 @@ export const ROTULO_LIMITE: Record<keyof LimitesRisco, string> = {
   nova_alto_pct: "Fechamento ALTO: conserto a partir de (% da máquina nova)",
   aprovacao_moderado: "Fechamento MODERADO: aprovação da faixa abaixo de (%)",
   aprovacao_alto: "Fechamento ALTO: aprovação da faixa abaixo de (%)",
+  margem_local: "Peça de compra LOCAL: margem mínima (%)",
+  planilha_tolerancia_pct: "Peça MAKITA: tolerância abaixo do preço da planilha (%)",
+  peca_pequena_reais: "Peça pequena (não pesa no risco): valor até (R$)",
+  peca_pequena_pct: "Peça pequena (não pesa no risco): até (% do total da OS)",
+  giro_min_os: "Máquina de GIRO (peça na praça de Manaus): a partir de (OS do modelo em 24 meses)",
 };
 
 /** Lê os limites salvos, completando com o padrão (valor inválido = padrão). */
@@ -79,6 +98,17 @@ export function limitesValidos(v: unknown): LimitesRisco {
 export const NOME_NIVEL: Record<NivelRisco, string> = {
   baixo: "Baixo", moderado: "Moderado", alto: "Alto", critico: "Crítico", indeterminado: "Indeterminado",
 };
+/**
+ * Rótulo do cartão que nunca contradiz a cor (gestor, 20/12/2026): "BAIXO" no Fechamento soava como
+ * pouca chance de fechar. Fechamento mostra a CHANCE de fechar (risco baixo = ALTA chance, verde);
+ * os demais dizem "Risco ..." por extenso.
+ */
+export function rotuloNivel(r: Pick<Risco, "chave" | "nivel">): string {
+  if (r.nivel === "indeterminado") return r.chave === "fechamento" ? "Chance indeterminada" : "Indeterminado";
+  if (r.chave === "fechamento") return ({ baixo: "Alta chance de fechar", moderado: "Chance média de fechar", alto: "Baixa chance de fechar", critico: "Chance muito baixa de fechar" } as const)[r.nivel];
+  return `Risco ${NOME_NIVEL[r.nivel].toLowerCase()}`;
+}
+
 const PESO: Record<NivelRisco, number> = { indeterminado: 0, baixo: 1, moderado: 2, alto: 3, critico: 4 };
 const pior = (a: NivelRisco, b: NivelRisco): NivelRisco => (PESO[b] > PESO[a] ? b : a);
 
@@ -113,10 +143,19 @@ export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
     else if (m < L.margem_moderado) { nivel = "moderado"; motivos.push(`Margem da OS ${num(m)}%, abaixo do piso de ${num(L.margem_moderado)}%.`); }
     else motivos.push(`Margem da OS ${num(m)}%.`);
   }
-  const abaixo = k.pecas.filter((p) => p.lucro != null && p.lucro < 0);
-  if (abaixo.length) { nivel = pior(nivel, "alto"); motivos.unshift(`${abaixo.length} peça${abaixo.length > 1 ? "s" : ""} abaixo do custo: ${abaixo.map((p) => p.nome || p.codigo).slice(0, 3).join(", ")}.`); }
-  const baixas = k.pecas.filter((p) => p.margem != null && p.margem >= 0 && p.margem < L.margem_moderado);
-  if (baixas.length) { if (nivel === "baixo") nivel = "moderado"; motivos.push(`${baixas.length} peça${baixas.length > 1 ? "s" : ""} com margem abaixo de ${num(L.margem_moderado)}%: ${baixas.map((p) => `${p.nome || p.codigo} ${num(p.margem!)}%`).slice(0, 3).join(", ")}.`); }
+  // Regra por origem (gestor, 20/12/2026): local = margem mínima; Makita = preço da planilha;
+  // peça pequena (valor baixo e pequena parte do total) só aparece como informação.
+  const regra = { margemLocal: L.margem_local, toleranciaPlanilhaPct: L.planilha_tolerancia_pct, pequenaReais: L.peca_pequena_reais, pequenaPct: L.peca_pequena_pct };
+  const av = k.pecas.map((p) => ({ p, a: avaliarPrecoPeca(p, k.totais.total, regra) })).filter((x) => x.a.problema);
+  const nomes = (l: typeof av) => l.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ");
+  const pesam = av.filter((x) => !x.a.pequena), pequenas = av.filter((x) => x.a.pequena);
+  const abaixo = pesam.filter((x) => x.a.problema === "abaixo_custo");
+  if (abaixo.length) { nivel = pior(nivel, "alto"); motivos.unshift(`${abaixo.length} peça${abaixo.length > 1 ? "s" : ""} abaixo do custo: ${nomes(abaixo)}.`); }
+  const planilha = pesam.filter((x) => x.a.problema === "abaixo_planilha");
+  if (planilha.length) { nivel = pior(nivel, "moderado"); motivos.push(`${planilha.length} peça${planilha.length > 1 ? "s" : ""} Makita abaixo do preço da planilha: ${planilha.map((x) => `${x.p.nome || x.p.codigo} ${reais(x.p.unitario)} x ${reais(x.p.makita!.precoSugerido!)}`).slice(0, 3).join(", ")}.`); }
+  const locais = pesam.filter((x) => x.a.problema === "margem_baixa");
+  if (locais.length) { nivel = pior(nivel, "moderado"); motivos.push(`${locais.length} peça${locais.length > 1 ? "s" : ""} de compra local com margem abaixo de ${num(L.margem_local)}%: ${locais.map((x) => `${x.p.nome || x.p.codigo} ${num(x.p.margem!)}%`).slice(0, 3).join(", ")}.`); }
+  if (pequenas.length) motivos.push(`${pequenas.length} peça${pequenas.length > 1 ? "s" : ""} de valor pequeno com preço a ajustar (risco muito baixo, não pesa): ${nomes(pequenas)}.`);
   const semCusto = k.pecas.filter((p) => p.custo == null).length;
   if (semCusto && m != null) motivos.push(`${semCusto} peça${semCusto > 1 ? "s" : ""} sem custo: lucro indeterminado nelas.`);
   const d = divergenciaTotal(k);
@@ -126,7 +165,10 @@ export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
   }
   motivos.push("Saldo antes de impostos, comissão e demais custos (não deduzidos).");
   return {
-    chave: "financeiro", titulo: "Financeiro", nivel, principal: motivos[0], motivos,
+    chave: "financeiro", titulo: "Financeiro", nivel,
+    // Com risco, o cartão mostra o motivo do risco, não a margem da OS que está boa.
+    principal: nivel === "baixo" || nivel === "indeterminado" ? motivos[0] : (motivos.find((x) => !/^Margem da OS [\d.,]+%\.$/.test(x)) ?? motivos[0]),
+    motivos,
     acao: nivel === "baixo" ? "Nada a fazer." : nivel === "indeterminado" ? "Cadastrar o custo das peças no Bling." : "Ajustar preço das peças indicadas ou justificar.",
     responsavel: "Consultor",
   };
@@ -138,9 +180,20 @@ export function riscoPrazo(k: Entrada, L: LimitesRisco, hoje: Date): Risco {
   const fontes = k.pecas.map((p) => ({ p, f: ondeComprar(p).fonte }));
   const n = (f: string) => fontes.filter((x) => x.f === f);
   const mk = n("makita"), local = n("local"), cotar = n("cotar");
-  if (cotar.length) { nivel = "alto"; motivos.push(`${cotar.length} peça${cotar.length > 1 ? "s" : ""} sem estoque e sem fornecedor (cotar): ${cotar.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ")}. Prazo indeterminado.`); }
-  if (local.length) { nivel = pior(nivel, "moderado"); motivos.push(`${local.length} de fornecedor local: prazo indeterminado (não confirmado).`); }
-  if (mk.length) { nivel = pior(nivel, "moderado"); motivos.push(`${mk.length} da Makita: cerca de 24 h (pedido até 11h).`); }
+  // Regra do gestor (20/12/2026): Makita com saldo na Makita = risco baixo; máquina de giro
+  // (modelo frequente nas OS) tem peça na praça de Manaus = compra local com risco baixo.
+  const nOs = k.historico ? k.historico.aprovadas + k.historico.recusadas : 0;
+  const giro = nOs >= L.giro_min_os;
+  const txtGiro = `máquina de giro (${nOs} OS do modelo em 24 meses), peça costuma ter na praça de Manaus`;
+  if (cotar.length) {
+    nivel = pior(nivel, giro ? "moderado" : "alto");
+    motivos.push(`${cotar.length} peça${cotar.length > 1 ? "s" : ""} sem estoque e sem fornecedor (cotar): ${cotar.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ")}. ${giro ? `Prazo a confirmar, mas ${txtGiro}.` : "Prazo indeterminado."}`);
+  }
+  if (local.length) {
+    if (!giro) nivel = pior(nivel, "moderado");
+    motivos.push(`${local.length} de fornecedor local: ${giro ? txtGiro : "prazo indeterminado (não confirmado)"}.`);
+  }
+  if (mk.length) motivos.push(`${mk.length} da Makita com saldo lá: cerca de 24 h (pedido até 11h), risco baixo.`);
   if (!k.pecas.length) motivos.push("OS sem peças: só serviço.");
   else if (!mk.length && !local.length && !cotar.length) motivos.push("Todas as peças na loja: sem espera.");
   const h = k.pecas.length ? hunterPorPeca(k) : [];
