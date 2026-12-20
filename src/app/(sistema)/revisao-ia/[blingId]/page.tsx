@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, lerEstadosAcoes, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
@@ -75,8 +75,9 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const acoes = plano.length ? await lerEstadosAcoes(blingId).catch(() => ({ estados: new Map(), faltaSql: false })) : { estados: new Map(), faltaSql: false };
   const indicadores: Indicador[] = k && !garantia ? [
     { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
-    { rotulo: "Saldo antes dos demais custos", valor: geral ? reais(geral.comoEsta.lucro) : "—" },
-    { rotulo: "Margem das peças", valor: pct(k.totais.margemPecas), alerta: k.totais.margemPecas != null && k.totais.margemPecas < MARGEM_MINIMA },
+    // Lucro da OS inteira (peças + serviço) menos o custo das peças; antes de impostos e comissão.
+    { rotulo: "Lucro da OS (antes de impostos)", valor: geral ? `${reais(geral.comoEsta.lucro)}${geral.comoEsta.margem != null ? ` · ${pct(geral.comoEsta.margem)}` : ""}` : "—" },
+    { rotulo: "Margem só das peças", valor: `${pct(k.totais.margemPecas)}${k.totais.margemPecas != null ? ` · ${reais(k.totais.lucroPecas)}` : ""}`, alerta: k.totais.margemPecas != null && k.totais.margemPecas < REGRA_PRECO_PADRAO.margemLocal },
     { rotulo: "Aprovação histórica da faixa", valor: k.historico?.faixaDaOs ? `${k.historico.faixaDaOs.aprovacao}%` : "indisponível" },
   ] : [];
   const critico = Boolean(rev?.erro_tecnico) || corOk === "vermelho";
@@ -209,7 +210,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               const pc = precoCerto(x);
               const difere = pc != null && Math.abs(pc * x.quantidade - x.cobrado) >= 0.01;
               return (
-                <tr key={i} className={x.margem != null && x.margem < MARGEM_MINIMA ? "linha-vermelho" : undefined}>
+                <tr key={i} className={(() => { const a = avaliarPrecoPeca(x, k.totais.total); return a.problema && !a.pequena ? "linha-vermelho" : undefined; })()}>
                   <td>{x.nome}</td>
                   <td className="nowrap">{x.codigo}</td>
                   <td className="num">{x.quantidade}</td>
@@ -226,7 +227,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
           </tbody>
         </table>
       </div>
-      <p className="suave pequeno">Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Linha vermelha = margem abaixo de {MARGEM_MINIMA}%.</p>
+      <p className="suave pequeno">Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Linha vermelha = abaixo do custo, peça Makita abaixo do preço da planilha ou compra local com margem abaixo de {REGRA_PRECO_PADRAO.margemLocal}% (peça pequena não fica vermelha).</p>
     </>
   ) : null;
   const painelObs = p ? (

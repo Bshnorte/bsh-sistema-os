@@ -9,7 +9,7 @@ export function TabelaCenarios({ cenarios }: { cenarios: Cenario[] }) {
   const linhas: [string, (c: Cenario) => string][] = [
     ["Receita", (c) => reais(c.receita)],
     ["Custo das peças", (c) => reais(c.custoPecas)],
-    ["Saldo antes dos demais custos", (c) => reais(c.saldo)],
+    ["Lucro da OS (antes de impostos)", (c) => reais(c.saldo)],
     ["Margem das peças", (c) => pct(c.margemPecas)],
     ["Aprovação histórica da faixa", (c) => c.aprovacao],
     ["Peças que vêm de fora", (c) => String(c.pecasFora)],

@@ -1,4 +1,4 @@
-import { NOME_NIVEL, type Risco } from "@/lib/riscos-revisao";
+import { rotuloNivel, type Risco } from "@/lib/riscos-revisao";
 
 // Radar de riscos (BSH Flow v1.0, gestor 20/12/2026): 4 cartões compactos com cor E texto.
 // Tocar no cartão abre as evidências, a ação e o responsável.
@@ -9,7 +9,7 @@ export function RadarRiscos({ riscos }: { riscos: Risco[] }) {
         <details key={r.chave} className={`radar-risco nivel-${r.nivel}`} data-teste={`risco-${r.chave}`}>
           <summary>
             <span className="radar-titulo">{r.titulo}</span>
-            <span className="radar-nivel">{NOME_NIVEL[r.nivel]}</span>
+            <span className="radar-nivel">{rotuloNivel(r)}</span>
             <span className="radar-motivo">{r.principal}</span>
           </summary>
           <ul>{r.motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>
@@ -36,7 +36,7 @@ export function EvidenciasRisco({ risco }: { risco: Risco | null }) {
   if (!risco) return null;
   return (
     <div className={`evidencias-risco nivel-${risco.nivel}`} data-teste={`evidencias-${risco.chave}`}>
-      <p><strong>Risco {risco.titulo.toLowerCase()}: {NOME_NIVEL[risco.nivel]}</strong></p>
+      <p><strong>{risco.titulo}: {rotuloNivel(risco)}</strong></p>
       <ul>{risco.motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>
       <p className="pequeno"><strong>Ação:</strong> {risco.acao} <span className="suave">· {risco.responsavel}</span></p>
     </div>
