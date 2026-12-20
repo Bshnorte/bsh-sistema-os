@@ -4,6 +4,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
 import { cenariosDaOs } from "./cenarios-revisao.ts";
+import type { LinhasMaquina } from "./chance-fechar.ts";
 import { radarRiscos, rotuloNivel, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
 import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
@@ -140,6 +141,7 @@ export type DadosPdf = {
   justificativa?: Justificativa | null;
   /** Limites do radar de riscos (ausente = padrão). */
   limites?: LimitesRisco;
+  linhas?: LinhasMaquina;
 };
 
 /** Gera o PDF da revisão. */
@@ -184,7 +186,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   }
 
   // Radar de riscos (BSH Flow v1.0, gestor 20/12/2026): o mesmo do topo da tela.
-  const riscos = radarRiscos(k, d.parecer, d.limites, d.geradoEm);
+  const riscos = radarRiscos(k, d.parecer, d.limites, d.geradoEm, d.linhas);
   c.y -= 4;
   for (const r of riscos) {
     const forte = r.nivel === "alto" || r.nivel === "critico";

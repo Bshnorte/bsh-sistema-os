@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { cabecalhoDaOs, lerConfigRevisao, lerEstadosAcoes, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { cabecalhoDaOs, lerConfigRevisao, lerEstadosAcoes, lerLimitesRisco, lerLinhasMaquina, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
 import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
@@ -60,7 +60,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   // Topo de 5 segundos (gestor, 20/12/2026): pendência grave (erro técnico/REPROVADO) mostra todos os pontos.
   // Radar de riscos (BSH Flow v1.0): 4 riscos sem IA, limites editáveis na tela IA.
   const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
-  const riscos = k ? radarRiscos(k, p, limites) : [];
+  const linhas = await lerLinhasMaquina().catch(() => undefined);
+  const riscos = k ? radarRiscos(k, p, limites, undefined, linhas) : [];
   // Data da planilha de saldo Makita em uso (gestor, 20/12/2026): entra como evidência do prazo.
   if (k && !garantia) {
     const pl = await planilhaEstoqueMakita().catch(() => undefined);

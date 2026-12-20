@@ -4,6 +4,7 @@
 // Os limites são propostas editáveis pelo gestor (parametros_loja 'revisao_ia_riscos');
 // sem dado, o nível é "indeterminado" (não se inventa número).
 
+import { chanceDeFechar, LINHAS_PADRAO, type LimitesChance, type LinhasMaquina } from "./chance-fechar.ts";
 import { avaliarPrecoPeca, hunterPorPeca, lucratividadeGeral, ondeComprar, REGRA_PRECO_PADRAO, type Calculo, type Parecer } from "./revisao-ia.ts";
 
 export type NivelRisco = "baixo" | "moderado" | "alto" | "critico" | "indeterminado";
@@ -11,6 +12,8 @@ export type ChaveRisco = "financeiro" | "prazo" | "fechamento" | "tecnico";
 
 export type Risco = {
   chave: ChaveRisco;
+  /** Só no Fechamento: chance de fechar (0-100). */
+  chance?: number | null;
   titulo: string;
   nivel: NivelRisco;
   /** Frase curta para o topo (o motivo que mais pesa). */
@@ -23,7 +26,7 @@ export type Risco = {
 };
 
 /** Limites propostos (aguardam aprovação do gestor; editáveis na tela IA). */
-export type LimitesRisco = {
+export type LimitesRisco = LimitesChance & {
   /** Margem da OS abaixo disto = financeiro ALTO. */
   margem_alto: number;
   /** Margem da OS abaixo disto = financeiro MODERADO (piso do documento mestre). */
@@ -33,12 +36,6 @@ export type LimitesRisco = {
   /** Idade da OS (dias desde a entrada) para prazo MODERADO / ALTO. */
   idade_moderado_dias: number;
   idade_alto_dias: number;
-  /** Conserto em % da máquina nova para fechamento MODERADO / ALTO. */
-  nova_moderado_pct: number;
-  nova_alto_pct: number;
-  /** Aprovação histórica da faixa (%) abaixo disto = fechamento MODERADO / ALTO. */
-  aprovacao_moderado: number;
-  aprovacao_alto: number;
   /** Regra por peça (gestor, 20/12/2026): margem mínima da compra local (%). */
   margem_local: number;
   /** Peça Makita: quanto abaixo do preço da planilha (%) ainda é aceito. */
@@ -56,10 +53,14 @@ export const LIMITES_PADRAO: LimitesRisco = {
   divergencia_reais: 1,
   idade_moderado_dias: 15,
   idade_alto_dias: 30,
-  nova_moderado_pct: 70,
-  nova_alto_pct: 100,
-  aprovacao_moderado: 60,
-  aprovacao_alto: 30,
+  peso_cliente: 40,
+  peso_maquina: 30,
+  peso_financeiro: 30,
+  chance_alta: 70,
+  chance_media: 50,
+  maquina_industria_reais: 1500,
+  maquina_hobby_reais: 400,
+  hunter_nova_pct: 50,
   margem_local: REGRA_PRECO_PADRAO.margemLocal,
   planilha_tolerancia_pct: REGRA_PRECO_PADRAO.toleranciaPlanilhaPct,
   peca_pequena_reais: REGRA_PRECO_PADRAO.pequenaReais,
@@ -73,10 +74,14 @@ export const ROTULO_LIMITE: Record<keyof LimitesRisco, string> = {
   divergencia_reais: "Divergência entre itens e total a partir de (R$)",
   idade_moderado_dias: "Prazo MODERADO: OS com mais de (dias desde a entrada)",
   idade_alto_dias: "Prazo ALTO: OS com mais de (dias desde a entrada)",
-  nova_moderado_pct: "Fechamento MODERADO: conserto a partir de (% da máquina nova)",
-  nova_alto_pct: "Fechamento ALTO: conserto a partir de (% da máquina nova)",
-  aprovacao_moderado: "Fechamento MODERADO: aprovação da faixa abaixo de (%)",
-  aprovacao_alto: "Fechamento ALTO: aprovação da faixa abaixo de (%)",
+  peso_cliente: "Chance de fechar: peso do CLIENTE",
+  peso_maquina: "Chance de fechar: peso da MÁQUINA",
+  peso_financeiro: "Chance de fechar: peso do FINANCEIRO",
+  chance_alta: "Chance ALTA de fechar a partir de (%)",
+  chance_media: "Chance MÉDIA de fechar a partir de (%)",
+  maquina_industria_reais: "Máquina INDÚSTRIA: nova a partir de (R$), quando a linha não está na lista",
+  maquina_hobby_reais: "Máquina HOBBY: nova abaixo de (R$), quando a linha não está na lista",
+  hunter_nova_pct: "Hunter sugere baixar o valor quando o conserto passa de (% da nova)",
   margem_local: "Peça de compra LOCAL: margem mínima (%)",
   planilha_tolerancia_pct: "Peça MAKITA: tolerância abaixo do preço da planilha (%)",
   peca_pequena_reais: "Peça pequena (não pesa no risco): valor até (R$)",
@@ -103,9 +108,9 @@ export const NOME_NIVEL: Record<NivelRisco, string> = {
  * pouca chance de fechar. Fechamento mostra a CHANCE de fechar (risco baixo = ALTA chance, verde);
  * os demais dizem "Risco ..." por extenso.
  */
-export function rotuloNivel(r: Pick<Risco, "chave" | "nivel">): string {
+export function rotuloNivel(r: Pick<Risco, "chave" | "nivel"> & { chance?: number | null }): string {
   if (r.nivel === "indeterminado") return r.chave === "fechamento" ? "Chance indeterminada" : "Indeterminado";
-  if (r.chave === "fechamento") return ({ baixo: "Alta chance de fechar", moderado: "Chance média de fechar", alto: "Baixa chance de fechar", critico: "Chance muito baixa de fechar" } as const)[r.nivel];
+  if (r.chave === "fechamento") return ({ baixo: "Alta chance de fechar", moderado: "Chance média de fechar", alto: "Baixa chance de fechar", critico: "Chance muito baixa de fechar" } as const)[r.nivel] + (r.chance != null ? ` (${r.chance}%)` : "");
   return `Risco ${NOME_NIVEL[r.nivel].toLowerCase()}`;
 }
 
@@ -130,7 +135,7 @@ export function divergenciaTotal(k: Pick<Calculo, "os" | "totais">): { diferenca
   return { diferenca, explicada };
 }
 
-type Entrada = Pick<Calculo, "os" | "pecas" | "servicos" | "totais" | "doadorasInfo"> & Partial<Pick<Calculo, "maquinaNova" | "historico">>;
+type Entrada = Pick<Calculo, "os" | "pecas" | "servicos" | "totais" | "doadorasInfo"> & Partial<Pick<Calculo, "maquinaNova" | "historico" | "cliente">>;
 
 export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
   const motivos: string[] = [];
@@ -210,27 +215,21 @@ export function riscoPrazo(k: Entrada, L: LimitesRisco, hoje: Date): Risco {
   };
 }
 
-export function riscoFechamento(k: Entrada, L: LimitesRisco): Risco {
-  const motivos: string[] = [];
-  let nivel: NivelRisco = "indeterminado";
-  const nova = k.maquinaNova?.preco;
-  if (nova && nova > 0 && k.totais.total > 0) {
-    const pn = Math.round((k.totais.total / nova) * 100);
-    const nv: NivelRisco = pn >= L.nova_alto_pct ? "alto" : pn >= L.nova_moderado_pct ? "moderado" : "baixo";
-    nivel = pior(nivel, nv);
-    motivos.push(`Conserto = ${pn}% da máquina nova (${reais(nova)}).`);
-  } else motivos.push("Preço da máquina nova indisponível.");
-  const f = k.historico?.faixaDaOs;
-  if (f) {
-    const nv: NivelRisco = f.aprovacao < L.aprovacao_alto ? "alto" : f.aprovacao < L.aprovacao_moderado ? "moderado" : "baixo";
-    nivel = pior(nivel, nv);
-    motivos.unshift(`${f.aprovacao}% aprovam nesta faixa (${f.rotulo}, ${f.n} OS do modelo). Histórico, não garantia.`);
-  } else if (k.historico) {
-    motivos.push(`Modelo aprova ${k.historico.aprovacao}% no geral (${k.historico.aprovadas + k.historico.recusadas} OS); sem dado suficiente nesta faixa.`);
-  } else motivos.push("Sem histórico de aprovação do modelo.");
+/**
+ * Fechamento = CHANCE DE FECHAR (gestor, 20/12/2026): média ponderada das notas do cliente, da
+ * máquina e do financeiro (src/lib/chance-fechar.ts). Alta chance = risco baixo (verde).
+ * Acima do limite da máquina nova, o Hunter sugere baixar o valor (sugestão; a OS não muda).
+ */
+export function riscoFechamento(k: Entrada, L: LimitesRisco, linhas: LinhasMaquina = LINHAS_PADRAO): Risco {
+  const c = chanceDeFechar(k, linhas, L);
+  const nivel: NivelRisco = c.faixa === "alta" ? "baixo" : c.faixa === "media" ? "moderado" : c.faixa === "baixa" ? "alto" : "indeterminado";
+  const motivos = c.notas.map((n) => `${n.titulo}: ${n.nota == null ? "sem dado" : `nota ${n.nota}`} · ${n.motivos.join(" ")}`);
+  const h = c.hunter;
+  if (h) motivos.push(`Sugestão Hunter: ${h.pecas.length} peça${h.pecas.length > 1 ? "s" : ""} de máquina parada (${h.pecas.map((p) => p.nome || p.codigo).slice(0, 3).join(", ")}) cobrada${h.pecas.length > 1 ? "s" : ""} pelo custo: total cairia para ${reais(h.novoTotal)}${h.pctNova != null ? ` (${h.pctNova}% da nova)` : ""}. Só sugestão.`);
+  const principal = c.chance == null ? "Sem dado para estimar a chance de fechar." : `Chance de fechar ${c.chance}%: ${c.notas.filter((n) => n.nota != null).map((n) => `${n.titulo.toLowerCase()} ${n.nota}`).join(", ")}.`;
   return {
-    chave: "fechamento", titulo: "Fechamento", nivel, principal: motivos[0], motivos,
-    acao: nivel === "alto" ? "Oferecer alternativa (conserto menor ou máquina nova) antes de enviar." : nivel === "moderado" ? "Explicar o valor ao cliente com cuidado." : nivel === "indeterminado" ? "Sem dado: decidir pelo conhecimento do cliente." : "Nada a fazer.",
+    chave: "fechamento", titulo: "Fechamento", nivel, principal, motivos: [principal, ...motivos], chance: c.chance,
+    acao: h ? `Avaliar a sugestão do Hunter (total ${reais(h.novoTotal)}) antes de enviar.` : nivel === "alto" ? "Oferecer alternativa (conserto menor ou máquina nova) antes de enviar." : nivel === "moderado" ? "Explicar o valor ao cliente com cuidado." : nivel === "indeterminado" ? "Sem dado: decidir pelo conhecimento do cliente." : "Nada a fazer.",
     responsavel: "Consultor",
   };
 }
@@ -256,13 +255,13 @@ export function riscoTecnico(p: Pick<Parecer, "erroTecnico" | "bloqueia" | "conf
 }
 
 /** Os quatro riscos. Em garantia, financeiro e fechamento não se aplicam (sem preço/margem). */
-export function radarRiscos(k: Entrada, p: Pick<Parecer, "erroTecnico" | "bloqueia" | "confirmar"> | null, limites: LimitesRisco = LIMITES_PADRAO, hoje = new Date()): Risco[] {
+export function radarRiscos(k: Entrada, p: Pick<Parecer, "erroTecnico" | "bloqueia" | "confirmar"> | null, limites: LimitesRisco = LIMITES_PADRAO, hoje = new Date(), linhas: LinhasMaquina = LINHAS_PADRAO): Risco[] {
   const tec = riscoTecnico(p);
   if (k.os.garantia) {
     const nao = (chave: ChaveRisco, titulo: string): Risco => ({ chave, titulo, nivel: "indeterminado", principal: "Garantia: não se aplica.", motivos: ["Garantia: sem preço nem margem."], acao: "Nada a fazer.", responsavel: "—" });
     return [nao("financeiro", "Financeiro"), riscoPrazo(k, limites, hoje), nao("fechamento", "Fechamento"), tec];
   }
-  return [riscoFinanceiro(k, limites), riscoPrazo(k, limites, hoje), riscoFechamento(k, limites), tec];
+  return [riscoFinanceiro(k, limites), riscoPrazo(k, limites, hoje), riscoFechamento(k, limites, linhas), tec];
 }
 
 /** O risco que domina (maior nível; empate na ordem financeiro, prazo, fechamento, técnico, mas técnico crítico vence). */

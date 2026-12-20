@@ -6,6 +6,7 @@
 //  - toda OS que entra em "Orçada" no Bling passa pela revisão (cálculo fixo + parecer da IA);
 //  - depois vai para "Aguardando consultor" MESMO COM ERRO TÉCNICO (o erro aparece em destaque);
 //  - o consultor libera (Liberado para negociação: o Make manda o orçamento) ou devolve.
+import type { HistoricoCliente } from "./chance-fechar.ts";
 
 export type Cor = "verde" | "amarelo" | "vermelho";
 
@@ -165,6 +166,8 @@ export type Calculo = {
   maquinaNova: MaquinaNova | null;
   candidatasNova: MaquinaNova[];
   historico: Historico | null;
+  /** Histórico do próprio cliente (chance de fechar, 20/12/2026). Ausente nas revisões antigas. */
+  cliente?: HistoricoCliente | null;
   vista: string | null;
   doadoras: string[];
   /** Doadoras em formato de dados (Hunter por peça). Ausente nas revisões antigas. */

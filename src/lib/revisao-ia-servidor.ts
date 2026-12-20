@@ -14,7 +14,8 @@ import { perguntarIA } from "@/lib/ia-porta";
 import { semDadosPessoais } from "@/lib/ia-precos";
 import { primeiraLinha, lerTensao } from "@/lib/padronizacao";
 import { modelosBoschNoTexto } from "@/lib/biblioteca";
-import { acharChave, type Estimativa } from "@/lib/estimativa-modelo";
+import { acharChave, decisaoEstimativa, type Estimativa } from "@/lib/estimativa-modelo";
+import { linhasValidas, type HistoricoCliente, type LinhasMaquina } from "@/lib/chance-fechar";
 import { carregarParadas, comPecas } from "@/app/(sistema)/hunter/dados";
 import { chaveModelo as chaveHunter } from "@/lib/hunter";
 import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
@@ -328,6 +329,48 @@ async function historicoDoModelo(admin: Admin, equipamento: string, total: numbe
   };
 }
 
+/**
+ * Histórico do cliente (chance de fechar, gestor 20/12/2026): OS do mesmo contato do Bling nos
+ * últimos 24 meses, decididas pela mesma regra da estimativa; mesma máquina aprovada com valor
+ * parecido (pelo menos 80% do valor desta OS); empresa pelo CNPJ; lista de exceção pela marca nas obs.
+ */
+async function historicoDoCliente(admin: Admin, contato: number, blingId: number, modelo: string, total: number, obsInternas: string): Promise<HistoricoCliente | null> {
+  if (!contato) return null;
+  const desde = new Date(Date.now() - 730 * 86400000).toISOString().slice(0, 10);
+  const { data, error } = await admin.from("os_bling").select("bling_id, numero, data, situacao_nome, equipamento, total")
+    .eq("contato_bling_id", contato).neq("bling_id", blingId).gte("data", desde).order("data", { ascending: false }).limit(300);
+  if (error) return null;
+  const k = chaveHunter(modelo);
+  let aprovadas = 0, recusadas = 0;
+  let mesmaMaquina: HistoricoCliente["mesmaMaquina"] = null;
+  for (const o of data ?? []) {
+    const d = decisaoEstimativa(o.situacao_nome as string | null);
+    if (d === "aprovada") aprovadas++; else if (d === "recusada") recusadas++;
+    const t = Number(o.total ?? 0) || 0;
+    if (!mesmaMaquina && d === "aprovada" && k.length >= 4 && chaveHunter(modeloDoEquipamento(String(o.equipamento ?? ""))) === k && total > 0 && t >= total * 0.8) {
+      mesmaMaquina = { numero: String(o.numero), total: t };
+    }
+  }
+  const { data: cb } = await admin.from("contatos_bling").select("tipo, documento").eq("bling_id", contato).maybeSingle();
+  const doc = String(cb?.documento ?? "").replace(/\D/g, "");
+  const empresa = String(cb?.tipo ?? "").toUpperCase() === "J" || doc.length === 14;
+  return { os: (data ?? []).length, aprovadas, recusadas, mesmaMaquina, empresa, excecao: /LISTA DE EXCE/i.test(obsInternas) };
+}
+
+/** Lista de linhas indústria/hobby (gestor edita na tela IA; padrão em LINHAS_PADRAO). */
+export async function lerLinhasMaquina(admin: Admin = clienteAdmin()): Promise<LinhasMaquina> {
+  const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "revisao_ia_linhas").maybeSingle();
+  return linhasValidas(data?.valor ?? null);
+}
+
+export async function salvarLinhasMaquina(valor: LinhasMaquina | null, usuarioId: string): Promise<{ ok: true } | { erro: string }> {
+  const { error } = await clienteAdmin().from("parametros_loja").upsert({
+    chave: "revisao_ia_linhas", valor: linhasValidas(valor), descricao: "Linhas de máquina indústria/hobby da chance de fechar (revisão da IA).",
+    atualizado_em: new Date().toISOString(), atualizado_por: usuarioId,
+  });
+  return error ? { erro: error.message } : { ok: true };
+}
+
 /** Máquinas iguais paradas na loja e o que foi orçado para troca em cada uma (Hunter). */
 async function doadorasDoModelo(modelo: string, blingId: number): Promise<{ textos: string[]; info: Doadora[] }> {
   const k = chaveHunter(modelo);
@@ -376,7 +419,7 @@ async function fornecedoresDoProduto(idProduto: number): Promise<FornecedorPeca[
 }
 
 type OsCopia = {
-  bling_id: number; numero: string; data: string | null; situacao_id: number | null; situacao_nome: string | null; equipamento: string | null;
+  bling_id: number; numero: string; contato_bling_id?: number | string | null; data: string | null; situacao_id: number | null; situacao_nome: string | null; equipamento: string | null;
   problema: string | null; observacoes_servico: string | null; observacoes: string | null; observacoes_internas: string | null; total: number | string | null;
   bruto: { desconto?: { valor?: number }; categoria?: { id?: number | string } } | null;
 };
@@ -385,7 +428,7 @@ type ItemCopia = { tipo: string; codigo: string | null; nome: string | null; qua
 /** Cálculo fixo da OS (sem IA). Lê a cópia já relida do Bling, o cadastro dos produtos e o histórico. */
 export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo> {
   const { data: os } = await admin.from("os_bling")
-    .select("bling_id, numero, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, observacoes, observacoes_internas, total, bruto")
+    .select("bling_id, numero, contato_bling_id, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, observacoes, observacoes_internas, total, bruto")
     .eq("bling_id", blingId).maybeSingle<OsCopia>();
   if (!os) throw new Error("OS não encontrada na cópia do Bling.");
   const { data: itensBrutos } = await admin.from("os_bling_itens")
@@ -451,6 +494,7 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
   const totais = calcularTotais(pecas, servicos, total, desconto);
   const nova = await maquinaNovaNoBling(modelo, tensao);
   const historico = await historicoDoModelo(admin, equipamento, totais.total).catch(() => null);
+  const cliente = garantia ? null : await historicoDoCliente(admin, Number(os.contato_bling_id) || 0, blingId, modelo, totais.total, os.observacoes_internas ?? "").catch(() => null);
   const hunter = garantia ? { textos: [], info: [] } : await doadorasDoModelo(modelo, blingId).catch(() => ({ textos: [] as string[], info: [] as Doadora[] }));
   const garantiaFabricante = garantia && garantiaDeFabricante(textoGarantia);
   const base = { pecas, totais, maquinaNova: nova.escolhida, historico, garantia, servicos };
@@ -461,7 +505,7 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
       problema: os.problema ?? "", obsServico: os.observacoes_servico ?? "", total: totais.total, desconto, garantia, garantiaFabricante,
     },
     pecas, servicos, totais, maquinaNova: nova.escolhida, candidatasNova: nova.candidatas,
-    historico,
+    historico, cliente,
     vista: vista?.nome ?? null, doadoras: hunter.textos, doadorasInfo: hunter.info, alertas: fixos.alertas, corMinima: fixos.cor, confirmarFixos: fixos.confirmar,
   };
 }
@@ -637,7 +681,7 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
   const agora = new Date();
   let pdfCaminho: string | null = `${blingId}/v${versao}.pdf`;
   try {
-    const pdf = await gerarPdfRevisao({ calculo, parecer, cor, versao, geradoEm: agora, modeloIA: r.modelo, limites: await lerLimitesRisco(admin).catch(() => undefined) });
+    const pdf = await gerarPdfRevisao({ calculo, parecer, cor, versao, geradoEm: agora, modeloIA: r.modelo, limites: await lerLimitesRisco(admin).catch(() => undefined), linhas: await lerLinhasMaquina(admin).catch(() => undefined) });
     const { error } = await admin.storage.from(BUCKET).upload(pdfCaminho, pdf, { contentType: "application/pdf", upsert: true });
     if (error) throw new Error(error.message);
   } catch (e) {
@@ -861,6 +905,7 @@ async function refazerPdfComJustificativa(admin: Admin, revId: number, just: Jus
       calculo: data.calculo as Calculo, parecer: (data.parecer as Parecer | null) ?? null, cor: data.cor as Cor, versao: Number(data.versao),
       geradoEm: data.concluido_em ? new Date(String(data.concluido_em)) : new Date(), modeloIA: (data.modelo as string | null) ?? null, justificativa: just,
       limites: await lerLimitesRisco(admin).catch(() => undefined),
+      linhas: await lerLinhasMaquina(admin).catch(() => undefined),
     });
     const { error } = await admin.storage.from(BUCKET).upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
     if (!error && !data.pdf_caminho) await admin.from("revisoes_ia").update({ pdf_caminho: caminho }).eq("id", revId);
