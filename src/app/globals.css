@@ -1569,3 +1569,4 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .aba-nivel-alto .aba-ponto { background: #f04438; } .aba-nivel-critico .aba-ponto { background: #7a271a; }
 .evidencias-risco { border-left: 6px solid #98a2b3; background: #f8fafc; border-radius: 8px; padding: 0.4rem 0.8rem; margin-bottom: 0.75rem; }
 .evidencias-risco ul { margin: 0.2rem 0 0.2rem 1rem; padding: 0; }
+.oportunidade { background: #ecfdf3; border-radius: 8px; padding: 0.45rem 0.7rem; margin: 0.4rem 0; }

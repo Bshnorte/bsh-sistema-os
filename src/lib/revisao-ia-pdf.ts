@@ -3,6 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
+import { cenariosDaOs } from "./cenarios-revisao.ts";
 import { NOME_NIVEL, radarRiscos, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
 import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
@@ -189,6 +190,8 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
     const forte = r.nivel === "alto" || r.nivel === "critico";
     paragrafo(c, `${r.titulo}: ${NOME_NIVEL[r.nivel].toUpperCase()} · ${r.principal}`, 9, { negrito: forte, cor: forte ? VERMELHO : CINZA });
   }
+  const alt = cenariosDaOs(k, d.parecer?.alternativa).find((x) => x.id === "alternativa");
+  if (alt) paragrafo(c, `Oportunidade (condicionada): ${alt.descricao.replace(/\.$/, "")}, por aproximadamente ${reais(alt.receita)} (atual ${reais(k.totais.total)}). ${alt.condicao}`, 9, { negrito: true });
   const dom = riscoDominante(riscos);
   if (dom) paragrafo(c, `Próxima ação: ${dom.acao} (${dom.responsavel})`, 9.5, { negrito: true });
 

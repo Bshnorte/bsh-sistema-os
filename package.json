@@ -30,7 +30,8 @@
     "teste:gerencia": "node --experimental-strip-types testes/gerencia.mts",
     "teste:mapa-vivo": "node --experimental-strip-types testes/mapa-vivo.mts",
     "teste:vista-revisao": "node --experimental-strip-types testes/vista-revisao.mts",
-    "teste:riscos-revisao": "node --experimental-strip-types testes/riscos-revisao.mts"
+    "teste:riscos-revisao": "node --experimental-strip-types testes/riscos-revisao.mts",
+    "teste:cenarios-revisao": "node --experimental-strip-types testes/cenarios-revisao.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

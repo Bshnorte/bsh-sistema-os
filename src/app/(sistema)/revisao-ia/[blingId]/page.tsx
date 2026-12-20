@@ -10,6 +10,8 @@ import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
 import { VistaColorida } from "./VistaColorida";
 import { Abas } from "./Abas";
+import { TabelaCenarios, textoOportunidade } from "./Cenarios";
+import { cenariosDaOs } from "@/lib/cenarios-revisao";
 import { EvidenciasRisco, Indicadores, RadarRiscos, type Indicador } from "./RadarRiscos";
 import { LIMITES_PADRAO, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
 import { versoesParaVista } from "@/lib/ia-casos";
@@ -63,6 +65,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
     else if (prazo && pl) prazo.motivos.push(`Saldo Makita consultado: planilha de ${pl.data}${pl.vigencia ? ` (${pl.vigencia})` : ""}${pl.dias > 8 ? `, há ${pl.dias} dias: mande a nova` : ""}.`);
   }
   const dominante = riscoDominante(riscos);
+  const cenarios = k ? cenariosDaOs(k, p?.alternativa) : [];
+  const oportunidade = textoOportunidade(cenarios);
   const indicadores: Indicador[] = k && !garantia ? [
     { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
     { rotulo: "Saldo antes dos demais custos", valor: geral ? reais(geral.comoEsta.lucro) : "—" },
@@ -280,6 +284,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
             {p ? <p data-teste="resumo-ia"><strong>{p.resumo}</strong></p> : rev.erro && <p className="mensagem erro">{rev.erro}</p>}
             {indicadores.length > 0 && <Indicadores itens={indicadores} />}
             {riscos.length > 0 && <RadarRiscos riscos={riscos} />}
+            {oportunidade && <p className="oportunidade" data-teste="oportunidade"><strong>Oportunidade:</strong> {oportunidade}</p>}
             {dominante && <p className="proxima-acao" data-teste="proxima-acao"><strong>Próxima ação:</strong> {dominante.acao} <span className="suave">({dominante.responsavel})</span></p>}
             {p && (
               <div data-teste="o-que-corrigir">
@@ -327,7 +332,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
 
       {k && (
         <Abas abas={[
-          { id: "resumo", titulo: "Resumo", painel: painelObs },
+          { id: "resumo", titulo: "Resumo", painel: <><TabelaCenarios cenarios={cenarios} />{painelObs}</> },
           ...(garantia ? [{ id: "garantia", titulo: k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia", painel: painelGarantia }] : []),
           ...(!garantia ? [{ id: "financeiro", titulo: "Financeiro", nivel: nivelDe("financeiro"), painel: <><EvidenciasRisco risco={riscoDe("financeiro")} />{painelLucro}</> }] : []),
           { id: "prazo", titulo: "Prazo", nivel: nivelDe("prazo"), painel: <><EvidenciasRisco risco={riscoDe("prazo")} />{painelLogistica}</> },
