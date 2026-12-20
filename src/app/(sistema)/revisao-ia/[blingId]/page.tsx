@@ -3,13 +3,15 @@ import { notFound, redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { cabecalhoDaOs, lerConfigRevisao, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, sinteseRevisao, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { cabecalhoDaOs, lerConfigRevisao, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
 import { VistaColorida } from "./VistaColorida";
 import { Recolhido } from "./Recolhido";
+import { Indicadores, RadarRiscos, type Indicador } from "./RadarRiscos";
+import { LIMITES_PADRAO, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
 import { versoesParaVista } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
@@ -50,13 +52,23 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   // Vista colorida (gestor, 20/12/2026): versões da biblioteca para a máquina; sem nenhuma, aviso na tela.
   const vista = k && k.pecas.length ? await versoesParaVista(String(os.equipamento ?? "")).catch(() => null) : null;
   // Topo de 5 segundos (gestor, 20/12/2026): pendência grave (erro técnico/REPROVADO) mostra todos os pontos.
-  const sintese = k ? sinteseRevisao(k) : [];
-  // Data da planilha de saldo Makita em uso (gestor, 20/12/2026): mais de 8 dias = desatualizada.
+  // Radar de riscos (BSH Flow v1.0): 4 riscos sem IA, limites editáveis na tela IA.
+  const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
+  const riscos = k ? radarRiscos(k, p, limites) : [];
+  // Data da planilha de saldo Makita em uso (gestor, 20/12/2026): entra como evidência do prazo.
   if (k && !garantia) {
     const pl = await planilhaEstoqueMakita().catch(() => undefined);
-    if (pl === null) sintese.push({ texto: "Saldo Makita: nenhuma planilha de estoque carregada", alerta: true });
-    else if (pl) sintese.push({ texto: `Saldo Makita consultado: planilha de ${pl.data}${pl.vigencia ? ` (${pl.vigencia})` : ""}${pl.dias > 8 ? `, há ${pl.dias} dias: mande a nova` : ""}`, alerta: pl.dias > 8 });
+    const prazo = riscos.find((r) => r.chave === "prazo");
+    if (prazo && pl === null) prazo.motivos.push("Saldo Makita: nenhuma planilha de estoque carregada.");
+    else if (prazo && pl) prazo.motivos.push(`Saldo Makita consultado: planilha de ${pl.data}${pl.vigencia ? ` (${pl.vigencia})` : ""}${pl.dias > 8 ? `, há ${pl.dias} dias: mande a nova` : ""}.`);
   }
+  const dominante = riscoDominante(riscos);
+  const indicadores: Indicador[] = k && !garantia ? [
+    { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
+    { rotulo: "Saldo antes dos demais custos", valor: geral ? reais(geral.comoEsta.lucro) : "—" },
+    { rotulo: "Margem das peças", valor: pct(k.totais.margemPecas), alerta: k.totais.margemPecas != null && k.totais.margemPecas < MARGEM_MINIMA },
+    { rotulo: "Aprovação histórica da faixa", valor: k.historico?.faixaDaOs ? `${k.historico.faixaDaOs.aprovacao}%` : "indisponível" },
+  ] : [];
   const critico = Boolean(rev?.erro_tecnico) || corOk === "vermelho";
   const pontosTopo = critico ? corrigir : corrigir.slice(0, 3);
   const nObs = p ? p.sugestoes.length + p.confirmar.length + p.confere.length + (k?.alertas.length ?? 0) : 0;
@@ -91,6 +103,9 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               <span className="suave pequeno">versão {rev.versao} · {hora(rev.criado_em)} · {rev.origem === "auto" ? "automática" : "pedida na tela"}{rev.modelo ? ` · ${rev.modelo}` : ""} · {rev.documento_versao ? `documento mestre v${rev.documento_versao}` : "sem documento mestre"}</span>
             </p>
             {p ? <p data-teste="resumo-ia"><strong>{p.resumo}</strong></p> : rev.erro && <p className="mensagem erro">{rev.erro}</p>}
+            {indicadores.length > 0 && <Indicadores itens={indicadores} />}
+            {riscos.length > 0 && <RadarRiscos riscos={riscos} />}
+            {dominante && <p className="proxima-acao" data-teste="proxima-acao"><strong>Próxima ação:</strong> {dominante.acao} <span className="suave">({dominante.responsavel})</span></p>}
             {p && (
               <div data-teste="o-que-corrigir">
                 {corrigir.length ? (
@@ -105,11 +120,6 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
                   </>
                 ) : <p className="suave">A IA não apontou nada para corrigir.</p>}
               </div>
-            )}
-            {sintese.length > 0 && (
-              <ul className="sintese-revisao" data-teste="sintese">
-                {sintese.map((x) => <li key={x.texto} className={x.alerta ? "alerta" : undefined}>{x.texto}</li>)}
-              </ul>
             )}
             {rev.obs_erro && <p className="mensagem aviso pequeno">A linha nas observações internas do Bling não foi gravada: {rev.obs_erro}</p>}
             {rev.mover_erro && <p className="mensagem aviso pequeno">A situação não foi mudada no Bling: {rev.mover_erro}</p>}

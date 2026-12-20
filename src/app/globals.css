@@ -1537,3 +1537,27 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .recolhido-contagem { font-weight: 400; color: #667085; }
 .recolhido-contagem.alerta { color: #b42318; font-weight: 600; }
 .recolhido-corpo { margin-top: 0.75rem; }
+
+/* Radar de riscos e indicadores do relatório (BSH Flow v1.0, gestor 20/12/2026) */
+.indicadores-revisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; margin: 0.75rem 0; }
+.indicadores-revisao > div { background: #f8fafc; border: 1px solid #e4e7ec; border-radius: 10px; padding: 0.45rem 0.7rem; display: flex; flex-direction: column; }
+.indicadores-revisao small { color: #667085; font-size: 0.75rem; }
+.indicadores-revisao strong { font-size: 1.15rem; }
+.indicadores-revisao > div.alerta strong { color: #b42318; }
+.radar-riscos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.radar-risco { border-radius: 10px; border: 1px solid #e4e7ec; border-left-width: 6px; padding: 0.45rem 0.7rem; background: #fff; }
+.radar-risco > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.5rem; color: inherit; font-weight: 400; }
+.radar-risco > summary::-webkit-details-marker { display: none; }
+.radar-titulo { font-weight: 700; }
+.radar-nivel { justify-self: end; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; padding: 0 0.45rem; border-radius: 999px; }
+.radar-motivo { grid-column: 1 / -1; font-size: 0.85rem; color: #475467; }
+.radar-risco ul { margin: 0.4rem 0 0.3rem 1rem; padding: 0; font-size: 0.85rem; }
+.nivel-baixo { border-left-color: #12b76a; } .nivel-baixo .radar-nivel { background: #d1fadf; color: #05603a; }
+.nivel-moderado { border-left-color: #f79009; } .nivel-moderado .radar-nivel { background: #fef0c7; color: #93370d; }
+.nivel-alto { border-left-color: #f04438; } .nivel-alto .radar-nivel { background: #fee4e2; color: #b42318; }
+.nivel-critico { border-left-color: #7a271a; background: #fef3f2; } .nivel-critico .radar-nivel { background: #7a271a; color: #fff; }
+.nivel-indeterminado { border-left-color: #98a2b3; } .nivel-indeterminado .radar-nivel { background: #f2f4f7; color: #475467; }
+.proxima-acao { background: #eff8ff; border-radius: 8px; padding: 0.45rem 0.7rem; margin: 0.4rem 0; }
+.form-limites { display: grid; gap: 0.45rem; max-width: 640px; }
+.form-limites label { display: grid; grid-template-columns: 1fr 110px; gap: 0.2rem 0.6rem; align-items: center; }
+.form-limites label small { grid-column: 1 / -1; }

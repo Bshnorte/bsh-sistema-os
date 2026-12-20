@@ -1,0 +1,220 @@
+// Radar de riscos da revisão (BSH Flow, especificação visual v1.0, seção 3; gestor 20/12/2026).
+// Quatro riscos — financeiro, prazo, fechamento e técnico — calculados SEM IA a partir do
+// cálculo fixo e do parecer. Cada risco tem nível, motivos (evidência), ação e responsável.
+// Os limites são propostas editáveis pelo gestor (parametros_loja 'revisao_ia_riscos');
+// sem dado, o nível é "indeterminado" (não se inventa número).
+
+import { hunterPorPeca, lucratividadeGeral, ondeComprar, type Calculo, type Parecer } from "./revisao-ia.ts";
+
+export type NivelRisco = "baixo" | "moderado" | "alto" | "critico" | "indeterminado";
+export type ChaveRisco = "financeiro" | "prazo" | "fechamento" | "tecnico";
+
+export type Risco = {
+  chave: ChaveRisco;
+  titulo: string;
+  nivel: NivelRisco;
+  /** Frase curta para o topo (o motivo que mais pesa). */
+  principal: string;
+  /** Evidências, na ordem de peso. */
+  motivos: string[];
+  /** Ação que reduz o risco e quem faz. */
+  acao: string;
+  responsavel: string;
+};
+
+/** Limites propostos (aguardam aprovação do gestor; editáveis na tela IA). */
+export type LimitesRisco = {
+  /** Margem da OS abaixo disto = financeiro ALTO. */
+  margem_alto: number;
+  /** Margem da OS abaixo disto = financeiro MODERADO (piso do documento mestre). */
+  margem_moderado: number;
+  /** Diferença entre itens e total da OS (R$) que conta como divergência. */
+  divergencia_reais: number;
+  /** Idade da OS (dias desde a entrada) para prazo MODERADO / ALTO. */
+  idade_moderado_dias: number;
+  idade_alto_dias: number;
+  /** Conserto em % da máquina nova para fechamento MODERADO / ALTO. */
+  nova_moderado_pct: number;
+  nova_alto_pct: number;
+  /** Aprovação histórica da faixa (%) abaixo disto = fechamento MODERADO / ALTO. */
+  aprovacao_moderado: number;
+  aprovacao_alto: number;
+};
+
+export const LIMITES_PADRAO: LimitesRisco = {
+  margem_alto: 30,
+  margem_moderado: 40,
+  divergencia_reais: 1,
+  idade_moderado_dias: 15,
+  idade_alto_dias: 30,
+  nova_moderado_pct: 70,
+  nova_alto_pct: 100,
+  aprovacao_moderado: 60,
+  aprovacao_alto: 30,
+};
+
+export const ROTULO_LIMITE: Record<keyof LimitesRisco, string> = {
+  margem_alto: "Financeiro ALTO: margem da OS abaixo de (%)",
+  margem_moderado: "Financeiro MODERADO: margem da OS abaixo de (%)",
+  divergencia_reais: "Divergência entre itens e total a partir de (R$)",
+  idade_moderado_dias: "Prazo MODERADO: OS com mais de (dias desde a entrada)",
+  idade_alto_dias: "Prazo ALTO: OS com mais de (dias desde a entrada)",
+  nova_moderado_pct: "Fechamento MODERADO: conserto a partir de (% da máquina nova)",
+  nova_alto_pct: "Fechamento ALTO: conserto a partir de (% da máquina nova)",
+  aprovacao_moderado: "Fechamento MODERADO: aprovação da faixa abaixo de (%)",
+  aprovacao_alto: "Fechamento ALTO: aprovação da faixa abaixo de (%)",
+};
+
+/** Lê os limites salvos, completando com o padrão (valor inválido = padrão). */
+export function limitesValidos(v: unknown): LimitesRisco {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const saida = { ...LIMITES_PADRAO };
+  for (const k of Object.keys(LIMITES_PADRAO) as (keyof LimitesRisco)[]) {
+    const n = Number(o[k]);
+    if (o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(n) && n >= 0 && n <= 100000) saida[k] = n;
+  }
+  return saida;
+}
+
+export const NOME_NIVEL: Record<NivelRisco, string> = {
+  baixo: "Baixo", moderado: "Moderado", alto: "Alto", critico: "Crítico", indeterminado: "Indeterminado",
+};
+const PESO: Record<NivelRisco, number> = { indeterminado: 0, baixo: 1, moderado: 2, alto: 3, critico: 4 };
+const pior = (a: NivelRisco, b: NivelRisco): NivelRisco => (PESO[b] > PESO[a] ? b : a);
+
+const num = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Dias inteiros entre a data de entrada (aaaa-mm-dd) e hoje. null = sem data. */
+export function idadeDias(entrada: string | null | undefined, hoje: Date): number | null {
+  if (!entrada) return null;
+  const t = Date.parse(entrada.slice(0, 10) + "T12:00:00-04:00");
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, Math.floor((hoje.getTime() - t) / 86400000));
+}
+
+/** Diferença entre peças + serviços e o total da OS; explicada quando bate com o desconto. */
+export function divergenciaTotal(k: Pick<Calculo, "os" | "totais">): { diferenca: number; explicada: boolean } {
+  const diferenca = Math.round((k.totais.cobradoPecas + k.totais.servicos - k.totais.total) * 100) / 100;
+  const explicada = k.os.desconto > 0 && Math.abs(diferenca - k.os.desconto) < 0.5;
+  return { diferenca, explicada };
+}
+
+type Entrada = Pick<Calculo, "os" | "pecas" | "servicos" | "totais" | "doadorasInfo"> & Partial<Pick<Calculo, "maquinaNova" | "historico">>;
+
+export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
+  const motivos: string[] = [];
+  let nivel: NivelRisco = "baixo";
+  const m = lucratividadeGeral(k).comoEsta.margem;
+  if (m == null) { nivel = "indeterminado"; motivos.push("Margem indeterminada: as peças não têm custo cadastrado."); }
+  else {
+    if (m < 0) { nivel = "critico"; motivos.push(`OS dá prejuízo: margem ${num(m)}%.`); }
+    else if (m < L.margem_alto) { nivel = "alto"; motivos.push(`Margem da OS ${num(m)}%, abaixo de ${num(L.margem_alto)}%.`); }
+    else if (m < L.margem_moderado) { nivel = "moderado"; motivos.push(`Margem da OS ${num(m)}%, abaixo do piso de ${num(L.margem_moderado)}%.`); }
+    else motivos.push(`Margem da OS ${num(m)}%.`);
+  }
+  const abaixo = k.pecas.filter((p) => p.lucro != null && p.lucro < 0);
+  if (abaixo.length) { nivel = pior(nivel, "alto"); motivos.unshift(`${abaixo.length} peça${abaixo.length > 1 ? "s" : ""} abaixo do custo: ${abaixo.map((p) => p.nome || p.codigo).slice(0, 3).join(", ")}.`); }
+  const baixas = k.pecas.filter((p) => p.margem != null && p.margem >= 0 && p.margem < L.margem_moderado);
+  if (baixas.length) { if (nivel === "baixo") nivel = "moderado"; motivos.push(`${baixas.length} peça${baixas.length > 1 ? "s" : ""} com margem abaixo de ${num(L.margem_moderado)}%: ${baixas.map((p) => `${p.nome || p.codigo} ${num(p.margem!)}%`).slice(0, 3).join(", ")}.`); }
+  const semCusto = k.pecas.filter((p) => p.custo == null).length;
+  if (semCusto && m != null) motivos.push(`${semCusto} peça${semCusto > 1 ? "s" : ""} sem custo: lucro indeterminado nelas.`);
+  const d = divergenciaTotal(k);
+  if (Math.abs(d.diferenca) >= L.divergencia_reais) {
+    if (d.explicada) motivos.push(`Itens somam ${reais(d.diferenca)} a mais que o total: é o desconto da OS.`);
+    else { if (nivel === "baixo") nivel = "moderado"; motivos.push(`Divergência de ${reais(Math.abs(d.diferenca))} entre a soma dos itens e o total da OS: conferir.`); }
+  }
+  motivos.push("Saldo antes de impostos, comissão e demais custos (não deduzidos).");
+  return {
+    chave: "financeiro", titulo: "Financeiro", nivel, principal: motivos[0], motivos,
+    acao: nivel === "baixo" ? "Nada a fazer." : nivel === "indeterminado" ? "Cadastrar o custo das peças no Bling." : "Ajustar preço das peças indicadas ou justificar.",
+    responsavel: "Consultor",
+  };
+}
+
+export function riscoPrazo(k: Entrada, L: LimitesRisco, hoje: Date): Risco {
+  const motivos: string[] = [];
+  let nivel: NivelRisco = "baixo";
+  const fontes = k.pecas.map((p) => ({ p, f: ondeComprar(p).fonte }));
+  const n = (f: string) => fontes.filter((x) => x.f === f);
+  const mk = n("makita"), local = n("local"), cotar = n("cotar");
+  if (cotar.length) { nivel = "alto"; motivos.push(`${cotar.length} peça${cotar.length > 1 ? "s" : ""} sem estoque e sem fornecedor (cotar): ${cotar.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ")}. Prazo indeterminado.`); }
+  if (local.length) { nivel = pior(nivel, "moderado"); motivos.push(`${local.length} de fornecedor local: prazo indeterminado (não confirmado).`); }
+  if (mk.length) { nivel = pior(nivel, "moderado"); motivos.push(`${mk.length} da Makita: cerca de 24 h (pedido até 11h).`); }
+  if (!k.pecas.length) motivos.push("OS sem peças: só serviço.");
+  else if (!mk.length && !local.length && !cotar.length) motivos.push("Todas as peças na loja: sem espera.");
+  const h = k.pecas.length ? hunterPorPeca(k) : [];
+  if (h.length) motivos.push(`Hunter pode cobrir ${h.length} peça${h.length > 1 ? "s" : ""} (conferir na máquina parada).`);
+  const idade = idadeDias(k.os.entrada, hoje);
+  if (idade != null) {
+    if (idade > L.idade_alto_dias) { nivel = pior(nivel, "alto"); motivos.push(`OS antiga: ${idade} dias desde a entrada.`); }
+    else if (idade > L.idade_moderado_dias) { nivel = pior(nivel, "moderado"); motivos.push(`OS com ${idade} dias desde a entrada.`); }
+  }
+  return {
+    chave: "prazo", titulo: "Prazo", nivel, principal: motivos[0], motivos,
+    acao: cotar.length ? "Cotar as peças sem fornecedor antes de prometer data." : nivel === "baixo" ? "Nada a fazer." : "Confirmar prazo com o fornecedor antes de prometer data.",
+    responsavel: cotar.length || local.length ? "PCP" : "Consultor",
+  };
+}
+
+export function riscoFechamento(k: Entrada, L: LimitesRisco): Risco {
+  const motivos: string[] = [];
+  let nivel: NivelRisco = "indeterminado";
+  const nova = k.maquinaNova?.preco;
+  if (nova && nova > 0 && k.totais.total > 0) {
+    const pn = Math.round((k.totais.total / nova) * 100);
+    const nv: NivelRisco = pn >= L.nova_alto_pct ? "alto" : pn >= L.nova_moderado_pct ? "moderado" : "baixo";
+    nivel = pior(nivel, nv);
+    motivos.push(`Conserto = ${pn}% da máquina nova (${reais(nova)}).`);
+  } else motivos.push("Preço da máquina nova indisponível.");
+  const f = k.historico?.faixaDaOs;
+  if (f) {
+    const nv: NivelRisco = f.aprovacao < L.aprovacao_alto ? "alto" : f.aprovacao < L.aprovacao_moderado ? "moderado" : "baixo";
+    nivel = pior(nivel, nv);
+    motivos.unshift(`${f.aprovacao}% aprovam nesta faixa (${f.rotulo}, ${f.n} OS do modelo). Histórico, não garantia.`);
+  } else if (k.historico) {
+    motivos.push(`Modelo aprova ${k.historico.aprovacao}% no geral (${k.historico.aprovadas + k.historico.recusadas} OS); sem dado suficiente nesta faixa.`);
+  } else motivos.push("Sem histórico de aprovação do modelo.");
+  return {
+    chave: "fechamento", titulo: "Fechamento", nivel, principal: motivos[0], motivos,
+    acao: nivel === "alto" ? "Oferecer alternativa (conserto menor ou máquina nova) antes de enviar." : nivel === "moderado" ? "Explicar o valor ao cliente com cuidado." : nivel === "indeterminado" ? "Sem dado: decidir pelo conhecimento do cliente." : "Nada a fazer.",
+    responsavel: "Consultor",
+  };
+}
+
+const SEGURANCA = /seguran|choque|isola|aterr|curto|queim|fuma|incênd|incend/i;
+
+export function riscoTecnico(p: Pick<Parecer, "erroTecnico" | "bloqueia" | "confirmar"> | null): Risco {
+  if (!p) return { chave: "tecnico", titulo: "Técnico", nivel: "indeterminado", principal: "A IA não respondeu: sem avaliação técnica.", motivos: ["A IA não respondeu: sem avaliação técnica."], acao: "Revisar de novo ou conferir à mão.", responsavel: "Consultor" };
+  const motivos: string[] = [];
+  let nivel: NivelRisco = "baixo";
+  if (p.bloqueia.length) {
+    nivel = p.erroTecnico ? "alto" : "moderado";
+    if (p.bloqueia.some((b) => SEGURANCA.test(b))) nivel = "critico";
+    motivos.push(...p.bloqueia);
+  }
+  if (p.confirmar.length) { nivel = pior(nivel, "moderado"); motivos.push(...p.confirmar.map((c) => `Confirmar: ${c}`)); }
+  if (!motivos.length) motivos.push("Diagnóstico e peças coerentes segundo a IA.");
+  return {
+    chave: "tecnico", titulo: "Técnico", nivel, principal: motivos[0], motivos,
+    acao: nivel === "baixo" ? "Nada a fazer." : nivel === "critico" ? "Não liberar sem validação do técnico (segurança)." : "Esclarecer o diagnóstico com o técnico antes de enviar.",
+    responsavel: "Técnico",
+  };
+}
+
+/** Os quatro riscos. Em garantia, financeiro e fechamento não se aplicam (sem preço/margem). */
+export function radarRiscos(k: Entrada, p: Pick<Parecer, "erroTecnico" | "bloqueia" | "confirmar"> | null, limites: LimitesRisco = LIMITES_PADRAO, hoje = new Date()): Risco[] {
+  const tec = riscoTecnico(p);
+  if (k.os.garantia) {
+    const nao = (chave: ChaveRisco, titulo: string): Risco => ({ chave, titulo, nivel: "indeterminado", principal: "Garantia: não se aplica.", motivos: ["Garantia: sem preço nem margem."], acao: "Nada a fazer.", responsavel: "—" });
+    return [nao("financeiro", "Financeiro"), riscoPrazo(k, limites, hoje), nao("fechamento", "Fechamento"), tec];
+  }
+  return [riscoFinanceiro(k, limites), riscoPrazo(k, limites, hoje), riscoFechamento(k, limites), tec];
+}
+
+/** O risco que domina (maior nível; empate na ordem financeiro, prazo, fechamento, técnico, mas técnico crítico vence). */
+export function riscoDominante(rs: Risco[]): Risco | null {
+  let melhor: Risco | null = null;
+  for (const r of rs) if (!melhor || PESO[r.nivel] > PESO[melhor.nivel]) melhor = r;
+  return melhor && PESO[melhor.nivel] >= 2 ? melhor : null;
+}

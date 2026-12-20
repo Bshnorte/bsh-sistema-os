@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
+import { limitesValidos, type LimitesRisco } from "@/lib/riscos-revisao";
 import { pausa } from "@/lib/bling-importacao";
 import { relerUmaOs } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
@@ -184,6 +185,21 @@ export async function makitaPorCodigo(admin: Admin, codigos: string[]): Promise<
     saida.set(k, { saldo: saldos.has(k) ? saldos.get(k)! : null, custo, precoSugerido: precoSugeridoMakita(custo) });
   }
   return saida;
+}
+
+/** Limites do radar de riscos (gestor edita na tela IA; padrão = proposta em LIMITES_PADRAO). */
+export async function lerLimitesRisco(admin: Admin = clienteAdmin()): Promise<LimitesRisco> {
+  const { data } = await admin.from("parametros_loja").select("valor").eq("chave", "revisao_ia_riscos").maybeSingle();
+  return limitesValidos(data?.valor ?? null);
+}
+
+export async function salvarLimitesRisco(valores: Record<string, unknown>, usuarioId: string): Promise<{ ok: true } | { erro: string }> {
+  const limites = limitesValidos(valores);
+  const { error } = await clienteAdmin().from("parametros_loja").upsert({
+    chave: "revisao_ia_riscos", valor: limites, descricao: "Limites do radar de riscos da revisão da IA (financeiro, prazo, fechamento).",
+    atualizado_em: new Date().toISOString(), atualizado_por: usuarioId,
+  });
+  return error ? { erro: error.message } : { ok: true };
 }
 
 /** Planilha de saldo Makita em uso: data (Manaus), vigência e idade em dias. null = nenhuma carregada. */
@@ -548,7 +564,7 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
   const agora = new Date();
   let pdfCaminho: string | null = `${blingId}/v${versao}.pdf`;
   try {
-    const pdf = await gerarPdfRevisao({ calculo, parecer, cor, versao, geradoEm: agora, modeloIA: r.modelo });
+    const pdf = await gerarPdfRevisao({ calculo, parecer, cor, versao, geradoEm: agora, modeloIA: r.modelo, limites: await lerLimitesRisco(admin).catch(() => undefined) });
     const { error } = await admin.storage.from(BUCKET).upload(pdfCaminho, pdf, { contentType: "application/pdf", upsert: true });
     if (error) throw new Error(error.message);
   } catch (e) {
@@ -771,6 +787,7 @@ async function refazerPdfComJustificativa(admin: Admin, revId: number, just: Jus
     const pdf = await gerarPdfRevisao({
       calculo: data.calculo as Calculo, parecer: (data.parecer as Parecer | null) ?? null, cor: data.cor as Cor, versao: Number(data.versao),
       geradoEm: data.concluido_em ? new Date(String(data.concluido_em)) : new Date(), modeloIA: (data.modelo as string | null) ?? null, justificativa: just,
+      limites: await lerLimitesRisco(admin).catch(() => undefined),
     });
     const { error } = await admin.storage.from(BUCKET).upload(caminho, pdf, { contentType: "application/pdf", upsert: true });
     if (!error && !data.pdf_caminho) await admin.from("revisoes_ia").update({ pdf_caminho: caminho }).eq("id", revId);

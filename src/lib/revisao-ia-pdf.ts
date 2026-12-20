@@ -3,7 +3,8 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, sinteseRevisao, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { NOME_NIVEL, radarRiscos, riscoDominante, type LimitesRisco } from "./riscos-revisao.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -136,6 +137,8 @@ export type DadosPdf = {
   modeloIA?: string | null;
   /** Trava do REPROVADO: justificativa do consultor e avaliação da IA (entra no PDF quando existir). */
   justificativa?: Justificativa | null;
+  /** Limites do radar de riscos (ausente = padrão). */
+  limites?: LimitesRisco;
 };
 
 /** Gera o PDF da revisão. */
@@ -179,12 +182,15 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
     paragrafo(c, "A IA apontou ERRO TÉCNICO: a OS não vai ao cliente sem correção ou justificativa ponto a ponto do consultor.", 9.5, { negrito: true, cor: VERMELHO });
   }
 
-  // Síntese de 5 segundos (gestor, 20/12/2026): a mesma linha do topo da tela.
-  const sintese = sinteseRevisao(k);
-  if (sintese.length) {
-    c.y -= 4;
-    for (const x of sintese) paragrafo(c, x.texto, 9, { negrito: true, cor: x.alerta ? VERMELHO : CINZA });
+  // Radar de riscos (BSH Flow v1.0, gestor 20/12/2026): o mesmo do topo da tela.
+  const riscos = radarRiscos(k, d.parecer, d.limites, d.geradoEm);
+  c.y -= 4;
+  for (const r of riscos) {
+    const forte = r.nivel === "alto" || r.nivel === "critico";
+    paragrafo(c, `${r.titulo}: ${NOME_NIVEL[r.nivel].toUpperCase()} · ${r.principal}`, 9, { negrito: forte, cor: forte ? VERMELHO : CINZA });
   }
+  const dom = riscoDominante(riscos);
+  if (dom) paragrafo(c, `Próxima ação: ${dom.acao} (${dom.responsavel})`, 9.5, { negrito: true });
 
   const secao = (nome: string, itens: string[] | undefined, cor?: ReturnType<typeof rgb>) => {
     if (!itens?.length) return;

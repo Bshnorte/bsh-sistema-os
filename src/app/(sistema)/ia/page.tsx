@@ -8,7 +8,9 @@ import { TesteCego, type RespostaTeste } from "./TesteCego";
 import { DocumentoMestre } from "./DocumentoMestre";
 import { TesteDocumento } from "./TesteDocumento";
 import { faltaTabela, lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
-import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
+import { lerConfigRevisao, lerLimitesRisco } from "@/lib/revisao-ia-servidor";
+import { LIMITES_PADRAO, ROTULO_LIMITE, type LimitesRisco } from "@/lib/riscos-revisao";
+import { salvarLimites } from "./acoes";
 
 // Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
 // Gasto do mês e teto (só o gestor vê), provedor por tarefa e o teste cego.
@@ -22,6 +24,7 @@ const nomeModelo = (id: string) => modelo(id)?.nome ?? id;
 
 export default async function PaginaIA() {
   await exigirGestor();
+  const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
   const [config, gasto, docAtual, versoesDoc, configRevisao] = await Promise.all([
     lerConfigIA(), gastoDoMes(), lerDocumentoAtual(), listarVersoes(), lerConfigRevisao(),
   ]);
@@ -140,6 +143,24 @@ export default async function PaginaIA() {
       />
 
       <TesteDocumento temDocumento={Boolean(docAtual.doc)} />
+
+      <section className="cartao" data-teste="limites-risco">
+        <h2>Limites do radar de riscos</h2>
+        <p className="pequeno suave">Proposta inicial para aprovar ou mudar. Valem para o radar do relatório da revisão (financeiro, prazo, fechamento) na próxima vez que ele for aberto. Sem dado, o risco aparece como indeterminado.</p>
+        <form action={salvarLimites} className="form-limites">
+          {(Object.keys(LIMITES_PADRAO) as (keyof LimitesRisco)[]).map((k) => (
+            <label key={k}>
+              <span>{ROTULO_LIMITE[k]}</span>
+              <input type="number" name={k} step="any" min={0} defaultValue={limites[k]} />
+              {limites[k] !== LIMITES_PADRAO[k] && <small className="suave">proposta: {LIMITES_PADRAO[k]}</small>}
+            </label>
+          ))}
+          <div className="linha-botoes">
+            <button type="submit">Salvar limites</button>
+            <button type="submit" name="padrao" value="1" className="secundario">Voltar à proposta</button>
+          </div>
+        </form>
+      </section>
 
       <Configuracao config={config} />
     </div>

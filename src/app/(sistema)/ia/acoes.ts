@@ -7,7 +7,8 @@ import { lerConfigIA, perguntarIA, salvarConfigIA } from "@/lib/ia-porta";
 import { caso, contextoDoCaso, INSTRUCOES } from "@/lib/ia-casos";
 import { normalizarConfig, TAREFAS, type Provedor } from "@/lib/ia-precos";
 import { lerVersao, salvarVersao } from "@/lib/revisao-ia-documento";
-import { testarDocumentoMestre, usarDocumentoMestre } from "@/lib/revisao-ia-servidor";
+import { salvarLimitesRisco, testarDocumentoMestre, usarDocumentoMestre } from "@/lib/revisao-ia-servidor";
+import { LIMITES_PADRAO } from "@/lib/riscos-revisao";
 
 // Tela IA (só gestor). Nada aqui grava no Bling nem manda mensagem: só configura a
 // porta de IA e roda/avalia o teste cego.
@@ -130,4 +131,17 @@ export async function usarDocumentoNasRevisoes(usar: boolean): Promise<{ erro?: 
 export async function testarDocumento(numero: string): Promise<Awaited<ReturnType<typeof testarDocumentoMestre>>> {
   const usuario = await exigirGestor();
   return testarDocumentoMestre(String(numero ?? ""), usuario.id);
+}
+
+/** Limites do radar de riscos (gestor): campos numéricos do formulário; vazio = padrão. */
+export async function salvarLimites(form: FormData): Promise<void> {
+  const usuario = await exigirGestor();
+  const valores: Record<string, unknown> = {};
+  for (const k of Object.keys(LIMITES_PADRAO)) {
+    const v = String(form.get(k) ?? "").replace(",", ".").trim();
+    if (v) valores[k] = Number(v);
+  }
+  if (form.get("padrao") === "1") for (const k of Object.keys(valores)) delete valores[k];
+  await salvarLimitesRisco(valores, usuario.id);
+  revalidatePath("/ia");
 }
