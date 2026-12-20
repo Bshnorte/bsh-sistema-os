@@ -106,7 +106,7 @@ export async function revelar(rodada: number): Promise<{ erro?: string }> {
 export async function salvarDocumentoMestre(texto: string, nota: string): Promise<{ erro?: string; ok?: string }> {
   const usuario = await exigirGestor();
   const r = await salvarVersao(String(texto ?? ""), String(nota ?? ""), usuario.id);
-  if (r.erro) return { erro: /revisao_ia_documentos/.test(r.erro) ? "Falta rodar o SQL do documento mestre no Supabase." : `Não consegui salvar: ${r.erro}` };
+  if (r.erro) return { erro: `Não consegui salvar: ${r.erro}` };
   revalidatePath("/ia");
   return { ok: r.igual ? `Nada mudou: o texto é igual à versão ${r.versao}.` : `Versão ${r.versao} salva.` };
 }
