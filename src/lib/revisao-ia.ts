@@ -13,7 +13,7 @@ export const SITUACAO_ORCADA = 635;
 export const SITUACAO_AGUARDANDO_CONSULTOR = 968721;
 export const SITUACAO_LIBERADO_NEGOCIACAO = 449531;
 
-/** Margem de peça abaixo desta fica em vermelho na tabela e vira alerta (comercial). */
+/** Margem geral da OS abaixo desta vira alerta na síntese (a regra por peça é REGRA_PRECO_PADRAO). */
 export const MARGEM_MINIMA = 40;
 
 /**
@@ -44,6 +44,20 @@ export function avaliarPrecoPeca(
   }
   if (p.margem != null && p.margem < r.margemLocal) return { problema: "margem_baixa", pequena, texto: `${nome}: margem de só ${p.margem.toLocaleString("pt-BR")}% (compra local pede ${r.margemLocal}%).` };
   return { problema: null, pequena, texto: null };
+}
+
+/** Peça com preço a corrigir que pesa (não é pequena): linha vermelha na tabela e alerta. */
+export function pecaPesa(p: Parameters<typeof avaliarPrecoPeca>[0], totalOs: number, r: RegraPreco = REGRA_PRECO_PADRAO): boolean {
+  const a = avaliarPrecoPeca(p, totalOs, r);
+  return a.problema != null && !a.pequena;
+}
+
+/** Legenda da tabela de peças (tela e PDF). */
+export function legendaPrecoPecas(r: RegraPreco = REGRA_PRECO_PADRAO): { precoCerto: string; vermelho: string } {
+  return {
+    precoCerto: `Preço certo = sugerido pela planilha Makita (custo × ${MARKUP_MAKITA.toLocaleString("pt-BR")}), senão o preço do cadastro do Bling.`,
+    vermelho: `abaixo do custo, peça Makita abaixo do preço da planilha ou compra local com margem abaixo de ${r.margemLocal}% (peça pequena não fica vermelha).`,
+  };
 }
 /** Aprovação histórica do modelo, na faixa de valor da OS, abaixo desta vira alerta. */
 export const APROVACAO_BAIXA = 30;

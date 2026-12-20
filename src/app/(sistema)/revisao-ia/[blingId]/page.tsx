@@ -4,7 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, lerEstadosAcoes, lerLimitesRisco, planilhaEstoqueMakita, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, avaliarPrecoPeca, REGRA_PRECO_PADRAO, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, legendaPrecoPecas, pecaPesa, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
@@ -13,7 +13,7 @@ import { Abas } from "./Abas";
 import { TabelaCenarios, textoOportunidade } from "./Cenarios";
 import { cenariosDaOs } from "@/lib/cenarios-revisao";
 import { EvidenciasRisco, Indicadores, RadarRiscos, type Indicador } from "./RadarRiscos";
-import { LIMITES_PADRAO, planoDeAcao, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
+import { LIMITES_PADRAO, planoDeAcao, radarRiscos, regraPreco, riscoDominante } from "@/lib/riscos-revisao";
 import { PlanoAcao } from "./PlanoAcao";
 import { ModoCliente } from "./ModoCliente";
 import { EnsinarIA } from "./EnsinarIA";
@@ -61,6 +61,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   // Radar de riscos (BSH Flow v1.0): 4 riscos sem IA, limites editáveis na tela IA.
   const limites = await lerLimitesRisco().catch(() => LIMITES_PADRAO);
   const riscos = k ? radarRiscos(k, p, limites) : [];
+  const regra = regraPreco(limites), legenda = legendaPrecoPecas(regra);
   // Data da planilha de saldo Makita em uso (gestor, 20/12/2026): entra como evidência do prazo.
   if (k && !garantia) {
     const pl = await planilhaEstoqueMakita().catch(() => undefined);
@@ -77,7 +78,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
     { rotulo: "Orçamento atual", valor: reais(k.totais.total) },
     // Lucro da OS inteira (peças + serviço) menos o custo das peças; antes de impostos e comissão.
     { rotulo: "Lucro da OS (antes de impostos)", valor: geral ? `${reais(geral.comoEsta.lucro)}${geral.comoEsta.margem != null ? ` · ${pct(geral.comoEsta.margem)}` : ""}` : "—" },
-    { rotulo: "Margem só das peças", valor: `${pct(k.totais.margemPecas)}${k.totais.margemPecas != null ? ` · ${reais(k.totais.lucroPecas)}` : ""}`, alerta: k.totais.margemPecas != null && k.totais.margemPecas < REGRA_PRECO_PADRAO.margemLocal },
+    { rotulo: "Margem só das peças", valor: `${pct(k.totais.margemPecas)}${k.totais.margemPecas != null ? ` · ${reais(k.totais.lucroPecas)}` : ""}`, alerta: k.totais.margemPecas != null && k.totais.margemPecas < regra.margemLocal },
     { rotulo: "Aprovação histórica da faixa", valor: k.historico?.faixaDaOs ? `${k.historico.faixaDaOs.aprovacao}%` : "indisponível" },
   ] : [];
   const critico = Boolean(rev?.erro_tecnico) || corOk === "vermelho";
@@ -210,7 +211,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               const pc = precoCerto(x);
               const difere = pc != null && Math.abs(pc * x.quantidade - x.cobrado) >= 0.01;
               return (
-                <tr key={i} className={(() => { const a = avaliarPrecoPeca(x, k.totais.total); return a.problema && !a.pequena ? "linha-vermelho" : undefined; })()}>
+                <tr key={i} className={pecaPesa(x, k.totais.total, regra) ? "linha-vermelho" : undefined}>
                   <td>{x.nome}</td>
                   <td className="nowrap">{x.codigo}</td>
                   <td className="num">{x.quantidade}</td>
@@ -227,7 +228,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
           </tbody>
         </table>
       </div>
-      <p className="suave pequeno">Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Linha vermelha = abaixo do custo, peça Makita abaixo do preço da planilha ou compra local com margem abaixo de {REGRA_PRECO_PADRAO.margemLocal}% (peça pequena não fica vermelha).</p>
+      <p className="suave pequeno">{legenda.precoCerto} Linha vermelha = {legenda.vermelho}</p>
     </>
   ) : null;
   const painelObs = p ? (

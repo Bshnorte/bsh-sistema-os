@@ -4,7 +4,8 @@
 // Os limites são propostas editáveis pelo gestor (parametros_loja 'revisao_ia_riscos');
 // sem dado, o nível é "indeterminado" (não se inventa número).
 
-import { avaliarPrecoPeca, hunterPorPeca, lucratividadeGeral, ondeComprar, REGRA_PRECO_PADRAO, type Calculo, type Parecer } from "./revisao-ia.ts";
+import { avaliarPrecoPeca, hunterPorPeca, lucratividadeGeral, ondeComprar, REGRA_PRECO_PADRAO, type Calculo, type Parecer, type RegraPreco } from "./revisao-ia.ts";
+import { plural } from "./painel.ts";
 
 export type NivelRisco = "baixo" | "moderado" | "alto" | "critico" | "indeterminado";
 export type ChaveRisco = "financeiro" | "prazo" | "fechamento" | "tecnico";
@@ -95,7 +96,7 @@ export function limitesValidos(v: unknown): LimitesRisco {
   return saida;
 }
 
-export const NOME_NIVEL: Record<NivelRisco, string> = {
+const NOME_NIVEL: Record<NivelRisco, string> = {
   baixo: "Baixo", moderado: "Moderado", alto: "Alto", critico: "Crítico", indeterminado: "Indeterminado",
 };
 /**
@@ -108,6 +109,17 @@ export function rotuloNivel(r: Pick<Risco, "chave" | "nivel">): string {
   if (r.chave === "fechamento") return ({ baixo: "Alta chance de fechar", moderado: "Chance média de fechar", alto: "Baixa chance de fechar", critico: "Chance muito baixa de fechar" } as const)[r.nivel];
   return `Risco ${NOME_NIVEL[r.nivel].toLowerCase()}`;
 }
+
+/** Regra de preço por peça a partir dos limites editáveis da tela IA (radar, tabela e PDF usam a mesma). */
+export function regraPreco(L: LimitesRisco): RegraPreco {
+  return { margemLocal: L.margem_local, toleranciaPlanilhaPct: L.planilha_tolerancia_pct, pequenaReais: L.peca_pequena_reais, pequenaPct: L.peca_pequena_pct };
+}
+
+type ComPeca = { p: Calculo["pecas"][number] };
+const pecas = (n: number) => plural(n, "peça", "peças");
+/** Até 3 peças da lista, por nome (ou código), com detalhe opcional. */
+const nomes = (l: ComPeca[], detalhe: (x: ComPeca["p"]) => string = () => "") =>
+  l.slice(0, 3).map(({ p }) => `${p.nome || p.codigo}${detalhe(p)}`).join(", ");
 
 const PESO: Record<NivelRisco, number> = { indeterminado: 0, baixo: 1, moderado: 2, alto: 3, critico: 4 };
 const pior = (a: NivelRisco, b: NivelRisco): NivelRisco => (PESO[b] > PESO[a] ? b : a);
@@ -135,29 +147,28 @@ type Entrada = Pick<Calculo, "os" | "pecas" | "servicos" | "totais" | "doadorasI
 export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
   const motivos: string[] = [];
   let nivel: NivelRisco = "baixo";
+  let margemOk: string | null = null;
   const m = lucratividadeGeral(k).comoEsta.margem;
   if (m == null) { nivel = "indeterminado"; motivos.push("Margem indeterminada: as peças não têm custo cadastrado."); }
   else {
     if (m < 0) { nivel = "critico"; motivos.push(`OS dá prejuízo: margem ${num(m)}%.`); }
     else if (m < L.margem_alto) { nivel = "alto"; motivos.push(`Margem da OS ${num(m)}%, abaixo de ${num(L.margem_alto)}%.`); }
     else if (m < L.margem_moderado) { nivel = "moderado"; motivos.push(`Margem da OS ${num(m)}%, abaixo do piso de ${num(L.margem_moderado)}%.`); }
-    else motivos.push(`Margem da OS ${num(m)}%.`);
+    else motivos.push(margemOk = `Margem da OS ${num(m)}%.`);
   }
   // Regra por origem (gestor, 20/12/2026): local = margem mínima; Makita = preço da planilha;
   // peça pequena (valor baixo e pequena parte do total) só aparece como informação.
-  const regra = { margemLocal: L.margem_local, toleranciaPlanilhaPct: L.planilha_tolerancia_pct, pequenaReais: L.peca_pequena_reais, pequenaPct: L.peca_pequena_pct };
-  const av = k.pecas.map((p) => ({ p, a: avaliarPrecoPeca(p, k.totais.total, regra) })).filter((x) => x.a.problema);
-  const nomes = (l: typeof av) => l.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ");
+  const av = k.pecas.map((p) => ({ p, a: avaliarPrecoPeca(p, k.totais.total, regraPreco(L)) })).filter((x) => x.a.problema);
   const pesam = av.filter((x) => !x.a.pequena), pequenas = av.filter((x) => x.a.pequena);
   const abaixo = pesam.filter((x) => x.a.problema === "abaixo_custo");
-  if (abaixo.length) { nivel = pior(nivel, "alto"); motivos.unshift(`${abaixo.length} peça${abaixo.length > 1 ? "s" : ""} abaixo do custo: ${nomes(abaixo)}.`); }
+  if (abaixo.length) { nivel = pior(nivel, "alto"); motivos.unshift(`${pecas(abaixo.length)} abaixo do custo: ${nomes(abaixo)}.`); }
   const planilha = pesam.filter((x) => x.a.problema === "abaixo_planilha");
-  if (planilha.length) { nivel = pior(nivel, "moderado"); motivos.push(`${planilha.length} peça${planilha.length > 1 ? "s" : ""} Makita abaixo do preço da planilha: ${planilha.map((x) => `${x.p.nome || x.p.codigo} ${reais(x.p.unitario)} x ${reais(x.p.makita!.precoSugerido!)}`).slice(0, 3).join(", ")}.`); }
+  if (planilha.length) { nivel = pior(nivel, "moderado"); motivos.push(`${pecas(planilha.length)} Makita abaixo do preço da planilha: ${nomes(planilha, (p) => ` ${reais(p.unitario)} x ${reais(p.makita!.precoSugerido!)}`)}.`); }
   const locais = pesam.filter((x) => x.a.problema === "margem_baixa");
-  if (locais.length) { nivel = pior(nivel, "moderado"); motivos.push(`${locais.length} peça${locais.length > 1 ? "s" : ""} de compra local com margem abaixo de ${num(L.margem_local)}%: ${locais.map((x) => `${x.p.nome || x.p.codigo} ${num(x.p.margem!)}%`).slice(0, 3).join(", ")}.`); }
-  if (pequenas.length) motivos.push(`${pequenas.length} peça${pequenas.length > 1 ? "s" : ""} de valor pequeno com preço a ajustar (risco muito baixo, não pesa): ${nomes(pequenas)}.`);
+  if (locais.length) { nivel = pior(nivel, "moderado"); motivos.push(`${pecas(locais.length)} de compra local com margem abaixo de ${num(L.margem_local)}%: ${nomes(locais, (p) => ` ${num(p.margem!)}%`)}.`); }
+  if (pequenas.length) motivos.push(`${pecas(pequenas.length)} de valor pequeno com preço a ajustar (risco muito baixo, não pesa): ${nomes(pequenas)}.`);
   const semCusto = k.pecas.filter((p) => p.custo == null).length;
-  if (semCusto && m != null) motivos.push(`${semCusto} peça${semCusto > 1 ? "s" : ""} sem custo: lucro indeterminado nelas.`);
+  if (semCusto && m != null) motivos.push(`${pecas(semCusto)} sem custo: lucro indeterminado nelas.`);
   const d = divergenciaTotal(k);
   if (Math.abs(d.diferenca) >= L.divergencia_reais) {
     if (d.explicada) motivos.push(`Itens somam ${reais(d.diferenca)} a mais que o total: é o desconto da OS.`);
@@ -167,7 +178,7 @@ export function riscoFinanceiro(k: Entrada, L: LimitesRisco): Risco {
   return {
     chave: "financeiro", titulo: "Financeiro", nivel,
     // Com risco, o cartão mostra o motivo do risco, não a margem da OS que está boa.
-    principal: nivel === "baixo" || nivel === "indeterminado" ? motivos[0] : (motivos.find((x) => !/^Margem da OS [\d.,]+%\.$/.test(x)) ?? motivos[0]),
+    principal: nivel === "baixo" || nivel === "indeterminado" ? motivos[0] : (motivos.find((x) => x !== margemOk) ?? motivos[0]),
     motivos,
     acao: nivel === "baixo" ? "Nada a fazer." : nivel === "indeterminado" ? "Cadastrar o custo das peças no Bling." : "Ajustar preço das peças indicadas ou justificar.",
     responsavel: "Consultor",
@@ -187,7 +198,7 @@ export function riscoPrazo(k: Entrada, L: LimitesRisco, hoje: Date): Risco {
   const txtGiro = `máquina de giro (${nOs} OS do modelo em 24 meses), peça costuma ter na praça de Manaus`;
   if (cotar.length) {
     nivel = pior(nivel, giro ? "moderado" : "alto");
-    motivos.push(`${cotar.length} peça${cotar.length > 1 ? "s" : ""} sem estoque e sem fornecedor (cotar): ${cotar.map((x) => x.p.nome || x.p.codigo).slice(0, 3).join(", ")}. ${giro ? `Prazo a confirmar, mas ${txtGiro}.` : "Prazo indeterminado."}`);
+    motivos.push(`${pecas(cotar.length)} sem estoque e sem fornecedor (cotar): ${nomes(cotar)}. ${giro ? `Prazo a confirmar, mas ${txtGiro}.` : "Prazo indeterminado."}`);
   }
   if (local.length) {
     if (!giro) nivel = pior(nivel, "moderado");

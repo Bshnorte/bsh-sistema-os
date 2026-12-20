@@ -4,7 +4,7 @@
 // do Painel (carregarPainel) ou do cálculo fixo da OS (calcularOs).
 // Uso nos testes: node --experimental-strip-types testes/consultas-gerencia.mts
 
-import { semAcento, valorEstadia, type Estadia, type Faixa, type GrupoOp } from "./painel.ts";
+import { plural, semAcento, valorEstadia, type Estadia, type Faixa, type GrupoOp } from "./painel.ts";
 import { ALERTAS_DESDE, lerMetas, metaFaturamento, type Metas } from "./gerencia.ts";
 
 export { lerMetas };
@@ -68,7 +68,6 @@ export const ehAntiga = (o: Pick<OsConsulta, "data">) => !o.data || o.data.slice
 const norm = (t: string | null | undefined) => semAcento(String(t ?? "")).toLowerCase().replace(/\s+/g, " ").trim();
 
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const soma = (l: OsConsulta[], campo: "valor" | "falta" = "valor") => l.reduce((s, o) => s + (o[campo] ?? 0), 0);
 const diasTexto = (o: OsConsulta) => (o.dias == null ? "?" : `${o.estimado ? "≥" : ""}${o.dias}${o.uteis ? " úteis" : ""}`);
 
