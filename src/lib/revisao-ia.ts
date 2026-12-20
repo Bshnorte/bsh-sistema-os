@@ -730,6 +730,28 @@ export function hunterPorPeca(k: Pick<Calculo, "pecas" | "doadorasInfo">): { pec
 }
 
 /**
+ * Síntese de 5 segundos do relatório (gestor, 20/12/2026): uma linha por assunto, para o topo da
+ * tela e do PDF. O detalhe fica nos blocos recolhidos (tela) ou nas seções (PDF).
+ */
+export function sinteseRevisao(k: Pick<Calculo, "os" | "pecas" | "totais" | "doadorasInfo">): { texto: string; alerta: boolean }[] {
+  if (k.os.garantia) return [];
+  const linhas: { texto: string; alerta: boolean }[] = [];
+  if (k.pecas.length) {
+    const fontes = k.pecas.map((p) => ondeComprar(p).fonte);
+    const fora = fontes.filter((f) => f !== "loja").length;
+    const cotar = fontes.filter((f) => f === "cotar").length;
+    linhas.push(fora
+      ? { texto: `Peças: ${fora} de ${k.pecas.length} vêm de fora${cotar ? ` (${cotar} sem fornecedor, cotar)` : ""}`, alerta: cotar > 0 }
+      : { texto: `Peças: todas as ${k.pecas.length} na loja`, alerta: false });
+    const h = hunterPorPeca(k);
+    if (h.length) linhas.push({ texto: `Hunter: ${h.length} peça${h.length > 1 ? "s" : ""} pode${h.length > 1 ? "m" : ""} sair de máquina parada`, alerta: false });
+  }
+  const m = lucratividadeGeral(k).comoEsta.margem;
+  if (m != null) linhas.push({ texto: `Margem da OS: ${m.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%${m < MARGEM_MINIMA ? ` (abaixo de ${MARGEM_MINIMA}%)` : ""}`, alerta: m < MARGEM_MINIMA });
+  return linhas;
+}
+
+/**
  * Ajustes fixos no parecer da IA (gestor, 18/12/2026), para a regra não depender só do texto da IA:
  *  - garantia: "quem paga"/zerar não bloqueia (vai como ponto fixo do sistema);
  *  - código antigo COM estoque na loja está CERTO (evita cemitério de peças): sai de bloqueia e de

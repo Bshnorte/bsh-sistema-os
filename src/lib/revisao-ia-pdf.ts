@@ -3,7 +3,7 @@
 // fica SÓ no armazenamento privado do sistema (nunca nos anexos do Bling).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { reais, textoPdf } from "./orcamento.ts";
-import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
+import { coberto, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, sinteseRevisao, textoFornecedores, type Calculo, type Coluna, type Cor, type Justificativa, type Parecer } from "./revisao-ia.ts";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36;
@@ -177,6 +177,13 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
   if (d.parecer?.erroTecnico) {
     c.y -= 4;
     paragrafo(c, "A IA apontou ERRO TÉCNICO: a OS não vai ao cliente sem correção ou justificativa ponto a ponto do consultor.", 9.5, { negrito: true, cor: VERMELHO });
+  }
+
+  // Síntese de 5 segundos (gestor, 20/12/2026): a mesma linha do topo da tela.
+  const sintese = sinteseRevisao(k);
+  if (sintese.length) {
+    c.y -= 4;
+    paragrafo(c, sintese.map((x) => x.texto).join("  ·  "), 9, { negrito: true, cor: sintese.some((x) => x.alerta) ? VERMELHO : CINZA });
   }
 
   const secao = (nome: string, itens: string[] | undefined, cor?: ReturnType<typeof rgb>) => {

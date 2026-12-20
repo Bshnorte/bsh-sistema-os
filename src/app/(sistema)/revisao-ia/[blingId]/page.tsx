@@ -4,11 +4,12 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { cabecalhoDaOs, lerConfigRevisao, revisaoCompleta, revisoesDaOs, travasDasOs } from "@/lib/revisao-ia-servidor";
-import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
+import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucratividadeGeral, MARGEM_MINIMA, motivoDevolverSugerido, NOME_RESULTADO, ondeComprar, oQueCorrigir, precoCerto, seloGarantia, sinteseRevisao, SITUACAO_AGUARDANDO_CONSULTOR, textoFornecedores } from "@/lib/revisao-ia";
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
 import { VistaColorida } from "./VistaColorida";
+import { Recolhido } from "./Recolhido";
 import { versoesParaVista } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
@@ -48,6 +49,12 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const corOk = rev?.situacao === "ok" ? rev.cor : null;
   // Vista colorida (gestor, 20/12/2026): versões da biblioteca para a máquina; sem nenhuma, aviso na tela.
   const vista = k && k.pecas.length ? await versoesParaVista(String(os.equipamento ?? "")).catch(() => null) : null;
+  // Topo de 5 segundos (gestor, 20/12/2026): pendência grave (erro técnico/REPROVADO) mostra todos os pontos.
+  const sintese = k ? sinteseRevisao(k) : [];
+  const critico = Boolean(rev?.erro_tecnico) || corOk === "vermelho";
+  const pontosTopo = critico ? corrigir : corrigir.slice(0, 3);
+  const nObs = p ? p.sugestoes.length + p.confirmar.length + p.confere.length + (k?.alertas.length ?? 0) : 0;
+  const margemOs = geral?.comoEsta.margem ?? null;
   const dataBr = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
   return (
@@ -78,6 +85,26 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               <span className="suave pequeno">versão {rev.versao} · {hora(rev.criado_em)} · {rev.origem === "auto" ? "automática" : "pedida na tela"}{rev.modelo ? ` · ${rev.modelo}` : ""} · {rev.documento_versao ? `documento mestre v${rev.documento_versao}` : "sem documento mestre"}</span>
             </p>
             {p ? <p data-teste="resumo-ia"><strong>{p.resumo}</strong></p> : rev.erro && <p className="mensagem erro">{rev.erro}</p>}
+            {p && (
+              <div data-teste="o-que-corrigir">
+                {corrigir.length ? (
+                  <>
+                    <h3>O que corrigir{corrigir.length > 3 ? ` (${corrigir.length})` : ""}</h3>
+                    <ol className={rev.erro_tecnico ? "mensagem erro" : undefined}>{pontosTopo.map((x, i) => <li key={i}>{x}</li>)}</ol>
+                    {corrigir.length > pontosTopo.length && (
+                      <details className="pequeno"><summary>Ver mais {corrigir.length - pontosTopo.length}</summary>
+                        <ol start={pontosTopo.length + 1}>{corrigir.slice(pontosTopo.length).map((x, i) => <li key={i}>{x}</li>)}</ol>
+                      </details>
+                    )}
+                  </>
+                ) : <p className="suave">A IA não apontou nada para corrigir.</p>}
+              </div>
+            )}
+            {sintese.length > 0 && (
+              <ul className="sintese-revisao" data-teste="sintese">
+                {sintese.map((x) => <li key={x.texto} className={x.alerta ? "alerta" : undefined}>{x.texto}</li>)}
+              </ul>
+            )}
             {rev.obs_erro && <p className="mensagem aviso pequeno">A linha nas observações internas do Bling não foi gravada: {rev.obs_erro}</p>}
             {rev.mover_erro && <p className="mensagem aviso pequeno">A situação não foi mudada no Bling: {rev.mover_erro}</p>}
             {rev.decisao && (
@@ -107,21 +134,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
         </div>
       </section>
 
-      {p && (
-        <section className="cartao" data-teste="o-que-corrigir">
-          <h2>O que corrigir</h2>
-          {corrigir.length ? (
-            <>
-              <ol className={rev?.erro_tecnico ? "mensagem erro" : undefined}>{corrigir.map((x, i) => <li key={i}>{x}</li>)}</ol>
-              <p className="suave pequeno">Para corrigir você mesmo: aperte <strong>🎈 Corrigir no Bling</strong> (a lista fica por cima do Bling) e, ao terminar, <strong>🤖 Revisar de novo</strong>. Para mandar ao técnico: o botão Devolver já leva esta lista para as observações da OS.</p>
-            </>
-          ) : <p className="suave">A IA não apontou nada para corrigir.</p>}
-        </section>
-      )}
-
       {k && garantia && (
-        <section className="cartao" data-teste="bloco-garantia">
-          <h2>{k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia"}</h2>
+        <Recolhido titulo={k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia"} contagem={`${k.pecas.length + k.servicos.length} itens`} teste="bloco-garantia" aberto>
           <p className="mensagem aviso">Zere no Bling as peças que a garantia cobre e a mão de obra. Peça que a garantia não cobre continua cobrada. Em garantia não há logística, Hunter nem lucratividade.</p>
           <div className="tabela-rolagem">
             <table className="tabela-painel" data-teste="tabela-garantia">
@@ -145,12 +159,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               </tbody>
             </table>
           </div>
-        </section>
+        </Recolhido>
       )}
 
       {k && !garantia && (
-        <section className="cartao" data-teste="logistica">
-          <h2>Logística de peças</h2>
+        <Recolhido titulo="Peças e logística" contagem={faltam ? `${faltam} de ${k.pecas.length} de fora` : `${k.pecas.length} na loja`} alerta={k.pecas.some((x) => ondeComprar(x).fonte === "cotar")} teste="logistica">
           <p className="suave pequeno">Ordem: Loja (estoque do Bling) &gt; Makita (saldo de segunda) &gt; fornecedor local (preço de compra no cadastro do Bling, sem data). {faltam ? `${faltam} de ${k.pecas.length} peças precisam vir de fora.` : "Todas as peças têm estoque na loja."}</p>
           <div className="tabela-rolagem">
             <table className="tabela-painel" data-teste="tabela-logistica">
@@ -174,12 +187,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               </tbody>
             </table>
           </div>
-        </section>
+        </Recolhido>
       )}
 
       {k && (
-        <section className="cartao" data-teste="vista-explodida-revisao">
-          <h2>Vista explodida</h2>
+        <Recolhido titulo="Vista explodida" contagem={vista?.versoes.length ? `${k.pecas.length} peças` : "sem vista"} teste="vista-explodida-revisao">
           {!k.pecas.length ? (
             <p className="mensagem aviso">Vista não exibida: a OS não tem peças lançadas.</p>
           ) : !vista ? (
@@ -199,12 +211,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
                 hunter={hunter.map((h) => h.codigo)} />
             </>
           )}
-        </section>
+        </Recolhido>
       )}
 
       {k && !garantia && faltam > 0 && (
-        <section className="cartao" data-teste="hunter">
-          <h2>Hunter</h2>
+        <Recolhido titulo="Hunter" contagem={hunter.length ? `${hunter.length} peça${hunter.length > 1 ? "s" : ""}` : "nada"} teste="hunter">
           {hunter.length ? (
             <ul>
               {hunter.map((h, i) => (
@@ -219,12 +230,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
             <ul className="pequeno">{k.doadoras.map((d, i) => <li key={i}>{d.replace(/^- /, "")}</li>)}</ul>
           ) : <p className="suave">Nenhuma máquina igual parada na loja.</p>}
           <p className="suave pequeno">Só sugestão para o consultor e o PCP: o técnico confere a peça na máquina parada. Nada é reservado.</p>
-        </section>
+        </Recolhido>
       )}
 
       {k && geral && (
-        <section className="cartao" data-teste="lucratividade">
-          <h2>Lucratividade</h2>
+        <Recolhido titulo="Lucratividade" contagem={margemOs == null ? undefined : pct(margemOs)} alerta={margemOs != null && margemOs < MARGEM_MINIMA} teste="lucratividade">
           <h3>OS inteira</h3>
           <div className="tabela-rolagem">
             <table className="tabela-painel" data-teste="tabela-geral">
@@ -272,12 +282,11 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
             </table>
           </div>
           <p className="suave pequeno">Preço certo = sugerido pela planilha Makita (custo × 2,2), senão o preço do cadastro do Bling. Linha vermelha = margem abaixo de {MARGEM_MINIMA}%.</p>
-        </section>
+        </Recolhido>
       )}
 
       {p && (
-        <section className="cartao" data-teste="observacoes">
-          <h2>Observações da IA</h2>
+        <Recolhido titulo="Observações da IA" contagem={String(nObs)} teste="observacoes">
           <div className="colunas-revisao">
             {[
               { t: "Sugestões ao consultor", l: p.sugestoes },
@@ -291,7 +300,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               </div>
             ))}
           </div>
-        </section>
+        </Recolhido>
       )}
 
       {versoes.length > 1 && (
