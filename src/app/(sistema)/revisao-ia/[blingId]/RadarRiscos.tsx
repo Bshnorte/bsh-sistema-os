@@ -30,3 +30,15 @@ export function Indicadores({ itens }: { itens: Indicador[] }) {
     </div>
   );
 }
+
+/** Evidências de um risco no topo da aba correspondente (2º nível). */
+export function EvidenciasRisco({ risco }: { risco: Risco | null }) {
+  if (!risco) return null;
+  return (
+    <div className={`evidencias-risco nivel-${risco.nivel}`} data-teste={`evidencias-${risco.chave}`}>
+      <p><strong>Risco {risco.titulo.toLowerCase()}: {NOME_NIVEL[risco.nivel]}</strong></p>
+      <ul>{risco.motivos.map((m, i) => <li key={i}>{m}</li>)}</ul>
+      <p className="pequeno"><strong>Ação:</strong> {risco.acao} <span className="suave">· {risco.responsavel}</span></p>
+    </div>
+  );
+}
