@@ -1,0 +1,157 @@
+// Envio das boas-vindas pelo Kommo SEM o Make (núcleo, sem servidor: recebe a função que fala com
+// o Kommo, para poder ser testado contra um Kommo simulado em testes/kommo-envio.mts).
+//
+// Faz o mesmo que o Make faz hoje: acha ou cria o lead "OS nnnnn" no funil OS / Oficina, na etapa
+// Máquina recebida, ligado ao contato; grava a 1ª mensagem no campo "Orcamento WhatsApp" (1245748)
+// e o Combinado no campo "Resposta robo" (1245829); roda o Salesbot #4 (61882), que só envia.
+// NUNCA move o lead para "Orçamento enviado" (essa etapa já dispara o mesmo salesbot sozinha).
+
+import { nomeLeadOs } from "./mensagens-cliente.ts";
+
+export const FUNIL_OS = 14781247;
+export const ETAPA_MAQUINA_RECEBIDA = 114219855;
+export const CAMPO_MENSAGEM = 1245748; // "Orcamento WhatsApp"
+export const CAMPO_COMBINADO = 1245829; // "Resposta robo"
+export const SALESBOT_BOAS_VINDAS = 61882; // Salesbot #4
+
+export type RespostaKommo = { status: number; json: unknown; texto: string };
+export type PedidoKommo = (caminho: string, init?: { method?: string; body?: string }) => Promise<RespostaKommo>;
+export type Passo = { nome: string; ok: boolean; detalhe: string };
+
+type CampoApi = { field_id?: number; values?: { value?: unknown }[] };
+type LeadApi = {
+  id: number; name?: string; pipeline_id?: number; status_id?: number;
+  custom_fields_values?: CampoApi[] | null;
+  _embedded?: { contacts?: { id: number }[] };
+};
+
+/** Resumo curto da resposta do Kommo para guardar/mostrar (sem token). */
+export function resumoResposta(r: RespostaKommo): string {
+  const t = r.texto.replace(/\s+/g, " ").trim().slice(0, 300);
+  return `HTTP ${r.status}${t ? `: ${t}` : ""}`;
+}
+
+const ok2xx = (r: RespostaKommo) => r.status >= 200 && r.status < 300;
+
+export function valorCampo(lead: LeadApi, campo: number): string {
+  const f = (lead.custom_fields_values ?? []).find((c) => c.field_id === campo);
+  return String(f?.values?.[0]?.value ?? "");
+}
+
+export type LeadsDaOs = { doContato: LeadApi[]; deOutros: LeadApi[] };
+
+/** Leads com o nome exato "OS nnnnn" no funil OS / Oficina, separados por contato. */
+export async function leadsDaOs(pedido: PedidoKommo, numero: string, contatoId: number): Promise<LeadsDaOs> {
+  const nome = nomeLeadOs(numero);
+  const r = await pedido(`/api/v4/leads?query=${encodeURIComponent(nome)}&with=contacts&limit=50`);
+  if (r.status === 204) return { doContato: [], deOutros: [] };
+  if (!ok2xx(r)) throw new Error(`Busca do lead falhou (${resumoResposta(r)})`);
+  const leads = ((r.json as { _embedded?: { leads?: LeadApi[] } })._embedded?.leads ?? [])
+    .filter((l) => (l.name ?? "").trim() === nome && l.pipeline_id === FUNIL_OS);
+  const doContato = leads.filter((l) => (l._embedded?.contacts ?? []).some((c) => c.id === contatoId));
+  return { doContato, deOutros: leads.filter((l) => !doContato.includes(l)) };
+}
+
+export async function criarLeadOs(pedido: PedidoKommo, numero: string, contatoId: number): Promise<number> {
+  const r = await pedido("/api/v4/leads", {
+    method: "POST",
+    body: JSON.stringify([{ name: nomeLeadOs(numero), pipeline_id: FUNIL_OS, status_id: ETAPA_MAQUINA_RECEBIDA, _embedded: { contacts: [{ id: contatoId }] } }]),
+  });
+  const id = (r.json as { _embedded?: { leads?: { id: number }[] } } | null)?._embedded?.leads?.[0]?.id;
+  if (!ok2xx(r) || !id) throw new Error(`Criar o lead falhou (${resumoResposta(r)})`);
+  return id;
+}
+
+export async function gravarMensagensNoLead(pedido: PedidoKommo, leadId: number, mensagem: string, combinado: string): Promise<void> {
+  const r = await pedido(`/api/v4/leads/${leadId}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      custom_fields_values: [
+        { field_id: CAMPO_MENSAGEM, values: [{ value: mensagem }] },
+        { field_id: CAMPO_COMBINADO, values: [{ value: combinado }] },
+      ],
+    }),
+  });
+  if (!ok2xx(r)) throw new Error(`Gravar o texto no lead falhou (${resumoResposta(r)})`);
+}
+
+export async function lerLead(pedido: PedidoKommo, leadId: number): Promise<LeadApi> {
+  const r = await pedido(`/api/v4/leads/${leadId}`);
+  if (!ok2xx(r)) throw new Error(`Ler o lead falhou (${resumoResposta(r)})`);
+  return r.json as LeadApi;
+}
+
+export async function rodarSalesbot(pedido: PedidoKommo, leadId: number, botId = SALESBOT_BOAS_VINDAS): Promise<string> {
+  const r = await pedido("/api/v2/salesbot/run", { method: "POST", body: JSON.stringify([{ bot_id: botId, entity_id: leadId, entity_type: 2 }]) });
+  if (!ok2xx(r)) throw new Error(`Rodar o salesbot falhou (${resumoResposta(r)})`);
+  return resumoResposta(r);
+}
+
+/** Mensagens que saíram pelo chat (eventos "outgoing_chat_message") do lead ou do contato desde um instante. */
+export async function mensagensQueSairam(pedido: PedidoKommo, leadId: number, contatoId: number, desdeSegundos: number): Promise<number> {
+  const ids = new Set<string>();
+  for (const [entidade, id] of [["lead", leadId], ["contact", contatoId]] as const) {
+    const r = await pedido(`/api/v4/events?filter[type][]=outgoing_chat_message&filter[entity][]=${entidade}&filter[entity_id][]=${id}&filter[created_at][from]=${desdeSegundos}&limit=50`);
+    if (r.status === 204) continue;
+    if (!ok2xx(r)) throw new Error(`Ler os envios falhou (${resumoResposta(r)})`);
+    for (const e of (r.json as { _embedded?: { events?: { id: string | number }[] } })._embedded?.events ?? []) ids.add(String(e.id));
+  }
+  return ids.size;
+}
+
+export type PedidoEnvio = {
+  numero: string;
+  contatoKommoId: number;
+  mensagem: string;
+  combinado: string;
+  /** Lead já tem esta mesma mensagem gravada: só envia de novo se pedido. */
+  reenviar: boolean;
+};
+export type ResultadoEnvio = { ok: boolean; leadId: number | null; passos: Passo[]; jaEnviada?: boolean };
+
+/** Lead + texto + salesbot, parando no 1º erro. Cada passo diz o que o Kommo respondeu. */
+export async function enviarBoasVindasPeloKommo(pedido: PedidoKommo, p: PedidoEnvio): Promise<ResultadoEnvio> {
+  const passos: Passo[] = [];
+  let leadId: number | null = null;
+  const falha = (nome: string, e: unknown): ResultadoEnvio => {
+    passos.push({ nome, ok: false, detalhe: e instanceof Error ? e.message : "erro inesperado" });
+    return { ok: false, leadId, passos };
+  };
+
+  try {
+    const { doContato, deOutros } = await leadsDaOs(pedido, p.numero, p.contatoKommoId);
+    if (doContato.length > 1) return falha("Lead da OS", new Error(`Há ${doContato.length} leads "${nomeLeadOs(p.numero)}" neste contato (${doContato.map((l) => l.id).join(", ")}). Junte no Kommo antes.`));
+    if (deOutros.length > 0) return falha("Lead da OS", new Error(`Já existe lead "${nomeLeadOs(p.numero)}" em outro contato (${deOutros.map((l) => l.id).join(", ")}). Nada enviado.`));
+    if (doContato[0]) {
+      leadId = doContato[0].id;
+      if (valorCampo(doContato[0], CAMPO_MENSAGEM).trim() === p.mensagem.trim() && !p.reenviar) {
+        passos.push({ nome: "Lead da OS", ok: false, detalhe: `O lead ${leadId} já tem estas boas-vindas gravadas (provavelmente já foram enviadas). Nada enviado. Marque "Enviar de novo" para repetir.` });
+        return { ok: false, leadId, passos, jaEnviada: true };
+      }
+      passos.push({ nome: "Lead da OS", ok: true, detalhe: `Usei o lead que já existia (${leadId}).` });
+    } else {
+      leadId = await criarLeadOs(pedido, p.numero, p.contatoKommoId);
+      passos.push({ nome: "Lead da OS", ok: true, detalhe: `Lead ${leadId} criado em Máquina recebida.` });
+    }
+  } catch (e) {
+    return falha("Lead da OS", e);
+  }
+
+  try {
+    await gravarMensagensNoLead(pedido, leadId, p.mensagem, p.combinado);
+    const lido = await lerLead(pedido, leadId);
+    const iguais = valorCampo(lido, CAMPO_MENSAGEM) === p.mensagem && valorCampo(lido, CAMPO_COMBINADO) === p.combinado;
+    if (!iguais) return falha("Texto no lead", new Error("O Kommo gravou o texto diferente do enviado (emoji apagado?). Salesbot não rodado."));
+    passos.push({ nome: "Texto no lead", ok: true, detalhe: "Boas-vindas e Combinado gravados e relidos iguais." });
+  } catch (e) {
+    return falha("Texto no lead", e);
+  }
+
+  try {
+    const r = await rodarSalesbot(pedido, leadId);
+    passos.push({ nome: "Salesbot #4", ok: true, detalhe: `Kommo aceitou (${r}).` });
+  } catch (e) {
+    return falha("Salesbot #4", e);
+  }
+  return { ok: true, leadId, passos };
+}

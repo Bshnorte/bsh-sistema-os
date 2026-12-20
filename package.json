@@ -15,6 +15,7 @@
     "teste:visor": "node --experimental-strip-types testes/visor-zoom.mts",
     "teste:preco-pecas": "node --experimental-strip-types testes/preco-pecas.mts",
     "teste:kommo": "node --experimental-strip-types testes/kommo.mts",
+    "teste:mensagens-cliente": "node --experimental-strip-types testes/mensagens-cliente.mts",
     "teste:seguranca": "node --env-file=.env.local testes/seguranca.mjs && node --env-file=.env.local testes/seguranca-clientes.mjs && node --env-file=.env.local testes/seguranca-atendimento.mjs && node --env-file=.env.local testes/seguranca-bling.mjs && node --env-file=.env.local testes/seguranca-bling-leitura.mjs",
     "verificar": "tsc --noEmit && eslint && next build",
     "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts",
