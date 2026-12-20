@@ -28,7 +28,8 @@
     "teste:consultas-gerencia": "node --experimental-strip-types testes/consultas-gerencia.mts",
     "teste:assistente-gerencia": "node --experimental-strip-types testes/assistente-gerencia.mts",
     "teste:gerencia": "node --experimental-strip-types testes/gerencia.mts",
-    "teste:mapa-vivo": "node --experimental-strip-types testes/mapa-vivo.mts"
+    "teste:mapa-vivo": "node --experimental-strip-types testes/mapa-vivo.mts",
+    "teste:vista-revisao": "node --experimental-strip-types testes/vista-revisao.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

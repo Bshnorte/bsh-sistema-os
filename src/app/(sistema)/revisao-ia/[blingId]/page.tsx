@@ -8,6 +8,8 @@ import { type Coluna, coberto, linkBling, fonteCusto, hunterPorPeca, lucrativida
 import { Decisao, RevisarAgora } from "../../consultor/Botoes";
 import { SeloCor } from "../../consultor/SeloCor";
 import { BalaoCorrecao } from "./Balao";
+import { VistaColorida } from "./VistaColorida";
+import { versaoUnicaDaMaquina } from "@/lib/ia-casos";
 
 // Relatório da revisão da IA de uma OS (link gravado nas observações internas do Bling).
 // Mostra custo e margem: gestor e vendedores. Tudo numa tela: resumo, peças, decisão e versões.
@@ -44,6 +46,8 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   const hunter = k && !garantia ? hunterPorPeca(k) : [];
   const faltam = k ? k.pecas.filter((x) => ondeComprar(x).fonte !== "loja").length : 0;
   const corOk = rev?.situacao === "ok" ? rev.cor : null;
+  // Vista colorida (gestor, 20/12/2026): só com versão certa na biblioteca (mesma regra da revisão).
+  const versaoVista = k && k.pecas.length ? await versaoUnicaDaMaquina(String(os.equipamento ?? "")).catch(() => null) : null;
   const dataBr = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
 
   return (
@@ -170,6 +174,15 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {k && versaoVista && (
+        <section className="cartao" data-teste="vista-explodida-revisao">
+          <h2>Vista explodida</h2>
+          <VistaColorida versaoId={versaoVista.id} versaoNome={versaoVista.nome}
+            pecas={k.pecas.map((x) => ({ codigo: x.codigo, codigoAtual: x.codigoAtual, nome: x.nome }))}
+            hunter={hunter.map((h) => h.codigo)} />
         </section>
       )}
 

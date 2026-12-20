@@ -1,0 +1,113 @@
+"use client";
+
+import { useEffect, useMemo, useState, useTransition } from "react";
+import VisorDesenho from "@/componentes/VisorDesenho";
+import { abrirBiblioteca, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
+import { casarVista, marcadasPorPagina, type PecaDaOs } from "@/lib/vista-revisao";
+
+// Vista explodida colorida na revisão (gestor, 20/12/2026, pedaço 1 da seção 6.2 do documento
+// mestre): vermelho = peça pedida pelo técnico; contorno verde = Hunter possível. Só leitura,
+// sem IA. Peça sem posição confiável no desenho fica na lista como pendência, sem marcar.
+
+export function VistaColorida({ versaoId, versaoNome, pecas, hunter }: { versaoId: string; versaoNome: string; pecas: PecaDaOs[]; hunter: string[] }) {
+  const [dados, setDados] = useState<BibliotecaAberta | null>(null);
+  const [erro, setErro] = useState("");
+  const [carregando, iniciar] = useTransition();
+  const [pagina, setPagina] = useState<number | null>(null);
+  const [foco, setFoco] = useState<{ x: number; y: number; chave: string } | null>(null);
+  const [grande, setGrande] = useState(false);
+
+  useEffect(() => {
+    iniciar(async () => {
+      const r = await abrirBiblioteca(versaoId);
+      if ("pecas" in r) setDados(r); else setErro(r.erro);
+    });
+  }, [versaoId]);
+
+  const casado = useMemo(() => (dados ? casarVista(dados.pecas, pecas, hunter) : null), [dados, pecas, hunter]);
+  const porPagina = useMemo(() => (dados && casado ? marcadasPorPagina(dados.pecas, casado.marcas) : new Map<number, number>()), [dados, casado]);
+
+  if (erro) return <p className="mensagem aviso">Vista explodida não abriu: {erro}</p>;
+  if (!dados || !casado) return <p className="suave pequeno">{carregando ? "Abrindo a vista explodida…" : ""}</p>;
+
+  // Abre na página com mais peças marcadas.
+  const primeira = [...porPagina.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? dados.paginas[0]?.pagina ?? 1;
+  const pag = pagina ?? primeira;
+  const desenho = dados.paginas.find((p) => p.pagina === pag) ?? dados.paginas[0];
+  const irPara = (pg: number, posicao: string) => {
+    setPagina(pg);
+    const ponto = dados.pecas.find((v) => v.pagina === pg && v.posicao === posicao && v.caixa);
+    if (ponto?.caixa) setFoco({ x: (ponto.caixa[0] + ponto.caixa[2]) / 2, y: (ponto.caixa[1] + ponto.caixa[3]) / 2, chave: `${pg}-${ponto.ordem}-${foco?.chave.endsWith("a") ? "b" : "a"}` });
+  };
+  const marcadas = casado.pecas.filter((p) => p.situacao === "marcada").length;
+
+  return (
+    <div className={`biblio-painel vista-colorida${grande ? " grande" : ""}`} data-teste="vista-colorida">
+      <div className="biblio-cabeca pequeno">
+        <strong>{versaoNome}</strong> · {marcadas} de {casado.pecas.length} peças da OS marcadas no desenho
+        <span className="biblio-acoes">
+          <button type="button" className={grande ? "" : "secundario"} onClick={() => setGrande(!grande)}>{grande ? "✕ Fechar tela cheia" : "⛶ Ampliar"}</button>
+        </span>
+        {dados.paginas.length > 1 && (
+          <span className="biblio-paginas">
+            {dados.paginas.map((p) => (
+              <button key={p.pagina} type="button" className={`secundario${p.pagina === desenho?.pagina ? " ativo" : ""}`} onClick={() => setPagina(p.pagina)}>
+                Desenho {p.pagina}{porPagina.get(p.pagina) ? ` (${porPagina.get(p.pagina)})` : ""}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="biblio-corpo">
+        <div className="biblio-desenho">
+          {desenho?.url ? (
+            <VisorDesenho key={desenho.pagina} desenho={{ largura: desenho.largura, altura: desenho.altura }} telaCheia={grande} foco={foco}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
+              <img src={desenho.url} alt={`Vista explodida ${versaoNome}, desenho ${desenho.pagina}`} width={desenho.largura} height={desenho.altura} draggable={false} />
+              {dados.pecas.filter((v) => v.pagina === desenho.pagina && v.caixa && casado.marcas.has(`${v.pagina}-${v.ordem}`)).map((v) => {
+                const m = casado.marcas.get(`${v.pagina}-${v.ordem}`)!;
+                const [x1, y1, x2, y2] = v.caixa!;
+                return (
+                  <span key={`${v.pagina}-${v.ordem}`} title={`${v.posicao} · ${v.nome}${m.hunter ? " · Hunter possível" : ""}`}
+                    className={`vc-marca${m.hunter ? " hunter" : ""}`}
+                    style={{
+                      left: `${(x1 / desenho.largura) * 100}%`, top: `${(y1 / desenho.altura) * 100}%`,
+                      width: `${(Math.max(x2 - x1, 8) / desenho.largura) * 100}%`, height: `${(Math.max(y2 - y1, 8) / desenho.altura) * 100}%`,
+                    }} />
+                );
+              })}
+            </VisorDesenho>
+          ) : <p className="mensagem aviso">Desenho não disponível agora.</p>}
+          <p className="vc-legenda pequeno">
+            <span><i className="vc-marca exemplo" /> Pedida pelo técnico</span>
+            <span><i className="vc-marca hunter exemplo" /> Pedida e com Hunter possível</span>
+          </p>
+        </div>
+        <div className="biblio-lista">
+          <div className="biblio-tabela">
+            <table data-teste="vista-colorida-pecas">
+              <thead><tr><th>Peça da OS</th><th>No desenho</th></tr></thead>
+              <tbody>
+                {casado.pecas.map((p, i) => (
+                  <tr key={i} className={p.situacao === "marcada" ? undefined : "vc-pendente"}>
+                    <td>{p.nome}<br /><span className="suave pequeno">{p.codigo || "(sem código)"}{p.hunter ? " · Hunter possível" : ""}</span></td>
+                    <td>
+                      {p.situacao === "marcada"
+                        ? p.posicoes.map((x) => (
+                          <button key={`${x.pagina}-${x.posicao}`} type="button" className="botao-link" onClick={() => irPara(x.pagina, x.posicao)}>
+                            {dados.paginas.length > 1 ? `D${x.pagina} · ` : ""}nº {x.posicao}
+                          </button>
+                        ))
+                        : <span className="aviso-texto pequeno">{p.situacao === "sem_posicao" ? "na lista da vista, sem posição no desenho" : "sem correspondência confiável nesta vista"}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="pequeno suave">Toque no número para ir até a peça. Só marca quando o código bate com a vista desta versão; nada é marcado por aproximação.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
