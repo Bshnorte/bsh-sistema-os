@@ -884,8 +884,9 @@ export type RevisaoResumo = {
   erro_tecnico: boolean | null; resumo: string | null; erro: string | null; pdf_caminho: string | null; modelo: string | null;
   custo_usd: number | null; obs_gravada: boolean; obs_erro: string | null; movida_em: string | null; mover_erro: string | null;
   decisao: string | null; decisao_motivo: string | null; decidido_em: string | null; criado_em: string;
+  documento_versao?: number | null;
 };
-const COLS = "id, bling_id, numero, versao, origem, situacao, cor, erro_tecnico, resumo, erro, pdf_caminho, modelo, custo_usd, obs_gravada, obs_erro, movida_em, mover_erro, decisao, decisao_motivo, decidido_em, criado_em";
+const COLS = "id, bling_id, numero, versao, origem, situacao, cor, erro_tecnico, resumo, erro, pdf_caminho, modelo, custo_usd, obs_gravada, obs_erro, movida_em, mover_erro, decisao, decisao_motivo, decidido_em, criado_em, documento_versao";
 
 export async function revisoesDaOs(blingId: number): Promise<RevisaoResumo[]> {
   const { data } = await clienteAdmin().from("revisoes_ia").select(COLS).eq("bling_id", blingId).order("versao", { ascending: false }).limit(30);

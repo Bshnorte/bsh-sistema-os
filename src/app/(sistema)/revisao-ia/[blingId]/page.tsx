@@ -75,7 +75,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
               <span className={`selo-grande selo ${corOk === "verde" ? "selo-verde" : corOk === "amarelo" ? "selo-laranja" : corOk === "vermelho" ? "selo-vermelho" : ""}`} data-teste="selo-resultado">
                 {corOk ? NOME_RESULTADO[corOk] : "SEM RESULTADO"}
               </span>{" "}
-              <span className="suave pequeno">versão {rev.versao} · {hora(rev.criado_em)} · {rev.origem === "auto" ? "automática" : "pedida na tela"}{rev.modelo ? ` · ${rev.modelo}` : ""}</span>
+              <span className="suave pequeno">versão {rev.versao} · {hora(rev.criado_em)} · {rev.origem === "auto" ? "automática" : "pedida na tela"}{rev.modelo ? ` · ${rev.modelo}` : ""} · {rev.documento_versao ? `documento mestre v${rev.documento_versao}` : "sem documento mestre"}</span>
             </p>
             {p ? <p data-teste="resumo-ia"><strong>{p.resumo}</strong></p> : rev.erro && <p className="mensagem erro">{rev.erro}</p>}
             {rev.obs_erro && <p className="mensagem aviso pequeno">A linha nas observações internas do Bling não foi gravada: {rev.obs_erro}</p>}
