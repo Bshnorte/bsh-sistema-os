@@ -459,6 +459,24 @@ export const INSTRUCOES_REVISAO = [
   "Cada lista com no máximo 5 itens curtos (uma linha cada). Não repita o mesmo ponto em duas listas.",
 ].join("\n");
 
+export type Ensinamento = { tipo: string; escopo: string; modelo: string | null; decisao: string; motivo: string; recomendacao: string | null };
+
+/**
+ * Ensinar à IA (BSH Flow, 20/12/2026): decisões humanas VALIDADAS pelo gestor entram depois das
+ * instruções (e do documento mestre). Não valem mais que o documento mestre nem mudam o formato.
+ */
+export function instrucoesComEnsinamentos(base: string, lista: Ensinamento[]): string {
+  if (!lista.length) return base;
+  const linhas = lista.slice(0, 15).map((e) => `- [${e.tipo}${e.escopo === "modelo" && e.modelo ? `, modelo ${e.modelo}` : ", regra geral"}] ${e.recomendacao ? `IA tinha dito: ${e.recomendacao.slice(0, 200)}. ` : ""}Decisão da loja: ${e.decisao}. Motivo: ${e.motivo}`);
+  return [
+    base, "",
+    "===== ENSINAMENTOS VALIDADOS PELA LOJA =====",
+    "Decisões humanas anteriores, validadas pelo gestor. Aplique quando o caso for parecido (mesmo modelo ou regra geral). Não valem mais que o documento mestre nem mudam o formato da resposta.",
+    ...linhas,
+    "===== FIM DOS ENSINAMENTOS =====",
+  ].join("\n");
+}
+
 /**
  * Documento mestre do gestor (20/12/2026) junto das instruções fixas. O documento vale mais que
  * as instruções acima, menos o formato da resposta (JSON) e a proteção de dados pessoais; a IA

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { exigirGestor, usuarioAtual } from "@/lib/usuario";
-import { devolverOs, inviavelOs, justificarOs, ligarRevisao, liberarOs, revisarOs, salvarEstadoAcao } from "@/lib/revisao-ia-servidor";
+import { devolverOs, inviavelOs, justificarOs, ligarRevisao, liberarOs, revisarOs, salvarEnsinamento, salvarEstadoAcao } from "@/lib/revisao-ia-servidor";
 import type { EstadoAcao } from "@/lib/riscos-revisao";
 
 // Fila do consultor e relatório da revisão da IA (gestor, 17/12/2026).
@@ -91,4 +91,14 @@ export async function mudarEstadoAcao(d: { blingId: number; revisaoId: number | 
   if ("erro" in r) return { erro: `Não consegui salvar: ${r.erro}` };
   revalidatePath(`/revisao-ia/${d.blingId}`);
   return { ok: "Salvo." };
+}
+
+/** Ensinar à IA (BSH Flow): registra decisão humana e motivo. Só entra nas revisões depois de validado pelo gestor. */
+export async function ensinarIA(d: { blingId: number; revisaoId: number | null; equipamento: string; tipo: string; escopo: string; recomendacao: string; decisao: string; motivo: string }): Promise<Retorno> {
+  const u = await quemPode();
+  if (!Number.isSafeInteger(d.blingId) || d.blingId <= 0) return { erro: "OS inválida." };
+  const r = await salvarEnsinamento(d, { id: u.id, perfil: u.perfil });
+  if ("erro" in r) return { erro: r.erro };
+  revalidatePath("/ia");
+  return { ok: r.ok };
 }

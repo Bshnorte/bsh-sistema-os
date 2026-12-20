@@ -20,7 +20,7 @@ import { chaveModelo as chaveHunter } from "@/lib/hunter";
 import { gerarPdfRevisao } from "@/lib/revisao-ia-pdf";
 import { lerDocumentoAtual } from "@/lib/revisao-ia-documento";
 import {
-  instrucoesComDocumento, alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
+  instrucoesComDocumento, instrucoesComEnsinamentos, type Ensinamento, alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, oQueCorrigir, seloGarantia, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
@@ -225,6 +225,52 @@ export async function salvarEstadoAcao(d: { blingId: number; revisaoId: number |
     estado: d.estado, nota: d.nota ? d.nota.slice(0, 300) : null, criado_por: usuarioId,
   });
   return error ? { erro: error.message } : { ok: true };
+}
+
+// ───────────── Ensinar à IA (BSH Flow v1.0, seção 5) ─────────────
+
+const faltaTabelaEnsino = (m: string) => /revisao_ia_ensinamentos|does not exist|schema cache|42P01|PGRST205/.test(m);
+
+export async function ensinamentosParaRevisao(admin: Admin, equipamento: string): Promise<Ensinamento[]> {
+  const modelo = modeloDoEquipamento(equipamento).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const { data, error } = await admin.from("revisao_ia_ensinamentos").select("tipo, escopo, modelo, decisao, motivo, recomendacao")
+    .eq("validado", true).in("escopo", ["modelo", "regra_geral"]).order("criado_em", { ascending: false }).limit(200);
+  if (error) return [];
+  return (data ?? []).filter((e) => e.escopo === "regra_geral" || (modelo.length >= 3 && String(e.modelo ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "") === modelo))
+    .slice(0, 15) as Ensinamento[];
+}
+
+export type EnsinamentoLinha = Ensinamento & { id: number; bling_id: number | null; validado: boolean; criado_em: string; autor: string | null };
+
+export async function listarEnsinamentos(): Promise<{ lista: EnsinamentoLinha[]; faltaSql: boolean }> {
+  const admin = clienteAdmin();
+  const { data, error } = await admin.from("revisao_ia_ensinamentos").select("id, bling_id, tipo, escopo, modelo, decisao, motivo, recomendacao, validado, criado_em, criado_por")
+    .order("criado_em", { ascending: false }).limit(100);
+  if (error) return { lista: [], faltaSql: faltaTabelaEnsino(error.message) };
+  const ids = [...new Set((data ?? []).map((r) => r.criado_por as string | null).filter(Boolean))] as string[];
+  const nomes = new Map<string, string>();
+  if (ids.length) { const { data: us } = await admin.from("usuarios").select("id, nome").in("id", ids); for (const u of us ?? []) nomes.set(u.id as string, String(u.nome ?? "")); }
+  return { lista: (data ?? []).map((r) => ({ ...(r as unknown as EnsinamentoLinha), autor: r.criado_por ? nomes.get(r.criado_por as string) ?? null : null })), faltaSql: false };
+}
+
+export async function salvarEnsinamento(d: { blingId: number; revisaoId: number | null; equipamento: string; tipo: string; escopo: string; recomendacao: string; decisao: string; motivo: string }, usuario: { id: string; perfil: string }): Promise<{ ok: string } | { erro: string }> {
+  if (!["tecnico", "comercial", "estrategico"].includes(d.tipo)) return { erro: "Escolha o tipo." };
+  if (!["esta_os", "modelo", "regra_geral"].includes(d.escopo)) return { erro: "Escolha onde vale." };
+  if (!d.decisao.trim() || !d.motivo.trim()) return { erro: "Escreva a decisão e o motivo." };
+  const gestor = usuario.perfil === "gestor";
+  const modelo = modeloDoEquipamento(d.equipamento).slice(0, 80) || null;
+  const { error } = await clienteAdmin().from("revisao_ia_ensinamentos").insert({
+    bling_id: d.blingId, revisao_id: d.revisaoId, modelo, tipo: d.tipo, escopo: d.escopo,
+    recomendacao: d.recomendacao.trim().slice(0, 600) || null, decisao: d.decisao.trim().slice(0, 600), motivo: d.motivo.trim().slice(0, 1000),
+    validado: gestor && d.escopo !== "esta_os", validado_por: gestor ? usuario.id : null, validado_em: gestor ? new Date().toISOString() : null, criado_por: usuario.id,
+  });
+  if (error) return { erro: faltaTabelaEnsino(error.message) ? "Falta rodar o SQL do BSH Flow no Supabase." : error.message };
+  return { ok: d.escopo === "esta_os" ? "Registrado como exceção desta OS." : gestor ? "Registrado e validado: entra nas próximas revisões." : "Registrado: entra nas revisões depois que o gestor validar." };
+}
+
+export async function validarEnsinamento(id: number, validar: boolean, usuarioId: string): Promise<string | null> {
+  const { error } = await clienteAdmin().from("revisao_ia_ensinamentos").update({ validado: validar, validado_por: validar ? usuarioId : null, validado_em: validar ? new Date().toISOString() : null }).eq("id", id).neq("escopo", "esta_os");
+  return error?.message ?? null;
 }
 
 /** Planilha de saldo Makita em uso: data (Manaus), vigência e idade em dias. null = nenhuma carregada. */
@@ -557,8 +603,10 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
   // Documento mestre do gestor: só quando ligado na tela IA. Falha ao ler = segue sem ele.
   const doc = config.documento_mestre ? (await lerDocumentoAtual().catch(() => ({ doc: null }))).doc : null;
   if (doc) await admin.from("revisoes_ia").update({ documento_versao: doc.versao }).eq("id", id);
+  // Ensinar à IA: só ensinamentos validados (modelo desta OS ou regra geral). Falha = segue sem eles.
+  const ensinamentos = calculo.os.garantia ? [] : await ensinamentosParaRevisao(admin, calculo.os.equipamento).catch(() => []);
   const r = await perguntarIA({
-    tarefa: "revisao", instrucoes: instrucoesComDocumento(INSTRUCOES_REVISAO, doc), texto: textoParaIA(calculo, semDadosPessoais),
+    tarefa: "revisao", instrucoes: instrucoesComEnsinamentos(instrucoesComDocumento(INSTRUCOES_REVISAO, doc), ensinamentos), texto: textoParaIA(calculo, semDadosPessoais),
     usuarioId: opcoes.usuarioId ?? null, padrao: IA_PADRAO,
   });
   const lidoBruto: Parecer | null = r.ok ? lerParecer(r.texto) : null;

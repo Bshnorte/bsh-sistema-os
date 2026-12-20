@@ -7,7 +7,7 @@ import { lerConfigIA, perguntarIA, salvarConfigIA } from "@/lib/ia-porta";
 import { caso, contextoDoCaso, INSTRUCOES } from "@/lib/ia-casos";
 import { normalizarConfig, TAREFAS, type Provedor } from "@/lib/ia-precos";
 import { lerVersao, salvarVersao } from "@/lib/revisao-ia-documento";
-import { salvarLimitesRisco, testarDocumentoMestre, usarDocumentoMestre } from "@/lib/revisao-ia-servidor";
+import { salvarLimitesRisco, testarDocumentoMestre, usarDocumentoMestre, validarEnsinamento } from "@/lib/revisao-ia-servidor";
 import { LIMITES_PADRAO } from "@/lib/riscos-revisao";
 
 // Tela IA (só gestor). Nada aqui grava no Bling nem manda mensagem: só configura a
@@ -143,5 +143,14 @@ export async function salvarLimites(form: FormData): Promise<void> {
   }
   if (form.get("padrao") === "1") for (const k of Object.keys(valores)) delete valores[k];
   await salvarLimitesRisco(valores, usuario.id);
+  revalidatePath("/ia");
+}
+
+/** Gestor valida (ou retira) um ensinamento: só os validados entram nas próximas revisões. */
+export async function validarEnsino(form: FormData): Promise<void> {
+  const usuario = await exigirGestor();
+  const id = Number(form.get("id"));
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+  await validarEnsinamento(id, form.get("validar") === "1", usuario.id);
   revalidatePath("/ia");
 }

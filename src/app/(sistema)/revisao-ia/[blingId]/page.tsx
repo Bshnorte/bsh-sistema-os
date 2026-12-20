@@ -16,6 +16,7 @@ import { EvidenciasRisco, Indicadores, RadarRiscos, type Indicador } from "./Rad
 import { LIMITES_PADRAO, planoDeAcao, radarRiscos, riscoDominante } from "@/lib/riscos-revisao";
 import { PlanoAcao } from "./PlanoAcao";
 import { ModoCliente } from "./ModoCliente";
+import { EnsinarIA } from "./EnsinarIA";
 import { rascunhoCliente } from "@/lib/modo-cliente";
 import { versoesParaVista } from "@/lib/ia-casos";
 
@@ -338,7 +339,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
 
       {k && (
         <Abas abas={[
-          { id: "resumo", titulo: "Resumo", painel: <><PlanoAcao blingId={blingId} revisaoId={rev?.id ?? null} itens={plano} estados={Object.fromEntries(acoes.estados)} faltaSql={acoes.faltaSql} /><TabelaCenarios cenarios={cenarios} />{painelObs}</> },
+          { id: "resumo", titulo: "Resumo", painel: <><PlanoAcao blingId={blingId} revisaoId={rev?.id ?? null} itens={plano} estados={Object.fromEntries(acoes.estados)} faltaSql={acoes.faltaSql} /><TabelaCenarios cenarios={cenarios} />{painelObs}{p && <EnsinarIA blingId={blingId} revisaoId={rev?.id ?? null} equipamento={String(os.equipamento ?? "")} recomendacao={p.resumo} />}</> },
           ...(garantia ? [{ id: "garantia", titulo: k.os.garantiaFabricante ? "Garantia de fabricante" : "Garantia", painel: painelGarantia }] : []),
           ...(!garantia ? [{ id: "financeiro", titulo: "Financeiro", nivel: nivelDe("financeiro"), painel: <><EvidenciasRisco risco={riscoDe("financeiro")} />{painelLucro}</> }] : []),
           { id: "prazo", titulo: "Prazo", nivel: nivelDe("prazo"), painel: <><EvidenciasRisco risco={riscoDe("prazo")} />{painelLogistica}</> },

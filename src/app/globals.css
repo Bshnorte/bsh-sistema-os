@@ -1576,3 +1576,7 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .plano-item.estado-feito .plano-texto, .plano-item.estado-nao_se_aplica .plano-texto { text-decoration: line-through; color: #667085; }
 .plano-item.estado-andamento .plano-texto { font-weight: 600; }
 .modo-cliente textarea { width: 100%; font-family: inherit; font-size: 0.9rem; margin: 0.3rem 0; }
+.ensinar-ia { display: grid; gap: 0.4rem; max-width: 640px; margin-top: 0.75rem; }
+.ensinar-ia label { display: grid; gap: 0.15rem; }
+.ensinar-ia fieldset { border: 1px solid #e4e7ec; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.ensinar-ia fieldset label { display: inline-flex; gap: 0.3rem; align-items: center; }
