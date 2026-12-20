@@ -40,7 +40,7 @@ type Lista<T> = { data?: T[] };
 
 export const BUCKET = "revisoes-ia";
 /** Modelo usado enquanto o gestor não escolhe o provedor da tarefa "Revisão de orçamento" na tela IA. */
-const IA_PADRAO = { provedor: "anthropic" as const, modelo: "claude-opus-5-5" };
+export const IA_PADRAO = { provedor: "anthropic" as const, modelo: "claude-opus-5-5" };
 const TENTATIVAS = 3;
 
 /** inviavel: botão "Não vale a pena" visível (só depois que o robô de Orçamento do Make sabe tratar a marca). */
@@ -59,6 +59,45 @@ export async function lerConfigRevisao(admin: Admin = clienteAdmin()): Promise<C
     devolver_para: typeof v.devolver_para === "string" && v.devolver_para.trim() ? v.devolver_para.trim() : CONFIG_PADRAO.devolver_para,
     inviavel: v.inviavel === true,
     documento_mestre: v.documento_mestre === true,
+  };
+}
+
+export type TesteDocumento = {
+  numero: string; versaoRevisao: number; revisadaEm: string | null; versaoDocumento: number;
+  antes: { cor: Cor; parecer: Parecer }; depois: { cor: Cor; parecer: Parecer } | null;
+  erro?: string; custoUSD: number; modelo: string;
+};
+
+/**
+ * Teste do documento mestre (gestor, 20/12/2026): pega a última revisão boa da OS, com os MESMOS
+ * dados (cálculo guardado), e pergunta de novo à IA com o documento mestre atual. Nada é gravado:
+ * nem no Bling, nem nova revisão, nem PDF. Só o gasto da IA é anotado (origem "teste").
+ */
+export async function testarDocumentoMestre(numero: string, usuarioId: string): Promise<{ erro?: string; teste?: TesteDocumento }> {
+  const admin = clienteAdmin();
+  const n = numero.replace(/\D/g, "");
+  if (!n) return { erro: "Informe o número da OS." };
+  const { doc, erro: eDoc } = await lerDocumentoAtual();
+  if (eDoc) return { erro: `Não consegui ler o documento mestre: ${eDoc}` };
+  if (!doc) return { erro: "Salve o documento mestre antes de testar." };
+  const { data } = await admin.from("revisoes_ia").select("versao, calculo, parecer, cor, concluido_em")
+    .eq("numero", n).eq("situacao", "ok").order("versao", { ascending: false }).limit(1).maybeSingle();
+  if (!data?.calculo || !data.parecer) return { erro: `A OS ${n} não tem revisão concluída para comparar.` };
+  const calculo = data.calculo as Calculo;
+  const r = await perguntarIA({
+    tarefa: "revisao", instrucoes: instrucoesComDocumento(INSTRUCOES_REVISAO, doc), texto: textoParaIA(calculo, semDadosPessoais),
+    usuarioId, padrao: IA_PADRAO, origem: "teste",
+  });
+  const bruto = r.ok ? lerParecer(r.texto) : null;
+  const ajustado = bruto ? ajustarParecer(bruto, calculo) : null;
+  return {
+    teste: {
+      numero: n, versaoRevisao: Number(data.versao), revisadaEm: (data.concluido_em as string | null) ?? null, versaoDocumento: doc.versao,
+      antes: { cor: data.cor as Cor, parecer: data.parecer as Parecer },
+      depois: ajustado ? { cor: piorCor(ajustado.cor, calculo.corMinima), parecer: ajustado } : null,
+      erro: ajustado ? undefined : (r.ok ? "A IA respondeu fora do formato combinado." : r.erro ?? "A IA não respondeu."),
+      custoUSD: r.custoUSD, modelo: r.modelo,
+    },
   };
 }
 
