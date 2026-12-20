@@ -13,8 +13,8 @@ export type VersaoTela = { versao: number; nota: string | null; criadoEm: string
 const quando = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-export function DocumentoMestre({ atual, versoes, usando, faltaSql, maximo }: {
-  atual: { versao: number; texto: string } | null; versoes: VersaoTela[]; usando: boolean; faltaSql: boolean; maximo: number;
+export function DocumentoMestre({ atual, versoes, usando, faltaSql, erroBanco, maximo }: {
+  atual: { versao: number; texto: string } | null; versoes: VersaoTela[]; usando: boolean; faltaSql: boolean; erroBanco: string | null; maximo: number;
 }) {
   const [texto, setTexto] = useState(atual?.texto ?? "");
   const [nota, setNota] = useState("");
@@ -51,6 +51,7 @@ export function DocumentoMestre({ atual, versoes, usando, faltaSql, maximo }: {
         feitas depois de ligado.
       </p>
       {faltaSql && <p className="mensagem erro" role="status">Falta rodar o SQL do documento mestre no Supabase. Até lá, nada é salvo.</p>}
+      {erroBanco && <p className="mensagem erro" role="status">Erro ao ler o documento no banco: {erroBanco}</p>}
 
       <p>
         <strong>Usar nas revisões: </strong>

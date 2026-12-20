@@ -15,25 +15,28 @@ export type VersaoResumo = { versao: number; nota: string | null; criadoEm: stri
 /** Versão atual (a maior). null = nenhuma salva. erro = tabela ausente (SQL não rodado) ou falha. */
 export async function lerDocumentoAtual(admin: Admin = clienteAdmin()): Promise<{ doc: DocumentoMestre | null; erro?: string }> {
   const { data, error } = await admin.from("revisao_ia_documentos")
-    .select("versao, texto, nota, criado_em, usuarios(nome)").order("versao", { ascending: false }).limit(1).maybeSingle();
+    .select("versao, texto, nota, criado_em, criado_por").order("versao", { ascending: false }).limit(1).maybeSingle();
   if (error) return { doc: null, erro: error.message };
   if (!data) return { doc: null };
-  return { doc: { versao: Number(data.versao), texto: String(data.texto), nota: (data.nota as string | null) ?? null, criadoEm: String(data.criado_em), criadoPor: nomeDe(data.usuarios) } };
+  return { doc: { versao: Number(data.versao), texto: String(data.texto), nota: (data.nota as string | null) ?? null, criadoEm: String(data.criado_em), criadoPor: await nomeUsuario(admin, data.criado_por) } };
 }
 
 export async function lerVersao(versao: number, admin: Admin = clienteAdmin()): Promise<DocumentoMestre | null> {
   const { data } = await admin.from("revisao_ia_documentos")
-    .select("versao, texto, nota, criado_em, usuarios(nome)").eq("versao", versao).maybeSingle();
+    .select("versao, texto, nota, criado_em, criado_por").eq("versao", versao).maybeSingle();
   if (!data) return null;
-  return { versao: Number(data.versao), texto: String(data.texto), nota: (data.nota as string | null) ?? null, criadoEm: String(data.criado_em), criadoPor: nomeDe(data.usuarios) };
+  return { versao: Number(data.versao), texto: String(data.texto), nota: (data.nota as string | null) ?? null, criadoEm: String(data.criado_em), criadoPor: await nomeUsuario(admin, data.criado_por) };
 }
 
 export async function listarVersoes(admin: Admin = clienteAdmin()): Promise<VersaoResumo[]> {
   const { data } = await admin.from("revisao_ia_documentos")
-    .select("versao, texto, nota, criado_em, usuarios(nome)").order("versao", { ascending: false }).limit(30);
+    .select("versao, texto, nota, criado_em, criado_por").order("versao", { ascending: false }).limit(30);
+  const ids = [...new Set((data ?? []).map((d) => d.criado_por).filter(Boolean))] as string[];
+  const { data: us } = ids.length ? await admin.from("usuarios").select("id, nome").in("id", ids) : { data: [] };
+  const nomes = new Map((us ?? []).map((u) => [String(u.id), String(u.nome ?? "")]));
   return (data ?? []).map((d) => ({
     versao: Number(d.versao), nota: (d.nota as string | null) ?? null, criadoEm: String(d.criado_em),
-    criadoPor: nomeDe(d.usuarios), caracteres: String(d.texto ?? "").length,
+    criadoPor: d.criado_por ? nomes.get(String(d.criado_por)) || null : null, caracteres: String(d.texto ?? "").length,
   }));
 }
 
@@ -52,7 +55,11 @@ export async function salvarVersao(texto: string, nota: string | null, usuarioId
   return { versao: Number(data.versao) };
 }
 
-function nomeDe(u: unknown): string | null {
-  const x = Array.isArray(u) ? u[0] : u;
-  return x && typeof x === "object" && "nome" in x ? String((x as { nome: unknown }).nome ?? "") || null : null;
+async function nomeUsuario(admin: Admin, id: unknown): Promise<string | null> {
+  if (!id) return null;
+  const { data } = await admin.from("usuarios").select("nome").eq("id", String(id)).maybeSingle();
+  return (data?.nome as string | undefined) || null;
 }
+
+/** Erro de tabela ausente (SQL não rodado) x outro erro. */
+export const faltaTabela = (erro: string | undefined) => Boolean(erro && /revisao_ia_documentos|does not exist|schema cache|42P01|PGRST205/i.test(erro));

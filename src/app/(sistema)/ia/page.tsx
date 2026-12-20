@@ -7,7 +7,7 @@ import { Configuracao } from "./Configuracao";
 import { TesteCego, type RespostaTeste } from "./TesteCego";
 import { DocumentoMestre } from "./DocumentoMestre";
 import { TesteDocumento } from "./TesteDocumento";
-import { lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
+import { faltaTabela, lerDocumentoAtual, listarVersoes, TAMANHO_MAXIMO } from "@/lib/revisao-ia-documento";
 import { lerConfigRevisao } from "@/lib/revisao-ia-servidor";
 
 // Tela IA (gestor, 16/12/2026): porta de IA com ChatGPT e Claude lado a lado.
@@ -134,7 +134,8 @@ export default async function PaginaIA() {
         atual={docAtual.doc ? { versao: docAtual.doc.versao, texto: docAtual.doc.texto } : null}
         versoes={versoesDoc}
         usando={configRevisao.documento_mestre}
-        faltaSql={Boolean(docAtual.erro)}
+        faltaSql={faltaTabela(docAtual.erro)}
+        erroBanco={docAtual.erro && !faltaTabela(docAtual.erro) ? docAtual.erro : null}
         maximo={TAMANHO_MAXIMO}
       />
 
