@@ -10,7 +10,7 @@ import {
   pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
   textoJustificativa, NOME_RESULTADO, type Justificativa,
   instrucoesComDocumento, INSTRUCOES_REVISAO,
-  ondeComprar, textoFornecedores, ajustarParecer, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
+  ondeComprar, textoFornecedores, ajustarParecer, sinteseRevisao, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
 } from "../src/lib/revisao-ia.ts";
 import { gerarPdfRevisao } from "../src/lib/revisao-ia-pdf.ts";
 
@@ -226,6 +226,12 @@ ok(textoJustificativa("DADOS", [{ ponto: "p1", resposta: "r1" }]).includes("1. P
   const pdfN = await gerarPdfRevisao({ calculo: kn, parecer: aj, cor: "amarelo", versao: 1, geradoEm: new Date() });
   writeFileSync("/tmp/revisao-ia-desenho.pdf", pdfN);
   ok(pdfN.length > 1000, "PDF no desenho novo gera (/tmp/revisao-ia-desenho.pdf)");
+  const sn = sinteseRevisao(kn);
+  const fora = kn.pecas.filter((x) => ondeComprar(x).fonte !== "loja").length;
+  ok(sn[0]?.texto.startsWith(`Peças: ${fora} de 5 vêm de fora`), `síntese: peças de fora (${sn[0]?.texto})`);
+  ok(sn.some((x) => x.texto.startsWith("Hunter:")) === (hunterPorPeca(kn).length > 0), "síntese: linha do Hunter só quando há doadora");
+  ok(sn.some((x) => x.texto.startsWith("Margem da OS:")), "síntese: margem da OS");
+  ok(sinteseRevisao({ ...kn, os: { ...kn.os, garantia: true } } as Calculo).length === 0, "síntese: garantia não mostra peças/Hunter/margem");
 }
 
 // Documento mestre do gestor (20/12/2026): sem documento = instruções de sempre; com documento, vem depois, com a versão.
