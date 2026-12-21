@@ -185,6 +185,8 @@ export default async function TelaAtendimento({
       {osSalva && <EsquecerCliente />}
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
+      {/* Entrada nova: as máquinas que o cliente já trouxe aparecem aqui (gestor, 21/12). */}
+      {entradaNova && <div id="maquinas-ja-trouxe" />}
       {cliente.bling_contato_id ? (
         <>
           <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>

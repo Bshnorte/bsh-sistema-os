@@ -207,9 +207,11 @@ async function abrirOs(gestor, o) { const r = await prepararOs(gestor, o); await
   const { data: pedro, error: ePedro } = await admin.from('contatos_cliente').insert({ cliente_id: a9.clienteId, nome: 'Pedro', telefone: '92999998743', recebe_mensagens: true }).select('id').single();
   if (ePedro) throw ePedro;
   await p.goto(B + '/?os=' + a9.osId);
-  await p.waitForSelector('[data-teste=mensagens-para]');
-  ok(await p.isVisible('[data-teste=mensagens-para] >> text=Pedro'), 'Atendimento: escolha "Mensagens (WhatsApp) para" com o Pedro');
-  await p.check(`[data-teste=mensagens-para] input[value="${pedro.id}"]`);
+  await p.waitForSelector('[data-teste=pessoa-contato]');
+  ok(await p.isVisible('[data-teste=pessoa-contato] >> text=Pedro'), 'Atendimento: Pedro aparece em "Quem está entregando"');
+  ok(await p.isChecked('input[name=contato_os][value=""]'), 'nada pré-marcado pelo cadastro: começa no próprio cliente (Marcus, 20/12)');
+  await p.check(`[data-teste=pessoa-contato] input[value="${pedro.id}"]`);
+  ok(await p.isChecked('[data-teste=mensagens-para] input[name=mensagens_para_contato]'), 'escolhida a pessoa, as mensagens vão para ela');
   await p.click('button[name=acao][value=abrir]');
   await p.waitForSelector('[data-teste=os-salva]');
   const { data: l9 } = await admin.from('ordens_servico').select('mensagens_contato_id').eq('id', a9.osId).single();
