@@ -32,7 +32,7 @@ export type EntradaParaBling = {
   taxaAnalise: number | null;
   taxaDispensada: boolean;
   osAnteriorNumero: string | null;
-  /** Retorno: dentro dos 90 dias da conclusão e sem mau uso = garantia da loja. */
+  /** Retorno: dentro dos 90 dias da conclusão e sem mau uso visível na entrada = garantia da loja EM ANÁLISE. */
   retornoDentroPrazo?: boolean | null;
   mauUso?: boolean | null;
   garantiaFabricante: string | null;
@@ -175,9 +175,15 @@ export function linhaWhatsapp(p: { nome: string; telefone: string } | null | und
 
 /**
  * Retorno de serviço que pode ser garantia da loja: dentro dos 90 dias e sem mau uso
- * (Marcus, 17/12/2026: a OS precisa levar a palavra "garantia" para o robô de
- * Boas-vindas do Make mandar a mensagem de garantia, sem o Combinado).
+ * visível na entrada (Marcus, 17/12/2026: a OS precisa levar a palavra "garantia" para o
+ * robô de Boas-vindas do Make mandar a mensagem de garantia, sem o Combinado).
+ * Marcus, 21/12/2026: o mau uso é avaliado pelo TÉCNICO, então a garantia nunca é dada na
+ * entrada: entra "EM ANÁLISE". Negada, a equipe anota a marca de garantia negada nas obs
+ * internas (o Make já trata) e vale o orçamento normal.
  */
+/** Toda garantia entra assim no Bling: nunca é garantia confirmada na entrada. */
+export const EM_ANALISE = "EM ANÁLISE";
+
 export function retornoEmGarantia(e: Pick<EntradaParaBling, "tipoAtendimento" | "retornoDentroPrazo" | "mauUso">): boolean {
   return e.tipoAtendimento === "retorno" && e.retornoDentroPrazo === true && e.mauUso === false;
 }
@@ -193,12 +199,12 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   // garantia da loja: os robôs do Make (Boas-vindas, Orçamento, Lembretes) decidem por ela.
   if (e.tipoAtendimento === "garantia_fabricante" && e.garantiaFabricante) {
     const linha = e.garantiaLinha ? ` (linha ${e.garantiaLinha})` : "";
-    linhasProblema.push(`GARANTIA ${e.garantiaFabricante.toUpperCase()}${linha}${e.notaFiscal ? ` - NF ${limpo(e.notaFiscal)}` : ""}`);
+    linhasProblema.push(`GARANTIA ${e.garantiaFabricante.toUpperCase()}${linha}${e.notaFiscal ? ` - NF ${limpo(e.notaFiscal)}` : ""} - ${EM_ANALISE}`);
   }
   const garantiaLoja = retornoEmGarantia(e);
   if (e.tipoAtendimento === "retorno" && e.osAnteriorNumero) {
     linhasProblema.push(garantiaLoja
-      ? `GARANTIA DA LOJA: retorno da OS ${limpo(e.osAnteriorNumero)}`
+      ? `GARANTIA DA LOJA - ${EM_ANALISE}: retorno da OS ${limpo(e.osAnteriorNumero)} (mau uso avaliado pelo técnico)`
       : `Retorno de serviço da OS ${limpo(e.osAnteriorNumero)}`);
   }
 
@@ -212,7 +218,13 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
   // Prazo que o cliente precisa (Marcus, 16/12): vai na Data prevista do Bling e numa linha
   // das obs internas, porque o robô de aprovação do Make troca a Data prevista por +3 dias úteis.
   const prazo = /^\d{4}-\d{2}-\d{2}$/.test(e.prazoCliente ?? "") ? e.prazoCliente! : "";
-  const taxa = e.taxaDispensada ? "taxa de análise dispensada" : e.taxaAnalise ? `taxa de análise informada R$ ${e.taxaAnalise.toFixed(2).replace(".", ",")}` : "";
+  // Garantia em análise: a taxa fica informada para o caso de a garantia ser negada.
+  const emAnalise = garantiaLoja || e.tipoAtendimento === "garantia_fabricante";
+  const taxa = e.taxaDispensada
+    ? "taxa de análise dispensada"
+    : e.taxaAnalise
+      ? `taxa de análise informada R$ ${e.taxaAnalise.toFixed(2).replace(".", ",")}${emAnalise ? ", cobrada só se a garantia for negada" : ""}`
+      : "";
   const internas = [
     e.teste ? MARCA_TESTE : "",
     `Entrada pelo Sistema de OS (${e.codigo})${taxa ? `; ${taxa}` : ""}`,

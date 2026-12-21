@@ -175,7 +175,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
           : o.taxa_analise != null ? reais(Number(o.taxa_analise)) : null,
     );
     if (o.tipo_atendimento === "retorno") {
-      S("Retorno de serviço", `OS anterior ${o.os_anterior_numero ?? "—"} · dentro do prazo: ${sim(o.retorno_dentro_prazo as boolean | null)} · mau uso: ${sim(o.mau_uso as boolean | null)}`);
+      S("Retorno de serviço", `OS anterior ${o.os_anterior_numero ?? "—"} · dentro do prazo: ${sim(o.retorno_dentro_prazo as boolean | null)} · mau uso: ${o.mau_uso === true ? "visível na entrada" : o.mau_uso === false ? "técnico avalia (garantia em análise)" : "—"}`);
     }
     if (o.garantia_fabricante) {
       S(

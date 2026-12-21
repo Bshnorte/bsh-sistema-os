@@ -103,16 +103,16 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   ok(true, '"Não é esta OS" desfaz e volta a lista');
   await p.click('[data-teste=ligar-os-1201]');
   await p.waitForSelector('[data-teste=os-escolhida]');
-  await p.check('input[name=mau_uso][value=nao]');
-  ok(await p.isVisible('.taxa >> text=R$ 0,00'), 'retorno no prazo, sem mau uso: taxa R$ 0,00 na tela');
+  ok(await p.isChecked('input[name=mau_uso][value=nao]'), 'mau uso: "Técnico vai avaliar" já vem marcado (21/12)');
+  ok(await p.isVisible('.taxa >> text=R$ 70,00') && await p.isVisible('text=Garantia em análise'), 'retorno no prazo: taxa informada R$ 70,00, cobrada só se a garantia for negada');
   await p.click('[data-teste=condicao-tudo-bom]');
   await p.check('input[name=acc_mandril]');
   await p.click('button[value=abrir]');
   await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); throw e; });
   const ordemId = new URL(p.url()).searchParams.get('salva');
   const { data: salvo } = await admin.from('ordens_servico').select('*').eq('id', ordemId).single();
-  ok(salvo.os_anterior_numero === '1201' && salvo.retorno_prazo_fonte === 'bling_conclusao' && Number(salvo.taxa_analise) === 0 &&
-    Number(salvo.valor_servico) === 95 && salvo.defeito_relatado === 'voltou a falhar', 'salvo: OS 1201, prazo pela conclusão no Bling, taxa 0, serviço R$ 95');
+  ok(salvo.os_anterior_numero === '1201' && salvo.retorno_prazo_fonte === 'bling_conclusao' && Number(salvo.taxa_analise) === 70 && salvo.mau_uso === false &&
+    Number(salvo.valor_servico) === 95 && salvo.defeito_relatado === 'voltou a falhar', 'salvo: OS 1201, prazo pela conclusão no Bling, taxa 70 informada, técnico avalia, serviço R$ 95');
   if (shots) await p.screenshot({ path: shots + '/bling-retorno.png', fullPage: true });
 
   // Ligar cliente que já existe

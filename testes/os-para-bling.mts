@@ -79,7 +79,9 @@ ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não 
 {
   const ret = { ...base, tipoAtendimento: "retorno" as const, osAnteriorNumero: "93735" };
   const g = montarCorpoOs({ ...ret, retornoDentroPrazo: true, mauUso: false });
-  ok(/GARANTIA DA LOJA: retorno da OS 93735/.test(g.descricaoProblema) && g.categoria.id === CATEGORIA_GARANTIA, "retorno no prazo sem mau uso: palavra garantia + categoria Garantia");
+  ok(/GARANTIA DA LOJA - EM ANÁLISE: retorno da OS 93735 \(mau uso avaliado pelo técnico\)/.test(g.descricaoProblema) && g.categoria.id === CATEGORIA_GARANTIA, "retorno no prazo sem mau uso visível: garantia EM ANÁLISE + categoria Garantia");
+  ok(g.observacoesInternas.includes("taxa de análise informada R$ 105,00, cobrada só se a garantia for negada"), "retorno em análise: taxa informada para o caso de garantia negada");
+  ok(!/garantia\s+negada/i.test(g.descricaoProblema + g.observacoes + g.observacoesInternas), "nunca escreve a marca de garantia negada na entrada (o Make leria como negada)");
   ok(g.descricaoProblema.split("\n")[0].startsWith("Não liga"), "1ª linha continua sendo o defeito");
   const fora = montarCorpoOs({ ...ret, retornoDentroPrazo: false, mauUso: false });
   ok(!/garantia/i.test(fora.descricaoProblema) && fora.categoria.id === CATEGORIA_VENDA_SERVICOS, "retorno fora do prazo: OS normal");
@@ -87,7 +89,9 @@ ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não 
   ok(!/garantia/i.test(mau.descricaoProblema) && mau.categoria.id === CATEGORIA_VENDA_SERVICOS, "retorno com mau uso: OS normal");
   ok(!retornoEmGarantia({ tipoAtendimento: "retorno", retornoDentroPrazo: true, mauUso: null }), "mau uso não informado: não é garantia");
   const fab = montarCorpoOs({ ...base, tipoAtendimento: "garantia_fabricante", garantiaFabricante: "bosch", garantiaLinha: "industrial", notaFiscal: "545545" });
-  ok(/GARANTIA BOSCH/.test(fab.descricaoProblema), "garantia de fábrica continua com a palavra GARANTIA");
+  ok(/GARANTIA BOSCH \(linha industrial\) - NF 545545 - EM ANÁLISE/.test(fab.descricaoProblema), "garantia de fábrica entra EM ANÁLISE, com a palavra GARANTIA");
+  ok(fab.observacoesInternas.includes("cobrada só se a garantia for negada") && !/garantia\s+negada/i.test(fab.observacoesInternas), "garantia de fábrica: taxa informada para o caso de recusa");
+  ok(mau.observacoesInternas.includes("taxa de análise informada R$ 105,00") && !mau.observacoesInternas.includes("garantia"), "mau uso visível: taxa normal, sem falar de garantia");
 }
 
 // Conferência depois de gravar (20/12/2026): OS relida igual ao Bling devolve (formato real da 95063).

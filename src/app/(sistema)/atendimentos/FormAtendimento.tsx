@@ -100,7 +100,7 @@ function faltasParaAbrir(form: HTMLFormElement): string[] {
   const servico = valor('[name="servico_bling_id"]');
   if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
   const tipo = valor('input[name="tipo_atendimento"]:checked');
-  if (tipo === "retorno" && (!marcado('input[name="mau_uso"]:checked')
+  if (tipo === "retorno" && ((!marcado('input[name="mau_uso"]:checked') && !valor('input[type="hidden"][name="mau_uso"]'))
       || (!marcado('input[name="retorno_dentro_prazo"]:checked') && !valor('input[type="hidden"][name="retorno_dentro_prazo"]'))
       || !valor('[name="os_anterior_numero"]'))) f.push("dados do retorno (OS anterior, prazo e mau uso)");
   if (tipo === "garantia_fabricante") {
@@ -231,7 +231,9 @@ export default function FormAtendimento({
   const [tipoEscolhido, setTipo] = useState(d.tipo_atendimento);
   const [valorTexto, setValorTexto] = useState(d.valor_servico === null ? "" : d.valor_servico.toFixed(2).replace(".", ","));
   const [dentroPrazo, setDentroPrazo] = useState(valorSimNao(d.retorno_dentro_prazo));
-  const [mauUso, setMauUso] = useState(valorSimNao(d.mau_uso));
+  // Mau uso no retorno (gestor, 21/12/2026): quem avalia é o técnico; o atendente só marca
+  // "Sim" quando o mau uso já é visível na entrada. Gravado como mau_uso = false.
+  const [mauUso, setMauUso] = useState(valorSimNao(d.mau_uso) || "nao");
   const [fabricante, setFabricante] = useState(d.garantia_fabricante);
   const [linha, setLinha] = useState(d.garantia_linha);
   const [dataCompra, setDataCompra] = useState(d.garantia_data_compra);
@@ -301,8 +303,10 @@ export default function FormAtendimento({
   const prazoEfetivo = prazoDoBling ? ligadaDentro : dentroPrazo;
 
   const valor = servico ? servico.preco : lerValor(valorTexto);
-  const isento = tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao";
-  const taxa = isento ? 0 : calcularTaxa(Number.isNaN(valor) ? null : valor);
+  // Toda garantia entra EM ANÁLISE (gestor, 21/12/2026): nunca é dada na entrada, então a
+  // taxa é sempre calculada e informada; só é cobrada se a garantia for negada.
+  const garantiaEmAnalise = (tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao") || tipo === "garantia_fabricante";
+  const taxa = calcularTaxa(Number.isNaN(valor) ? null : valor);
   const cienciaRegistrada = d.ciencia_em !== null && d.ciencia_valor === taxa;
   const precisaCiencia = taxa !== null && taxa > 0 && !d.taxa_dispensada;
   const podeAbrir = taxa !== null;
@@ -435,11 +439,20 @@ export default function FormAtendimento({
                       <label><input type="radio" name="retorno_dentro_prazo" value="nao" checked={dentroPrazo === "nao"} onChange={() => setDentroPrazo("nao")} /> Não</label>
                     </fieldset>
                   )}
-                  <fieldset className="opcoes">
-                    <legend>Mau uso constatado? *</legend>
-                    <label><input type="radio" name="mau_uso" value="sim" checked={mauUso === "sim"} onChange={() => setMauUso("sim")} /> Sim</label>
-                    <label><input type="radio" name="mau_uso" value="nao" checked={mauUso === "nao"} onChange={() => setMauUso("nao")} /> Não</label>
-                  </fieldset>
+                  {prazoEfetivo === "nao" ? (
+                    <input type="hidden" name="mau_uso" value="nao" />
+                  ) : (
+                    <fieldset className="opcoes" data-teste="mau-uso">
+                      <legend>Mau uso? *</legend>
+                      <label><input type="radio" name="mau_uso" value="nao" checked={mauUso === "nao"} onChange={() => setMauUso("nao")} /> Técnico vai avaliar</label>
+                      <label><input type="radio" name="mau_uso" value="sim" checked={mauUso === "sim"} onChange={() => setMauUso("sim")} /> Sim, visível na entrada</label>
+                      <p className="suave pequeno">
+                        {mauUso === "sim"
+                          ? "Entra como serviço normal (sem garantia), com orçamento e taxa de análise."
+                          : "A garantia entra em análise: se o técnico constatar mau uso, a garantia é negada e vale o orçamento normal."}
+                      </p>
+                    </fieldset>
+                  )}
                 </div>
               )}
 
@@ -591,8 +604,10 @@ export default function FormAtendimento({
                   <b>Taxa de análise</b> <strong>{taxa === null ? "—" : reais(taxa)}</strong>
                 </p>
                 <p className="suave pequeno">
-                  {isento ? "Retorno dentro do prazo, sem mau uso: não paga taxa." : "70% da mão de obra, arredondado para cima de R$ 5 em R$ 5."}{" "}
-                  Só é cobrada se o cliente recusar o orçamento (ou se o fabricante negar a garantia).
+                  70% da mão de obra, arredondado para cima de R$ 5 em R$ 5.{" "}
+                  {garantiaEmAnalise
+                    ? "Garantia em análise: a taxa só é cobrada se a garantia for negada (mau uso ou recusa do fabricante) e o cliente recusar o orçamento."
+                    : "Só é cobrada se o cliente recusar o orçamento."}
                 </p>
 
               {d.taxa_dispensada ? (

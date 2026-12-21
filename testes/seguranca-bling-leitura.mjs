@@ -119,8 +119,8 @@ try {
   await vend.c.from("ordens_servico").update({ mau_uso: false, retorno_dentro_prazo: false }).eq("id", os);
   const r1 = (await vend.c.from("ordens_servico").select("*").eq("id", os).single()).data;
   conferir(r1.tipo_atendimento === "retorno" && r1.os_anterior_numero === "T-60" && r1.retorno_dentro_prazo === true &&
-    r1.retorno_prazo_fonte === "bling_conclusao" && Number(r1.taxa_analise) === 0,
-    "retorno 60 dias após a conclusão, sem mau uso: sem taxa, mesmo se o atendente marcar \"fora\" (CA-12)");
+    r1.retorno_prazo_fonte === "bling_conclusao" && Number(r1.taxa_analise) === 105,
+    "retorno 60 dias após a conclusão: no prazo mesmo se o atendente marcar \"fora\" (CA-12); taxa informada (garantia em análise, 21/12)");
   await vend.c.from("ordens_servico").update({ mau_uso: true }).eq("id", os);
   const r2 = (await vend.c.from("ordens_servico").select("taxa_analise").eq("id", os).single()).data;
   conferir(Number(r2.taxa_analise) === 105, "retorno no prazo com mau uso: taxa normal (CA-12)");
@@ -132,7 +132,7 @@ try {
   await vend.c.rpc("vincular_os_anterior", { p_ordem: os, p_os_bling: B + 22 });
   await vend.c.from("ordens_servico").update({ retorno_dentro_prazo: true }).eq("id", os);
   const r4 = (await vend.c.from("ordens_servico").select("retorno_dentro_prazo, retorno_prazo_fonte, taxa_analise").eq("id", os).single()).data;
-  conferir(r4.retorno_dentro_prazo === true && r4.retorno_prazo_fonte === "atendente" && Number(r4.taxa_analise) === 0,
+  conferir(r4.retorno_dentro_prazo === true && r4.retorno_prazo_fonte === "atendente" && Number(r4.taxa_analise) === 105,
     "OS do Bling sem data de conclusão: o atendente decide");
   await vend.c.rpc("desvincular_os_anterior", { p_ordem: os });
   const r5 = (await vend.c.from("ordens_servico").select("os_anterior_bling_id, os_anterior_numero").eq("id", os).single()).data;
