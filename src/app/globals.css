@@ -604,24 +604,11 @@ fieldset.sem-borda + .ficha-2col { margin-top: 16px; }
 button, input, select, textarea { font-family: inherit; }
 
 /* Hunter (pedaço 3) */
-.tela-hunter .linha-busca { display: flex; gap: 8px; margin-bottom: 10px; }
-.tela-hunter .linha-busca input:not([type=hidden]) { flex: 1; max-width: 420px; }
 .chips-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 .chips-link a { display: inline-block; padding: 4px 11px; border: 1px solid var(--borda); border-radius: 99px; background: #fff; color: var(--texto); font-size: 13px; text-decoration: none; }
 .chips-link a:hover { border-color: var(--marca); }
 .chips-link a.ativo { background: #e8f0fb; border-color: #0b5cad; color: #0b5cad; font-weight: 600; }
 .chips-link.tensao { margin-top: 10px; }
-.abas-hunter { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
-.abas-hunter a { padding: 9px 18px; border-radius: 10px; border: 1px solid var(--borda); background: #fff; color: var(--texto); font-weight: 700; text-decoration: none; }
-.abas-hunter a.ativo { background: #0b5cad; border-color: #0b5cad; color: #fff; }
-.tabela-hunter { width: 100%; border-collapse: collapse; font-size: 14px; }
-.tabela-hunter th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); padding: 6px 8px; border-bottom: 1px solid var(--borda); }
-.tabela-hunter td { padding: 8px; border-bottom: 1px solid #eef0f3; vertical-align: middle; }
-.tabela-hunter td.pecas-orcadas { color: #667085; max-width: 340px; }
-.bases { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
-.bases a.base { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; color: var(--texto); text-decoration: none; }
-.bases a.base.ativo { border: 2px solid #0b5cad; background: #f3f8fe; }
-.bases a.base .valor { font-size: 18px; font-weight: 800; }
 .resumo-plano { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
 .resumo-plano > div { background: #f8fafc; border: 1px solid var(--borda); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; }
 .resumo-plano .rotulo { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--suave); }
@@ -635,19 +622,36 @@ button, input, select, textarea { font-family: inherit; }
 .ja-usadas { margin-top: 10px; padding: 8px 10px; border-radius: 10px; }
 .linha-usada { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
 .botao-usei { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-/* Hunter: começa por Montar máquina ou Peças (10/12) */
-.escolha-hunter { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 16px; }
-.escolha-hunter a { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; border-radius: 12px; border: 1px solid var(--borda); background: #fff; color: var(--texto); text-decoration: none; box-shadow: var(--sombra); }
-.escolha-hunter a strong { font-size: 20px; }
-.escolha-hunter a span { color: var(--suave); font-size: 13.5px; }
-.escolha-hunter a.ativo { background: #0b5cad; border-color: #0b5cad; color: #fff; }
-.escolha-hunter a.ativo span { color: #dbe8f7; }
-.form-peca { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-end; }
-.form-peca > label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 13px; }
-.form-peca > label input { width: 220px; }
-.form-peca fieldset.opcoes { margin: 0; }
-.form-peca fieldset.opcoes legend { font-size: 13px; }
-.bases a.base .modelo-base { font-weight: 600; font-size: 13.5px; }
+/* Hunter: busca de máquinas em 3 jeitos (21/12, protótipo v2) */
+.escolha-hunter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.escolha-hunter button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--borda); background: #fff; color: var(--texto); text-align: left; box-shadow: var(--sombra); }
+.escolha-hunter button:hover { border-color: var(--marca); }
+.escolha-hunter strong { font-size: 18px; }
+.escolha-hunter span { color: var(--suave); font-size: 13.5px; font-weight: 400; }
+.escolha-hunter button[aria-pressed=true] { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+.escolha-hunter button[aria-pressed=true] span { color: #dbe8f7; }
+.hcampo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.hcampo:first-child { margin-top: 0; }
+.hcampo > label, .hrotulo { width: 80px; flex: none; margin: 0; font-size: 14px; font-weight: 600; }
+.hcampo input { flex: 0 1 420px; min-width: 0; font-size: 18px; font-weight: 600; }
+.hopcao { border: 1px solid var(--borda); background: #fff; color: var(--texto); border-radius: 99px; padding: 7px 14px; min-height: 42px; font-size: 14.5px; font-weight: 500; }
+.hopcao:hover:not(:disabled) { background: #fff; border-color: var(--marca); }
+.hopcao[aria-pressed=true], .hopcao[aria-pressed=true]:hover { background: #e8f0fb; border-color: #0b5cad; color: #0b5cad; font-weight: 700; }
+.hopcao small { color: var(--suave); }
+.hresultado { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tela-hunter .htitulo { font-size: 19px; text-transform: none; letter-spacing: 0; color: var(--texto); }
+.hlinha { display: grid; grid-template-columns: 104px minmax(0, 1fr) 90px 104px; gap: 4px 12px; align-items: center; width: 100%; padding: 9px 8px; border: 0; border-top: 1px solid var(--borda); border-radius: 0; background: none; color: var(--texto); text-align: left; font-size: 14.5px; font-weight: 400; }
+.hlinha:hover, .hlinha[aria-pressed=true] { background: #e8f0fb; }
+.hlinha small { display: block; color: var(--suave); }
+.hdir { text-align: right; font-variant-numeric: tabular-nums; }
+.hmais { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+[data-teste=hunter-detalhe] h3 { font-size: 14.5px; margin: 14px 0 4px; }
+[data-teste=hunter-detalhe] ul { margin: 0; padding-left: 18px; font-size: 14px; }
+@media (max-width: 860px) { .hresultado { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+  .escolha-hunter button { padding: 12px 10px; } .escolha-hunter strong { font-size: 15px; } .escolha-hunter span { display: none; }
+  .hlinha { grid-template-columns: minmax(0, 1fr) auto; } .hcampo > label, .hrotulo { width: 100%; }
+}
 
 /* Cliente atual no topo (gestor, 10/12): quem está sendo atendido + botão de limpar. */
 .topo .cliente-atual { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, 0.1); border: 1px solid #3a75a8; border-radius: 999px; padding: 3px 4px 3px 12px; font-size: 0.85rem; color: #fff; max-width: 340px; }

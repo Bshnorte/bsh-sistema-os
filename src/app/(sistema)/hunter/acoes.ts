@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { exigirGestor } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { buscarPeca, detalharMaquina, type BuscaPeca, type DetalheMaquina } from "./dados";
 
 /** "Usei esta peça" (ou desfazer). Só no nosso banco: não dá baixa e nada vai ao Bling. */
 export async function marcarPecaUsada(os: number, codigo: string, usada: boolean, destino: number | null = null): Promise<{ erro?: string }> {
@@ -16,4 +17,16 @@ export async function marcarPecaUsada(os: number, codigo: string, usada: boolean
   if (error) return { erro: `Não consegui marcar: ${error.message}` };
   revalidatePath("/hunter");
   return {};
+}
+
+/** Máquinas da loja que usam a peça (só leitura). */
+export async function procurarPeca(codigo: string): Promise<BuscaPeca> {
+  await exigirGestor();
+  return buscarPeca(String(codigo ?? ""));
+}
+
+/** Peças pedidas e boas prováveis de uma máquina (só leitura). */
+export async function verMaquina(os: number): Promise<DetalheMaquina | null> {
+  await exigirGestor();
+  return Number.isSafeInteger(os) ? detalharMaquina(os) : null;
 }
