@@ -21,10 +21,10 @@ import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAten
 import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
-import { formatarCelular } from "@/lib/formatos";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
+import PessoaContato from "./PessoaContato";
 import OsAnteriores, { diasDesde, ehMesmaMaquina, type OsAnterior, type ServicoBling } from "./OsAnteriores";
 
 /** Pessoa de contato do cliente (contatos_cliente). */
@@ -163,7 +163,7 @@ export default function FormAtendimento({
   /** Entrada nova: cliente e máquina vão no mesmo formulário e tudo é gravado num envio só. */
   novo?: boolean;
   /** Blocos de cliente e máquina (só na entrada nova), dentro do mesmo formulário. */
-  antes?: (estado: EstadoAtendimento, acessorios: ReactNode) => ReactNode;
+  antes?: (estado: EstadoAtendimento, acessorios: ReactNode, contato: ReactNode) => ReactNode;
   /** Prazo do orçamento pela fila (só na entrada nova; gestor, 16/12). */
   agenda?: ReactNode;
   /** Marca da máquina da OS já aberta (na entrada nova vem da tela). */
@@ -271,9 +271,12 @@ export default function FormAtendimento({
   const botoesTipo = BOTOES_TIPO.filter((b) => b.fabricante === null || !marcaNorm || b.fabricante === marcaNorm);
   const [nenhum, setNenhum] = useState(d.acessorios_nenhum);
   const [prazo, setPrazo] = useState(d.prazo_cliente);
-  // Sem escolha gravada: se só UMA pessoa de contato está marcada "recebe mensagens", vem ela.
-  const marcadas = contatos.filter((c) => c.recebe_mensagens && c.telefone);
-  const mensagensPadrao = d.mensagens_contato_id || (d.id === "" && marcadas.length === 1 ? marcadas[0].id : "");
+  // Quem entrega e recebe as mensagens: na própria tela, sem pré-marcar pelo cadastro (Marcus, 20-21/12).
+  const blocoContato = (
+    <fieldset disabled={!rascunho} className="sem-borda">
+      <PessoaContato contatos={contatos} entreguePor={d.entregue_por_contato_id} mensagensPara={d.mensagens_contato_id} novo={novo} />
+    </fieldset>
+  );
 
   const [servicoId, setServicoId] = useState(
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
@@ -386,7 +389,7 @@ export default function FormAtendimento({
       onPointerDownCapture={novo ? marcarBaseEntrada : undefined}
       onKeyDownCapture={novo ? marcarBaseEntrada : undefined}>
       <input type="hidden" name="id" value={d.id} />
-      {antes ? antes(estado, blocoAcessorios) : <div className="cartao acessorios-os">{blocoAcessorios}</div>}
+      {antes ? antes(estado, blocoAcessorios, blocoContato) : <>{blocoContato}<div className="cartao acessorios-os">{blocoAcessorios}</div></>}
       {estado.erro && <p className="mensagem erro" role="alert">{estado.erro}</p>}
 
       <fieldset disabled={!rascunho} className="sem-borda">
@@ -493,27 +496,6 @@ export default function FormAtendimento({
                 </div>
               )}
 
-              {contatos.length > 0 && (
-                <>
-                  <span className="rotulo">Quem entregou a máquina</span>
-                  <div className="opcoes">
-                    <label><input type="radio" name="entregue_por_contato_id" value="" defaultChecked={!d.entregue_por_contato_id} /> O próprio cliente</label>
-                    {contatos.map((c) => (
-                      <label key={c.id}><input type="radio" name="entregue_por_contato_id" value={c.id} defaultChecked={d.entregue_por_contato_id === c.id} /> {c.nome}</label>
-                    ))}
-                  </div>
-                </>
-              )}
-              {/* Marcus, 16/12: a boas-vindas e os avisos do Make vão para este número. */}
-              {contatos.some((c) => c.telefone) && (
-                <fieldset className="opcoes" data-teste="mensagens-para">
-                  <legend>Mensagens (WhatsApp) para</legend>
-                  <label><input type="radio" name="mensagens_contato_id" value="" defaultChecked={!mensagensPadrao} /> Celular do cadastro do cliente</label>
-                  {contatos.filter((c) => c.telefone).map((c) => (
-                    <label key={c.id}><input type="radio" name="mensagens_contato_id" value={c.id} defaultChecked={mensagensPadrao === c.id} /> {c.nome} ({formatarCelular(c.telefone!)})</label>
-                  ))}
-                </fieldset>
-              )}
             </div>
 
       </fieldset>

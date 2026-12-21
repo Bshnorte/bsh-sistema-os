@@ -1629,3 +1629,16 @@ main:has(.tela-cotacao) { max-width: 1500px; }
   .cot-corpo { grid-template-columns: 1fr; }
   .cot-lista { position: static; max-height: none; }
 }
+/* Máquinas que o cliente já trouxe, na coluna lateral do Atendimento (gestor, 21/12). */
+.ja-trouxe { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
+.ja-trouxe h2 { margin-bottom: 2px; }
+.ja-trouxe .item-ja-trouxe { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--borda); border-radius: 8px; cursor: pointer; background: #fff; line-height: 1.3; }
+.ja-trouxe .item-ja-trouxe input { margin-top: 3px; }
+.ja-trouxe .item-ja-trouxe:hover { border-color: #0b5cad; }
+.ja-trouxe .item-ja-trouxe.marcado { border-color: #0b5cad; background: #eaf2fc; }
+.lista-maquinas .maquina-usada { align-self: center; margin-left: 8px; }
+.pessoa-contato .campos-2 { margin-top: 6px; }
+.ja-trouxe .item-ja-trouxe { font-weight: 400; margin: 4px 0 0; }
+.ja-trouxe .item-ja-trouxe input { width: auto; flex: 0 0 auto; padding: 0; }
+.pessoa-contato label.caixa-mensagens { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 400; margin-top: 8px; }
+.pessoa-contato label.caixa-mensagens input { width: auto; padding: 0; }
