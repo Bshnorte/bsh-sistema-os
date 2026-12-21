@@ -81,7 +81,8 @@ export async function lerOsParaMensagem(blingId: number): Promise<OsParaMensagem
     const c = await contatoParaEnvio(celular, pessoa?.nome || nome);
     kommoContatoId = c.contatoId;
     motivo = c.motivo;
-    destino = `${pessoa ? `pessoa de contato ${pessoa.nome || pessoa.celular}` : "celular do cadastro"}${c.detalhe ? `, ${c.detalhe}` : ""}`;
+    const fone = celular.replace(/\D/g, "");
+    destino = `${pessoa ? `pessoa de contato ${pessoa.nome || "sem nome"}` : `celular do cadastro de ${nome}`} ${fone || "(sem número)"}${c.detalhe ? `, ${c.detalhe}` : ""}`;
   }
   return { numero: dados.numero, cliente: nome, pelosistema, destino, formato: garantia ? "garantia" : "normal", mensagem, combinado, kommoContatoId, motivo };
 }
