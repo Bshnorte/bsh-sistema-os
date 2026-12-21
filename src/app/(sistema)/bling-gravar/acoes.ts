@@ -7,6 +7,7 @@ import { aceitarConferencia, cancelarTesteNoBling, conferirTentativa, gravarNoBl
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { semAcentoMaiusculo } from "@/lib/os-para-bling";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { avisarEntrada, conferirLuzes, marcarAvisadoAMao, reenviarMensagem, reimprimirDoEnvio, type EnvioOs } from "@/lib/entrada-envio";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const voltar = (p: Record<string, string>) => `/bling-gravar?${new URLSearchParams(p).toString()}`;
@@ -24,11 +25,19 @@ export async function confirmarGravacao(form: FormData) {
     const r = await gravarNoBling(id, eu.id, corpo, vendedor, contato);
     const volta: Record<string, string> = { os: id, vendedor: String(vendedor ?? "") };
     if (contato) volta.contato = contato;
-    destino = r.ok
-      ? voltar({
-          [r.conferencia === "confirmada" ? "ok" : "erro"]: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.conferencia === "confirmada" ? "Conferida no Bling: tudo igual ao enviado." : r.aviso ?? ""} Boas-vindas e etiqueta continuam no botão do Make.`,
-        })
-      : voltar({ ...volta, erro: r.erro });
+    if (!r.ok) {
+      destino = voltar({ ...volta, erro: r.erro });
+    } else if (r.conferencia !== "confirmada") {
+      // Gravação não conferida: nada é impresso nem enviado pelo sistema.
+      destino = voltar({ erro: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.aviso ?? ""} Etiqueta e boas-vindas NÃO saíram: confira e use o botão do Make.` });
+    } else {
+      // Pedaço 1 (21/12/2026): conferida -> etiqueta + boas-vindas pelo sistema (até a virada, só TESTE BSH).
+      const aviso = await avisarEntrada(id, r.blingId, r.numero ?? "", eu.id);
+      const base = `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), conferida: tudo igual ao enviado.`;
+      destino = aviso.envioId
+        ? voltar({ ok: `${base} ${aviso.texto}`, envio: aviso.envioId })
+        : voltar({ ok: `${base} ${aviso.texto}` });
+    }
   } catch (e) {
     destino = voltar({ os: id, erro: mensagemErroBling(e) });
   }
@@ -117,4 +126,37 @@ export async function reconferir(form: FormData) {
   const eu = await exigirGestor();
   const id = idGravacao(form);
   await noQuadro(() => reconferirGravacao(id, eu.id));
+}
+
+// ───────────── luzes da entrada (pedaço 1, 21/12/2026) ─────────────
+
+const ID_ENVIO = /^[0-9a-f-]{36}$/i;
+
+/** A tela chama de tempos em tempos até etiqueta e entrega terminarem. */
+export async function luzesDoEnvio(id: string): Promise<EnvioOs | null> {
+  await usuarioAtual();
+  if (!ID_ENVIO.test(id)) return null;
+  return conferirLuzes(id);
+}
+
+/** Reenviar só a mensagem (não reimprime nem regrava). Qualquer usuário ativo. */
+export async function reenviarDoEnvio(id: string, confirmado: boolean): Promise<{ ok: boolean; texto: string }> {
+  await usuarioAtual();
+  if (!ID_ENVIO.test(id)) return { ok: false, texto: "Envio inválido." };
+  try {
+    return await reenviarMensagem(id, confirmado);
+  } catch (e) {
+    return { ok: false, texto: e instanceof Error ? e.message : "erro inesperado" };
+  }
+}
+
+export async function reimprimirEtiquetaDoEnvio(id: string): Promise<void> {
+  await usuarioAtual();
+  if (ID_ENVIO.test(id)) await reimprimirDoEnvio(id);
+}
+
+export async function avisadoAMao(id: string): Promise<void> {
+  const eu = await usuarioAtual();
+  if (ID_ENVIO.test(id)) await marcarAvisadoAMao(id, eu.nome);
+  revalidatePath("/bling-gravar");
 }

@@ -5,6 +5,8 @@ import { mensagemErroBling } from "@/lib/bling-leitura";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import { aceitar, confirmarGravacao, cancelarTeste, conferirAgora, eDestaOs, reconferir, removerNomeEquipamento, salvarNomeEquipamento } from "./acoes";
 import BotaoEnviar from "./BotaoEnviar";
+import Luzes, { Bolinha } from "./Luzes";
+import { enviosDeHoje, lerEnvio, type EnvioOs } from "@/lib/entrada-envio";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 
@@ -31,12 +33,17 @@ function dataHora(iso?: string | null) {
 // Pedaço 5 (fora do teste desde 16/12/2026, decisão de Marcus): tudo numa tela só.
 // À esquerda as OS abertas no balcão aguardando o Bling; ao clicar, a PRÉVIA do que
 // vai ao Bling (vendedor, cliente achado/novo) e o botão Confirmar. Gestor e vendedores
-// gravam; boas-vindas e etiqueta continuam no botão do Make. Embaixo, as já gravadas.
-export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string; vendedor?: string; contato?: string; nomes?: string }> }) {
+// gravam. Pedaço 1 (21/12/2026): gravação conferida -> etiqueta + boas-vindas pelo sistema, com 4 luzes (até a virada, só TESTE BSH; os outros seguem no botão do Make).
+export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string; vendedor?: string; contato?: string; nomes?: string; envio?: string }> }) {
   const eu = await usuarioAtual();
   const gestor = eu.perfil === "gestor";
-  const { os, ok, erro, vendedor, contato, nomes } = await searchParams;
-  const [lista, conferir] = await Promise.all([listarOsParaGravar(), listarParaConferir()]);
+  const { os, ok, erro, vendedor, contato, nomes, envio } = await searchParams;
+  const [lista, conferir, hoje] = await Promise.all([listarOsParaGravar(), listarParaConferir(), enviosDeHoje().catch(() => [] as EnvioOs[])]);
+  const envioAberto = envio && UUID.test(envio) ? await lerEnvio(envio).catch(() => null) : null;
+  const diaManaus = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
+  const hojeTxt = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
+  const comEnvio = new Set(hoje.map((e) => e.bling_id));
+  const peloMake = lista.gravadas.filter((o) => diaManaus(o.blingGravadaEm) === hojeTxt && o.blingOsId && !comEnvio.has(o.blingOsId));
   const conferenciaPorOs = new Map(conferir.recentes.map((i) => [i.ordemId, i]));
   let previa: Previa | null = null;
   let erroPrevia = "";
@@ -64,6 +71,31 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
       )}
       {ok && <p className="mensagem ok" role="status" data-teste="ok">{ok}</p>}
       {(erro || erroPrevia) && <p className="mensagem erro" role="alert" data-teste="erro">{erro || erroPrevia}</p>}
+      {envioAberto && <Luzes key={envioAberto.id} inicial={envioAberto} />}
+
+      {(hoje.length > 0 || peloMake.length > 0) && (
+        <div className="cartao" data-teste="quadro-hoje">
+          <h2>Quadro de hoje</h2>
+          <p className="pequeno suave">Luzes na ordem: Bling · Etiqueta · Mensagem · Entrega. Vermelho sobe para o topo. Até a virada, só as OS do TESTE BSH saem pelo sistema; as outras seguem pelo botão do Make.</p>
+          <table className="pequeno">
+            <tbody>
+              {hoje.map((e) => (
+                <tr key={e.id} data-teste="linha-hoje">
+                  <td><strong>{e.numero}</strong></td><td>{e.cliente}</td>
+                  <td><span style={{ display: "inline-flex", gap: 4 }}>{[e.luz_bling, e.luz_etiqueta, e.luz_mensagem, e.luz_entrega].map((l, i) => <Bolinha key={i} luz={l} tamanho={12} />)}</span></td>
+                  <td>{e.avisado_a_mao_em ? <span className="suave">avisado à mão</span> : null}</td>
+                  <td><Link className="botao secundario" href={`/bling-gravar?envio=${e.id}`} data-teste="ver-luzes">Ver luzes</Link></td>
+                </tr>
+              ))}
+              {peloMake.map((o) => (
+                <tr key={o.id}>
+                  <td><strong>{o.blingNumero}</strong></td><td>{o.cliente}</td><td colSpan={2}><span className="etiqueta">pelo botão do Make</span></td><td></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
 
       {conferir.atencao.length > 0 && (
@@ -192,12 +224,13 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
               {previa.bloqueio && previa.contato?.tipo !== "escolher" && <p className="mensagem aviso" data-teste="bloqueio">{previa.bloqueio}</p>}
               {previa.corpo && !previa.bloqueio && (
                 <form action={confirmarGravacao}>
+                  <p className="pequeno suave">Um clique só: grava no Bling, confere a gravação e, só se estiver tudo certo, imprime a etiqueta e manda as boas-vindas (até a virada, só para o TESTE BSH; os outros clientes seguem pelo botão do Make).</p>
                   <input type="hidden" name="id" value={previa.os.id} />
                   <input type="hidden" name="corpo" value={JSON.stringify(previa.corpo)} />
                   <input type="hidden" name="vendedor" value={previa.vendedorId} />
                   {contatoEscolha && <input type="hidden" name="contato" value={contatoEscolha} />}
                   <p className="acoes">
-                    <BotaoEnviar texto="Confirmar e gravar no Bling" enviando="Gravando no Bling…" teste="confirmar-gravar" />
+                    <BotaoEnviar texto="Confirmar e gravar" enviando="Gravando no Bling e avisando…" teste="confirmar-gravar" />
                     <Link className="botao secundario" href="/bling-gravar">Voltar</Link>
                   </p>
                 </form>

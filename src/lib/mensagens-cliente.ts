@@ -140,3 +140,33 @@ export function textoOrcamento(d: DadosOrcamento): string {
   );
   return linhas.join("\n");
 }
+
+// ---------------- boas-vindas de garantia ----------------
+// Igual à que o Make mandou na OS 95070 (21/12/2026, garantia Bosch): formato antigo, SEM o
+// Combinado (decisão de Marcus em 13/12: garantia não recebe o Combinado na entrada). A marca
+// sai do texto do equipamento (Makita, senão Bosch); o texto Makita do Make não foi visto.
+
+export function marcaDaGarantia(equipamento: string | null | undefined): "Bosch" | "Makita" {
+  return /makita/i.test(String(equipamento ?? "")) ? "Makita" : "Bosch";
+}
+
+export function textoBoasVindasGarantia(d: DadosBoasVindas & { valorServico: number }): string {
+  const nome = String(d.cliente ?? "").trim();
+  return [
+    nome ? `Olá, ${nome}!` : "Olá!",
+    "Obrigado por escolher a *BSH Norte*, assistência autorizada *Bosch*.",
+    "",
+    `*OS ${String(d.numero).trim()}*`,
+    primeiraLinhaTexto(d.equipamento),
+    `Problema relatado: ${primeiraLinhaTexto(d.problema)}`,
+    "",
+    ` *Equipamento em análise de garantia ${marcaDaGarantia(d.equipamento)}*`,
+    "Vamos avaliar se o defeito é coberto pelo fabricante. A garantia não cobre escovas, rolamentos e cabos elétricos, nem equipamentos com marcas de queda, mau uso, cabos remendados ou equipamentos abertos.",
+    "",
+    "*Valores importantes:*",
+    "• Estadia: *R$ 2,00/dia* para equipamentos deixados na loja há mais de 7 dias",
+    `• Caso a garantia não seja aprovada, será cobrada a análise técnica de *R$ ${reais(taxaAnalise(d.valorServico))}*`,
+    "",
+    "Qualquer dúvida, é só chamar!",
+  ].join("\n");
+}
