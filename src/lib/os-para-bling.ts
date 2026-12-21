@@ -48,6 +48,8 @@ export type EntradaParaBling = {
   vendedorBlingId: number | null;
   /** Marca de teste nas observações internas (protocolo de teste na conta real). */
   teste: boolean;
+  /** Boas-vindas e etiqueta saem pelo sistema: leva a marca BSH FLOW (o Make pula a OS). */
+  envioPeloSistema?: boolean;
 };
 
 /**
@@ -173,6 +175,14 @@ export function linhaWhatsapp(p: { nome: string; telefone: string } | null | und
   return `${MARCA_WHATSAPP} ${fone}${nome ? ` (${nome})` : ""}`;
 }
 
+/** Lê a linha "WHATSAPP: 92999998743 (NOME)" das obs internas (pessoa de contato da OS). */
+export function pessoaDeContato(obsInternas: string | null | undefined): { celular: string; nome: string } | null {
+  const linha = String(obsInternas ?? "").split("\n").find((l) => l.trim().startsWith(MARCA_WHATSAPP));
+  if (!linha) return null;
+  const m = linha.slice(linha.indexOf(MARCA_WHATSAPP) + MARCA_WHATSAPP.length).match(/^\s*(\d{10,11})\s*(?:\((.*)\))?/);
+  return m ? { celular: m[1], nome: (m[2] ?? "").trim() } : null;
+}
+
 /**
  * Retorno de serviço que pode ser garantia da loja: dentro dos 90 dias e sem mau uso
  * visível na entrada (Marcus, 17/12/2026: a OS precisa levar a palavra "garantia" para o
@@ -230,6 +240,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
     `Entrada pelo Sistema de OS (${e.codigo})${taxa ? `; ${taxa}` : ""}`,
     prazo ? `Cliente precisa até ${dataBr(prazo)}` : "",
     linhaWhatsapp(e.mensagensPara),
+    e.envioPeloSistema ? MARCA_BSH_FLOW : "",
   ].filter(Boolean).join("\n");
 
   const corpo: CorpoOsBling = {
@@ -265,6 +276,18 @@ export function proximoNumeroLivre(maiorConhecido: number, ocupados: Set<number>
   let n = maiorConhecido + 1;
   while (ocupados.has(n)) n++;
   return n;
+}
+
+/**
+ * Marca nas observações internas das OS cujas boas-vindas e etiqueta saem pelo próprio sistema
+ * (Marcus, 20/12/2026: "marca e filtro no Make"). O robô de Boas-vindas do Make pula a OS que
+ * tem esta marca; sem ela (OS aberta direto no Bling = contingência), o Make segue igual.
+ */
+export const MARCA_BSH_FLOW = "BSH FLOW: boas-vindas e etiqueta pelo sistema";
+
+/** Até a virada (5 testes aprovados por Marcus), só o cliente TESTE BSH sai pelo sistema. */
+export function envioPeloSistema(nomeCliente: string): boolean {
+  return ehClienteTeste(nomeCliente);
 }
 
 /** Cliente de teste (protocolo de teste na conta real): nome tem "TESTE BSH". */

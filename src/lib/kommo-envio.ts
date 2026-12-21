@@ -1,5 +1,6 @@
 import "server-only";
-import { KOMMO_API } from "@/lib/kommo-api";
+import { buscarContatosKommo, conversasDosContatos, criarContatoKommo, KOMMO_API } from "@/lib/kommo-api";
+import { finalCelular } from "@/lib/kommo";
 import type { PedidoKommo } from "@/lib/kommo-envio-nucleo";
 
 // Pedaço 0 do envio de mensagens pelo Kommo sem o Make: o ENSAIO (autorizado por Marcus em
@@ -38,4 +39,34 @@ export async function finaisDoContatoEnsaio(): Promise<string[]> {
     .filter((f) => f.field_code === "PHONE")
     .flatMap((f) => (f.values ?? []).map((v) => String(v.value ?? "").replace(/\D/g, "").slice(-8)))
     .filter((d) => d.length === 8);
+}
+
+/**
+ * Fase de testes (Marcus, 21/12/2026): além do celular dele (contato do ensaio), só o celular
+ * da loja (92 98273-3819) pode receber. Qualquer outro número fica vermelho, sem enviar.
+ */
+export const FINAIS_LIBERADOS_TESTE = ["82733819"];
+
+export type ContatoParaEnvio = { contatoId: number | null; detalhe: string; motivo: string | null };
+
+/**
+ * Acha o contato do Kommo para onde vão as mensagens: pelo celular (8 dígitos finais).
+ * Nenhum = cria; um = usa; vários = o que tem a conversa mais recente (é para ele que o
+ * salesbot escreve); vários sem conversa = não adivinha (vermelho).
+ */
+export async function contatoParaEnvio(celular: string, nome: string): Promise<ContatoParaEnvio> {
+  const fim = finalCelular(celular);
+  if (!fim) return { contatoId: null, detalhe: "", motivo: "Sem celular válido no cadastro nem na pessoa de contato." };
+  const liberados = [...(await finaisDoContatoEnsaio()), ...FINAIS_LIBERADOS_TESTE];
+  if (!liberados.includes(fim)) return { contatoId: null, detalhe: "", motivo: `Fase de testes: o celular ${celular} não está liberado (só o seu e o da loja). Nada foi enviado.` };
+  const achados = await buscarContatosKommo(celular);
+  if (achados.length === 0) {
+    const id = await criarContatoKommo(nome || `Cliente ${fim}`, celular);
+    return { contatoId: id, detalhe: `contato novo no Kommo (${id})`, motivo: null };
+  }
+  if (achados.length === 1) return { contatoId: achados[0].id, detalhe: `contato ${achados[0].nome}`, motivo: null };
+  const conversa = (await conversasDosContatos(achados.map((c) => c.id))).find((c) => c.contact_id);
+  const escolhido = achados.find((c) => c.id === conversa?.contact_id);
+  if (!escolhido) return { contatoId: null, detalhe: "", motivo: `Há ${achados.length} contatos no Kommo com o celular ${celular} e nenhum tem conversa: junte-os no Kommo e use Reenviar.` };
+  return { contatoId: escolhido.id, detalhe: `contato ${escolhido.nome} (conversa mais recente entre ${achados.length} com este celular)`, motivo: null };
 }
