@@ -59,5 +59,11 @@ const bases = servicosParaOutraMarca(comBase);
 t(bases.length === 4 && !bases.some((m) => m.marca), "lista de bases: só sem marca e sem repetidos");
 t(servicosParaOutraMarca(comBase, "furadeira xyz").length === 1, "lista de bases filtra pelo tipo digitado");
 t(servicosParaOutraMarca(comBase, "zzz").length === 4, "nada bate: mostra todas as bases");
+const repetidos = montarCatalogo([
+  { bling_id: 11, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 6000", preco: 40 },
+  { bling_id: 12, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 6060", preco: 40 },
+  { bling_id: 13, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 19-2", preco: 45 },
+], { genericos: true });
+t(servicosParaOutraMarca(repetidos).length === 2, "lista de bases: mesmo tipo e valor aparece uma vez");
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
