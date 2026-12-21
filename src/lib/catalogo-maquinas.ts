@@ -10,6 +10,8 @@ export type MaquinaDoCatalogo = {
   marca: string | null;
   tipo: string;
   modelo: string;
+  /** Serviço só por tipo, sem modelo ("LIXADEIRA ORBITAL", "OUTRAS MAQUINAS"): para máquina de outra marca. */
+  generico?: boolean;
 };
 
 const MARCAS: Record<string, string> = {
@@ -100,29 +102,100 @@ export function lerServico(nome: string): { marca: string | null; tipo: string; 
   return { marca, tipo: tipo ? primeiraMaiuscula(tipo) : "", modelo };
 }
 
-/** Monta o catálogo com os serviços ativos que correspondem a uma máquina. */
+/**
+ * Serviço de manutenção só por tipo, sem modelo ("SERVICO DE MANUTENCAO LIXADEIRA ORBITAL",
+ * "… OUTRAS MAQUINAS"). Serve de base de preço para máquina de outra marca (gestor, 21/12).
+ * Devolve null para o que não é serviço de manutenção (DIAGNOSTICO, GARANTIA, PRESTACAO…).
+ */
+export function lerServicoGenerico(nome: string): { marca: string | null; tipo: string; modelo: string } | null {
+  let texto = nome.replace(/[–—]/g, "-").replace(/\s+/g, " ").replace(/\s*\/\s*\d+([.,]\d+)?\s*$/, "").trim();
+  const prefixo = /^[\s-]*SERVI[CÇ]OS?\s+(DE\s+)?(MANUTEN[CÇ][AÃ]O|ASSIST[EÊ]NCIA\s+T[EÉ]CNICA)\b[\s-]*/i;
+  if (!prefixo.test(texto)) return null;
+  texto = texto.replace(prefixo, "");
+  let marca: string | null = null;
+  for (const [chave, rotulo] of Object.entries(MARCAS)) {
+    const re = new RegExp(`(^|[\\s/-])${chave}(?=$|[\\s/-])`, "gi");
+    if (re.test(texto)) {
+      marca ??= rotulo;
+      texto = texto.replace(re, " ");
+    }
+  }
+  texto = texto.replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "").trim();
+  if (texto.length < 3) return null; // "SERVICO DE MANUTENCAO" sozinho não diz o tipo
+  return { marca, tipo: primeiraMaiuscula(texto), modelo: "" };
+}
+
+/**
+ * Monta o catálogo com os serviços ativos que correspondem a uma máquina.
+ * genericos: inclui também os serviços só por tipo (tela de entrada da máquina).
+ */
 export function montarCatalogo(
   servicos: { bling_id: number; nome: string; preco: number | string | null }[],
+  opcoes: { genericos?: boolean } = {},
 ): MaquinaDoCatalogo[] {
   const lista: MaquinaDoCatalogo[] = [];
   for (const s of servicos) {
+    const base = { servicoId: Number(s.bling_id), nomeServico: s.nome, preco: Number(s.preco ?? 0) };
     const lido = lerServico(s.nome);
-    if (!lido) continue;
-    lista.push({ servicoId: Number(s.bling_id), nomeServico: s.nome, preco: Number(s.preco ?? 0), ...lido });
+    if (lido) { lista.push({ ...base, ...lido }); continue; }
+    const generico = opcoes.genericos ? lerServicoGenerico(s.nome) : null;
+    if (generico) lista.push({ ...base, ...generico, generico: true });
   }
-  return lista.sort((a, b) => a.modelo.localeCompare(b.modelo, "pt-BR"));
+  return lista.sort((a, b) => a.modelo.localeCompare(b.modelo, "pt-BR") || a.tipo.localeCompare(b.tipo, "pt-BR"));
 }
 
-/** Procura no catálogo por todas as palavras digitadas (sem acento). */
+/** Serviço que serve de base para máquina de outra marca: sem marca no nome, ou só por tipo. */
+export function servirParaOutraMarca(m: MaquinaDoCatalogo): boolean {
+  return m.marca === null;
+}
+
+/**
+ * Lista dos serviços base para outra marca, por tipo e valor, sem repetir
+ * nome + valor iguais (o Bling tem cadastros repetidos com nome cortado).
+ */
+export function servicosParaOutraMarca(catalogo: MaquinaDoCatalogo[], termo = ""): MaquinaDoCatalogo[] {
+  const vistos = new Set<string>();
+  const base = catalogo
+    .filter(servirParaOutraMarca)
+    .filter((m) => {
+      const chave = `${semAcento(m.nomeServico.toLowerCase()).replace(/\s+/g, " ").trim()}|${m.preco}`;
+      if (vistos.has(chave)) return false;
+      vistos.add(chave);
+      return true;
+    })
+    .sort((a, b) => a.tipo.localeCompare(b.tipo, "pt-BR") || a.preco - b.preco || a.modelo.localeCompare(b.modelo, "pt-BR"));
+  // Palavras digitadas que batem com o TIPO (ex.: "furadeira", "lixadeira") filtram a lista.
+  const palavras = semAcento(termo.toLowerCase()).split(/[\s/-]+/).filter((p) => p.length >= 3);
+  const filtrada = base.filter((m) => {
+    const alvo = semAcento(`${m.tipo} ${m.nomeServico}`.toLowerCase());
+    return palavras.some((p) => alvo.includes(p));
+  });
+  return filtrada.length ? filtrada : base;
+}
+
+/**
+ * Procura no catálogo por todas as palavras digitadas (sem acento). Se faltar
+ * resultado, completa com os serviços base de outra marca que batem com alguma
+ * palavra (ex.: "furadeira vonder" traz os genéricos de furadeira).
+ */
 export function procurarNoCatalogo(catalogo: MaquinaDoCatalogo[], termo: string, limite = 8): MaquinaDoCatalogo[] {
   const palavras = semAcento(termo.toLowerCase()).split(/\s+/).filter(Boolean);
   if (palavras.length === 0) return [];
   const compacto = (t: string) => semAcento(t.toLowerCase()).replace(/[\s-]/g, "");
-  return catalogo
-    .filter((m) => {
-      const alvo = semAcento(`${m.nomeServico} ${m.marca ?? ""} ${m.modelo} ${m.tipo}`.toLowerCase());
-      const alvoCompacto = compacto(alvo);
-      return palavras.every((p) => alvo.includes(p) || alvoCompacto.includes(compacto(p)));
-    })
-    .slice(0, limite);
+  const alvoDe = (m: MaquinaDoCatalogo) => semAcento(`${m.nomeServico} ${m.marca ?? ""} ${m.modelo} ${m.tipo}`.toLowerCase());
+  const bate = (alvo: string, p: string) => alvo.includes(p) || compacto(alvo).includes(compacto(p));
+  const todas = catalogo.filter((m) => {
+    const alvo = alvoDe(m);
+    return palavras.every((p) => bate(alvo, p));
+  });
+  if (todas.length >= limite) return todas.slice(0, limite);
+  const ja = new Set(todas.map((m) => m.servicoId));
+  const longas = palavras.filter((p) => p.length >= 3);
+  const parciais = catalogo
+    .filter((m) => servirParaOutraMarca(m) && !ja.has(m.servicoId))
+    .map((m) => ({ m, n: longas.filter((p) => alvoDe(m).includes(p)).length }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n || Number(Boolean(b.m.generico)) - Number(Boolean(a.m.generico)))
+    .map((x) => x.m);
+  return [...todas, ...parciais].slice(0, limite);
 }

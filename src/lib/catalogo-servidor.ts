@@ -13,5 +13,5 @@ export async function carregarCatalogo(): Promise<{ catalogo: MaquinaDoCatalogo[
   }
   const supabase = await clienteDaSessao();
   const { data } = await supabase.from("servicos_bling").select("bling_id, nome, preco").eq("ativo", true);
-  return { catalogo: montarCatalogo(data ?? []), aviso };
+  return { catalogo: montarCatalogo(data ?? [], { genericos: true }), aviso };
 }

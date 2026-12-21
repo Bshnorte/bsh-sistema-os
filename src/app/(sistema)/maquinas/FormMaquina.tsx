@@ -5,7 +5,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
 import { atualizarCatalogo } from "./acoes-catalogo";
 import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO, tipoVisivel } from "@/lib/formatos";
-import { procurarNoCatalogo, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
+import { procurarNoCatalogo, servicosParaOutraMarca, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
 
 type Props = {
@@ -57,6 +57,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const termo = modelo.trim();
   const achados = !escolhido && termo.length >= 2 ? procurarNoCatalogo(lista, termo) : [];
   const semAchados = !escolhido && lista.length > 0 && termo.length >= 3 && achados.length === 0;
+  // Máquina de outra marca (gestor, 21/12): escolhe um serviço base pelo tipo, para o valor do serviço.
+  const [verBases, setVerBases] = useState(false);
+  const mostrarBases = !escolhido && (verBases || marca === "outra" || semAchados);
+  const bases = mostrarBases ? servicosParaOutraMarca(lista, termo) : [];
 
   function atualizarLista() {
     ultimaAtualizacao.current = Date.now();
@@ -80,15 +84,33 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servicoId }));
   }
 
-  function escolher(c: MaquinaDoCatalogo) {
+  function escolher(c: MaquinaDoCatalogo, comoBase = false) {
     setEscolhido(c);
+    setVerBases(false);
     avisarServico(c.servicoId);
     if (c.marca) {
       if (MARCAS_PRINCIPAIS.includes(c.marca)) setMarca(c.marca);
       else { setMarca("outra"); setMarcaOutra(c.marca); }
     }
-    setModelo(c.modelo);
-    if (c.tipo) setTipo(c.tipo);
+    // Serviço base de outra marca: o modelo é o da máquina do cliente, não o do serviço.
+    // Fica o que já foi digitado (o modelo que não estava na tabela).
+    const baseOutraMarca = !c.marca && (c.generico || comoBase || marca === "outra");
+    setModelo(baseOutraMarca ? modelo.trim() : c.modelo);
+    // "OUTRAS MAQUINAS" não diz a função: fica para digitar (opcional).
+    if (c.tipo && !/^outras?\b/i.test(c.tipo)) setTipo(c.tipo);
+    requestAnimationFrame(() => {
+      if (!c.marca) (document.querySelector('input[name="marca_outra"]') as HTMLInputElement | null)?.focus();
+    });
+  }
+
+  function escolherMarca(m: string) {
+    setMarca(m);
+    // Serviço sem marca com modelo de referência (ex.: "MARTELOS 2-4 KG 1859"): Bosch/Makita
+    // usa o modelo do serviço; outra marca digita o modelo da máquina.
+    if (escolhido && !escolhido.marca && !escolhido.generico) {
+      if (m === "outra" && modelo === escolhido.modelo) setModelo("");
+      if (m !== "outra" && !modelo.trim()) setModelo(escolhido.modelo);
+    }
   }
 
   function trocarMaquina() {
@@ -110,8 +132,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     if (soCampos) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: marcaFinal }));
   }, [soCampos, marcaFinal]);
   const doCatalogo = Boolean(escolhido);
-  const pedirMarca = !doCatalogo || !marcaFinal;
-  const pedirModelo = !doCatalogo || !modelo.trim();
+  // Decide pelo serviço escolhido, não pelo que já foi digitado: antes, a 1ª letra da
+  // marca escondia o campo e a marca ficava com uma letra só ("Informe a marca.").
+  const pedirMarca = !escolhido || !escolhido.marca;
+  const pedirModelo = !escolhido || !escolhido.modelo || !escolhido.marca;
 
   // Função da máquina (gestor, 07/12): vem sozinha do serviço do Bling; só se digita,
   // opcional, quando a máquina não está na tabela. Com máquina da tabela, fica na
@@ -166,7 +190,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
 
       {escolhido ? (
         <div className="maquina-escolhida" data-teste="servico-da-maquina">
-          <strong>{marcaFinal || "Marca a escolher"} {modelo}</strong>{tipo ? ` · ${tipo}` : ""} · orçamento <strong>{reais(escolhido.preco)}</strong>
+          {escolhido.marca
+            ? <><strong>{marcaFinal} {modelo}</strong>{tipo ? ` · ${tipo}` : ""}</>
+            : <><strong>Serviço base: {escolhido.tipo || "Máquina"}{escolhido.modelo ? ` (ref. ${escolhido.modelo})` : ""}</strong>{marcaFinal || modelo ? ` · ${[marca === "outra" ? marcaOutra : marca, modelo].filter(Boolean).join(" ")}` : ""}</>}
+          {" "}· orçamento <strong>{reais(escolhido.preco)}</strong>
           <span className="pequeno suave"> ({escolhido.nomeServico})</span>
           {/* Errou a máquina? Um clique limpa tudo e volta ao Modelo vazio (gestor, 08/12). */}
           <button type="button" className="secundario trocar-maquina" onClick={trocarMaquina} data-teste="trocar-maquina">✕ Trocar máquina</button>
@@ -185,7 +212,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
               {achados.map((c) => (
                 <li key={c.servicoId}>
                   <button type="button" className="secundario" onClick={() => escolher(c)}>
-                    <strong>{c.marca ?? "Marca a escolher"} {c.modelo}</strong>{c.tipo ? ` · ${c.tipo}` : ""} · {reais(c.preco)}
+                    {c.marca
+                      ? <><strong>{c.marca} {c.modelo}</strong>{c.tipo ? ` · ${c.tipo}` : ""}</>
+                      : <><strong>Base outra marca: {c.tipo || "Máquina"}</strong>{c.modelo ? ` (ref. ${c.modelo})` : ""}</>}
+                    {" "}· {reais(c.preco)}
                   </button>
                 </li>
               ))}
@@ -197,8 +227,25 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
                 ? "Procurando no Bling…"
                 : <>Não está na tabela de serviços do Bling{atualizadoAgora ? " (lista atualizada agora)" : ""}. Se acabou de cadastrar lá,{" "}
                     <button type="button" className="link" onClick={atualizarLista} data-teste="atualizar-catalogo">buscar de novo no Bling</button>.
-                    {" "}Ou siga com o modelo digitado: escolha a marca abaixo.</>}
+                    {" "}Se for de outra marca, escolha abaixo o serviço base mais parecido.</>}
             </p>
+          )}
+          {!escolhido && !mostrarBases && lista.length > 0 && (
+            <p className="pequeno">
+              <button type="button" className="link" onClick={() => setVerBases(true)} data-teste="ver-bases">Outra marca? Ver serviços base por tipo</button>
+            </p>
+          )}
+          {bases.length > 0 && (
+            <div className="bases-outra-marca" data-teste="bases-outra-marca">
+              <p className="pequeno suave">Outra marca: toque no serviço mais parecido (define o valor do serviço).</p>
+              <div className="opcoes">
+                {bases.map((c) => (
+                  <button key={c.servicoId} type="button" className="secundario pequeno" onClick={() => escolher(c, true)} title={c.nomeServico}>
+                    {c.tipo || "Máquina"}{c.modelo ? ` (ref. ${c.modelo})` : ""} · {reais(c.preco)}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
           {aoLadoDoModelo}
@@ -214,15 +261,15 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         <div className="botoes-marca">
           {MARCAS_PRINCIPAIS.map((m) => (
             <label key={m} className={`marca-${m.toLowerCase()}`}>
-              <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => setMarca(m)} /> {m.toUpperCase()}
+              <input type="radio" name="marca" value={m} required checked={marca === m} onChange={() => escolherMarca(m)} /> {m.toUpperCase()}
             </label>
           ))}
           <label className="marca-outra">
-            <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => setMarca("outra")} /> OUTRA
+            <input type="radio" name="marca" value="outra" checked={marca === "outra"} onChange={() => escolherMarca("outra")} /> OUTRA
           </label>
         </div>
         {marca === "outra" && (
-          <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca" required minLength={2} maxLength={60}
+          <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca (ex.: Vonder, Dewalt)" required minLength={2} maxLength={60}
             value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
         )}
         </>
@@ -237,7 +284,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         {!escolhido ? null : pedirModelo ? (
           <div>
             <label htmlFor="modelo">Modelo *</label>
-            <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)} placeholder="Ex.: GSB 13 RE" autoComplete="off" />
+            <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)}
+              placeholder={escolhido.marca ? "Ex.: GSB 13 RE" : "Modelo da máquina do cliente"} autoComplete="off" />
           </div>
         ) : (
           <input type="hidden" name="modelo" value={modelo} />
