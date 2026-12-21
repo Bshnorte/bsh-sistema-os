@@ -1580,6 +1580,55 @@ details.recolhido > summary h2 { margin: 0; font-size: 1.05rem; }
 .ensinar-ia label { display: grid; gap: 0.15rem; }
 .ensinar-ia fieldset { border: 1px solid #e4e7ec; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .ensinar-ia fieldset label { display: inline-flex; gap: 0.3rem; align-items: center; }
+
+/* Cotação rápida (Marcus, 21/12): tela única, campos em cima, vista/resultado no meio, lista à direita */
+main:has(.tela-cotacao) { max-width: 1500px; }
+.selo-preco.negociado { background: #f3e8ff; color: #6b21a8; }
+.selo-preco.sem { background: #f1f2f4; color: #6b7280; }
+.cot-campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.cot-campo { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.cot-campo input, .cot-campo textarea { width: 100%; }
+.cot-linha { display: flex; gap: 6px; align-items: flex-start; }
+.cot-linha button { white-space: nowrap; }
+.cot-chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow: auto; }
+.cot-chips button { padding: 2px 8px; font-size: 0.8rem; }
+.cot-chips button.ativo { background: var(--marca); color: #fff; }
+.cot-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; align-items: start; }
+.cot-meio { min-width: 0; background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; }
+.cot-vazio { padding: 40px 10px; text-align: center; }
+.cot-titulo-vista { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.cot-titulo-vista button { padding: 2px 10px; font-size: 0.85rem; }
+.cot-tabela { overflow: auto; max-height: 70vh; }
+.cot-tabela table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.cot-tabela th, .cot-tabela td { padding: 5px 6px; border-bottom: 1px solid #eef0f3; text-align: left; vertical-align: middle; }
+.cot-tabela .num { text-align: right; }
+.cot-tabela .nowrap { white-space: nowrap; }
+.cot-tabela td button { padding: 2px 10px; font-size: 0.85rem; }
+.cot-lista { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.cot-lista-cabeca { display: flex; align-items: center; gap: 8px; }
+.cot-lista-cabeca button { margin-left: auto; padding: 1px 10px; font-size: 0.8rem; }
+.cot-item { border: 1px solid #eef0f3; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.cot-item-topo { display: flex; gap: 6px; align-items: flex-start; }
+.cot-item-nome { flex: 1; min-width: 0; font-size: 0.88rem; }
+.cot-tirar { background: none; border: none; color: #b91c1c; padding: 0 4px; font-size: 1rem; cursor: pointer; }
+.cot-item-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cot-tipos { display: inline-flex; border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
+.cot-tipos button { background: #fff; color: var(--suave); border: 0; border-radius: 0; padding: 1px 6px; font-size: 0.72rem; }
+.cot-tipos button.on { background: var(--marca); color: #fff; }
+.cot-qtd { display: inline-flex; align-items: center; gap: 2px; }
+.cot-qtd input { width: 3.2rem; text-align: center; padding: 2px; }
+.cot-qtd button.mini { min-width: 1.7rem; padding: 0.05rem 0.35rem; background: #fff; color: var(--marca-escura); border: 1px solid var(--borda); }
+.cot-preco { width: 6.5rem; text-align: right; padding: 2px 6px; }
+.cot-item-total { margin-left: auto; }
+.cot-total { border-top: 2px solid var(--borda); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.cot-total-linha { display: flex; justify-content: space-between; gap: 8px; }
+.cot-total-linha strong { font-size: 1.15rem; }
+.cot-botoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 1100px) {
+  .cot-campos { grid-template-columns: 1fr; }
+  .cot-corpo { grid-template-columns: 1fr; }
+  .cot-lista { position: static; max-height: none; }
+}
 /* Máquinas que o cliente já trouxe, na coluna lateral do Atendimento (gestor, 21/12). */
 .ja-trouxe { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
 .ja-trouxe h2 { margin-bottom: 2px; }
