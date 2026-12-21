@@ -8,6 +8,7 @@ import { enviarBoasVindasPeloKommo, entregaDesde, luzEntrega } from "@/lib/kommo
 import { ehClienteTeste } from "@/lib/os-para-bling";
 import { pareceGarantia, saudacaoOrcamento, textoBoasVindas, textoBoasVindasGarantia, textoCombinado } from "@/lib/mensagens-cliente";
 import { acompanharEtiqueta, reimprimirEtiqueta } from "@/app/(sistema)/etiqueta/acoes";
+import { completarOs, importarUmaOs } from "@/lib/bling-importacao";
 
 // Pedaço 1 do BSH Flow sem o Make (modelo "Confirmar e gravar com luzes", aprovado por Marcus
 // em 21/12/2026): depois de gravar e CONFERIR a OS no Bling, o próprio sistema imprime a etiqueta
@@ -79,8 +80,21 @@ async function atualizar(id: string, campos: Partial<Record<string, unknown>>) {
 }
 
 /** Etiqueta: usa a mesma reimpressão do botão Reimprimir (fica em etiquetas_impressas). */
+/**
+ * A etiqueta lê a cópia local do Bling (os_bling), que só pega OS novas na releitura de 5 min.
+ * Logo depois de gravar, a OS ainda não está lá: copia ela agora (1 leitura no Bling).
+ */
+async function garantirNaCopia(blingId: number) {
+  const admin = clienteAdmin();
+  const { data } = await admin.from("os_bling").select("bling_id").eq("bling_id", blingId).maybeSingle();
+  if (data) return;
+  const id = await importarUmaOs(admin, { id: blingId });
+  if (id) await completarOs(admin, [id]).catch((e) => console.error("completarOs", blingId, e instanceof Error ? e.message : e));
+}
+
 async function imprimir(id: string, blingId: number) {
   try {
+    await garantirNaCopia(blingId);
     const r = await reimprimirEtiqueta(blingId);
     const luz: Luz = r.estado === "impressa" ? "verde" : r.estado === "na_fila" || r.estado === "enviando" ? "amarela" : "vermelha";
     await atualizar(id, { luz_etiqueta: luz, etiqueta_id: r.id, detalhe_etiqueta: corta(`${r.texto}${r.detalhe ? ` ${r.detalhe}` : ""}`) });
