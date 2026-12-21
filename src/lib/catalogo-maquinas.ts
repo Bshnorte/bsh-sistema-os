@@ -121,6 +121,8 @@ export function lerServicoGenerico(nome: string): { marca: string | null; tipo: 
     }
   }
   texto = texto.replace(/\s+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "").trim();
+  // Nome cortado no Bling termina com pedaço de linha Bosch ("… PARAFUSADEIRA GSR"): não é tipo.
+  texto = texto.replace(/\s+G[A-Z]{1,2}R?$/i, "").trim();
   if (texto.length < 3) return null; // "SERVICO DE MANUTENCAO" sozinho não diz o tipo
   return { marca, tipo: primeiraMaiuscula(texto), modelo: "" };
 }
@@ -149,31 +151,47 @@ export function servirParaOutraMarca(m: MaquinaDoCatalogo): boolean {
   return m.marca === null;
 }
 
+/** Tipo sem acento e sem palavras que não mudam a máquina ("de", "manutenção"…), para juntar repetidos. */
+function tipoNormalizado(m: MaquinaDoCatalogo): string {
+  return semAcento((m.tipo || m.modelo || m.nomeServico).toLowerCase())
+    .replace(/[^a-z0-9,]+/g, " ")
+    .split(" ")
+    // "gr", "gs", "gsr": sobra de nome cortado no Bling (linha Bosch), não muda o tipo.
+    .filter((p) => p && !["de", "da", "do", "e", "manut", "manutencao", "reparo", "para"].includes(p) && !/^g[a-z]{1,2}r?$/.test(p))
+    .join(" ");
+}
+
+/** A palavra digitada bate com o texto? Aceita parte da palavra e erro de digitação no fim ("martelte"). */
+function palavraBate(alvo: string, p: string): boolean {
+  if (alvo.includes(p)) return true;
+  return p.length >= 5 && alvo.includes(p.slice(0, Math.max(4, p.length - 3)));
+}
+
 /**
- * Lista dos serviços base para outra marca, por tipo e valor, sem repetir
- * tipo + valor iguais (o Bling tem cadastros repetidos e nomes cortados).
+ * Serviços base para outra marca que batem com o que foi digitado (ex.: "martelete",
+ * "serra marmore", "tico"), sem acento, aceitando parte da palavra. Junta os repetidos
+ * (mesmo tipo + mesmo valor). Nada digitado = nada mostrado (gestor, 21/12: sem lista enorme).
  */
-export function servicosParaOutraMarca(catalogo: MaquinaDoCatalogo[], termo = ""): MaquinaDoCatalogo[] {
-  // Mesmo tipo + mesmo valor aparece uma vez só (ex.: 9 "Furadeira de impacto" a R$ 40),
-  // dando preferência ao serviço só por tipo.
+export function servicosParaOutraMarca(catalogo: MaquinaDoCatalogo[], termo: string, limite = 8): MaquinaDoCatalogo[] {
+  const palavras = semAcento(termo.toLowerCase()).split(/[^a-z0-9,]+/).filter((p) => p.length >= 2);
+  if (palavras.length === 0) return [];
   const vistos = new Set<string>();
-  const base = catalogo
+  return catalogo
     .filter(servirParaOutraMarca)
-    .sort((a, b) => Number(Boolean(b.generico)) - Number(Boolean(a.generico)) || a.modelo.localeCompare(b.modelo, "pt-BR"))
     .filter((m) => {
-      const chave = `${semAcento((m.tipo || m.nomeServico).toLowerCase()).replace(/\s+/g, " ").trim()}|${m.preco}`;
+      const alvo = `${tipoNormalizado(m)} ${semAcento(m.nomeServico.toLowerCase())}`;
+      return palavras.every((p) => palavraBate(alvo, p));
+    })
+    // Preferência: serviço só por tipo, depois o nome mais curto.
+    .sort((a, b) => Number(Boolean(b.generico)) - Number(Boolean(a.generico)) || (a.tipo || a.modelo).length - (b.tipo || b.modelo).length)
+    .filter((m) => {
+      const chave = `${tipoNormalizado(m)}|${m.preco}`;
       if (vistos.has(chave)) return false;
       vistos.add(chave);
       return true;
     })
-    .sort((a, b) => a.tipo.localeCompare(b.tipo, "pt-BR") || a.preco - b.preco);
-  // Palavras digitadas que batem com o TIPO (ex.: "furadeira", "lixadeira") filtram a lista.
-  const palavras = semAcento(termo.toLowerCase()).split(/[\s/-]+/).filter((p) => p.length >= 3);
-  const filtrada = base.filter((m) => {
-    const alvo = semAcento(`${m.tipo} ${m.nomeServico}`.toLowerCase());
-    return palavras.some((p) => alvo.includes(p));
-  });
-  return filtrada.length ? filtrada : base;
+    .sort((a, b) => a.preco - b.preco || a.tipo.localeCompare(b.tipo, "pt-BR"))
+    .slice(0, limite);
 }
 
 /**
