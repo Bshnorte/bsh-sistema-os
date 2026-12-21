@@ -59,6 +59,17 @@ igual("plaqueta manda", ids(acharVersoes(versoes, { modelo: "qualquer", tensao: 
 igual("GBH 2-24 D 127V", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensao: "127V" })), { certas: ["c"], parecidas: [], porCodigo: false });
 igual("GBH 2-24 D 220V sem versão: mostra a 127V só como parecida", ids(acharVersoes(versoes, { modelo: "GBH 2-24 D", tensao: "220V" })), { certas: [], parecidas: ["c"], porCodigo: false });
 igual("GWS 850 CE não liga direto (só \"confira a plaqueta\")", ids(acharVersoes(versoes, { modelo: "GWS 850 CE", tensao: "127V" })), { certas: [], parecidas: ["a"], porCodigo: false });
+// OS 95036 (gestor, 21/12/2026): "127" sem V é tensão; modelo existente nunca mistura outro modelo.
+igual("tensão sem V: 127 e 110 = 127V, 220 = 220V", [tensaoNoTexto("MARTELETE GBH 2-24 D 127 BOSCH"), tensaoNoTexto("SERRA GDC 150 110 BOSCH"), tensaoNoTexto("GBH 2-24 D 220"), tensaoNoTexto("GBH 2-24 D 110V")], ["127V", "127V", "220V", "127V"]);
+igual("número de modelo não vira tensão", [tensaoNoTexto("GKS 220"), tensaoNoTexto("GKS 220 BOSCH")], [null, null]);
+{
+  const gbh: VersaoResumo[] = [
+    { id: "d220", fabricante: "Bosch", modelo: "GBH 2-24 D", codigo_produto: "3611BA02E0", codigo_formatado: "3 611 BA0 2E0", tensao: "220V", pais: "BR", apelidos: ["GBH224D"] },
+    { id: "dse127", fabricante: "Bosch", modelo: "GBH 2-24 DSE", codigo_produto: "0611228612", codigo_formatado: "0 611 228 612", tensao: "127V", pais: "BR", apelidos: ["GBH224DSE"] },
+    { id: "dsr127", fabricante: "Bosch", modelo: "GBH 2-24 DSR", codigo_produto: "3611B28712", codigo_formatado: "3 611 B28 712", tensao: "127V", pais: "BR", apelidos: ["GBH224DSR"] },
+  ];
+  igual("95036: só o GBH 2-24 D (outra tensão), sem DSE/DSR", ids(acharVersoes(gbh, { modelo: "MARTELETE GBH 2-24 D 127 BOSCH" })), { certas: [], parecidas: ["d220"], porCodigo: false });
+}
 igual("modelo fora da biblioteca", ids(acharVersoes(versoes, { modelo: "HR2470", tensao: "127V" })), { certas: [], parecidas: [], porCodigo: false });
 
 igual("bateria com uma versão liga direto", ids(acharVersoes(versoes, { modelo: "GSB 18V-50", tensao: "bateria" })), { certas: ["d"], parecidas: [], porCodigo: false });
