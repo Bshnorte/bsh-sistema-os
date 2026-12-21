@@ -70,7 +70,7 @@ export default function EntradaNova({
       clienteNoBling={clienteNoBling}
       avisosBling={avisosBling}
       agenda={agenda}
-      antes={(estado, acessorios) => {
+      antes={(estado, acessorios, contato) => {
         const gravado = cliente ?? estado.clienteGravado ?? null;
         return (
           <>
@@ -82,6 +82,8 @@ export default function EntradaNova({
                 <FormCliente key={JSON.stringify(inicialCliente)} modo="novo" inicial={inicialCliente} voltar="atendimento" soCampos estadoExterno={estado.cliente} />
               </section>
             )}
+            {/* Quem está entregando, logo abaixo do cliente (Marcus, 21/12). */}
+            {contato}
             {!cliente && gravado && (
               <p className="mensagem ok pequeno">Cliente {gravado.nome} já foi cadastrado. Confira a máquina e salve de novo.</p>
             )}

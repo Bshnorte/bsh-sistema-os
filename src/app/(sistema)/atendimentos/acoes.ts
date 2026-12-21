@@ -7,7 +7,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { gravarClienteNovo, type EstadoCliente } from "../clientes/acoes";
 import { gravarMaquinaNova, type EstadoMaquina } from "../maquinas/acoes";
 import { ACESSORIOS, CATEGORIAS_FOTO, CONDICAO_LINHAS, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
-import { TIPOS_NOTA } from "@/lib/formatos";
+import { TIPOS_NOTA, celularValido, soDigitos } from "@/lib/formatos";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 
 /** Vendedor escolhido na entrada (um dos 4 do Bling) ou null = rodízio. */
@@ -59,6 +59,39 @@ function data(form: FormData, campo: string): string | null {
 }
 
 /**
+ * Pessoa de contato escolhida na OS. "novo" = nome + telefone digitados na tela:
+ * se o cliente já tem uma pessoa ativa com esse telefone, usa ela (a entrada nova
+ * passa duas vezes por aqui); senão cadastra no cliente, para aparecer nas próximas OS.
+ */
+async function pessoaDaOs(
+  supabase: Awaited<ReturnType<typeof clienteDaSessao>>,
+  form: FormData,
+  clienteId: string,
+): Promise<{ id: string | null; telefone: string | null } | { erro: string }> {
+  const escolha = String(form.get("contato_os") ?? "");
+  if (UUID.test(escolha)) {
+    const { data: pc } = await supabase.from("contatos_cliente").select("id, telefone")
+      .eq("id", escolha).eq("cliente_id", clienteId).eq("ativo", true).maybeSingle();
+    if (!pc) return { erro: "A pessoa escolhida não é contato deste cliente." };
+    return { id: pc.id as string, telefone: (pc.telefone as string | null) ?? null };
+  }
+  if (escolha !== "novo") return { id: null, telefone: null };
+  const nome = String(form.get("contato_novo_nome") ?? "").trim().replace(/\s+/g, " ").slice(0, 150);
+  let telefone = soDigitos(form.get("contato_novo_telefone"));
+  if (/^55\d{10,11}$/.test(telefone)) telefone = telefone.slice(2);
+  if (nome.length < 2) return { erro: "Quem está entregando: escreva o nome da pessoa." };
+  if (!celularValido(telefone)) return { erro: "Quem está entregando: telefone com DDD, por exemplo (92) 99999-9999." };
+  const { data: ja } = await supabase.from("contatos_cliente").select("id")
+    .eq("cliente_id", clienteId).eq("telefone", telefone).eq("ativo", true).limit(1).maybeSingle();
+  if (ja) return { id: ja.id as string, telefone };
+  const { data: criado, error } = await supabase.from("contatos_cliente")
+    .insert({ cliente_id: clienteId, nome, telefone, entrega_maquina: true, recebe_mensagens: true })
+    .select("id").single();
+  if (error || !criado) return { erro: "Não foi possível salvar a pessoa que está entregando." };
+  return { id: criado.id as string, telefone };
+}
+
+/**
  * Um só formulário para a tela inteira: salva o rascunho e, conforme o
  * botão apertado, registra a ciência, dispensa a taxa, registra a
  * desistência ou abre a OS.
@@ -105,16 +138,13 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
   if (form.get("acc_outro") === "on" && outroAcc) acessorios.push({ item: "outro", texto: outroAcc });
   const nenhum = form.get("acessorios_nenhum") === "on" && acessorios.length === 0;
 
-  const contato = String(form.get("entregue_por_contato_id") ?? "");
-  // Quem recebe as mensagens: só pessoa de contato DESTE cliente, com telefone (Marcus, 16/12).
-  const paraMensagens = String(form.get("mensagens_contato_id") ?? "");
-  let mensagensContatoId: string | null = null;
-  if (UUID.test(paraMensagens)) {
-    const { data: pc } = await supabase.from("contatos_cliente").select("id, telefone")
-      .eq("id", paraMensagens).eq("cliente_id", atual.cliente_id).eq("ativo", true).maybeSingle();
-    if (!pc?.telefone) return { erro: "A pessoa escolhida para receber as mensagens não tem celular cadastrado." };
-    mensagensContatoId = pc.id as string;
-  }
+  // Quem está entregando (Marcus, 21/12): pessoa já cadastrada no cliente ou
+  // digitada na própria tela (nome + telefone), que fica salva no cliente.
+  const pessoa = await pessoaDaOs(supabase, form, atual.cliente_id as string);
+  if ("erro" in pessoa) return { erro: pessoa.erro };
+  const contato = pessoa.id ?? "";
+  // Mensagens (WhatsApp) desta OS: para a pessoa, se a caixa estiver marcada e ela tiver telefone.
+  const mensagensContatoId = pessoa.id && pessoa.telefone && form.get("mensagens_para_contato") === "on" ? pessoa.id : null;
   const fabricante = String(form.get("garantia_fabricante") ?? "");
   const linha = String(form.get("garantia_linha") ?? "");
 
