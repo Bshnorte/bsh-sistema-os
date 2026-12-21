@@ -1,8 +1,8 @@
 // Textos das boas-vindas e do Combinado: têm de sair IGUAIS aos do Make (Boas-vindas 7083441).
 // E o envio pelo Kommo (lead, texto, salesbot) contra um Kommo SIMULADO (nada sai de verdade).
 // Uso: node --experimental-strip-types testes/mensagens-cliente.mts
-import { pareceGarantia, saudacaoOrcamento, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado, textoOrcamento, totaisOrcamento } from "../src/lib/mensagens-cliente.ts";
-import { CAMPO_COMBINADO, CAMPO_MENSAGEM, enviarBoasVindasPeloKommo, enviarOrcamentoPeloKommo, ETAPA_ORCAMENTO_ENVIADO, ETAPA_MAQUINA_RECEBIDA, FUNIL_OS, mensagensQueSairam, SALESBOT_BOAS_VINDAS, type PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
+import { marcaDaGarantia, pareceGarantia, saudacaoOrcamento, textoBoasVindasGarantia, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado, textoOrcamento, totaisOrcamento } from "../src/lib/mensagens-cliente.ts";
+import { CAMPO_COMBINADO, CAMPO_MENSAGEM, enviarBoasVindasPeloKommo, enviarOrcamentoPeloKommo, entregaDesde, luzEntrega, ETAPA_ORCAMENTO_ENVIADO, ETAPA_MAQUINA_RECEBIDA, FUNIL_OS, mensagensQueSairam, SALESBOT_BOAS_VINDAS, type PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -28,9 +28,15 @@ ok(textoOrcamento({ ...orc, problema: "" }).includes(" *Defeito:* conforme avali
 ok(saudacaoOrcamento("SV SILVA LTDA", "SV SILVA") === "SV SILVA" && saudacaoOrcamento("MAURILIO SOUZA") === "Maurilio", "saudação: fantasia ou 1º nome");
 ok(!temEmojiQueOKommoApaga(orcReal), "orçamento sem emoji que o Kommo apaga");
 
+// Boas-vindas de garantia real do Make (OS 95070, 21/12/2026), com nome fictício.
+const garReal = "Olá, Fulano!\nObrigado por escolher a *BSH Norte*, assistência autorizada *Bosch*.\n\n*OS 95070*\nESMERILHADEIRA GWS 850 127V BOSCH\nProblema relatado: Travada. em curto\n\n *Equipamento em análise de garantia Bosch*\nVamos avaliar se o defeito é coberto pelo fabricante. A garantia não cobre escovas, rolamentos e cabos elétricos, nem equipamentos com marcas de queda, mau uso, cabos remendados ou equipamentos abertos.\n\n*Valores importantes:*\n• Estadia: *R$ 2,00/dia* para equipamentos deixados na loja há mais de 7 dias\n• Caso a garantia não seja aprovada, será cobrada a análise técnica de *R$ 35,00*\n\nQualquer dúvida, é só chamar!";
+ok(textoBoasVindasGarantia({ numero: "95070", cliente: "Fulano", equipamento: "ESMERILHADEIRA GWS 850 127V BOSCH", problema: "Travada. em curto", valorServico: 45 }) === garReal, "boas-vindas de garantia igual à do Make (sem Combinado)");
+ok(!garReal.includes("*Problema relatado:*"), "garantia não tem '*Problema relatado:*' (o salesbot não manda o Combinado)");
+ok(marcaDaGarantia("FURADEIRA HP1640 MAKITA") === "Makita" && marcaDaGarantia("GWS 850 BOSCH") === "Bosch", "marca da garantia pelo equipamento");
+
 // ---------- Kommo simulado ----------
 type Chamada = { metodo: string; caminho: string; corpo: unknown };
-function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; contato: number; msg?: string; status_id?: number }[], opcoes: { salesbot?: number; apagaEmoji?: boolean } = {}) {
+function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; contato: number; msg?: string; status_id?: number }[], opcoes: { salesbot?: number; apagaEmoji?: boolean; semConversas?: boolean; status?: string[] } = {}) {
   const chamadas: Chamada[] = [];
   const campos = new Map<number, Record<number, string>>();
   for (const l of leads) if (l.msg) campos.set(l.id, { [CAMPO_MENSAGEM]: l.msg });
@@ -72,6 +78,8 @@ function kommoSimulado(leads: { id: number; name: string; pipeline_id: number; c
       return l ? resp(200, leadApi(l)) : resp(404, { title: "Not found" });
     }
     if (u.pathname === "/api/v2/salesbot/run") return resp(opcoes.salesbot ?? 202, opcoes.salesbot && opcoes.salesbot >= 400 ? { title: "Bad request", detail: "bot not found" } : { success: true });
+    if (u.pathname === "/api/v4/talks") return opcoes.semConversas ? resp(403, { title: "Forbidden" }) : resp(200, { _embedded: { talks: [{ talk_id: 77, updated_at: 2000000000 }] } });
+    if (u.pathname === "/api/v4/talks/77/messages") return opcoes.semConversas ? resp(403, { title: "Forbidden" }) : resp(200, { _embedded: { messages: (opcoes.status ?? ["delivered", "delivered"]).map((d) => ({ type: "outgoing", delivery_status: d })).concat([{ type: "incoming", delivery_status: "delivered" }]) } });
     if (u.pathname === "/api/v4/events") {
       m = null;
       const entidade = u.searchParams.get("filter[entity][]");
@@ -125,6 +133,27 @@ const base = { numero: "95100", contatoKommoId: 24962, mensagem: msg, combinado:
   const k = kommoSimulado([], { salesbot: 400 });
   const r = await enviarBoasVindasPeloKommo(k.pedido, base);
   ok(!r.ok && /HTTP 400.*bot not found/.test(r.passos.at(-1)?.detalhe ?? ""), "salesbot recusado: mostra o que o Kommo respondeu");
+}
+
+// ---------- garantia (sem Combinado) e entrega ----------
+{
+  const k = kommoSimulado([]);
+  const r = await enviarBoasVindasPeloKommo(k.pedido, { ...base, mensagem: garReal, combinado: "" });
+  const patch = k.chamadas.find((c) => c.metodo === "PATCH");
+  ok(r.ok && (patch?.corpo as { custom_fields_values: unknown[] }).custom_fields_values.length === 1, "garantia: grava só a boas-vindas (sem Combinado)");
+}
+{
+  const k = kommoSimulado([]);
+  const e = await entregaDesde(k.pedido, 24962, 1, 1999999000);
+  ok(e.lido && e.saidas === 2 && e.entregues === 2 && luzEntrega(e, 2) === "verde", "entrega: 2 saídas entregues = verde (ignora as que chegaram do cliente)");
+  const k2 = kommoSimulado([], { status: ["delivered", "error"] });
+  const e2 = await entregaDesde(k2.pedido, 24962, 1, 1999999000);
+  ok(luzEntrega(e2, 2) === "vermelha" && /ERRO/.test(e2.detalhe), "entrega: erro no WhatsApp = vermelha");
+  const k3 = kommoSimulado([], { status: ["sent"] });
+  ok(luzEntrega(await entregaDesde(k3.pedido, 24962, 1, 1999999000), 2) === "amarela", "entrega: só 'sent' = amarela (aguardando)");
+  const k4 = kommoSimulado([], { semConversas: true });
+  const e4 = await entregaDesde(k4.pedido, 24962, 1, 0);
+  ok(!e4.lido && luzEntrega(e4, 2) === "amarela" && /permissão/.test(e4.detalhe), "sem permissão de ler conversas: fica amarela e diz por quê");
 }
 
 // ---------- orçamento pelo Kommo ----------

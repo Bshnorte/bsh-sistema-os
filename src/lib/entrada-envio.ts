@@ -1,0 +1,197 @@
+import "server-only";
+import { blingGet } from "@/lib/bling";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { finalCelular } from "@/lib/kommo";
+import { kommoConfigurado } from "@/lib/kommo-api";
+import { CONTATO_KOMMO_ENSAIO, finaisDoContatoEnsaio, pedidoKommo } from "@/lib/kommo-envio";
+import { enviarBoasVindasPeloKommo, entregaDesde, luzEntrega } from "@/lib/kommo-envio-nucleo";
+import { ehClienteTeste } from "@/lib/os-para-bling";
+import { pareceGarantia, saudacaoOrcamento, textoBoasVindas, textoBoasVindasGarantia, textoCombinado } from "@/lib/mensagens-cliente";
+import { acompanharEtiqueta, reimprimirEtiqueta } from "@/app/(sistema)/etiqueta/acoes";
+
+// Pedaço 1 do BSH Flow sem o Make (modelo "Confirmar e gravar com luzes", aprovado por Marcus
+// em 21/12/2026): depois de gravar e CONFERIR a OS no Bling, o próprio sistema imprime a etiqueta
+// e manda as boas-vindas pelo Kommo, e guarda as 4 luzes em envios_os.
+//
+// ATÉ A VIRADA (5 testes aprovados), só OS do cliente TESTE BSH com o celular de Marcus.
+// Clientes reais continuam pelo botão do Make: o sistema não imprime nem envia nada para eles.
+
+export type Luz = "cinza" | "amarela" | "verde" | "vermelha";
+export type EnvioOs = {
+  id: string; ordem_id: string | null; bling_id: number; numero: string; cliente: string | null; formato: string | null;
+  kommo_contato_id: number | null; lead_id: number | null;
+  luz_bling: Luz; detalhe_bling: string | null; luz_etiqueta: Luz; detalhe_etiqueta: string | null; etiqueta_id: string | null;
+  luz_mensagem: Luz; detalhe_mensagem: string | null; luz_entrega: Luz; detalhe_entrega: string | null;
+  enviado_em: string | null; envios: number; avisado_a_mao_por: string | null; avisado_a_mao_em: string | null; criado_em: string;
+};
+const CAMPOS = "id, ordem_id, bling_id, numero, cliente, formato, kommo_contato_id, lead_id, luz_bling, detalhe_bling, luz_etiqueta, detalhe_etiqueta, etiqueta_id, luz_mensagem, detalhe_mensagem, luz_entrega, detalhe_entrega, enviado_em, envios, avisado_a_mao_por, avisado_a_mao_em, criado_em";
+
+type ItemApi = { valorTotal?: number; valorUnitario?: number };
+type OsApi = {
+  id: number; numero?: string | number; contato?: { id?: number; nome?: string };
+  equipamento?: string; descricaoProblema?: string; observacoes?: string; observacoesInternas?: string; observacoesServico?: string;
+  servicos?: ItemApi[]; totalServicos?: number;
+};
+
+export type OsParaMensagem = {
+  numero: string; cliente: string; formato: "normal" | "garantia"; mensagem: string; combinado: string;
+  /** Contato do Kommo para onde vai (null = não envia pelo sistema). */
+  kommoContatoId: number | null;
+  /** Por que não envia pelo sistema (cliente real até a virada, sem serviço...). */
+  motivo: string | null;
+};
+
+const corta = (t: string | null | undefined) => (t ? t.slice(0, 500) : t ?? null);
+const hora = (d = new Date()) => d.toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
+
+/** Lê a OS do Bling e decide o texto e para quem vai (até a virada: só TESTE BSH). */
+export async function lerOsParaMensagem(blingId: number): Promise<OsParaMensagem> {
+  const os = (await blingGet<{ data?: OsApi }>(`/ordens/servico/${blingId}`)).data;
+  if (!os) throw new Error("O Bling não devolveu a OS.");
+  const contatoId = Number(os.contato?.id ?? 0);
+  const contato = contatoId ? (await blingGet<{ data?: { nome?: string; fantasia?: string; celular?: string; telefone?: string } }>(`/contatos/${contatoId}`)).data : undefined;
+  const nome = String(contato?.nome ?? os.contato?.nome ?? "").trim();
+  const saudacao = saudacaoOrcamento(nome, contato?.fantasia);
+  const valorServico = Number(os.totalServicos ?? 0) || (os.servicos ?? []).reduce((s, i) => s + Number(i.valorTotal ?? i.valorUnitario ?? 0), 0);
+  const garantia = pareceGarantia(os.equipamento, os.descricaoProblema, os.observacoes, os.observacoesServico, os.observacoesInternas);
+  const dados = { numero: String(os.numero ?? ""), cliente: saudacao, equipamento: os.equipamento ?? "", problema: os.descricaoProblema ?? "" };
+  const mensagem = garantia ? textoBoasVindasGarantia({ ...dados, valorServico }) : textoBoasVindas(dados);
+  const combinado = garantia ? "" : textoCombinado(valorServico);
+
+  let kommoContatoId: number | null = null;
+  let motivo: string | null = null;
+  if (!ehClienteTeste(nome)) {
+    motivo = "Cliente real: boas-vindas e etiqueta continuam pelo botão do Make até a virada.";
+  } else {
+    const finaisBling = [contato?.celular, contato?.telefone].map((t) => finalCelular(t)).filter((t): t is string => Boolean(t));
+    const finaisKommo = await finaisDoContatoEnsaio();
+    if (finaisBling.some((f) => finaisKommo.includes(f))) kommoContatoId = CONTATO_KOMMO_ENSAIO;
+    else motivo = "O cadastro TESTE BSH não tem o mesmo celular do contato de Marcus no Kommo.";
+  }
+  if (!motivo && !(valorServico > 0)) motivo = "OS sem valor de serviço: a taxa sairia R$ 0,00 (o Make também não envia).";
+  if (!motivo && !String(os.descricaoProblema ?? "").trim()) motivo = "OS sem problema relatado.";
+  return { numero: dados.numero, cliente: nome, formato: garantia ? "garantia" : "normal", mensagem, combinado, kommoContatoId, motivo };
+}
+
+async function atualizar(id: string, campos: Partial<Record<string, unknown>>) {
+  const { error } = await clienteAdmin().from("envios_os").update({ ...campos, atualizado_em: new Date().toISOString() }).eq("id", id);
+  if (error) console.error("envios_os", id, error.message);
+}
+
+/** Etiqueta: usa a mesma reimpressão do botão Reimprimir (fica em etiquetas_impressas). */
+async function imprimir(id: string, blingId: number) {
+  try {
+    const r = await reimprimirEtiqueta(blingId);
+    const luz: Luz = r.estado === "impressa" ? "verde" : r.estado === "na_fila" || r.estado === "enviando" ? "amarela" : "vermelha";
+    await atualizar(id, { luz_etiqueta: luz, etiqueta_id: r.id, detalhe_etiqueta: corta(`${r.texto}${r.detalhe ? ` ${r.detalhe}` : ""}`) });
+  } catch (e) {
+    await atualizar(id, { luz_etiqueta: "vermelha", detalhe_etiqueta: corta(e instanceof Error ? e.message : "erro inesperado") });
+  }
+}
+
+async function enviarMensagem(id: string, os: OsParaMensagem, envios: number, reenviar: boolean) {
+  const desde = new Date();
+  try {
+    const r = await enviarBoasVindasPeloKommo(pedidoKommo, { numero: os.numero, contatoKommoId: os.kommoContatoId!, mensagem: os.mensagem, combinado: os.combinado, reenviar });
+    const ultimo = r.passos.at(-1);
+    if (r.ok) {
+      await atualizar(id, {
+        lead_id: r.leadId, luz_mensagem: "verde", detalhe_mensagem: `${os.formato === "garantia" ? "Boas-vindas de garantia" : "Boas-vindas + Combinado"} saiu pelo Kommo · ${hora(desde)}`,
+        luz_entrega: "amarela", detalhe_entrega: "Aguardando o WhatsApp confirmar.", enviado_em: desde.toISOString(), envios: envios + 1,
+      });
+    } else {
+      await atualizar(id, { lead_id: r.leadId, luz_mensagem: r.jaEnviada ? "verde" : "vermelha", detalhe_mensagem: corta(`${ultimo?.nome}: ${ultimo?.detalhe}`) });
+    }
+  } catch (e) {
+    await atualizar(id, { luz_mensagem: "vermelha", detalhe_mensagem: corta(e instanceof Error ? e.message : "erro inesperado") });
+  }
+}
+
+export type ResultadoAviso = { envioId: string | null; texto: string };
+
+/**
+ * Depois de "Confirmar e gravar" com a gravação CONFERIDA: etiqueta + boas-vindas.
+ * Nunca lança erro (a OS já está gravada); o que falhar fica na luz vermelha.
+ */
+export async function avisarEntrada(ordemId: string, blingId: number, numero: string, usuarioId: string): Promise<ResultadoAviso> {
+  let os: OsParaMensagem;
+  try {
+    os = await lerOsParaMensagem(blingId);
+  } catch (e) {
+    return { envioId: null, texto: `Não consegui ler a OS para avisar o cliente (${e instanceof Error ? e.message : "erro"}). Use o botão do Make.` };
+  }
+  if (os.motivo || !os.kommoContatoId) return { envioId: null, texto: os.motivo ?? "Sem contato no Kommo." };
+  if (!kommoConfigurado()) return { envioId: null, texto: "KOMMO_TOKEN não configurado: use o botão do Make." };
+
+  const admin = clienteAdmin();
+  const { data: novo, error } = await admin.from("envios_os").insert({
+    ordem_id: ordemId, bling_id: blingId, numero: os.numero || numero, cliente: os.cliente, formato: os.formato,
+    kommo_contato_id: os.kommoContatoId, luz_bling: "verde", detalhe_bling: `Nº ${os.numero || numero} · conferida no Bling · ${hora()}`,
+    luz_etiqueta: "amarela", luz_mensagem: "amarela", criado_por: usuarioId,
+  }).select("id").single();
+  // Já existe linha desta OS: nunca envia de novo sozinho (o Reenviar é manual).
+  if (error || !novo) return { envioId: null, texto: /duplicate|unique/i.test(error?.message ?? "") ? "Esta OS já tinha envio registrado: nada foi enviado de novo." : "Não consegui registrar o envio (o SQL do diário de envios já foi rodado?). Use o botão do Make." };
+
+  await imprimir(novo.id, blingId);
+  await enviarMensagem(novo.id, os, 0, false);
+  return { envioId: novo.id, texto: "Etiqueta e boas-vindas pedidas pelo sistema: acompanhe as luzes." };
+}
+
+export async function lerEnvio(id: string): Promise<EnvioOs | null> {
+  const { data } = await clienteAdmin().from("envios_os").select(CAMPOS).eq("id", id).maybeSingle();
+  return (data as EnvioOs | null) ?? null;
+}
+
+/** A tela chama de tempos em tempos: etiqueta (PrintNode) e entrega (WhatsApp). */
+export async function conferirLuzes(id: string): Promise<EnvioOs | null> {
+  const e = await lerEnvio(id);
+  if (!e) return null;
+  if (e.luz_etiqueta === "amarela" && e.etiqueta_id) {
+    const r = await acompanharEtiqueta(e.etiqueta_id);
+    const luz: Luz = r.estado === "impressa" ? "verde" : r.estado === "na_fila" || r.estado === "enviando" ? "amarela" : "vermelha";
+    if (luz !== e.luz_etiqueta) await atualizar(id, { luz_etiqueta: luz, detalhe_etiqueta: corta(luz === "verde" ? `Impressa na Argox · ${hora()}` : `${r.texto}${r.detalhe ? ` ${r.detalhe}` : ""}`) });
+  }
+  if (e.luz_entrega === "amarela" && e.enviado_em && e.lead_id && e.kommo_contato_id) {
+    try {
+      const desde = Math.floor(Date.parse(e.enviado_em) / 1000) - 5;
+      const r = await entregaDesde(pedidoKommo, e.kommo_contato_id, e.lead_id, desde);
+      const esperadas = e.formato === "garantia" ? 1 : 2;
+      const luz = luzEntrega(r, esperadas);
+      await atualizar(id, { luz_entrega: luz, detalhe_entrega: corta(luz === "verde" ? `${r.detalhe} · ${hora()}` : r.detalhe) });
+    } catch (err) {
+      await atualizar(id, { detalhe_entrega: corta(`Não consegui conferir agora (${err instanceof Error ? err.message : "erro"}).`) });
+    }
+  }
+  return lerEnvio(id);
+}
+
+/** Reenviar: só a mensagem (não reimprime, não regrava). Se já tinha saído, exige confirmação. */
+export async function reenviarMensagem(id: string, confirmado: boolean): Promise<{ ok: boolean; texto: string }> {
+  const e = await lerEnvio(id);
+  if (!e) return { ok: false, texto: "Envio não encontrado." };
+  if (e.luz_mensagem === "verde" && e.luz_entrega !== "vermelha" && !confirmado) return { ok: false, texto: "A mensagem já saiu para esta OS. Confirme se quer mandar de novo." };
+  const os = await lerOsParaMensagem(e.bling_id);
+  if (os.motivo || !os.kommoContatoId) return { ok: false, texto: os.motivo ?? "Sem contato no Kommo." };
+  await atualizar(id, { luz_mensagem: "amarela", luz_entrega: "cinza", detalhe_entrega: null });
+  await enviarMensagem(id, os, e.envios, true);
+  return { ok: true, texto: "Mensagem reenviada: acompanhe as luzes." };
+}
+
+export async function reimprimirDoEnvio(id: string): Promise<void> {
+  const e = await lerEnvio(id);
+  if (e) await imprimir(id, e.bling_id);
+}
+
+export async function marcarAvisadoAMao(id: string, quem: string): Promise<void> {
+  await atualizar(id, { avisado_a_mao_por: quem.slice(0, 80), avisado_a_mao_em: new Date().toISOString() });
+}
+
+/** Envios de hoje (Manaus), vermelhos primeiro. */
+export async function enviosDeHoje(): Promise<EnvioOs[]> {
+  const agora = new Date();
+  const dia = agora.toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
+  const { data } = await clienteAdmin().from("envios_os").select(CAMPOS).gte("criado_em", `${dia}T04:00:00Z`).order("criado_em", { ascending: false }).limit(100);
+  const lista = (data as EnvioOs[] | null) ?? [];
+  const temVermelha = (e: EnvioOs) => !e.avisado_a_mao_em && [e.luz_bling, e.luz_etiqueta, e.luz_mensagem, e.luz_entrega].includes("vermelha");
+  return [...lista.filter(temVermelha), ...lista.filter((e) => !temVermelha(e))];
+}

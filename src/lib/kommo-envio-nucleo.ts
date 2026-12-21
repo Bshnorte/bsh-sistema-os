@@ -65,10 +65,12 @@ export async function criarLeadOs(pedido: PedidoKommo, numero: string, contatoId
 export async function gravarMensagensNoLead(pedido: PedidoKommo, leadId: number, mensagem: string, combinado: string): Promise<void> {
   const r = await pedido(`/api/v4/leads/${leadId}`, {
     method: "PATCH",
+    // Sem Combinado (garantia): só o 1º campo. O salesbot só manda o 2º campo quando a 1ª
+    // mensagem tem "*Problema relatado:*" (formato normal), então o antigo não sai.
     body: JSON.stringify({
       custom_fields_values: [
         { field_id: CAMPO_MENSAGEM, values: [{ value: mensagem }] },
-        { field_id: CAMPO_COMBINADO, values: [{ value: combinado }] },
+        ...(combinado ? [{ field_id: CAMPO_COMBINADO, values: [{ value: combinado }] }] : []),
       ],
     }),
   });
@@ -140,9 +142,9 @@ export async function enviarBoasVindasPeloKommo(pedido: PedidoKommo, p: PedidoEn
   try {
     await gravarMensagensNoLead(pedido, leadId, p.mensagem, p.combinado);
     const lido = await lerLead(pedido, leadId);
-    const iguais = valorCampo(lido, CAMPO_MENSAGEM) === p.mensagem && valorCampo(lido, CAMPO_COMBINADO) === p.combinado;
+    const iguais = valorCampo(lido, CAMPO_MENSAGEM) === p.mensagem && (!p.combinado || valorCampo(lido, CAMPO_COMBINADO) === p.combinado);
     if (!iguais) return falha("Texto no lead", new Error("O Kommo gravou o texto diferente do enviado (emoji apagado?). Salesbot não rodado."));
-    passos.push({ nome: "Texto no lead", ok: true, detalhe: "Boas-vindas e Combinado gravados e relidos iguais." });
+    passos.push({ nome: "Texto no lead", ok: true, detalhe: p.combinado ? "Boas-vindas e Combinado gravados e relidos iguais." : "Boas-vindas (sem Combinado) gravada e relida igual." });
   } catch (e) {
     return falha("Texto no lead", e);
   }
@@ -226,4 +228,46 @@ export async function enviarOrcamentoPeloKommo(pedido: PedidoKommo, p: PedidoOrc
     return falha("Envio", e);
   }
   return { ok: true, leadId, passos };
+}
+
+// ---------------- entrega (status no WhatsApp) ----------------
+
+export type Entrega = { lido: boolean; saidas: number; entregues: number; erros: number; detalhe: string };
+
+/** Lê as mensagens que SAÍRAM para o contato desde um instante e o status de cada uma no WhatsApp
+ *  (sent / delivered / error). Precisa do escopo "External chat history" no token; sem ele, conta
+ *  só os eventos de envio (sem saber se chegou). */
+export async function entregaDesde(pedido: PedidoKommo, contatoId: number, leadId: number, desdeSegundos: number): Promise<Entrega> {
+  const t = await pedido(`/api/v4/talks?filter[contact_id][]=${contatoId}&limit=50`);
+  const talks = t.status === 204 || !ok2xx(t) ? [] : ((t.json as { _embedded?: { talks?: { talk_id: number; updated_at?: number }[] } })._embedded?.talks ?? []);
+  const recentes = talks.filter((x) => (x.updated_at ?? 0) >= desdeSegundos - 60).map((x) => x.talk_id);
+  let saidas = 0, entregues = 0, erros = 0, lido = false;
+  for (const id of recentes.slice(0, 3)) {
+    const r = await pedido(`/api/v4/talks/${id}/messages?filter[created_at][from]=${desdeSegundos}&limit=50`);
+    if (r.status === 204) { lido = true; continue; }
+    if (!ok2xx(r)) continue;
+    lido = true;
+    const msgs = (r.json as { _embedded?: { messages?: { type?: string; delivery_status?: string }[] } })._embedded?.messages ?? [];
+    for (const m of msgs.filter((x) => x.type === "outgoing")) {
+      saidas++;
+      if (m.delivery_status === "delivered") entregues++;
+      else if (m.delivery_status === "error") erros++;
+    }
+  }
+  if (!lido) {
+    const n = await mensagensQueSairam(pedido, leadId, contatoId, desdeSegundos);
+    return { lido: false, saidas: n, entregues: 0, erros: 0, detalhe: n ? `O Kommo registrou ${n} mensagem(ns) saindo; não consigo ler se chegaram (falta permissão de ler conversas).` : "Ainda não saiu nenhuma mensagem." };
+  }
+  const detalhe = erros ? `WhatsApp deu ERRO em ${erros} de ${saidas} mensagem(ns): o número pode não ter WhatsApp.`
+    : saidas === 0 ? "Ainda não saiu nenhuma mensagem."
+    : entregues === saidas ? `Entregue no WhatsApp (${entregues} de ${saidas}).`
+    : `Saiu, aguardando o WhatsApp confirmar (${entregues} de ${saidas} entregues).`;
+  return { lido: true, saidas, entregues, erros, detalhe };
+}
+
+/** Luz da entrega a partir do que o Kommo disse. esperadas = mensagens que deviam sair. */
+export function luzEntrega(e: Entrega, esperadas: number): "amarela" | "verde" | "vermelha" {
+  if (e.erros > 0) return "vermelha";
+  if (e.lido && e.entregues >= esperadas) return "verde";
+  return "amarela";
 }

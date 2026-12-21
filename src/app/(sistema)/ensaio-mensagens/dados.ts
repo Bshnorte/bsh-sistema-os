@@ -50,7 +50,7 @@ export async function lerOsDoEnsaio(numero: string): Promise<OsEnsaio> {
   const finaisKommo = await finaisDoContatoEnsaio();
   const valorServico = Number(os.totalServicos ?? 0) || (os.servicos ?? []).reduce((s, i) => s + Number(i.valorTotal ?? i.valorUnitario ?? 0), 0);
 
-  const mensagem = textoBoasVindas({ numero: String(os.numero ?? alvo), cliente, equipamento: os.equipamento ?? "", problema: os.descricaoProblema ?? "" });
+  const mensagem = textoBoasVindas({ numero: String(os.numero ?? alvo), cliente: saudacaoOrcamento(contato?.nome ?? cliente, contato?.fantasia), equipamento: os.equipamento ?? "", problema: os.descricaoProblema ?? "" });
   const combinado = textoCombinado(valorServico);
   const bloqueios: string[] = [];
   const trava: string[] = [];
