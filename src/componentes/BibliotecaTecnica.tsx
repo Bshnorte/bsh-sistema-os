@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import ListaRapida, { chavePeca } from "./ListaRapida";
 import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
 import VisorDesenho from "./VisorDesenho";
@@ -145,7 +145,20 @@ function centralizar(caixa: HTMLElement, item: HTMLElement) {
   });
 }
 
-function VistaExplodida({ versaoId }: { versaoId: string }) {
+/**
+ * Controle de fora (cotação rápida, 21/12): quem usa a vista decide o que está
+ * escolhido e o preço de cada peça. Sem controle, a vista usa a própria lista rápida.
+ */
+export type ControleVista = {
+  escolhidas: Set<string>;
+  alternar: (p: PecaTela, versao: BibliotecaAberta["versao"]) => void;
+  precoCelula: (p: PecaTela) => ReactNode;
+  /** Texto ao passar o mouse no número do desenho (valor e estoque). */
+  dica?: (p: PecaTela) => string;
+  aviso?: string;
+};
+
+export function VistaExplodida({ versaoId, controle }: { versaoId: string; controle?: ControleVista }) {
   const [dados, setDados] = useState<BibliotecaAberta | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, iniciar] = useTransition();
@@ -180,13 +193,14 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
         setDados(r);
         setPagina(r.paginas[0]?.pagina ?? 1);
         // Preço vem depois (Bling ao vivo), para o desenho abrir logo.
-        if (r.verPreco) {
+        if (r.verPreco && !controle) {
           precosDaVista(versaoId)
             .then((p) => { if ("precos" in p) { setPrecos(p.precos); setAvisoPreco(p.avisoBling ?? ""); } else setAvisoPreco(p.erro); })
             .catch(() => setAvisoPreco("Não consegui calcular os preços agora."));
         }
       } else setErro(r.erro);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- controle só decide na abertura
   }, [versaoId]);
 
   useEffect(() => {
@@ -213,12 +227,13 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
     setMarcada(chave(p));
     setPagina(p.pagina);
   };
-  const naLista = new Set(escolhidas.map((i) => i.chave));
+  const naLista = controle ? controle.escolhidas : new Set(escolhidas.map((i) => i.chave));
   const alternar = (p: PecaTela) => {
     const k = chavePeca(p);
     if (naLista.has(k)) {
       if (marcada && dados.pecas.some((q) => chave(q) === marcada && chavePeca(q) === k)) setMarcada(null);
     } else marcar(p);
+    if (controle) { controle.alternar(p, dados.versao); return; }
     setEscolhidas((l) => alternarItem(l, { chave: k, codigo: p.substitutoFormatado ?? p.codigoFormatado, nome: p.substitutoNome || p.nome, posicao: p.posicao, preco: null }));
   };
   const precoDe = (p: PecaTela) => (precos ? precos[chavePeca(p)] ?? null : null);
@@ -263,7 +278,7 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
               {dados.pecas.filter((p) => p.pagina === desenho.pagina && p.caixa).map((p) => {
                 const [x1, y1, x2, y2] = p.caixa!;
                 return (
-                  <button key={chave(p)} type="button" title={`${p.posicao} · ${p.nome}`}
+                  <button key={chave(p)} type="button" title={`${p.posicao} · ${p.nome}${controle?.dica ? ` · ${controle.dica(p)}` : ""}`}
                     className={`biblio-ponto${naLista.has(chavePeca(p)) ? " marcado" : ""}`}
                     style={{
                       left: `${(x1 / desenho.largura) * 100}%`, top: `${(y1 / desenho.altura) * 100}%`,
@@ -295,22 +310,23 @@ function VistaExplodida({ versaoId }: { versaoId: string }) {
                     </td>
                     <td>{p.nome}{p.observacao && <span className="suave pequeno"> · {p.observacao}</span>}{termo && dados.paginas.length > 1 && <span className="suave pequeno"> · desenho {p.pagina}</span>}</td>
                     <td>{p.quantidade ?? ""}</td>
-                    {comPreco && <td className="nowrap"><CelulaPreco preco={precoDe(p)} carregando={!precos && !avisoPreco} site={p.precoReferencia} fabricante={dados.versao.fabricante} /></td>}
+                    {comPreco && controle && <td className="nowrap">{controle.precoCelula(p)}</td>}
+                    {comPreco && !controle && <td className="nowrap"><CelulaPreco preco={precoDe(p)} carregando={!precos && !avisoPreco} site={p.precoReferencia} fabricante={dados.versao.fabricante} /></td>}
                   </tr>
                 ))}
                 {pecas.length === 0 && <tr><td colSpan={5} className="suave">Nenhuma peça encontrada.</td></tr>}
               </tbody>
             </table>
           </div>
-          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para pôr na lista; toque de novo para tirar.{avisoPreco && <span className="aviso-texto"> {avisoPreco}</span>}</p>
-          <ListaRapida
+          <p className="pequeno suave">{dados.pecas.length} peças. Toque num número do desenho ou numa linha para pôr na lista; toque de novo para tirar.{(controle ? controle.aviso : avisoPreco) && <span className="aviso-texto"> {controle ? controle.aviso : avisoPreco}</span>}</p>
+          {!controle && <ListaRapida
             itens={escolhidas.map((i) => ({ ...i, preco: precos ? precos[i.chave] ?? null : null }))}
             setItens={setEscolhidas}
             comPreco={comPreco}
             versao={dados.versao}
             paginas={dados.paginas}
             pecas={dados.pecas}
-          />
+          />}
         </div>
       </div>
     </div>
