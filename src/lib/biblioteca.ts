@@ -244,14 +244,22 @@ export function classeTensao(t: string | null | undefined): string {
   return v;
 }
 
-/** Tensão escrita no texto do modelo: 110/127 V → "127V", 220 V → "220V". */
+/**
+ * Tensão escrita no texto do modelo: 110/127 (com ou sem V) → "127V", 220 (com ou sem V) → "220V".
+ * Número sem V (gestor, 21/12/2026: "GBH 2-24 D 127 BOSCH") só vale do 3º pedaço em diante, para não
+ * confundir com modelo ("GKS 220"); com V escrito, vale em qualquer lugar e tem preferência.
+ */
 export function tensaoNoTexto(texto: string | null | undefined): string | null {
   const p = palavras(texto);
+  const classe = (n: string) => (n === "220" ? "220V" : "127V");
   for (let i = 0; i < p.length; i++) {
     const m = /^(110|127|220)V?$/.exec(p[i]);
     if (!m) continue;
     if (!p[i].endsWith("V") && p[i + 1] !== "V") continue;
-    return m[1] === "220" ? "220V" : "127V";
+    return classe(m[1]);
+  }
+  for (let i = p.length - 1; i >= 2; i--) {
+    if (/^(110|127|220)$/.test(p[i]) && !/^\d+$/.test(p[i + 1] ?? "")) return classe(p[i]);
   }
   return null;
 }
@@ -287,10 +295,11 @@ export function acharVersoes(
   const parecidasModelo = versoes.filter(
     (v) => !v.apelidos.includes(chave) && chave.length >= 4 && v.apelidos.some((a) => a.length >= 4 && (a.startsWith(chave) || chave.startsWith(a))),
   );
-  const parecidas = [
-    ...mesmoModelo.filter((v) => !certas.includes(v) && (!tensaoConhecida || certas.length === 0)),
-    ...parecidasModelo.filter((v) => !tensaoConhecida || classeTensao(v.tensao) === tensao),
-  ];
+  // Modelo da OS existe na biblioteca: nunca mistura outro modelo (gestor, 21/12/2026, OS 95036);
+  // sem a tensão certa, mostra o mesmo modelo na outra tensão (a tela avisa para conferir).
+  const parecidas = mesmoModelo.length
+    ? mesmoModelo.filter((v) => !certas.includes(v))
+    : parecidasModelo.filter((v) => !tensaoConhecida || classeTensao(v.tensao) === tensao);
   return { certas: ordenarPorEtiqueta(certas), parecidas: certas.length ? [] : ordenarPorEtiqueta(parecidas.slice(0, 6)), porCodigo: false };
 }
 
