@@ -4,7 +4,7 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { hojeManaus, type Acessorio } from "@/lib/atendimento";
 import { paraLinha, normalizar } from "@/lib/bling-leitura";
 import {
-  CATEGORIA_GARANTIA, CONTATO_NOVO, ehClienteTeste, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoDoRodizio, proximoNumeroLivre,
+  CATEGORIA_GARANTIA, CONTATO_NOVO, ehClienteTeste, envioPeloSistema, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoDoRodizio, proximoNumeroLivre,
   RODIZIO_VENDEDORES, VENDEDORES_BLING, conferirOsGravada, ehOsDoAtendimento, type CorpoOsBling, type Divergencia, type EntradaParaBling,
 } from "@/lib/os-para-bling";
 
@@ -103,6 +103,7 @@ function paraEntrada(l: Linha, vendedorBlingId: number, contatoId: number | null
     mensagensPara: l.mensagens?.telefone ? { nome: l.mensagens.nome, telefone: l.mensagens.telefone } : null,
     vendedorBlingId,
     teste: MODO_TESTE,
+    envioPeloSistema: envioPeloSistema(nome),
   };
 }
 
