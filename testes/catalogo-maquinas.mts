@@ -55,15 +55,21 @@ t(procurarNoCatalogo(comBase, "lixadeira")[0]?.servicoId === 4, "acha base pelo 
 t(procurarNoCatalogo(comBase, "lixadeira vonder")[0]?.servicoId === 4, "tipo + marca desconhecida acha a base do tipo");
 t(procurarNoCatalogo(comBase, "martelete vonder").some((m) => m.servicoId === 6) === false, "não inventa: martelete não bate com 'martelos'");
 t(procurarNoCatalogo(comBase, "martelo vonder")[0]?.servicoId === 6, "martelo + marca desconhecida acha MARTELOS 2-4 KG 1859");
-const bases = servicosParaOutraMarca(comBase);
-t(bases.length === 4 && !bases.some((m) => m.marca), "lista de bases: só sem marca e sem repetidos");
-t(servicosParaOutraMarca(comBase, "furadeira xyz").length === 1, "lista de bases filtra pelo tipo digitado");
-t(servicosParaOutraMarca(comBase, "zzz").length === 4, "nada bate: mostra todas as bases");
+t(servicosParaOutraMarca(comBase, "").length === 0, "lista de bases: nada digitado, nada mostrado");
+t(servicosParaOutraMarca(comBase, "lixadeira").map((m) => m.servicoId).join() === "4", "acha base pelo tipo");
+t(servicosParaOutraMarca(comBase, "furadeira").length === 1, "junta repetidos (mesmo tipo e valor)");
+t(servicosParaOutraMarca(comBase, "martelte")[0]?.servicoId === 6, "aceita erro de digitação no fim");
+t(servicosParaOutraMarca(comBase, "hr2470").length === 0, "não mostra Bosch/Makita");
 const repetidos = montarCatalogo([
   { bling_id: 11, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 6000", preco: 40 },
-  { bling_id: 12, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 6060", preco: 40 },
+  { bling_id: 12, nome: "SERVICO DE MANUTENCAO FURADEIRA IMPACTO 6600", preco: 40 },
   { bling_id: 13, nome: "SERVICO DE MANUTENCAO FURADEIRA DE IMPACTO 19-2", preco: 45 },
+  { bling_id: 14, nome: "SERVICO DE MANUTENCAO SERRA MARMORE 9815", preco: 40 },
+  { bling_id: 15, nome: "SERVICO DE MANUTENCAO MANUTENÇAO SERRA CIRCULAR 52", preco: 40 },
+  { bling_id: 16, nome: "SERVICO DE MANUTENCAO SERRA CIRCULAR 5301", preco: 40 },
 ], { genericos: true });
-t(servicosParaOutraMarca(repetidos).length === 2, "lista de bases: mesmo tipo e valor aparece uma vez");
+t(servicosParaOutraMarca(repetidos, "impacto").length === 2, "'de impacto' e 'impacto' com mesmo valor viram um");
+t(servicosParaOutraMarca(repetidos, "serra mármore").map((m) => m.servicoId).join() === "14", "acento e duas palavras");
+t(servicosParaOutraMarca(repetidos, "circular").length === 1, "'manutenção serra circular' junta com 'serra circular'");
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

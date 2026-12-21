@@ -61,7 +61,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const semAchados = !escolhido && marca !== "outra" && lista.length > 0 && termo.length >= 3 && achados.length === 0;
   // Máquina de outra marca (gestor, 21/12): fluxo único e de cima para baixo:
   // toca OUTRA → digita a marca → toca o serviço base (define o valor) → digita o modelo.
-  const bases = !escolhido && marca === "outra" ? servicosParaOutraMarca(lista) : [];
+  const [tipoBase, setTipoBase] = useState("");
+  const bases = !escolhido && marca === "outra" ? servicosParaOutraMarca(lista, tipoBase) : [];
 
   function atualizarLista() {
     ultimaAtualizacao.current = Date.now();
@@ -123,6 +124,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     setTipo("");
     setMarca("");
     setMarcaOutra("");
+    setTipoBase("");
     // Tensão e série são da máquina errada: limpa também (a NF / remessa fica).
     document.querySelectorAll<HTMLInputElement>('input[name="tensao"]').forEach((i) => { i.checked = false; });
     const serie = document.getElementById("numero_serie") as HTMLInputElement | null;
@@ -220,16 +222,25 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca (ex.: Vonder, Dewalt)" required minLength={2} maxLength={60}
             value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
         )}
-        {bases.length > 0 && (
-          <div className="bases-outra-marca" data-teste="bases-outra-marca">
-            <span className="rotulo">Serviço base * <span className="pequeno suave">(o mais parecido; define o valor do serviço)</span></span>
-            <div className="opcoes">
-              {bases.map((c) => (
-                <button key={c.servicoId} type="button" className="secundario pequeno" onClick={() => escolher(c, true)} title={c.nomeServico}>
-                  {c.tipo || c.modelo || "Máquina"} · {reais(c.preco)}
-                </button>
-              ))}
-            </div>
+        {marca === "outra" && !escolhido && (
+          <div className="modelo-com-lista bases-outra-marca" data-teste="bases-outra-marca" style={{ marginTop: "0.4rem" }}>
+            <label htmlFor="tipo_base">Tipo da máquina * <span className="pequeno suave">(define o valor do serviço)</span></label>
+            <input id="tipo_base" value={tipoBase} onChange={(e) => setTipoBase(e.target.value)} autoComplete="off"
+              placeholder="Digite: martelete, serra mármore, tico tico…" role="combobox" aria-expanded={bases.length > 0} aria-controls="achados-base" />
+            {bases.length > 0 && (
+              <ul className="lista-catalogo" id="achados-base" data-teste="achados-base">
+                {bases.map((c) => (
+                  <li key={c.servicoId}>
+                    <button type="button" className="secundario" onClick={() => escolher(c, true)} title={c.nomeServico}>
+                      <strong>{c.tipo || c.modelo || "Máquina"}</strong> · {reais(c.preco)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {tipoBase.trim().length >= 3 && bases.length === 0 && (
+              <p className="pequeno suave">Nenhum serviço desse tipo. Tente outra palavra ou digite &quot;outras&quot; (Outras máquinas).</p>
+            )}
           </div>
         )}
         </>
