@@ -157,14 +157,14 @@ try {
   const ab3 = await vend.c.rpc("abrir_os", { p_ordem: os3 });
   conferir(Boolean(ab3.error), "atendimento desistido não pode ser aberto depois");
 
-  // REC-05: retorno no prazo, sem mau uso, não paga taxa
+  // Gestor 21/12/2026 (substitui REC-05): garantia em análise; a taxa é sempre informada
   const os4 = (await vend.c.rpc("iniciar_atendimento", { p_maquina: maq.id })).data;
   const r4 = (await vend.c.from("ordens_servico").update({
     tipo_atendimento: "retorno", os_anterior_numero: "1234", retorno_dentro_prazo: true, mau_uso: false, valor_servico: 150,
   }).eq("id", os4).select("taxa_analise").single()).data;
-  conferir(Number(r4.taxa_analise) === 0, "retorno dentro do prazo e sem mau uso não paga taxa (REC-05)");
+  conferir(Number(r4.taxa_analise) === 105, "retorno no prazo sem mau uso visível: taxa informada (garantia em análise)");
   const r5 = (await vend.c.from("ordens_servico").update({ mau_uso: true }).eq("id", os4).select("taxa_analise").single()).data;
-  conferir(Number(r5.taxa_analise) === 105, "retorno com mau uso calcula a taxa normal (REC-05)");
+  conferir(Number(r5.taxa_analise) === 105, "retorno com mau uso visível calcula a taxa normal");
 
   // Garantia de fabricante sem nota fiscal não abre (decisão 1C)
   const os5 = (await vend.c.rpc("iniciar_atendimento", { p_maquina: maq.id })).data;
