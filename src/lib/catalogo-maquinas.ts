@@ -151,19 +151,22 @@ export function servirParaOutraMarca(m: MaquinaDoCatalogo): boolean {
 
 /**
  * Lista dos serviços base para outra marca, por tipo e valor, sem repetir
- * nome + valor iguais (o Bling tem cadastros repetidos com nome cortado).
+ * tipo + valor iguais (o Bling tem cadastros repetidos e nomes cortados).
  */
 export function servicosParaOutraMarca(catalogo: MaquinaDoCatalogo[], termo = ""): MaquinaDoCatalogo[] {
+  // Mesmo tipo + mesmo valor aparece uma vez só (ex.: 9 "Furadeira de impacto" a R$ 40),
+  // dando preferência ao serviço só por tipo.
   const vistos = new Set<string>();
   const base = catalogo
     .filter(servirParaOutraMarca)
+    .sort((a, b) => Number(Boolean(b.generico)) - Number(Boolean(a.generico)) || a.modelo.localeCompare(b.modelo, "pt-BR"))
     .filter((m) => {
-      const chave = `${semAcento(m.nomeServico.toLowerCase()).replace(/\s+/g, " ").trim()}|${m.preco}`;
+      const chave = `${semAcento((m.tipo || m.nomeServico).toLowerCase()).replace(/\s+/g, " ").trim()}|${m.preco}`;
       if (vistos.has(chave)) return false;
       vistos.add(chave);
       return true;
     })
-    .sort((a, b) => a.tipo.localeCompare(b.tipo, "pt-BR") || a.preco - b.preco || a.modelo.localeCompare(b.modelo, "pt-BR"));
+    .sort((a, b) => a.tipo.localeCompare(b.tipo, "pt-BR") || a.preco - b.preco);
   // Palavras digitadas que batem com o TIPO (ex.: "furadeira", "lixadeira") filtram a lista.
   const palavras = semAcento(termo.toLowerCase()).split(/[\s/-]+/).filter((p) => p.length >= 3);
   const filtrada = base.filter((m) => {
