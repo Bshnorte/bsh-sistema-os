@@ -68,7 +68,8 @@ igual("número de modelo não vira tensão", [tensaoNoTexto("GKS 220"), tensaoNo
     { id: "dse127", fabricante: "Bosch", modelo: "GBH 2-24 DSE", codigo_produto: "0611228612", codigo_formatado: "0 611 228 612", tensao: "127V", pais: "BR", apelidos: ["GBH224DSE"] },
     { id: "dsr127", fabricante: "Bosch", modelo: "GBH 2-24 DSR", codigo_produto: "3611B28712", codigo_formatado: "3 611 B28 712", tensao: "127V", pais: "BR", apelidos: ["GBH224DSR"] },
   ];
-  igual("95036: só o GBH 2-24 D (outra tensão), sem DSE/DSR", ids(acharVersoes(gbh, { modelo: "MARTELETE GBH 2-24 D 127 BOSCH" })), { certas: [], parecidas: ["d220"], porCodigo: false });
+  igual("95036 com a 127V gravada como \"GBH2-24 D\": casa certo", ids(acharVersoes([...gbh, { id: "d127", fabricante: "Bosch", modelo: "GBH2-24 D", codigo_produto: "3611BA02D0", codigo_formatado: "3 611 BA0 2D0", tensao: "127V", pais: "BR", apelidos: ["GBH224D"] }], { modelo: "MARTELETE GBH 2-24 D 127 BOSCH" })), { certas: ["d127"], parecidas: [], porCodigo: false });
+  igual("95036 sem a 127V: só o GBH 2-24 D (outra tensão), sem DSE/DSR", ids(acharVersoes(gbh, { modelo: "MARTELETE GBH 2-24 D 127 BOSCH" })), { certas: [], parecidas: ["d220"], porCodigo: false });
 }
 igual("modelo fora da biblioteca", ids(acharVersoes(versoes, { modelo: "HR2470", tensao: "127V" })), { certas: [], parecidas: [], porCodigo: false });
 
