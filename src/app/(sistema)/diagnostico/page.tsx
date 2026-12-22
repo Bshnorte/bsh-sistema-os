@@ -127,7 +127,7 @@ export default async function Diagnostico({
     const { count: lig } = await clienteAdmin().from("os_bling").select("bling_id", { count: "exact", head: true }).not("cliente_id", "is", null);
     osLigadas = lig ?? 0;
   }
-  // Atualização automática da situação das OS (rotina a cada 5 minutos).
+  // Atualização automática da situação das OS (horário na migração 20261222020000).
   type Atualizacao = {
     ligada: boolean; em_execucao_desde: string | null; ultima_em: string | null; ultima_ok_em: string | null;
     ultimo_resultado: ResultadoAtualizacao | null; ultimo_erro: string | null; rodadas: number; chamadas: number;
@@ -271,9 +271,9 @@ export default async function Diagnostico({
       </div>
       <div className="cartao" id="atualizacao" data-teste="atualizacao-situacoes">
         <h2>Situação das OS do Bling (atualização automática)</h2>
-        <p className="pequeno">A cada 5 minutos o sistema traz as OS novas do Bling e relê a situação das OS que ainda não foram finalizadas (finalizada, sem conserto, sucata, vendida, substituída, teste e DUMMY não mudam mais e ficam de fora). Só lê o Bling; nada muda lá. Roda sozinha no servidor.</p>
+        <p className="pequeno">Das 7:45 às 17:30 a cada 5 minutos, e das 17:30 às 21:00 a cada 20 minutos (hora de Manaus), o sistema traz as OS novas do Bling e relê a situação das OS que ainda não foram finalizadas (finalizada, sem conserto, sucata, vendida, substituída, teste e DUMMY não mudam mais e ficam de fora). Só lê o Bling; nada muda lá. Roda sozinha no servidor e para das 21:00 até a manhã seguinte.</p>
         {!atualizacao && <p className="pequeno suave">Falta rodar a migração da atualização no Supabase.</p>}
-        {avisoAtualizacao === "ligada" && <p className="mensagem ok">Atualização automática ligada. A 1ª rodada começa em até 5 minutos.</p>}
+        {avisoAtualizacao === "ligada" && <p className="mensagem ok">Atualização automática ligada. A 1ª rodada começa em até 5 minutos (fora do horário, na próxima rodada do horário).</p>}
         {avisoAtualizacao === "feita" && <p className="mensagem ok" data-teste="atualizacao-feita">Atualização feita agora.</p>}
         {avisoAtualizacao === "andamento" && <p className="mensagem">Já há uma atualização rodando. Veja o resultado daqui a pouco.</p>}
         {erroAtualizacao && <p className="mensagem erro">{erroAtualizacao}</p>}
@@ -283,7 +283,7 @@ export default async function Diagnostico({
           return (
             <table className="pequeno">
               <tbody>
-                <tr><td>Automática</td><td><span className={`etiqueta ${a.ligada ? "sim" : "nao"}`} data-teste="atualizacao-ligada">{a.ligada ? "Ligada, a cada 5 minutos" : "Desligada"}</span>{a.em_execucao_desde && <span className="suave"> · rodando agora</span>}</td></tr>
+                <tr><td>Automática</td><td><span className={`etiqueta ${a.ligada ? "sim" : "nao"}`} data-teste="atualizacao-ligada">{a.ligada ? "Ligada, a cada 5 minutos (20 à noite)" : "Desligada"}</span>{a.em_execucao_desde && <span className="suave"> · rodando agora</span>}</td></tr>
                 <tr><td>Última atualização</td><td><strong data-teste="ultima-atualizacao">{a.ultima_ok_em ? dataHora(a.ultima_ok_em) : "ainda não rodou"}</strong></td></tr>
                 {u && <tr><td>Na última rodada</td><td data-teste="resultado-atualizacao">{num(u.novas)} OS nova(s) · {num(u.mudaram + u.sumiram)} mudaram de situação · {num(u.vigiadas ?? 0)} em negociação relidas · {num(u.fechadas ?? 0)} fechadas recentes relidas · {num(u.relidas ?? 0)} relidas no rodízio · {num(u.conferidas)} conferidas · {num(u.chamadas)} pedidos ao Bling · {num(u.ms / 1000, 1)} s</td></tr>}
                 {osAbertas !== null && <tr><td>OS que ainda podem mudar</td><td>{num(osAbertas)}</td></tr>}
@@ -307,7 +307,7 @@ export default async function Diagnostico({
             <form action={atualizarSituacoesAgora}><BotaoAtualizar /></form>
             {atualizacao.ligada
               ? <form action={desligarAtualizacao}><button type="submit" className="secundario" data-teste="desligar-atualizacao">Desligar a automática</button></form>
-              : <form action={ligarAtualizacao}><button type="submit" className="secundario" data-teste="ligar-atualizacao">Ligar a automática (a cada 5 min)</button></form>}
+              : <form action={ligarAtualizacao}><button type="submit" className="secundario" data-teste="ligar-atualizacao">Ligar a automática</button></form>}
           </div>
         )}
         {!conexao.conectado && <p className="pequeno suave">Conecte o Bling primeiro.</p>}

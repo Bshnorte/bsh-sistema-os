@@ -272,7 +272,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
       <div className="cartao-titulo-linha">
         <div>
           <h1>Painel de OS</h1>
-          <p className="suave pequeno">Visão operacional: OS abertas, situações do Bling conferidas a cada 5 minutos e cada OS aberta relida em até ~45 min. Valores gerenciais. Só leitura.</p>
+          <p className="suave pequeno">Visão operacional: OS abertas, situações do Bling conferidas a cada 5 minutos (a cada 20 das 17:30 às 21:00, sem leitura à noite) e cada OS aberta relida em até ~45 min. Valores gerenciais. Só leitura.</p>
         </div>
         <div className="visoes-painel">
           <EscolhaVisao visoes={pref.visoes} atual={filtrosAtuais} />

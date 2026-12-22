@@ -3,7 +3,8 @@ import { atualizacaoPelaRotina } from "@/lib/bling-situacoes";
 import { rodadaAutomatica } from "@/lib/revisao-ia-servidor";
 
 // Atualização da situação das OS do Bling (só leitura no Bling).
-// Quem chama é a rotina do banco (pg_cron + pg_net) a cada 5 minutos, com o segredo.
+// Quem chama é a rotina do banco (pg_cron + pg_net) com o segredo: a cada 5 min das 7:45 às
+// 17:30 e a cada 20 min até as 21:00, hora de Manaus (migração 20261222020000).
 export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
