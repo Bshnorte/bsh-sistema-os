@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { exigirGestor } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { lerCopiaDeLocais } from "@/lib/hunter";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { buscarOs, buscarPeca, detalharMaquina, type BuscaOs, type BuscaPeca, type DetalheMaquina } from "./dados";
 
@@ -35,4 +37,27 @@ export async function procurarOs(numero: string): Promise<BuscaOs | null> {
 export async function verMaquina(os: number, modelo: string, tensao: string): Promise<DetalheMaquina | null> {
   await exigirGestor();
   return Number.isSafeInteger(os) ? detalharMaquina(os, String(modelo ?? "").slice(0, 80), String(tensao ?? "").slice(0, 20)) : null;
+}
+
+/** Grava a cópia das localizações do Bling (só no nosso banco). Número de OS repetido fica de fora: não dá para saber de qual é. */
+export async function gravarLocais(_: unknown, dados: FormData): Promise<{ erro?: string; gravadas?: number; fora?: number }> {
+  await exigirGestor();
+  const copia = lerCopiaDeLocais(String(dados.get("copia") ?? ""));
+  if (!copia.size) return { erro: "Não achei nenhuma localização no texto." };
+  const admin = clienteAdmin();
+  const ids = new Map<string, number | null>();
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await admin.from("os_bling").select("bling_id, numero").order("bling_id").range(de, de + 999);
+    if (error) return { erro: `Não consegui ler as OS: ${error.message}` };
+    for (const o of data ?? []) if (copia.has(o.numero)) ids.set(o.numero, ids.has(o.numero) ? null : o.bling_id);
+    if (!data || data.length < 1000) break;
+  }
+  const agora = new Date().toISOString();
+  const linhas = [...ids].flatMap(([numero, id]) => (id == null ? [] : [{ os_bling_id: id, local: copia.get(numero)!, copiado_em: agora }]));
+  for (let i = 0; i < linhas.length; i += 500) {
+    const { error } = await admin.from("os_bling_localizacao").upsert(linhas.slice(i, i + 500));
+    if (error) return { erro: `Parei depois de ${i} OS: ${error.message}` };
+  }
+  revalidatePath("/hunter");
+  return { gravadas: linhas.length, fora: copia.size - linhas.length };
 }

@@ -18,7 +18,7 @@ export function nomesDasFamilias(modelos: string[]): Map<string, string> {
   const grupos = new Map<string, string[]>();
   for (const m of modelos) {
     const f = modeloSoTensao(m) ? "" : familiaModelo(m);
-    if (f) grupos.set(f, [...(grupos.get(f) ?? []), m]);
+    if (f) grupos.set(f, [...(grupos.get(f) ?? []), m.replace(/[^\p{L}\p{N})]+$/u, "")]);
   }
   return new Map([...grupos].map(([f, l]) => [f, maisComum(l)]));
 }

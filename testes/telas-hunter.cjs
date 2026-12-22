@@ -53,6 +53,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
     const r = await admin.from(t).insert(linhas);
     if (r.error) throw r.error;
   }
+  const loc = await admin.from('os_bling_localizacao').insert([{ os_bling_id: 881003, local: 'a-05' }, { os_bling_id: 881004, local: 'b-04' }]);
+  if (loc.error) throw loc.error;
 
   // Vista explodida: a tampa ZZ-VIS1 existe só na versão 220V; na 127V a vista não traz.
   await admin.from('biblioteca_versoes').delete().in('codigo_produto', ['ZZT999D0', 'ZZT999E0']);
@@ -99,6 +101,7 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   await p.waitForSelector('[data-teste=hunter-plano]');
   ok(await lista() === '91001,91002,91003', 'a busca continua na tela com o plano aberto');
   ok(await p.locator('[data-teste=qtd-doadoras]').innerText() === '1' && await p.locator('.doacao[data-os="91004"]').count() === 1, 'menor nº de doadoras (a sucata cobre as 3 peças sozinha)');
+  ok(await p.locator('.doacao[data-os="91004"] [data-teste=local]').innerText() === 'b-04', 'plano de montagem mostra a prateleira da doadora');
   ok((await p.locator('[data-teste=economia]').innerText()).includes('225'), 'economia estimada = 120 + 90 + 15');
   if (shots) await p.screenshot({ path: shots + '/hunter-plano.png', fullPage: true });
   await p.click('.doacao[data-os="91004"] li[data-codigo="ZZ-IND"] [data-teste=usei-peca]');
@@ -155,6 +158,12 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   ok(true, 'desfazer volta a sugerir');
   await peca('ZZ-VIS1'); await tensao('todas');
   ok(await lista() === '91001,91002,91003,91004', 'peça nunca orçada: vem da vista explodida, só 220V e sem tensão: ' + await lista());
+  await p.goto(B + '/hunter/localizacoes'); await p.fill('#copia', 'a-5=91003\nc02=91002,99999999'); await p.click('button:has-text("Gravar localizações")');
+  await p.waitForSelector('[data-teste=resultado-locais]');
+  ok((await p.innerText('[data-teste=resultado-locais]')).startsWith('2 OS gravadas; 1 '), 'grava a cópia das localizações: ' + await p.innerText('[data-teste=resultado-locais]'));
+  const { data: gl } = await admin.from('os_bling_localizacao').select('os_bling_id, local').in('os_bling_id', [881002, 881003]).order('os_bling_id');
+  ok(JSON.stringify(gl.map((x) => x.local)) === '["c-02","a-05"]', 'grava com a escrita padrão da prateleira');
+  await p.goto(B + '/hunter?modo=peca');
   await peca('ZZ-IN'); await p.click('[data-teste=hunter-sugestoes] >> text=INDUZIDO ZZT'); await p.waitForSelector('.hlinha');
   ok(await p.inputValue('#hunter-peca') === 'ZZ-IND', 'código incompleto sugere o inteiro em 1 toque');
   await peca('NAOEXISTE9');
@@ -190,6 +199,10 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   await tensao('mesma');
   await p.click('.hlinha[data-os="91004"]');
   ok((await p.getAttribute('[data-teste=ver-local]', 'href')).endsWith('#edit/881004'), 'localização abre a OS da doadora no Bling');
+  ok(await p.locator('[data-teste=hunter-detalhe] [data-teste=local]').innerText() === 'b-04', 'detalhe mostra a prateleira da doadora');
+  ok(await p.locator('.hlinha').count() === await p.locator('.hlinha [data-teste=local]').count(), 'toda doadora da lista mostra a localização (ou "sem local")');
+  ok(await p.locator('.hlinha[data-os="91003"] [data-teste=local]').innerText() === 'a-05', 'prateleira certa na linha da OS 91003');
+  ok(await p.locator('.hlinha [data-teste=local] >> text=sem local').count() > 0, 'máquina sem localização aparece como "sem local"');
   await p.click('[data-teste=hunter-detalhe] .hserve[data-codigo="ZZ-OLD1"] [data-teste=usei-peca]');
   await p.waitForSelector('[data-teste=ja-tiradas] [data-codigo="ZZ-OLD1"]');
   const { data: u4 } = await admin.from('hunter_pecas_usadas').select('destino_os_bling_id').eq('os_bling_id', 881004).eq('codigo', 'ZZ-OLD1').single();
@@ -216,6 +229,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   ok(await p2.locator('nav >> text=Hunter').count() === 0, 'vendedor não vê "Hunter" no menu');
   await p2.goto(B + '/hunter?modo=peca&peca=ZZ-IND');
   ok(await p2.locator('.escolha-hunter, .hlinha').count() === 0, 'vendedor que digita o endereço não abre a tela');
+  await p2.goto(B + '/hunter/localizacoes');
+  ok(await p2.locator('#copia').count() === 0, 'vendedor não abre a entrada das localizações');
   const v = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
   await v.auth.signInWithPassword({ email, password: 'Vend-12345' });
   const r1 = await v.rpc('marcar_peca_usada', { p_os: 881003, p_codigo: 'ZZ-IND', p_usada: true });

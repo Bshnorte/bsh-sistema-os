@@ -5,6 +5,7 @@ import { planoMaquina, reais, type MaquinaNaLoja } from "@/lib/hunter";
 import { buscarOs, buscarPeca, carregarParadas, comPecas, type Parada } from "./dados";
 import BotaoUsei from "./BotaoUsei";
 import Busca, { type Modo } from "./Busca";
+import { Local } from "./partes";
 
 // Hunter (gestor, 21 e 22/12): a busca tem 4 jeitos (nº da OS que precisa de peças, modelo, função ou código da peça).
 // "Montar esta máquina" abre o plano com as doadoras embaixo, na mesma tela.
@@ -70,6 +71,7 @@ async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Par
     const k = [...destino.entries()].find(([kk, d]) => d === base.os && kk.endsWith(`|${codigo}`))?.[0];
     return k ? maquinas.find((m) => String(m.os) === k.slice(0, k.indexOf("|"))) : undefined;
   };
+  const local = (os: number) => mesmoModelo.find((m) => m.os === os)?.local ?? "";
   const nome = (m: Parada) => `${m.funcao} ${m.modelo}${m.marca ? ` ${m.marca}` : ""}`;
 
   return (
@@ -94,7 +96,7 @@ async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Par
         {plano.doacoes.map((d, i) => (
           <div key={d.doadora.os} className="doacao" data-os={d.doadora.numero}>
             <div className="doacao-cab">
-              <strong>Doadora {i + 1}: OS {d.doadora.numero}</strong> <Situacao m={d.doadora} /> <Tensao m={d.doadora} />
+              <strong>Doadora {i + 1}: OS {d.doadora.numero}</strong> <Local local={local(d.doadora.os)} /> <Situacao m={d.doadora} /> <Tensao m={d.doadora} />
               <span className="suave pequeno">{dias(d.doadora)} parada · dá {d.pecas.length} peça(s)</span>
             </div>
             <ul>

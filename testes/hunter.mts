@@ -1,12 +1,15 @@
 // Regras do Hunter (pedaço 3): doadoras da peça, máquina base e menor nº de doadoras.
 // Uso: node --experimental-strip-types testes/hunter.mts
 import {
-  basesPorValor, chaveUsada, classificar, diasDesde, familiaModelo, familiaNoTexto, funcaoDaMaquina, grafiasDoCodigo, maquinaUsaPeca,
+  basesPorValor, chaveUsada, classificar, diasDesde, familiaModelo, escreverLocal, familiaNoTexto, funcaoDaMaquina, grafiasDoCodigo, lerCopiaDeLocais, maquinaUsaPeca,
   menorCombinacao, pecaServe, planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
 } from "../src/lib/hunter.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
+ok(["a04", "a-4", "a--04", "A- 04", "a-04"].every((t) => escreverLocal(t) === "a-04") && escreverLocal(" Chao ") === "chao", "a mesma prateleira escrita de vários jeitos");
+const copia = lerCopiaDeLocais("b-04=95019, 95002\r\n\nlinha solta\nchao=80085,abc\n=123");
+ok(copia.size === 3 && copia.get("95002") === "b-04" && copia.get("80085") === "chao", "lê a cópia das localizações e ignora o que não é OS");
 const peca = (codigo: string, valor = 10) => ({ codigo, nome: `Peça ${codigo}`, quantidade: 1, valor });
 const maq = (os: number, prioridade: number, pecas: string[], extra: Partial<MaquinaNaLoja> = {}): MaquinaNaLoja => ({
   os, numero: String(os), situacao: "", prioridade, dias: 10, tensao: "220V", total: 100, pecas: pecas.map((c) => peca(c)), ...extra,

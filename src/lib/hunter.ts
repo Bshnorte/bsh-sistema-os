@@ -273,11 +273,11 @@ export function familiaNoTexto(texto: string, familias: Set<string>): string | n
 /** "127 V" gravado como modelo não é modelo. */
 export const modeloSoTensao = (modelo: string) => /^\s*((110|127|220|230|bivolt)\s*v?|\d{1,2}([.,]\d)?\s*v)\s*$/i.test(modelo);
 
-const NAO_CODIGO = new Set(["V", "VER", "DE", "DA", "DO", "COM", "SEM", "C", "S/", "BIV", "MM", "KG", "N", "NO", "BAT", "ROB"]);
+const NAO_CODIGO = new Set(["V", "VER", "DE", "DA", "DO", "COM", "SEM", "C", "S/", "BIV", "MM", "KG", "N", "NO", "BAT", "ROB", "TICO"]);
 
 /** Código do modelo escrito na OS: "ESMERILHADEIRA GA7030C 127V" → "GA7030C"; "SERRA GKS 7 1/4" → "GKS 7-1-4". */
 export function codigoNoTexto(texto: string): string {
-  const p = semAcento(texto).toUpperCase().replace(/\bN[º°] ?\d+/g, " ").replace(/\b\d+([.,]\d)? ?(V|AH|W|KG|MM)\b/g, " ")
+  const p = semAcento(texto).toUpperCase().replace(/\bN[º°] ?\d+/g, " ").replace(/\b\d+([.,]\d)? ?(V(?!-\d)|AH|W|KG|MM)\b/g, " ")
     .split(/[^A-Z0-9]+/).filter(Boolean);
   const tensao = (t: string) => /^(110|127|220|230)$/.test(t);
   for (let i = 0; i < p.length; i++) {
@@ -285,7 +285,8 @@ export function codigoNoTexto(texto: string): string {
     if (!letras && (!/^([A-Z]{1,4}\d|\d{4})/.test(p[i]) || tensao(p[i]))) continue;
     let j = letras ? i + 1 : i;
     const numeros = [p[j]];
-    while (/^\d/.test(p[j + 1] ?? "") && !tensao(p[j + 1]) && p[j + 1].length <= 4) numeros.push(p[++j]);
+    // "GWS 20-230": aqui 230 é o tamanho do disco, não a tensão ("230V" já saiu acima).
+    while (/^\d/.test(p[j + 1] ?? "") && (!tensao(p[j + 1]) || (p[j + 1] === "230" && /^\d{2}$/.test(p[j]))) && p[j + 1].length <= 4) numeros.push(p[++j]);
     const sufixo = /^[A-Z]{1,3}$/.test(p[j + 1] ?? "") && !NAO_CODIGO.has(p[j + 1]) ? ` ${p[j + 1]}` : "";
     return `${letras ? `${p[i]} ` : ""}${numeros.join("-")}${sufixo}`;
   }
@@ -337,4 +338,23 @@ export function separarPorPeca<T extends MaquinaNaLoja>(maquinas: T[], chaves: S
     pedidas: ordem.filter((m) => !tirada.has(m.os) && pediu(m)),
     boas: ordem.filter((m) => !tirada.has(m.os) && !pediu(m)),
   };
+}
+
+/** "a04", "a-4", "a--04" e "A- 04" são a mesma prateleira "a-04"; textos livres ("chao", "sucata") ficam como estão. */
+export function escreverLocal(texto: string): string {
+  const t = texto.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 20);
+  const m = /^([a-z])[\s-]*(\d{1,2})$/.exec(t);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}` : t;
+}
+
+/** Cópia das localizações do Bling: uma linha por prateleira, "a-05=94991,94952". Devolve nº da OS -> prateleira. */
+export function lerCopiaDeLocais(texto: string): Map<string, string> {
+  const saida = new Map<string, string>();
+  for (const linha of texto.split(/\r?\n/)) {
+    const i = linha.lastIndexOf("=");
+    const local = i > 0 ? escreverLocal(linha.slice(0, i)) : "";
+    if (!local) continue;
+    for (const n of linha.slice(i + 1).split(",")) if (/^\d{1,10}$/.test(n.trim())) saida.set(n.trim(), local);
+  }
+  return saida;
 }
