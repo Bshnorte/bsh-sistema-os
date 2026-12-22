@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import VisorDesenho from "@/componentes/VisorDesenho";
+import { VistaExplodida } from "@/componentes/BibliotecaTecnica";
 import { abrirBiblioteca, type BibliotecaAberta } from "@/app/(sistema)/biblioteca/acoes";
 import { casarVista, marcadasPorPagina, type PecaDaOs } from "@/lib/vista-revisao";
 
@@ -13,8 +14,18 @@ type Versao = { id: string; nome: string; etiqueta: string | null };
 
 export function VistaColorida({ versoes, pecas, hunter }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[] }) {
   const [escolhida, setEscolhida] = useState(versoes[0]?.id ?? "");
+  // Escolher peças (gestor, 22/12/2026, OS 95084): a vista colorida só marca as peças da OS; para tocar em
+  // qualquer peça do desenho (procurar, ver código, lista rápida com preço) abre a vista completa da Biblioteca.
+  const [completa, setCompleta] = useState(false);
   return (
     <>
+      {escolhida && (
+        <p className="pequeno">
+          <button type="button" className={completa ? "" : "secundario"} onClick={() => setCompleta(!completa)} data-teste="vista-completa">
+            {completa ? "↩ Voltar à vista colorida (peças da OS)" : "🔎 Escolher peças no desenho (vista completa)"}
+          </button>
+        </p>
+      )}
       {versoes.length > 1 && (
         <p className="biblio-paginas pequeno" data-teste="vista-versoes">
           Versões possíveis:{" "}
@@ -25,7 +36,8 @@ export function VistaColorida({ versoes, pecas, hunter }: { versoes: Versao[]; p
           ))}
         </p>
       )}
-      {escolhida && <VistaDaVersao key={escolhida} versaoId={escolhida} versaoNome={versoes.find((v) => v.id === escolhida)?.nome ?? ""} pecas={pecas} hunter={hunter} />}
+      {escolhida && completa && <VistaExplodida key={`c-${escolhida}`} versaoId={escolhida} />}
+      {escolhida && !completa && <VistaDaVersao key={escolhida} versaoId={escolhida} versaoNome={versoes.find((v) => v.id === escolhida)?.nome ?? ""} pecas={pecas} hunter={hunter} />}
     </>
   );
 }
