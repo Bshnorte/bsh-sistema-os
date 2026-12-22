@@ -1672,3 +1672,15 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .cot-previa { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--marca); border-radius: 8px; padding: 6px 8px; background: #f8fbff; }
 .cot-previa ul { margin: 0; padding-left: 1.1rem; }
 .cot-texto { white-space: pre-wrap; font-family: inherit; font-size: 0.8rem; background: #fff; border: 1px solid var(--borda); border-radius: 6px; padding: 6px; max-height: 220px; overflow: auto; margin: 0; }
+
+/* Serviço por categoria no Atendimento (gestor, 22/12/2026) */
+.categorias-servico { margin-bottom: 10px; }
+.opcoes-categoria { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 6px 0; }
+.opcoes-categoria.todas { max-height: 320px; overflow-y: auto; padding: 4px; border: 1px solid #e3e8ef; border-radius: 10px; }
+.botao-categoria { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid #cfdcec; background: #fff; color: inherit; border-radius: 10px; font-size: 13px; cursor: pointer; }
+.botao-categoria:hover { border-color: #2f6fd6; background: #f3f8ff; }
+.botao-categoria strong { font-size: 15px; }
+.botao-categoria.sugerida { border: 2px solid #2f6fd6; background: #f3f8ff; }
+.etiqueta-sugerida { position: absolute; top: 6px; right: 8px; font-size: 11px; font-weight: 600; color: #fff; background: #2f6fd6; border-radius: 999px; padding: 1px 8px; }
+.previa-bling { margin: 6px 0 10px; padding: 8px 10px; background: #fafafa; border: 1px dashed #cfd6df; border-radius: 8px; }
+.previa-bling code { font-size: 12px; white-space: normal; word-break: break-word; }

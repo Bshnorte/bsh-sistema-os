@@ -11,6 +11,7 @@
 // (ex.: "MARTELETE HR2470 220V MAKITA"). A 1ª linha vai na etiqueta do Make.
 
 import { ACESSORIOS, type Acessorio } from "./atendimento.ts";
+import { categoriaPeloNome, tensaoNoModelo, tipoNaoInformado } from "./categorias-servico.ts";
 
 export type EntradaParaBling = {
   codigo: string;
@@ -134,7 +135,9 @@ export function semAcentoMaiusculo(t: string): string {
  * (tabela ajustável nomes_equipamento_bling: "MARTELOS 2-4 KG" -> "MARTELETE").
  */
 export function textoEquipamento(m: EntradaParaBling["maquina"], nomes: Record<string, string> = {}): string {
-  const tensao = m.tensao === "bateria" ? "BATERIA" : m.tensao === "outra" ? "" : m.tensao;
+  const tensaoMarcada = m.tensao === "bateria" ? "BATERIA" : m.tensao === "outra" ? "" : m.tensao;
+  // Tensão já escrita no modelo não sai repetida ("DWD502-B2 220V 220V", OS 95089).
+  const tensao = tensaoMarcada && tensaoNoModelo(m.modelo) === semAcentoMaiusculo(tensaoMarcada) ? "" : tensaoMarcada;
   const tipo = semAcentoMaiusculo(m.tipo);
   const tipoLoja = nomes[tipo] ? semAcentoMaiusculo(nomes[tipo]) : tipo;
   return [tipoLoja, m.modelo, tensao, m.marca].map(semAcentoMaiusculo).filter(Boolean).join(" ").slice(0, 120);
@@ -155,7 +158,13 @@ export function textoAcessorios(e: Pick<EntradaParaBling, "acessorios" | "acesso
 export function faltasParaBling(e: EntradaParaBling): string[] {
   const f: string[] = [];
   if (e.cliente.blingContatoId === null) f.push("o cliente ainda não está ligado a um contato do Bling");
-  if (!e.servicoBlingId) f.push("o serviço de mão de obra não é da tabela do Bling");
+  if (!e.servicoBlingId) {
+    f.push(categoriaPeloNome(e.servicoDescricao ?? "", [])
+      ? `cadastrar no Bling o serviço "${e.servicoDescricao}" (categoria ainda não cadastrada)`
+      : "o serviço de mão de obra não é da tabela do Bling");
+  }
+  // Tipo "Não informado" trava (gestor, 22/12): o Bling receberia "NÃO INFORMADO" no equipamento.
+  if (tipoNaoInformado(e.maquina.tipo)) f.push("função da máquina (furadeira, martelete…): está como \"Não informado\"");
   if (e.valorServico === null) f.push("valor do serviço");
   if (!textoEquipamento(e.maquina, e.nomesEquipamento)) f.push("dados da máquina");
   if (!e.vendedorBlingId) f.push("vendedor do Bling");
