@@ -200,6 +200,12 @@ export async function lerEnvio(id: string): Promise<EnvioOs | null> {
   return (data as EnvioOs | null) ?? null;
 }
 
+/** Envio de uma OS pelo atendimento (o mais recente), para o Atendimento mostrar as luzes. */
+export async function envioDaOrdem(ordemId: string): Promise<EnvioOs | null> {
+  const { data } = await clienteAdmin().from("envios_os").select(CAMPOS).eq("ordem_id", ordemId).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  return (data as EnvioOs | null) ?? null;
+}
+
 /** A tela chama de tempos em tempos: etiqueta (PrintNode) e entrega (WhatsApp). */
 export async function conferirLuzes(id: string): Promise<EnvioOs | null> {
   const e = await lerEnvio(id);

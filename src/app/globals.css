@@ -1684,3 +1684,13 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .etiqueta-sugerida { position: absolute; top: 6px; right: 8px; font-size: 11px; font-weight: 600; color: #fff; background: #2f6fd6; border-radius: 999px; padding: 1px 8px; }
 .previa-bling { margin: 6px 0 10px; padding: 8px 10px; background: #fafafa; border: 1px dashed #cfd6df; border-radius: 8px; }
 .previa-bling code { font-size: 12px; white-space: normal; word-break: break-word; }
+
+/* Gravar no Bling e avisar, dentro do Atendimento (protótipo aprovado em 22/12/2026) */
+.gravar-avisar { border: 2px solid #0b5cad; }
+.gravar-avisar .resumo-previa { width: 100%; margin: 10px 0; background: #f4f7fb; border-radius: 10px; }
+.gravar-avisar .resumo-previa th { text-align: left; white-space: nowrap; color: #475467; font-weight: 500; padding: 4px 10px; vertical-align: top; }
+.gravar-avisar .resumo-previa td { padding: 4px 10px; }
+.confirmar-grande button[type="submit"] { width: 100%; font-size: 18px; padding: 14px; margin-top: 8px; }
+.aviso-make { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px; background: #fff4cc; border: 2px solid #e0a800; color: #5c4400; }
+.aviso-make strong { font-size: 18px; }
+.luzes-embutidas h3 { margin: 6px 0 10px; }

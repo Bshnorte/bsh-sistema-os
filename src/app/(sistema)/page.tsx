@@ -29,6 +29,10 @@ import PrazoOrcamento from "./atendimentos/PrazoOrcamento";
 import { lerAgenda } from "@/lib/agenda-servidor";
 import { lerEstimativa } from "@/lib/estimativa-servidor";
 import LinhaEstimativa from "@/componentes/LinhaEstimativa";
+import GravarEAvisar from "./atendimentos/GravarEAvisar";
+import QuadroHoje from "./bling-gravar/QuadroHoje";
+import { enviosDeHoje, lerEnvio, type EnvioOs } from "@/lib/entrada-envio";
+import { gravadasHojePeloMake } from "@/lib/bling-gravacao";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -52,10 +56,13 @@ type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string
 export default async function TelaAtendimento({
   searchParams,
 }: {
-  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string; maquina?: string }>;
+  searchParams: Promise<{ termo?: string; cliente?: string; os?: string; ok?: string; erro?: string; aviso?: string; novo?: string; salva?: string; maquina?: string; envio?: string; vendedor?: string; contato?: string }>;
 }) {
   const eu = await usuarioAtual();
-  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva, maquina: maquinaParam } = await searchParams;
+  const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva, maquina: maquinaParam, envio: envioParam, vendedor: vendedorParam, contato: contatoParam } = await searchParams;
+  // Entrada numa tela só (protótipo aprovado por Marcus em 22/12/2026): luzes e quadro de hoje aqui mesmo.
+  const envioAberto = envioParam && UUID.test(envioParam) ? await lerEnvio(envioParam).catch(() => null) : null;
+  const [enviosHoje, gravadasHoje] = await Promise.all([enviosDeHoje().catch(() => [] as EnvioOs[]), gravadasHojePeloMake().catch(() => [])]);
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -70,7 +77,7 @@ export default async function TelaAtendimento({
 
   // Atendimento aberto nesta tela (tudo numa tela só: cliente, máquina e OS).
   const { data: osAtual } = osParam && UUID.test(osParam)
-    ? await supabase.from("ordens_servico").select("id, cliente_id, maquina_id").eq("id", osParam).maybeSingle()
+    ? await supabase.from("ordens_servico").select("id, cliente_id, maquina_id, situacao, bling_os_id").eq("id", osParam).maybeSingle()
     : { data: null };
   const { data: maquinaAtual } = osAtual
     ? await supabase.from("maquinas").select("*").eq("id", osAtual.maquina_id).maybeSingle()
@@ -247,11 +254,17 @@ export default async function TelaAtendimento({
               <strong>OS salva: {osSalva.bling_numero ? `nº ${osSalva.bling_numero} · ` : ""}{osSalva.codigo}</strong>
               <span>{osSalva.clientes?.nome}{osSalva.maquinas && <> · {osSalva.maquinas.marca} {osSalva.maquinas.modelo}{osSalva.maquinas.numero_serie ? ` · série ${osSalva.maquinas.numero_serie}` : ""}</>}</span>
               <span className="pequeno">A tela abaixo já está pronta para o próximo atendimento. <Link href={`/?os=${osSalva.id}`}>Ver esta OS</Link></span>
-              {!osSalva.bling_numero && (
-                <span><Link className="botao" href={`/bling-gravar?os=${osSalva.id}`} data-teste="gravar-no-bling">Gravar no Bling (ver prévia)</Link></span>
-              )}
             </div>
           </div>
+        )}
+        {/* Gravar no Bling e avisar: prévia, Confirmar e luzes aqui mesmo (gestor, 22/12/2026). */}
+        {osSalva && !envioAberto && <GravarEAvisar ordemId={osSalva.id} vendedor={vendedorParam} contato={contatoParam} />}
+        {envioAberto && (
+          <GravarEAvisar ordemId={envioAberto.ordem_id ?? ""} envioInicial={envioAberto} />
+        )}
+        {/* OS aberta e ainda fora do Bling: o mesmo cartão (voltar a uma OS que ficou para trás). */}
+        {!osSalva && !envioAberto && osAtual && osAtual.situacao === "aguardando_bling" && !osAtual.bling_os_id && (
+          <GravarEAvisar ordemId={osAtual.id as string} vendedor={vendedorParam} contato={contatoParam} voltar={`os=${osAtual.id}`} />
         )}
         {ok && <p className="mensagem ok" role="status">{ok}</p>}
         {erro && <p className="mensagem erro" role="alert">{erro}</p>}
@@ -440,6 +453,7 @@ export default async function TelaAtendimento({
             <PainelOS id={osAtual.id as string} />
           </section>
         ) : null}
+        <QuadroHoje hoje={enviosHoje} peloMake={gravadasHoje} linkLuzes={(id) => `/?envio=${id}`} destaque={envioAberto?.id} />
       </div>
 
       {/* Perfil do cliente sempre à direita (gestor, 08/12); cliente novo escreve e grava ao abrir a OS. */}
