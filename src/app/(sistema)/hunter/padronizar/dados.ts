@@ -1,7 +1,7 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
-import { prioridadeNaLoja, primeiraLinha, sugerirPadrao, SITUACOES_NA_LOJA, type Sugestao } from "@/lib/padronizacao";
+import { FILTRO_SITUACAO_NA_LOJA, prioridadeNaLoja, primeiraLinha, sugerirPadrao, SITUACOES_NA_LOJA, type Sugestao } from "@/lib/padronizacao";
 
 export type LinhaPadrao = {
   os: number;
@@ -13,16 +13,6 @@ export type LinhaPadrao = {
   aplicado: { funcao: string; modelo: string; tensao: string; marca: string; em: string } | null;
 };
 
-// Filtro largo no banco (o fino é prioridadeNaLoja): só nomes que podem ser "na loja".
-const FILTRO_SITUACAO = [
-  "situacao_nome.ilike.*equipamento*",
-  "situacao_nome.ilike.or*ad*",
-  "situacao_nome.ilike.*remontad*",
-  "situacao_nome.ilike.*aprova*",
-  "situacao_nome.ilike.sucata",
-  "situacao_nome.ilike.teste",
-].join(",");
-
 /** Máquinas antigas (OS do Bling) que estão na loja, com a sugestão de nome padrão. Lido após exigirGestor. */
 export async function carregarLinhas(): Promise<{ linhas: LinhaPadrao[]; aviso?: string }> {
   const admin = clienteAdmin();
@@ -31,7 +21,7 @@ export async function carregarLinhas(): Promise<{ linhas: LinhaPadrao[]; aviso?:
     const { data, error } = await admin
       .from("os_bling")
       .select("bling_id, numero, situacao_nome, equipamento")
-      .or(FILTRO_SITUACAO)
+      .or(FILTRO_SITUACAO_NA_LOJA)
       .order("bling_id")
       .range(de, de + 999);
     if (error) throw new Error(`Não consegui ler as OS: ${error.message}`);

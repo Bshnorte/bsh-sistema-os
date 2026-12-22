@@ -41,10 +41,14 @@ export function tensaoServe(tensaoMaquina: string, filtro: string): boolean {
   return !filtro || !tensaoMaquina || tensaoMaquina === filtro;
 }
 
-/** Bases possíveis: a mais barata de consertar primeiro; OS sem valor vão para o fim. */
+/**
+ * Bases possíveis: na ordem das situações (Montar primeiro, sucata e teste por último) e, dentro de
+ * cada uma, a mais barata de consertar; OS sem valor no fim da sua situação. Só pelo valor, as sucatas
+ * (mais de 80% das máquinas) enchiam a tela e escondiam as outras (gestor, 22/12/2026).
+ */
 export function basesPorValor<T extends ParaOrdenar>(maquinas: T[]): T[] {
-  const valor = (m: T) => (m.total && m.total > 0 ? m.total : Number.POSITIVE_INFINITY);
-  return [...maquinas].sort((a, b) => valor(a) - valor(b) || ordemDoadora(a, b));
+  const valor = (m: T) => (m.total && m.total > 0 ? m.total : Number.MAX_VALUE);
+  return [...maquinas].sort((a, b) => a.prioridade - b.prioridade || valor(a) - valor(b) || ordemDoadora(a, b));
 }
 
 export type Doacao = { doadora: MaquinaNaLoja; pecas: PecaOrcada[] };
@@ -139,7 +143,7 @@ export function familiaModelo(modelo: string): string {
 // Função da máquina para a busca. A ordem importa: a palavra escrita decide entre chave de
 // impacto e parafusadeira; nas outras o código do modelo ajuda (o Bling chama HR2470 de "Martelo").
 const FUNCOES: [string, string, RegExp][] = [
-  ["lavadora", "Lavadora", /LAVADORA|LAVA ?JATO|(^|[^A-Z])(GPO|GHP|AQT|HW\d)/],
+  ["lavadora", "Lavadora", /LAVADORA|LAVA[ -]?JATO|(^|[^A-Z])(GPO|GHP|AQT|HW\d)/],
   ["tico_tico", "Tico-tico", /TICO|(^|[^A-Z])(GST ?\d|JV\d)|(^|[^A-Z0-9])(4350|4329)/],
   ["chave_impacto", "Chave de impacto", /CHAVE (DE )?IMPACTO/],
   ["parafusadeira", "Parafusadeira", /PARAFUSADEIRA|PARAFUSADORA/],
@@ -178,6 +182,7 @@ export function classificar<T extends { funcao: string; modelo: string }>(maquin
   const grupos = new Map<string, T[]>();
   for (const m of maquinas) {
     const f = familiaModelo(m.modelo);
+    if (!f) continue; // sem modelo: não forma grupo
     grupos.set(f, [...(grupos.get(f) ?? []), m]);
   }
   const info = new Map<string, { nomeModelo: string; tipo: Funcao }>();
@@ -188,7 +193,7 @@ export function classificar<T extends { funcao: string; modelo: string }>(maquin
   }
   return maquinas.map((m) => {
     const familia = familiaModelo(m.modelo);
-    return { ...m, familia, ...info.get(familia)! };
+    return { ...m, familia, ...(info.get(familia) ?? { nomeModelo: "", tipo: funcaoDaMaquina(m.funcao, m.modelo) }) };
   });
 }
 

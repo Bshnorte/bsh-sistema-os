@@ -24,9 +24,22 @@ function semAcento(t: string): string {
   return t.normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
+/** Situação comparada sem acento, maiúscula nem espaço sobrando ("Montar equipamento" = "montar  equipamento"). */
+export const chaveSituacao = (situacao: string) => semAcento(situacao).toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Filtro largo no banco (o fino é prioridadeNaLoja): só nomes de situação que podem ser "na loja". */
+export const FILTRO_SITUACAO_NA_LOJA = [
+  "situacao_nome.ilike.*equipamento*",
+  "situacao_nome.ilike.or*ad*",
+  "situacao_nome.ilike.*remontad*",
+  "situacao_nome.ilike.*aprova*",
+  "situacao_nome.ilike.sucata",
+  "situacao_nome.ilike.teste",
+].join(",");
+
 /** Prioridade da situação (1 a 6) se a máquina está na loja; null se não está. */
 export function prioridadeNaLoja(situacao: string | null | undefined): number | null {
-  const t = semAcento(String(situacao ?? "")).toLowerCase().replace(/\s+/g, " ").trim();
+  const t = chaveSituacao(String(situacao ?? ""));
   if (!t) return null;
   return SITUACOES_NA_LOJA.find((s) => s.re.test(t))?.prioridade ?? null;
 }
@@ -93,7 +106,8 @@ export function funcaoProvavel(texto: string, modelo = ""): string {
  * 1. serviço do Bling lançado na OS que é de uma máquina do catálogo (alta);
  * 2. código do modelo do catálogo escrito no texto (média);
  * 3. leitura do próprio texto (baixa);
- * 4. nada reconhecido (nenhuma).
+ * 4. serviço só pelo tipo ("SERVICO DE MANUTENCAO MARTELETE"), sem modelo;
+ * 5. nada reconhecido (nenhuma).
  * Tensão e marca escritas no texto valem sobre as do catálogo só quando o catálogo não tem.
  */
 function sugerirInterno(
@@ -113,10 +127,12 @@ function sugerirInterno(
     origem,
   });
 
-  // 1. Serviço lançado na OS.
+  // 1. Serviço lançado na OS. O que só diz o tipo espera: o modelo pode estar escrito no texto.
+  let soTipo: MaquinaDoCatalogo | null = null;
   for (const s of os.servicos) {
     const m = catalogo.find((c) => (s.id != null && c.servicoId === s.id) || (s.nome && c.nomeServico.trim().toUpperCase() === s.nome.trim().toUpperCase()));
-    if (m) return doCatalogo(m, "alta", "serviço do Bling lançado na OS");
+    if (m?.modelo) return doCatalogo(m, "alta", "serviço do Bling lançado na OS");
+    soTipo ??= m ?? null;
   }
 
   // 2. Código do modelo escrito no texto (o mais comprido que couber; códigos curtos demais não contam).
@@ -141,7 +157,8 @@ function sugerirInterno(
     if (modelo) return { funcao: lido.tipo, modelo, tensao: tensaoTexto, marca: lido.marca ?? marcaTexto, servicoId: null, confianca: "baixa", origem: "lido do texto da OS (conferir)" };
   }
 
-  // 4. Só a função (1ª palavra), sem modelo.
+  // 4. Serviço só pelo tipo; 5. só a função (1ª palavra). Os dois sem modelo.
+  if (soTipo) return doCatalogo(soTipo, "nenhuma", "serviço do Bling só com o tipo, sem modelo");
   return {
     funcao: funcaoProvavel(texto),
     modelo: "",

@@ -8,7 +8,7 @@ import Busca, { type Modo } from "./Busca";
 
 // Hunter (gestor, 21/12): a busca de máquinas tem 3 jeitos (modelo, função ou código da peça).
 // "Montar esta máquina" abre o plano com as doadoras embaixo, na mesma tela.
-type Params = { modo?: string; tipo?: string; modelo?: string; peca?: string; tensao?: string; base?: string; qt?: string };
+type Params = { modo?: string; tipo?: string; modelo?: string; peca?: string; tensao?: string; sit?: string; base?: string; qt?: string };
 
 const TENSOES_MAQUINA = ["127V", "220V", "bateria", "bivolt"];
 const SELO_SIT: Record<number, string> = { 1: "s-final", 2: "s-orcada", 3: "s-aprov", 4: "s-lib", 5: "s-aberto", 6: "s-recus" };
@@ -36,7 +36,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
   const modo: Modo = p.modo === "peca" ? "peca" : p.modo === "funcao" || p.modo === "maquina" ? "funcao" : "modelo";
   const [{ paradas }, pecaInicial] = await Promise.all([carregarParadas(), modo === "peca" && p.peca ? buscarPeca(p.peca) : null]);
   const base = p.base ? paradas.find((m) => String(m.os) === p.base) : undefined;
-  const inicio = { modo, modelo: p.modelo ?? "", tipo: p.tipo ?? "", peca: p.peca ?? "", tensao: TENSOES_MAQUINA.includes(p.tensao ?? "") ? p.tensao! : "" };
+  const inicio = { modo, modelo: p.modelo ?? "", tipo: p.tipo ?? "", peca: p.peca ?? "", tensao: TENSOES_MAQUINA.includes(p.tensao ?? "") ? p.tensao! : "", sits: (p.sit ?? "").split(",").filter(Boolean) };
 
   return (
     <div className="tela-hunter">
@@ -49,7 +49,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
         não dá baixa em estoque e nada muda no Bling. Peça boa provável = peça que <strong>não</strong> foi orçada para troca naquela OS.
       </p>
       {paradas.length === 0
-        ? <p className="mensagem aviso pequeno">Nenhuma máquina na loja tem nome padrão ainda. Aplique em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>
+        ? <p className="mensagem aviso pequeno">Nenhuma máquina parada na loja.</p>
         : <Busca paradas={paradas} inicio={inicio} pecaInicial={pecaInicial} />}
       {base && <PlanoMaquina p={p} paradas={paradas} escolhida={base} />}
     </div>
@@ -59,7 +59,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
 async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Parada[]; escolhida: Parada }) {
   const qualquerTensao = p.qt === "1";
   // Doadoras: mesmo modelo da base (o código da peça muda de um modelo para outro).
-  const mesmoModelo = paradas.filter((m) => m.familia === escolhida.familia);
+  const mesmoModelo = paradas.filter((m) => m.os === escolhida.os || (m.familia && m.familia === escolhida.familia));
   const { maquinas, usadas, destino } = await comPecas(mesmoModelo);
   const base = maquinas.find((m) => m.os === escolhida.os)!;
   const paraEstaBase = new Set([...destino.entries()].filter(([, d]) => d === base.os).map(([k]) => k.slice(k.indexOf("|") + 1)));

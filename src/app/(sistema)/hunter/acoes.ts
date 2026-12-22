@@ -26,7 +26,7 @@ export async function procurarPeca(codigo: string): Promise<BuscaPeca> {
 }
 
 /** Peças pedidas e boas prováveis de uma máquina (só leitura). */
-export async function verMaquina(os: number): Promise<DetalheMaquina | null> {
+export async function verMaquina(os: number, modelo: string, tensao: string): Promise<DetalheMaquina | null> {
   await exigirGestor();
-  return Number.isSafeInteger(os) ? detalharMaquina(os) : null;
+  return Number.isSafeInteger(os) ? detalharMaquina(os, String(modelo ?? "").slice(0, 80), String(tensao ?? "").slice(0, 20)) : null;
 }

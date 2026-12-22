@@ -50,9 +50,12 @@ ok(familiaNoTexto("MARTELETE GBH 2-24 D 220V BOSCH", fams) === "GBH224D", "model
 ok(familiaNoTexto("MARTELETE GBH 2-24 DSE 220V", fams) === null, "GBH 2-24 DSE não vira GBH 2-24 D");
 ok(familiaNoTexto("MARTELETE HR2630 127V", fams) === "HR2630" && familiaNoTexto("PARAFUSADEIRA", fams) === null, "HR2630 sim; texto sem modelo não");
 
+const semModelo = classificar([{ funcao: "Lava-jato", modelo: "" }, { funcao: "Plaina", modelo: "" }]);
+ok(semModelo[0].tipo.chave === "lavadora" && semModelo[1].tipo.nome === "Plaina" && !semModelo[0].familia, "máquinas sem modelo não se juntam: cada uma com a sua função");
+
 // Máquina base
 const bs = basesPorValor([maq(10, 1, [], { total: 300 }), maq(11, 6, [], { total: 120 }), maq(12, 1, [], { total: 0 }), maq(13, 2, [], { total: 120 })]);
-ok(bs.map((m) => m.os).join(",") === "13,11,10,12", `base = mais barata; empate pela situação; sem valor no fim (${bs.map((m) => m.os).join(",")})`);
+ok(bs.map((m) => m.os).join(",") === "10,12,13,11", `situação primeiro (sucata barata não passa na frente), depois a mais barata; sem valor no fim da situação (${bs.map((m) => m.os).join(",")})`);
 
 // Menor número de doadoras
 const base = maq(20, 2, ["A", "B", "C", "D"], { total: 90 });

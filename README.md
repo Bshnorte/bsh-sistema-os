@@ -131,8 +131,8 @@ npm run dev
 - `node --env-file=.env.local testes/seguranca-bling-leitura.mjs`: cópias do Bling, trazer/ligar cliente, serviço do Bling e retorno de 60/120 dias (24 verificações).
 - `node --env-file=.env.local testes/telas-condicao.cjs <pasta-prints>`: condição física em 4 linhas, "Tudo bom" e cabo escondido em máquina a bateria (7 verificações).
 - `node --experimental-strip-types testes/padronizacao.mts`: sugestão do nome padrão (serviço do Bling, código, texto, tensão) e situações na loja (10 verificações).
-- `node --experimental-strip-types testes/hunter.mts`: regras do Hunter (quais máquinas usam a peça, tensão 110 = 127, grafias do mesmo modelo, função, máquina base mais barata, menor nº de doadoras) (38 verificações).
-- `node --env-file=.env.local testes/telas-hunter.cjs [pasta-prints]`: tela do Hunter: busca por modelo + tensão, função + tensão ou código da peça, plano "Montar esta máquina" na mesma tela, "Usei esta peça" e bloqueio do vendedor.
+- `node --experimental-strip-types testes/hunter.mts`: regras do Hunter (quais máquinas usam a peça, tensão 110 = 127, grafias do mesmo modelo, função, máquina base mais barata, menor nº de doadoras) (39 verificações).
+- `node --env-file=.env.local testes/telas-hunter.cjs [pasta-prints]`: tela do Hunter: busca por modelo + tensão, função + tensão ou código da peça, situação da OS (todas, uma ou várias), máquina ainda sem nome padrão, plano "Montar esta máquina" na mesma tela, "Usei esta peça" e bloqueio do vendedor.
 - `node --env-file=.env.local testes/telas-padronizar.cjs <pasta-prints>`: Hunter, nome padrão das máquinas na loja: lista, ordem, correção na linha, aplicar de uma vez, só gestor (19 verificações).
 - `node --env-file=.env.local testes/telas-bling-leitura.cjs <pasta-prints>`: busca no Bling, Trazer do Bling, serviço, OS anterior e ligar cliente, contra o Bling simulado (18 verificações; rodar depois de `telas-bling.cjs`).
 - `node --experimental-strip-types testes/os-para-bling.mts`: OS que vai ao Bling (equipamento, 1ª linha = defeito, sem número, sem data prevista, "garantia" só em garantia, marca de teste) (19 verificações).

@@ -19,6 +19,7 @@ const OS = [
   { bling_id: 881006, numero: '91006', situacao_nome: 'Orçada', equipamento: 'MARTELETE ZZT 9-99 127V', total: 500, data: dataHa(5) },
   { bling_id: 881007, numero: '91007', situacao_nome: 'Finalizada', equipamento: 'martelete zzt999 220v', total: 250, data: dataHa(700) },
   { bling_id: 881009, numero: '91009', situacao_nome: 'Montar equipamento', equipamento: 'MARTELETE ZZT 9-99 110V', total: 80, data: dataHa(15) },
+  { bling_id: 881010, numero: '91010', situacao_nome: 'TESTE', equipamento: 'MARTELETE ZZW 5-55 220V BOSCH', total: 10, data: dataHa(12) },
   { bling_id: 881008, numero: '91008', situacao_nome: 'Orçada', equipamento: 'MARTELETE ZZQ 1-11 220V', total: 100, data: dataHa(30) },
 ];
 const P = { A: ['ZZ-IND', 'INDUZIDO ZZT', 120], B: ['ZZ-EST', 'ESTATOR ZZT', 90], C: ['ZZ-ESC', 'ESCOVA ZZT', 15], Q: ['ZQ-X', 'INDUZIDO ZZQ', 200] };
@@ -74,11 +75,11 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
 
   // 1. Modelo + tensão
   await p.fill('#hunter-modelo', 'zzt999');
-  ok(await lista() === '91009,91002,91001,91003,91006,91004', 'modelo em qualquer grafia, mais barata primeiro: ' + await lista());
+  ok(await lista() === '91009,91001,91002,91006,91003,91004', 'modelo em qualquer grafia; situação primeiro, depois a mais barata: ' + await lista());
   await tensao('127V');
   ok(await lista() === '91009,91006', '110V / 127V traz a cadastrada com 110V e a com 127V: ' + await lista());
   await tensao('220V');
-  ok(await lista() === '91002,91001,91003', '220V só as 220V: ' + await lista());
+  ok(await lista() === '91001,91002,91003', '220V só as 220V: ' + await lista());
   ok((await p.innerText('[data-teste=hunter-lista]')).includes('Mais 1 sem tensão') , 'avisa quantas estão sem tensão cadastrada');
   await p.click('.hlinha[data-os="91003"]');
   await p.waitForSelector('[data-teste=hunter-detalhe] >> text=ESCOVA ZZT');
@@ -89,7 +90,7 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   // Montar: o plano abre embaixo, na mesma tela.
   await p.click('.hlinha[data-os="91002"]'); await p.click('[data-teste=montar]');
   await p.waitForSelector('[data-teste=hunter-plano]');
-  ok(await lista() === '91002,91001,91003', 'a busca continua na tela com o plano aberto');
+  ok(await lista() === '91001,91002,91003', 'a busca continua na tela com o plano aberto');
   ok(await p.locator('[data-teste=qtd-doadoras]').innerText() === '1' && await p.locator('.doacao[data-os="91004"]').count() === 1, 'menor nº de doadoras (a sucata cobre as 3 peças sozinha)');
   ok((await p.locator('[data-teste=economia]').innerText()).includes('225'), 'economia estimada = 120 + 90 + 15');
   if (shots) await p.screenshot({ path: shots + '/hunter-plano.png', fullPage: true });
@@ -100,12 +101,30 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   await p.click('.doacao.ja-usadas li[data-codigo="ZZ-IND"] [data-teste=desfazer-usei]');
   await p.waitForSelector('.doacao[data-os="91004"] li[data-codigo="ZZ-IND"]');
   await p.reload(); await p.waitForSelector('[data-teste=hunter-plano]');
-  ok(await p.inputValue('#hunter-modelo') === 'ZZT 9-99' && await lista() === '91002,91001,91003', 'recarregar a página mantém a busca');
+  ok(await p.inputValue('#hunter-modelo') === 'ZZT 9-99' && await lista() === '91001,91002,91003', 'recarregar a página mantém a busca');
   await p.click('[data-teste=hunter-plano] >> text=Fechar'); await p.waitForSelector('[data-teste=hunter-plano]', { state: 'detached' });
+
+  // Situação: todas, uma ou várias; as quantidades acompanham a tensão.
+  const sit = (s) => p.click(`[data-teste=hunter-situacao] [data-opcao="${s}"]`);
+  await tensao('todas'); await sit('montar equipamento');
+  ok(await lista() === '91009,91001', 'só Montar equipamento: ' + await lista());
+  await sit('sucata');
+  ok(await lista() === '91009,91001,91004', 'duas situações juntas: ' + await lista());
+  ok(await p.locator('[data-teste=hunter-situacao] [data-opcao=teste]:disabled').count() === 1, 'Teste separado de Sucata, apagado quando não tem nesta busca');
+  if (shots) await p.screenshot({ path: shots + '/hunter-situacao.png', fullPage: true });
+  await p.click('[data-teste=montar]'); await p.waitForSelector('[data-teste=hunter-plano]');
+  await p.reload(); await p.waitForSelector('[data-teste=hunter-plano]');
+  ok(await lista() === '91009,91001,91004', 'a situação escolhida continua com o plano aberto');
+  await p.click('[data-teste=hunter-plano] >> text=Fechar'); await p.waitForSelector('[data-teste=hunter-plano]', { state: 'detached' });
+  await p.fill('#hunter-modelo', 'zzw 5-55');
+  ok((await p.innerText('[data-teste=hunter-lista]')).includes('Nenhuma máquina nesta situação'), 'sem máquina na situação escolhida: avisa em vez de esconder o filtro');
+  await sit('todas');
+  ok(await lista() === '91010' && (await p.innerText('.hlinha')).includes('nome a conferir'), 'máquina sem nome padrão aplicado também aparece, marcada: ' + await lista());
+  await p.waitForSelector('[data-teste=hunter-detalhe] >> text=Pedidas para troca');
 
   // 2. Função + tensão
   await p.click('[data-teste=modo-funcao]'); await p.click('[data-opcao=martelete]'); await tensao('220V');
-  ok((await lista()).startsWith('91008,91002,91001,91003'), 'função mistura os modelos, mais barata primeiro: ' + await lista());
+  ok((await lista()).startsWith('91001,91008,91002,91003') && (await lista()).endsWith('91010'), 'função mistura os modelos; a mais barata em Teste não passa na frente: ' + await lista());
   await tensao('127V');
   ok(await lista() === '91009,91006', 'função em 110V / 127V: ' + await lista());
   if (shots) await p.screenshot({ path: shots + '/hunter-funcao.png', fullPage: true });

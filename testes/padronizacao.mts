@@ -11,6 +11,7 @@ const cat = montarCatalogo([
   { bling_id: 13, nome: "SERVIÇO DE MANUTENÇÃO SERRA MARMORE GDC 150 TITAN BOSCH", preco: 75 },
   { bling_id: 14, nome: "DIAGNOSTICO", preco: 0 },
 ]);
+const catTipos = montarCatalogo([{ bling_id: 21, nome: "SERVICO DE MANUTENCAO LAVA-JATO", preco: 90 }], { genericos: true });
 
 let s = sugerirPadrao({ equipamento: "MARTELETE BOSCH 220V\n1 PUNHO", servicos: [{ id: 11, nome: null }] }, cat);
 ok(s.confianca === "alta" && s.modelo === "GBH 2-24 D" && s.tensao === "220V" && s.marca === "Bosch" && s.servicoId === 11, "serviço do Bling lançado na OS dá o modelo (alta)");
@@ -40,5 +41,9 @@ ok(prioridadeNaLoja("Montar equipamento") === 1 && prioridadeNaLoja("Orçada") =
   "situações na loja na ordem do gestor");
 ok(prioridadeNaLoja("Finalizada sem conserto") === null && prioridadeNaLoja("Aprovada") === null && prioridadeNaLoja("Finalizada") === null && prioridadeNaLoja("Em aberto") === null,
   "Finalizada sem conserto, Aprovada, Finalizada e Em aberto ficam fora");
+s = sugerirPadrao({ equipamento: "LAVA-JATO HW101 127V MAKITA", servicos: [{ id: 21, nome: null }] }, catTipos);
+ok(s.modelo === "HW101" && s.tensao === "127V" && s.marca === "Makita", "serviço só pelo tipo não esconde o modelo escrito na OS: " + nomePadrao(s));
+s = sugerirPadrao({ equipamento: "LAVA-JATO MAKITA", servicos: [{ id: 21, nome: null }] }, catTipos);
+ok(s.modelo === "" && s.confianca === "nenhuma" && Boolean(s.funcao), "sem modelo escrito: fica só o tipo, a conferir");
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

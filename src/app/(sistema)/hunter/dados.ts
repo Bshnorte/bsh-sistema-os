@@ -2,18 +2,19 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { classeTensao, tensaoNoTexto } from "@/lib/biblioteca";
-import { lerTensao, primeiraLinha, prioridadeNaLoja } from "@/lib/padronizacao";
+import { montarCatalogo } from "@/lib/catalogo-maquinas";
+import { FILTRO_SITUACAO_NA_LOJA, lerTensao, primeiraLinha, prioridadeNaLoja, sugerirPadrao, type Sugestao } from "@/lib/padronizacao";
 import {
   chaveModelo, chavePeca, chaveUsada, classificar, diasDesde, familiaModelo, familiaNoTexto, grafiasDoCodigo, maquinaUsaPeca,
   separarPorPeca, tensaoDaPeca, type Funcao, type MaquinaNaLoja, type PecaOrcada, type UsoNoModelo,
 } from "@/lib/hunter";
 
 export type PecaDoModelo = { codigo: string; nome: string; vezes: number; valor: number | null };
-/** Máquina parada na loja com nome padrão, ainda sem as peças. */
-export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao };
+/** Máquina parada na loja, ainda sem as peças. semPadrao = nome só sugerido, a conferir em "Nome padrão". */
+export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao; semPadrao: boolean };
 
 type Padrao = { os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null };
-type OS = { bling_id: number; numero: string; situacao_nome: string | null; data: string | null; total: number | null };
+type OS = { bling_id: number; numero: string; situacao_nome: string | null; data: string | null; total: number | null; equipamento: string | null };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
 async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>): Promise<T[]> {
@@ -37,28 +38,46 @@ async function emLotes<T>(ids: number[], ler: (lote: number[]) => Resposta<T>): 
   return todas;
 }
 
-/** Todas as máquinas com nome padrão paradas na loja. Lido após exigirGestor. */
+/**
+ * Todas as máquinas paradas na loja. As que ainda não têm nome padrão aplicado entram com o nome
+ * sugerido (semPadrao), senão a máquina nova só apareceria depois de passar por "Nome padrão".
+ * Lido após exigirGestor.
+ */
 export async function carregarParadas(): Promise<{ paradas: Parada[] }> {
   const admin = clienteAdmin();
-  const padroes = await lerTudo<Padrao>((de, ate) =>
-    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").order("os_bling_id").range(de, ate),
+  const lidas = await lerTudo<OS>((de, ate) =>
+    admin.from("os_bling").select("bling_id, numero, situacao_nome, data, total, equipamento").or(FILTRO_SITUACAO_NA_LOJA).order("bling_id").range(de, ate),
   );
-  const os = await emLotes<OS>(padroes.map((p) => p.os_bling_id), (lote) =>
-    admin.from("os_bling").select("bling_id, numero, situacao_nome, data, total").in("bling_id", lote),
+  const naLoja = lidas.filter((o) => prioridadeNaLoja(o.situacao_nome) != null);
+  const padroes = await emLotes<Padrao>(naLoja.map((o) => o.bling_id), (lote) =>
+    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
   );
-  const porId = new Map(os.map((o) => [o.bling_id, o]));
-  const paradas: Omit<Parada, "familia" | "nomeModelo" | "tipo">[] = [];
-  for (const p of padroes) {
-    const o = porId.get(p.os_bling_id);
-    const prioridade = prioridadeNaLoja(o?.situacao_nome);
-    if (!o || prioridade == null) continue;
-    paradas.push({
-      os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", prioridade, dias: diasDesde(o.data),
+  const porId = new Map(padroes.map((p) => [p.os_bling_id, p]));
+  const sugeridos = await sugerirNomes(admin, naLoja.filter((o) => !porId.has(o.bling_id)));
+  const paradas = naLoja.map((o) => {
+    const p = porId.get(o.bling_id) ?? sugeridos.get(o.bling_id)!;
+    return {
+      os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", prioridade: prioridadeNaLoja(o.situacao_nome)!, dias: diasDesde(o.data),
       tensao: p.tensao ?? "", total: o.total == null ? null : Number(o.total),
-      funcao: p.funcao, modelo: p.modelo, marca: p.marca ?? "",
-    });
-  }
+      funcao: p.funcao, modelo: p.modelo, marca: p.marca ?? "", semPadrao: !porId.has(o.bling_id),
+    };
+  });
   return { paradas: classificar(paradas) };
+}
+
+/** Nome sugerido (não grava nada) para as máquinas que ainda não passaram pelo "Nome padrão". */
+async function sugerirNomes(admin: ReturnType<typeof clienteAdmin>, lista: OS[]): Promise<Map<number, Sugestao>> {
+  if (!lista.length) return new Map();
+  const [itens, { data: servicos }] = await Promise.all([
+    emLotes<{ os_bling_id: number; produto_bling_id: number | null; nome: string | null }>(lista.map((o) => o.bling_id), (lote) =>
+      admin.from("os_bling_itens").select("os_bling_id, produto_bling_id, nome").eq("tipo", "servico").in("os_bling_id", lote)),
+    admin.from("servicos_bling").select("bling_id, nome, preco").eq("ativo", true),
+  ]);
+  const catalogo = montarCatalogo(servicos ?? [], { genericos: true });
+  return new Map(lista.map((o) => [o.bling_id, sugerirPadrao({
+    equipamento: o.equipamento,
+    servicos: itens.filter((i) => i.os_bling_id === o.bling_id).map((i) => ({ id: i.produto_bling_id, nome: i.nome })),
+  }, catalogo)]));
 }
 
 /** Junta as peças orçadas e as peças já usadas às máquinas escolhidas. */
@@ -218,17 +237,14 @@ async function sugerirCodigos(digitado: string, chave: string): Promise<{ codigo
 export type DetalheMaquina = { pedidas: { codigo: string; nome: string }[]; boas: { codigo: string; nome: string }[]; tiradas: string[] };
 
 /** Peças pedidas para troca na OS e as mais comuns do modelo que NÃO foram pedidas (boas prováveis). */
-export async function detalharMaquina(os: number): Promise<DetalheMaquina | null> {
-  const admin = clienteAdmin();
-  const { data: p } = await admin.from("os_bling_padrao").select("modelo, tensao").eq("os_bling_id", os).maybeSingle();
-  if (!p) return null;
-  const base = { os, numero: "", situacao: "", prioridade: 0, dias: null, tensao: p.tensao ?? "", total: null };
-  const [{ maquinas, usadas }, doModelo] = await Promise.all([comPecas([base]), pecasDoModelo(p.modelo)]);
+export async function detalharMaquina(os: number, modelo: string, tensao: string): Promise<DetalheMaquina> {
+  const base = { os, numero: "", situacao: "", prioridade: 0, dias: null, tensao, total: null };
+  const [{ maquinas, usadas }, doModelo] = await Promise.all([comPecas([base]), pecasDoModelo(modelo)]);
   const pedidas = maquinas[0].pecas;
   const fora = new Set(pedidas.map((x) => chavePeca(x.codigo)));
   const tiradas = [...usadas].map((u) => u.slice(u.indexOf("|") + 1));
   tiradas.forEach((c) => fora.add(chavePeca(c)));
-  const serve = (nome: string) => !p.tensao || !tensaoDaPeca(nome) || tensaoDaPeca(nome) === p.tensao;
+  const serve = (nome: string) => !tensao || !tensaoDaPeca(nome) || tensaoDaPeca(nome) === tensao;
   return {
     pedidas: pedidas.map(({ codigo, nome }) => ({ codigo, nome })),
     boas: doModelo.filter((x) => !fora.has(chavePeca(x.codigo)) && serve(x.nome)).slice(0, 8).map(({ codigo, nome }) => ({ codigo, nome })),
