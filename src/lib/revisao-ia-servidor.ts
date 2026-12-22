@@ -23,7 +23,7 @@ import {
   instrucoesComDocumento, instrucoesComEnsinamentos, type Ensinamento, alertasFixos, osEmGarantia, calcularPeca, limparLinhaObs, linhasInviavel, obsComInviavel, calcularTotais, escolherMaquinaNova, faixaDaOs, INSTRUCOES_REVISAO, lerParecer, linhaObs,
   NOME_COR, obsComRevisao, piorCor, SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_LIBERADO_NEGOCIACAO, SITUACAO_ORCADA,
   textoParaIA, oQueCorrigir, seloGarantia, type Calculo, type Cor, type Doadora, type FornecedorPeca, ajustarParecer, garantiaDeFabricante, type Historico, type MaquinaNova, type InfoMakita, type Parecer, type PecaCalc, precoSugeridoMakita,
-  INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
+  INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, linhaLiberadaPeloGestor, MIN_MOTIVO_GESTOR, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
   textoJustificativa, type Justificativa,
 } from "@/lib/revisao-ia";
 import { linkKommoDoCliente } from "@/lib/kommo";
@@ -727,7 +727,7 @@ async function lerJustificativa(admin: Admin, revId: number): Promise<{ colunaOk
 const SEM_SQL_TRAVA = "Falta rodar o SQL da trava do REPROVADO (20261217040000) no Supabase. Até lá, REPROVADO não é liberado pelo sistema.";
 
 /** Liberar: Aguardando consultor → Liberado para negociação (o Make manda o orçamento ao cliente). */
-export async function liberarOs(blingId: number, usuario: Usuario): Promise<ResultadoDecisao> {
+export async function liberarOs(blingId: number, usuario: Usuario, motivoGestor = ""): Promise<ResultadoDecisao> {
   const admin = clienteAdmin();
   try {
     const rev = await ultimaRevisao(admin, blingId);
@@ -737,8 +737,11 @@ export async function liberarOs(blingId: number, usuario: Usuario): Promise<Resu
       const lido = await lerJustificativa(admin, rev.id);
       if (!lido.colunaOk) return { ok: false, erro: SEM_SQL_TRAVA };
       just = lido.j;
-      const regra = podeLiberar(rev.cor, just, usuario.perfil ?? "");
-      if (!regra.pode) return { ok: false, erro: regra.motivo ?? "REPROVADO travado." };
+      // Gestor pode liberar sem justificar ponto a ponto, com um motivo curto (gestor, 22/12/2026).
+      const direto = !just && usuario.perfil === "gestor";
+      if (direto && motivoGestor.trim().length < MIN_MOTIVO_GESTOR) return { ok: false, erro: "Escreva o motivo da liberação (vai nas observações da OS)." };
+      const regra = direto ? { pode: true } : podeLiberar(rev.cor, just, usuario.perfil ?? "");
+      if (!regra.pode) return { ok: false, erro: (regra as { motivo?: string }).motivo ?? "REPROVADO travado." };
     }
     const os = await lerOsBling(blingId);
     if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
@@ -753,11 +756,16 @@ export async function liberarOs(blingId: number, usuario: Usuario): Promise<Resu
       obsErro = await gravarObs(blingId, (atual) => (atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha), linha);
       if (obsErro) return { ok: false, erro: `Não consegui gravar a justificativa na OS (${obsErro}). Nada foi mandado ao cliente.` };
     }
+    if (rev?.cor === "vermelho" && !just && peloGestor) {
+      const linha = linhaLiberadaPeloGestor(usuario.nome, quandoManaus(), motivoGestor);
+      obsErro = await gravarObs(blingId, (atual) => (atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha), linha);
+      if (obsErro) return { ok: false, erro: `Não consegui gravar o motivo na OS (${obsErro}). Nada foi mandado ao cliente.` };
+    }
     await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
     if (rev) {
       await admin.from("revisoes_ia").update({
         decisao: "liberada", decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null,
-        ...(rev.cor === "vermelho" ? { decisao_motivo: `REPROVADO liberado com justificativa (${just?.resultado === "aceita" ? "IA aceitou" : "pelo gestor"})` } : {}),
+        ...(rev.cor === "vermelho" ? { decisao_motivo: just ? `REPROVADO liberado com justificativa (${just.resultado === "aceita" ? "IA aceitou" : "pelo gestor"})` : `REPROVADO liberado pelo gestor sem justificativa: ${motivoGestor.trim().slice(0, 300)}` } : {}),
       }).eq("id", rev.id);
     }
     if (rev?.cor === "vermelho" && !peloGestor) {

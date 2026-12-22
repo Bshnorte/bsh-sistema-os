@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { MIN_JUSTIFICATIVA, MOTIVOS_INVIAVEL, podeLiberar, type Justificativa } from "@/lib/revisao-ia";
+import { MIN_JUSTIFICATIVA, MIN_MOTIVO_GESTOR, MOTIVOS_INVIAVEL, podeLiberar, type Justificativa } from "@/lib/revisao-ia";
 import { devolver, inviavel, justificar, liberar, revisarAgora, type Retorno } from "./acoes";
 
 /** Trava do REPROVADO (dados vindos do servidor). */
@@ -16,7 +16,7 @@ function PainelTrava({ blingId, trava }: { blingId: number; trava: TravaTela }) 
   }
   return (
     <div className="trava-reprovado" data-teste="trava">
-      <p className="mensagem erro pequeno"><strong>🔒 REPROVADO não vai ao cliente.</strong> Para liberar, justifique cada ponto; a IA avalia cada um.</p>
+      <p className="mensagem erro pequeno"><strong>🔒 REPROVADO não vai ao cliente.</strong> Para liberar, justifique cada ponto; a IA avalia cada um.{trava.ehGestor && !j ? " Como gestor, você também pode liberar com um motivo só." : ""}</p>
       {j && (
         <ol className="pequeno" data-teste="justificativa">
           {j.itens.map((it, i) => (
@@ -60,6 +60,7 @@ export function Decisao({ blingId, numero, comInviavel = false, trava = null, mo
   const [ri, acaoInviavel, avisando] = useActionState<Retorno, FormData>(inviavel, {});
   const [abrirMotivo, setAbrirMotivo] = useState(false);
   const [abrirInviavel, setAbrirInviavel] = useState(false);
+  const [abrirGestor, setAbrirGestor] = useState(false);
   const r = rl.ok || rl.erro ? rl : ri.erro ? ri : rd;
   const ocupado = liberando || devolvendo || avisando;
   if (rl.ok || rd.ok || ri.ok) return <p className="mensagem ok" data-teste="decisao-ok">{rl.ok ?? rd.ok ?? ri.ok}</p>;
@@ -75,6 +76,18 @@ export function Decisao({ blingId, numero, comInviavel = false, trava = null, mo
             {liberando ? "Liberando…" : rotuloLiberar}
           </button>
         </form>
+      ) : trava && !trava.just && trava.colunaOk && trava.ehGestor ? (
+        // Gestor libera sem justificar ponto a ponto, com um motivo (gestor, 22/12/2026).
+        !abrirGestor ? (
+          <button type="button" disabled={ocupado} onClick={() => { setAbrirGestor(true); setAbrirMotivo(false); setAbrirInviavel(false); }} data-teste="liberar-gestor">✅ Liberar mesmo assim (gestor)</button>
+        ) : (
+          <form action={acaoLiberar} className="form-devolver" data-teste="form-liberar-gestor">
+            <input type="hidden" name="bling_id" value={blingId} />
+            <input name="motivo_gestor" placeholder="Motivo da liberação (vai nas observações da OS)" required minLength={MIN_MOTIVO_GESTOR} maxLength={300} autoFocus aria-label="Motivo da liberação pelo gestor" />
+            <button type="submit" disabled={liberando}>{liberando ? "Liberando…" : "Liberar ao cliente"}</button>{" "}
+            <button type="button" className="secundario" onClick={() => setAbrirGestor(false)}>Cancelar</button>
+          </form>
+        )
       ) : (
         trava?.just && <span className="suave pequeno" data-teste="liberar-travado">{regra.motivo}</span>
       )}{" "}

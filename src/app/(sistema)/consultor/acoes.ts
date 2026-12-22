@@ -31,7 +31,7 @@ export async function liberar(_: Retorno, form: FormData): Promise<Retorno> {
   const u = await quemPode();
   const id = idDe(form);
   if (!id) return { erro: "OS inválida." };
-  const r = await liberarOs(id, u);
+  const r = await liberarOs(id, u, String(form.get("motivo_gestor") ?? ""));
   atualizar(id);
   return r.ok ? { ok: r.msg } : { erro: r.erro };
 }

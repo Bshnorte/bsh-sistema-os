@@ -691,6 +691,12 @@ export function linhaLiberadaComJustificativa(nome: string, quando: string, j: J
   return limparLinhaObs(`REPROVADO LIBERADO COM JUSTIFICATIVA ${quando} (${nome.split(" ")[0]}) · ${ia}${peloGestor && j.resultado !== "aceita" ? " · liberado pelo gestor" : ""}`);
 }
 
+/** Linha das observações quando o GESTOR libera um REPROVADO sem justificar ponto a ponto (gestor, 22/12/2026). */
+export function linhaLiberadaPeloGestor(nome: string, quando: string, motivo: string): string {
+  return limparLinhaObs(`REPROVADO LIBERADO PELO GESTOR ${quando} (${nome.split(" ")[0]}) · motivo: ${motivo.replace(/\s+/g, " ").trim()}`);
+}
+export const MIN_MOTIVO_GESTOR = 5;
+
 /**
  * Bloco "O que corrigir": os pontos fixos do sistema (ex.: zerar a garantia) e o que a IA bloqueou,
  * numerado, pronto para o técnico.

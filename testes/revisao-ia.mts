@@ -7,7 +7,7 @@ import {
   alertasFixos, osEmGarantia, coberto, calcularPeca, calcularTotais, escolherMaquinaNova, faixaDaOs, lerParecer, linhaObs, obsComRevisao, pareceMaquina, piorCor,
   textoParaIA, type Calculo,
   precoSugeridoMakita, textoEstoque, linhasInviavel, obsComInviavel,
-  pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, oQueCorrigir, motivoDevolverSugerido,
+  pontosBloqueio, lerAvaliacao, resultadoDaAvaliacao, podeLiberar, linhaLiberadaComJustificativa, linhaLiberadaPeloGestor, oQueCorrigir, motivoDevolverSugerido,
   textoJustificativa, NOME_RESULTADO, type Justificativa,
   instrucoesComDocumento, instrucoesComEnsinamentos, INSTRUCOES_REVISAO,
   ondeComprar, textoFornecedores, ajustarParecer, sinteseRevisao, garantiaDeFabricante, lucratividadeGeral, hunterPorPeca, codigosParaCopiar, precoCerto, fonteCusto,
@@ -143,6 +143,7 @@ ok(!podeLiberar("vermelho", jb("recusada"), "vendedor").pode, "IA recusou: consu
 ok(podeLiberar("vermelho", jb("recusada"), "gestor").pode, "IA recusou: gestor libera");
 ok(!podeLiberar("vermelho", jb("sem_ia"), "vendedor").pode && podeLiberar("vermelho", jb("sem_ia"), "gestor").pode, "IA fora: só o gestor");
 ok(linhaLiberadaComJustificativa("Neto Silva", "17/12 13:00", jb("aceita"), false) === "REPROVADO LIBERADO COM JUSTIFICATIVA 17/12 13:00 (Neto) · IA aceitou", "linha da obs (aceita)");
+ok(linhaLiberadaPeloGestor("Marcus Silva", "22/12 10:20", "cliente já  sabe do cabo") === "REPROVADO LIBERADO PELO GESTOR 22/12 10:20 (Marcus) · motivo: cliente já sabe do cabo", "linha da obs (gestor sem justificativa)");
 ok(linhaLiberadaComJustificativa("Marcus", "17/12 13:00", jb("recusada"), true).endsWith("IA não aceitou · liberado pelo gestor"), "linha da obs (gestor)");
 ok(oQueCorrigir({ bloqueia: ["  a  b ", ""] }).join("|") === "a b", "o que corrigir");
 const mot = motivoDevolverSugerido(["x".repeat(200), "y".repeat(200)]);
