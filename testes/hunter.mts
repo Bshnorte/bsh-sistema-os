@@ -1,6 +1,9 @@
 // Regras do Hunter (pedaço 3): doadoras da peça, máquina base e menor nº de doadoras.
 // Uso: node --experimental-strip-types testes/hunter.mts
-import { basesDoTipo, tipoDaMaquina, basesPorValor, chaveUsada, diasDesde, doadorasDaPeca, planoMaquina, type MaquinaNaLoja } from "../src/lib/hunter.ts";
+import {
+  basesPorValor, chaveUsada, classificar, diasDesde, familiaModelo, familiaNoTexto, funcaoDaMaquina, grafiasDoCodigo, maquinaUsaPeca,
+  planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
+} from "../src/lib/hunter.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -9,23 +12,43 @@ const maq = (os: number, prioridade: number, pecas: string[], extra: Partial<Maq
   os, numero: String(os), situacao: "", prioridade, dias: 10, tensao: "220V", total: 100, pecas: pecas.map((c) => peca(c)), ...extra,
 });
 
-// Modo Peça
+// Código da peça: boas prováveis, já pedidas e já tiradas
 const ms = [
   maq(1, 6, []),                       // sucata: por último
-  maq(2, 1, ["INDUZIDO"]),             // induzido orçado = ruim provável
+  maq(2, 1, ["515356-3"]),             // peça pedida = ruim provável
   maq(3, 2, [], { dias: 5 }),
   maq(4, 2, [], { dias: 50 }),         // mesma situação, parada há mais tempo = antes
-  maq(5, 1, [], { tensao: "127V" }),
-  maq(6, 4, [], { tensao: "" }),       // tensão desconhecida serve, com aviso
+  maq(5, 1, []),
 ];
-const d = doadorasDaPeca("INDUZIDO", ms, new Set(), "220V").map((m) => m.os);
-ok(!d.includes(2), "peça orçada na OS não é sugerida");
-ok(!d.includes(5), "tensão diferente fica fora");
-ok(d.includes(6), "tensão desconhecida entra");
-ok(d.join(",") === "4,3,6,1", `ordem: situação, depois dias parada (${d.join(",")})`);
-const d2 = doadorasDaPeca("INDUZIDO", ms, new Set([chaveUsada(4, "INDUZIDO")]), "220V").map((m) => m.os);
-ok(!d2.includes(4), "\"Usei esta peça\" tira a sugestão daquela OS");
-ok(doadorasDaPeca("INDUZIDO", ms, new Set()).length === 5, "sem filtro de tensão: todas menos a que orçou");
+const os = (l: MaquinaNaLoja[]) => l.map((m) => m.os).join(",");
+const s1 = separarPorPeca(ms, new Set(["5153563"]), new Set([chaveUsada(5, "515356-3")]));
+ok(os(s1.boas) === "4,3,1", `boas: situação, depois dias parada (${os(s1.boas)})`);
+ok(os(s1.pedidas) === "2", "peça pedida na OS fica separada, mesmo com traço diferente");
+ok(os(s1.tiradas) === "5", "\"Usei esta peça\" tira a sugestão daquela OS");
+const s2 = separarPorPeca(ms, new Set(["ABC1", "5153563"]), new Set());
+ok(os(s2.pedidas) === "2", "código antigo da mesma peça também conta como pedida");
+ok(grafiasDoCodigo(["5153563"]).includes("515356-3") && grafiasDoCodigo(["515356-3"]).includes("5153563"), "código Makita com e sem traço");
+
+// Quais máquinas usam a peça
+const uso = (comPeca: string[], vistas: string[], orcada: string[]): UsoNoModelo => ({ comPeca: new Set(comPeca), vistas: new Set(vistas), orcada: new Set(orcada) });
+ok(!maquinaUsaPeca("127V", undefined, ""), "modelo sem ligação com a peça não entra");
+ok(maquinaUsaPeca("127V", uso(["127V"], ["127V", "220V"], []), "") && !maquinaUsaPeca("220V", uso(["127V"], ["127V", "220V"], []), ""), "peça só na vista 127V: 220V fica fora");
+ok(maquinaUsaPeca("220V", uso(["127V"], ["127V", "220V"], ["220V"]), ""), "OS da mesma tensão com a peça confirma, mesmo fora da vista");
+ok(maquinaUsaPeca("", uso(["127V"], ["127V"], []), "127V"), "máquina sem tensão entra (a tela avisa)");
+ok(maquinaUsaPeca("220V", uso([], [], ["127V"]), "") && !maquinaUsaPeca("220V", uso([], [], ["127V"]), "127V"), "sem vista: engrenagem serve nas duas, induzido 127V não");
+ok(maquinaUsaPeca("bateria", uso([""], [""], []), ""), "bateria: vista sem tensão vale");
+ok(tensaoDaPeca("INDUZIDO 127V") === "127V" && tensaoDaPeca("MAKITA - ESTATOR 110V 0211C") === "127V" && tensaoDaPeca("ROTOR 220V 0210C") === "220V", "tensão lida do nome (110 = 127)");
+ok(tensaoDaPeca("MAKITA - INDUZIDO MART HR2631 F127") === "127V", "induzido \"F127\" = 127V");
+ok(tensaoDaPeca("JOGO ESCOVAS 127/220") === "" && tensaoDaPeca("PARAFUSO 4X110") === "" && tensaoDaPeca("ENGRENAGEM 10") === "", "escova 127/220 e parafuso servem em qualquer tensão");
+
+// Modelos escritos de jeitos diferentes
+ok(new Set(["GBH 2-24 D", "GBH 2-24", "gbh224d", "GBH 2-24 D 127V"].map(familiaModelo)).size === 1, "grafias do GBH 2-24 D juntas");
+ok(familiaModelo("GSB 13 RE 127V") === familiaModelo("GSB 13 RE") && familiaModelo("HR 2470") === "HR2470", "tensão grudada e espaço não mudam o modelo");
+ok(new Set(["GBH 2-24 D", "GBH 2-24 DSE", "GBH 2-26 DRE", "GWS 22-180"].map(familiaModelo)).size === 4, "modelos diferentes não se misturam");
+const fams = new Set(["GBH 2-24 D", "HR2630", "GWS 850", "GWS 22-180"].map(familiaModelo));
+ok(familiaNoTexto("MARTELETE GBH 2-24 D 220V BOSCH", fams) === "GBH224D", "modelo lido do texto da OS");
+ok(familiaNoTexto("MARTELETE GBH 2-24 DSE 220V", fams) === null, "GBH 2-24 DSE não vira GBH 2-24 D");
+ok(familiaNoTexto("MARTELETE HR2630 127V", fams) === "HR2630" && familiaNoTexto("PARAFUSADEIRA", fams) === null, "HR2630 sim; texto sem modelo não");
 
 // Máquina base
 const bs = basesPorValor([maq(10, 1, [], { total: 300 }), maq(11, 6, [], { total: 120 }), maq(12, 1, [], { total: 0 }), maq(13, 2, [], { total: 120 })]);
@@ -53,19 +76,21 @@ const pl4 = planoMaquina(base, outras, new Set([chaveUsada(24, "B"), chaveUsada(
 ok(!pl4.doacoes.some((x) => x.doadora.os === 24), "peça já usada de uma doadora não é sugerida de novo");
 ok(diasDesde("2026-12-01", new Date("2026-12-09T15:00:00")) === 8, "dias parada");
 
-// Tipo genérico (modo Montar máquina)
-ok(tipoDaMaquina("Martelo", "HR2470").chave === "martelete", "Martelo HR2470 = martelete");
-ok(tipoDaMaquina("Martelos 2-4 kg", "GBH 2-24 D").chave === "martelete", "Martelos 2-4 kg GBH = martelete");
-ok(tipoDaMaquina("Parafusadeira a bateria 3,6V", "DF001D").chave === "parafusadeira", "parafusadeira a bateria = parafusadeira");
-ok(tipoDaMaquina("Lixadeira 200w 127 V", "X").chave === "esmerilhadeira", "lixadeira = esmerilhadeira / lixadeira");
-ok(tipoDaMaquina("Soprador", "GBL 800").nome === "Soprador", "fora dos grupos: a 1ª palavra da função");
-const ps = [
-  { ...maq(30, 2, [], { total: 200 }), tipo: { chave: "martelete" } },
-  { ...maq(31, 1, [], { total: 90, tensao: "127V" }), tipo: { chave: "martelete" } },
-  { ...maq(32, 3, [], { total: 80 }), tipo: { chave: "serra_marmore" } },
-  { ...maq(33, 1, [], { total: 150 }), tipo: { chave: "martelete" } },
-];
-ok(basesDoTipo(ps, "martelete", "220V").map((m) => m.os).join(",") === "33,30", "bases: só o tipo e a tensão, mais barata primeiro");
+// Função
+const fn = (f: string, m: string) => funcaoDaMaquina(f, m).chave;
+ok(fn("Martelo", "HR2470") === "martelete" && fn("Martelos 2-4 kg", "GBH 2-24 D") === "martelete", "Martelo HR2470 e GBH 2-24 D = martelete");
+ok(fn("Martelo", "GBH 5-40 D") === "martelo" && fn("Martelo", "GSH 27") === "martelo", "GBH 5-40 e GSH 27 = rompedor");
+ok(fn("Serra", "GST 650") === "tico_tico" && fn("Serra tico-tico", "4329") === "tico_tico", "tico-tico separada de \"Serra\"");
+ok(fn("Serra", "GDC 150") === "serra_marmore" && fn("Serra", "GKS 190") === "serra_circular", "serra mármore e circular separadas");
+ok(fn("Chave de impacto", "GDS 18 E") === "chave_impacto" && fn("Parafusadeira a bateria 3,6V", "DF001D") === "parafusadeira", "chave de impacto separada de parafusadeira");
+ok(fn("Lixadeira 200w 127 V", "X") === "esmerilhadeira", "lixadeira = esmerilhadeira / lixadeira");
+ok(funcaoDaMaquina("Soprador", "GBL 800").nome === "Soprador", "fora da lista: a 1ª palavra da função");
+const cl = classificar([
+  { funcao: "Parafusadeira", modelo: "TD090" }, { funcao: "Parafusadeira", modelo: "TD090" }, { funcao: "Chave de impacto", modelo: "TD 090" },
+  { funcao: "Martelete", modelo: "GBH 2-24" }, { funcao: "Martelete", modelo: "GBH 2-24 D" }, { funcao: "Martelete", modelo: "GBH 2-24 D" },
+]);
+ok(cl.slice(0, 3).every((m) => m.tipo.chave === "parafusadeira"), "o mesmo modelo fica numa função só (a mais comum)");
+ok(cl.slice(3).every((m) => m.nomeModelo === "GBH 2-24 D" && m.familia === "GBH224D"), "nome mostrado = a grafia mais comum");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

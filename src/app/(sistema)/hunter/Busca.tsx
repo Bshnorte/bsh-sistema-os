@@ -1,0 +1,278 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { basesPorValor, chaveModelo, familiaModelo, reais } from "@/lib/hunter";
+import { SITUACOES_NA_LOJA } from "@/lib/padronizacao";
+import type { BuscaPeca, DetalheMaquina, Parada } from "./dados";
+import { procurarPeca, verMaquina } from "./acoes";
+import BotaoUsei from "./BotaoUsei";
+
+// Busca de máquinas do Hunter (gestor, 21/12/2026; protótipo v2 aprovado): modelo + tensão,
+// função + tensão ou código da peça. Os dois primeiros filtram na hora, sem ir ao servidor.
+export type Modo = "modelo" | "funcao" | "peca";
+export type Inicio = { modo: Modo; modelo: string; tipo: string; peca: string; tensao: string };
+
+const TENSOES: [string, string][] = [["127V", "110V / 127V"], ["220V", "220V"], ["bateria", "Bateria"], ["bivolt", "Bivolt"]];
+const POR_VEZ = 10;
+const FUNCOES_VISIVEIS = 12;
+const rotuloTensao = (t: string) => TENSOES.find(([v]) => v === t)?.[1] ?? "";
+const situacao = (p: number) => SITUACOES_NA_LOJA.find((s) => s.prioridade === p)?.rotulo ?? "";
+const dias = (m: Parada) => (m.dias == null ? "—" : `${m.dias.toLocaleString("pt-BR")} dias`);
+
+function contar<T>(lista: T[], chave: (x: T) => string, nome: (x: T) => string) {
+  const g = new Map<string, { chave: string; nome: string; qtd: number }>();
+  for (const x of lista) {
+    const a = g.get(chave(x)) ?? { chave: chave(x), nome: nome(x), qtd: 0 };
+    a.qtd += 1;
+    g.set(a.chave, a);
+  }
+  return [...g.values()].sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome));
+}
+
+function Opcao({ ativo, onClick, children, qtd, desligada, teste }: { ativo: boolean; onClick: () => void; children: React.ReactNode; qtd?: number; desligada?: boolean; teste?: string }) {
+  return (
+    <button type="button" className="hopcao" aria-pressed={ativo} onClick={onClick} disabled={desligada} data-opcao={teste}>
+      {children}{qtd != null && <small> {qtd}</small>}
+    </button>
+  );
+}
+
+export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parada[]; inicio: Inicio; pecaInicial: BuscaPeca | null }) {
+  const modelos = useMemo(() => contar(paradas, (m) => m.familia, (m) => m.nomeModelo), [paradas]);
+  const funcoes = useMemo(() => contar(paradas, (m) => m.tipo.chave, (m) => m.tipo.nome), [paradas]);
+  const porOs = useMemo(() => new Map(paradas.map((m) => [m.os, m])), [paradas]);
+
+  const [modo, setModo] = useState<Modo>(inicio.modo);
+  const [textoModelo, setTextoModelo] = useState(inicio.modelo);
+  const [tipo, setTipo] = useState(inicio.tipo);
+  const [todasFuncoes, setTodasFuncoes] = useState(false);
+  const [textoPeca, setTextoPeca] = useState(inicio.peca);
+  const [peca, setPeca] = useState<BuscaPeca | null>(pecaInicial);
+  const [buscando, setBuscando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [modeloDaPeca, setModeloDaPeca] = useState("");
+  const [verPedidas, setVerPedidas] = useState(false);
+  const [tensaoPedida, setTensao] = useState(inicio.tensao);
+  const [mostrar, setMostrar] = useState(POR_VEZ);
+  const [tocada, setTocada] = useState(0);
+  const [detalhes, setDetalhes] = useState<Record<number, DetalheMaquina | null>>({});
+  const pedido = useRef(0);
+  const espera = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // Modelo digitado: o igual, ou o único que contém o texto.
+  const q = chaveModelo(textoModelo);
+  const contem = q ? modelos.filter((m) => m.chave.includes(q) || chaveModelo(m.nome).includes(q)) : modelos;
+  const modelo = q ? modelos.find((m) => m.chave === familiaModelo(textoModelo)) ?? (contem.length === 1 ? contem[0] : undefined) : undefined;
+  const sugeridos = modelo ? [modelo, ...modelos.filter((m) => m !== modelo)] : contem;
+
+  const r = peca?.resultado ?? null;
+  const pedidas = new Set(r?.pedidas);
+  const daPeca = r ? [...r.boas, ...(verPedidas ? r.pedidas : [])].flatMap((os) => porOs.get(os) ?? []) : [];
+  const modelosDaPeca = contar(r ? [...r.boas, ...r.pedidas].flatMap((os) => porOs.get(os) ?? []) : [], (m) => m.familia, (m) => m.nomeModelo);
+
+  const servem =
+    modo === "modelo" ? basesPorValor(modelo ? paradas.filter((m) => m.familia === modelo.chave) : [])
+    : modo === "funcao" ? basesPorValor(paradas.filter((m) => m.tipo.chave === tipo))
+    : daPeca.filter((m) => !modeloDaPeca || m.familia === modeloDaPeca);
+  const qtdTensao = (t: string) => servem.filter((m) => m.tensao === t).length;
+  // Tensão que não existe no que foi buscado não deixa a tela vazia: mostra todas.
+  const tensao = tensaoPedida && qtdTensao(tensaoPedida) ? tensaoPedida : "";
+  const lista = tensao ? servem.filter((m) => m.tensao === tensao) : servem;
+  const semTensao = tensao === "127V" || tensao === "220V" ? servem.filter((m) => !m.tensao).length : 0;
+  const escolhida = lista.find((m) => m.os === tocada) ?? lista[0];
+  const osEscolhida = escolhida?.os;
+
+  useEffect(() => {
+    if (!osEscolhida || osEscolhida in detalhes) return;
+    let vivo = true;
+    const t = setTimeout(() => {
+      verMaquina(osEscolhida).catch(() => null).then((d) => vivo && setDetalhes((a) => ({ ...a, [osEscolhida]: d })));
+    }, 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [osEscolhida, detalhes]);
+
+  const recomecar = () => { setMostrar(POR_VEZ); setTocada(0); };
+
+  async function procurar(codigo: string) {
+    const n = ++pedido.current;
+    setBuscando(true);
+    setErro("");
+    try {
+      const achado = await procurarPeca(codigo);
+      if (n === pedido.current) setPeca(achado);
+    } catch {
+      if (n === pedido.current) setErro("Não consegui procurar agora. Tente de novo.");
+    } finally {
+      if (n === pedido.current) setBuscando(false);
+    }
+  }
+  function digitarPeca(texto: string, ja = false) {
+    setTextoPeca(texto);
+    setModeloDaPeca("");
+    setVerPedidas(false);
+    recomecar();
+    clearTimeout(espera.current);
+    pedido.current++;
+    setPeca(null);
+    setErro("");
+    const da = chaveModelo(texto).length >= 4;
+    setBuscando(da);
+    if (da) espera.current = setTimeout(() => procurar(texto), ja ? 0 : 450);
+  }
+  function aoMarcar(os: number) {
+    setDetalhes((a) => { const b = { ...a }; delete b[os]; return b; });
+    void procurar(textoPeca);
+  }
+
+  const alvo = modo === "modelo" ? modelo?.nome ?? "" : modo === "funcao" ? funcoes.find((f) => f.chave === tipo)?.nome ?? "" : r ? `${r.nome || "Peça"} (${r.codigo})` : "";
+  const linkPlano = (os: number) => {
+    const p = new URLSearchParams({ modo, base: String(os) });
+    if (modo === "modelo" && modelo) p.set("modelo", modelo.nome);
+    if (modo === "funcao") p.set("tipo", tipo);
+    if (modo === "peca") p.set("peca", textoPeca);
+    if (tensao) p.set("tensao", tensao);
+    return `/hunter?${p}#plano`;
+  };
+  const det = osEscolhida ? detalhes[osEscolhida] : undefined;
+
+  return (
+    <>
+      <div className="escolha-hunter" role="group" aria-label="Buscar máquinas por">
+        {([["modelo", "Modelo + tensão", "Ex.: HR2630 em 127V"], ["funcao", "Função + tensão", "Ex.: martelete em 220V"], ["peca", "Código da peça", "Mostra as máquinas que usam a peça"]] as const).map(([v, t, s]) => (
+          <button key={v} type="button" aria-pressed={modo === v} data-teste={`modo-${v}`} onClick={() => { setModo(v); recomecar(); }}>
+            <strong>{t}</strong><span>{s}</span>
+          </button>
+        ))}
+      </div>
+
+      <section className="cartao" data-teste="hunter-filtros">
+        {modo === "modelo" && (
+          <>
+            <div className="hcampo">
+              <label htmlFor="hunter-modelo">Modelo</label>
+              <input id="hunter-modelo" value={textoModelo} autoComplete="off" placeholder="Digite: hr2630, gbh 224…" onChange={(e) => { setTextoModelo(e.target.value); recomecar(); }} />
+            </div>
+            <div className="hcampo" data-teste="hunter-modelos">
+              <span className="hrotulo">{q && !modelo ? "Achei" : "Mais comuns"}</span>
+              {sugeridos.slice(0, 10).map((m) => (
+                <Opcao key={m.chave} ativo={m === modelo} qtd={m.qtd} onClick={() => { setTextoModelo(m.nome); recomecar(); }}>{m.nome}</Opcao>
+              ))}
+              {sugeridos.length === 0 && <span className="suave">Nenhum modelo com isso parado na loja.</span>}
+            </div>
+          </>
+        )}
+        {modo === "funcao" && (
+          <div className="hcampo" data-teste="hunter-funcoes">
+            <span className="hrotulo">Função</span>
+            {funcoes.filter((f, i) => todasFuncoes || i < FUNCOES_VISIVEIS || f.chave === tipo).map((f) => (
+              <Opcao key={f.chave} ativo={f.chave === tipo} qtd={f.qtd} teste={f.chave} onClick={() => { setTipo(f.chave); recomecar(); }}>{f.nome}</Opcao>
+            ))}
+            {!todasFuncoes && funcoes.length > FUNCOES_VISIVEIS && <Opcao ativo={false} onClick={() => setTodasFuncoes(true)}>Mais funções…</Opcao>}
+          </div>
+        )}
+        {modo === "peca" && (
+          <>
+            <div className="hcampo">
+              <label htmlFor="hunter-peca">Código</label>
+              <input id="hunter-peca" value={textoPeca} autoComplete="off" placeholder="Digite o código da peça" onChange={(e) => digitarPeca(e.target.value)} />
+              {buscando && <span className="suave" role="status">Procurando…</span>}
+            </div>
+            {erro && <p className="mensagem erro" role="alert">{erro}</p>}
+            {r && modelosDaPeca.length > 0 && (
+              <div className="hcampo" data-teste="hunter-usada-em">
+                <span className="hrotulo">Usada em</span>
+                {modelosDaPeca.length > 1 && <Opcao ativo={!modeloDaPeca} onClick={() => { setModeloDaPeca(""); recomecar(); }}>Todos os modelos</Opcao>}
+                {modelosDaPeca.map((m) => (
+                  <Opcao key={m.chave} ativo={modeloDaPeca === m.chave || modelosDaPeca.length === 1} onClick={() => { setModeloDaPeca(m.chave); recomecar(); }}>{m.nome}</Opcao>
+                ))}
+              </div>
+            )}
+            {r && r.tambem.length > 0 && <p className="suave pequeno">Mesma peça com outro código, também procurada: {r.tambem.join(", ")}</p>}
+            {peca && !r && (
+              <div className="hcampo" data-teste="hunter-sugestoes">
+                {peca.sugestoes.length > 0 ? <span className="hrotulo">Achei</span> : <span className="suave">Não achei este código nas vistas explodidas nem nas OS.</span>}
+                {peca.sugestoes.map((s) => <Opcao key={s.codigo} ativo={false} onClick={() => digitarPeca(s.codigo, true)}>{s.codigo} · {s.nome}</Opcao>)}
+              </div>
+            )}
+          </>
+        )}
+        {servem.length > 0 && (
+          <div className="hcampo" data-teste="hunter-tensao">
+            <span className="hrotulo">Tensão</span>
+            {TENSOES.filter(([v], i) => i < 2 || qtdTensao(v) > 0).map(([v, t]) => (
+              <Opcao key={v} ativo={tensao === v} qtd={qtdTensao(v)} desligada={!qtdTensao(v)} teste={v} onClick={() => { setTensao(v); recomecar(); }}>{t}</Opcao>
+            ))}
+            <Opcao ativo={!tensao} qtd={servem.length} teste="todas" onClick={() => { setTensao(""); recomecar(); }}>Todas</Opcao>
+          </div>
+        )}
+      </section>
+
+      {(servem.length > 0 || r) && (
+        <div className="hresultado">
+          <section className="cartao" data-teste="hunter-lista">
+            <h2 className="htitulo" aria-live="polite">{lista.length} {lista.length === 1 ? "máquina" : "máquinas"} · {alvo}{tensao && ` · ${rotuloTensao(tensao)}`}</h2>
+            <p className="suave pequeno">
+              {modo === "peca"
+                ? <>{verPedidas ? "As já pedidas para troca aparecem marcadas, no fim." : "Só as que têm a peça boa provável (não foi pedida para troca), na ordem das doadoras."}{r?.valor ? ` Último preço: ${reais(r.valor)}.` : ""}</>
+                : "A mais barata de consertar vem primeiro."}
+              {semTensao > 0 && ` Mais ${semTensao} sem tensão cadastrada: veja em “Todas”.`}
+            </p>
+            {modo === "peca" && lista.length === 0 && <p className="mensagem aviso">Nenhuma máquina parada na loja tem esta peça boa provável.</p>}
+            {lista.slice(0, mostrar).map((m) => (
+              <button key={m.os} type="button" className="hlinha" aria-pressed={m.os === osEscolhida} data-os={m.numero} onClick={() => setTocada(m.os)}>
+                <strong>OS {m.numero}</strong>
+                <span>
+                  <strong>{m.modelo}</strong> {m.tensao ? <span className="selo">{m.tensao}</span> : <span className="selo selo-laranja">tensão?</span>}
+                  {modo === "peca" && pedidas.has(m.os) && <> <span className="selo selo-laranja">já pedida</span></>}
+                  <small>{m.prioridade}. {situacao(m.prioridade)}</small>
+                </span>
+                <span className="hdir">{dias(m)}</span>
+                <span className="hdir">{m.total ? reais(m.total) : "sem valor"}</span>
+              </button>
+            ))}
+            <div className="hmais">
+              {lista.length > mostrar && <button type="button" className="secundario" onClick={() => setMostrar(mostrar + POR_VEZ)}>Ver mais {Math.min(POR_VEZ, lista.length - mostrar)} (faltam {lista.length - mostrar})</button>}
+              {modo === "peca" && pedidas.size > 0 && (
+                <button type="button" className="secundario" data-teste="ver-pedidas" onClick={() => { setVerPedidas(!verPedidas); recomecar(); }}>
+                  {verPedidas ? "Esconder" : "Mostrar também"} as {pedidas.size} onde a peça já foi pedida para troca
+                </button>
+              )}
+            </div>
+            {modo === "peca" && r && r.tiradas.length > 0 && (
+              <div className="ja-usadas">
+                <p className="suave pequeno">Já tirada (não sugere mais):</p>
+                {r.tiradas.map((t) => (
+                  <div key={t.os} className="linha-usada" data-os={porOs.get(t.os)?.numero}>
+                    OS <strong>{porOs.get(t.os)?.numero}</strong> <BotaoUsei os={t.os} codigo={t.codigo} usada aoMarcar={() => aoMarcar(t.os)} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {escolhida && (
+            <section className="cartao" data-teste="hunter-detalhe">
+              <h2 className="htitulo">{escolhida.tipo.nome} {escolhida.modelo} {escolhida.tensao}</h2>
+              <p className="suave pequeno">{[escolhida.marca, `OS ${escolhida.numero}`, escolhida.situacao, escolhida.dias == null ? "" : `parada há ${dias(escolhida)}`].filter(Boolean).join(" · ")}</p>
+              {modo === "peca" && r && (pedidas.has(escolhida.os)
+                ? <p className="selo selo-laranja">Peça já pedida para troca nesta OS</p>
+                : <BotaoUsei os={escolhida.os} codigo={r.codigo} usada={false} aoMarcar={() => aoMarcar(escolhida.os)} />)}
+              <p><Link href={linkPlano(escolhida.os)} className={modo === "peca" ? "" : "botao"} data-teste="montar">Montar esta máquina</Link></p>
+              {det === undefined && <p className="suave pequeno" role="status">Lendo as peças…</p>}
+              {det === null && <p className="suave pequeno">Não consegui ler as peças desta OS.</p>}
+              {det && (
+                <>
+                  <h3>Pedidas para troca (ruins prováveis)</h3>
+                  {det.pedidas.length ? <ul>{det.pedidas.map((x, i) => <li key={i}>{x.nome || x.codigo} <small className="suave">{x.codigo}</small></li>)}</ul> : <p className="suave pequeno">Nenhuma peça orçada.</p>}
+                  {det.boas.length > 0 && <><h3>Boas prováveis (as mais trocadas neste modelo)</h3><ul>{det.boas.map((x) => <li key={x.codigo}>{x.nome || x.codigo} <small className="suave">{x.codigo}</small></li>)}</ul></>}
+                  {det.tiradas.length > 0 && <p className="suave pequeno">Já tiradas desta máquina: {det.tiradas.join(", ")}</p>}
+                </>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

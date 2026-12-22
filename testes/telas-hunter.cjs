@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-// Hunter pedaço 3 (spec v0.8, 09/12/2026): tela Peça / Máquina, só gestor.
+// Hunter: busca de máquinas em 3 jeitos (21/12/2026) e plano de montagem (spec v0.8), só gestor.
 // Lista sugestiva: "Usei esta peça" grava só no nosso banco (sem baixa, nada no Bling).
 // Pré-requisito: gestor marcus.teste. Dados fictícios (modelo ZZT 9-99).
 // Uso: node --env-file=.env.local testes/telas-hunter.cjs /pasta/para/prints
@@ -18,6 +18,7 @@ const OS = [
   { bling_id: 881005, numero: '91005', situacao_nome: 'Finalizada', equipamento: 'MARTELETE ZZT 9-99 220V', total: 200, data: dataHa(10) },
   { bling_id: 881006, numero: '91006', situacao_nome: 'Orçada', equipamento: 'MARTELETE ZZT 9-99 127V', total: 500, data: dataHa(5) },
   { bling_id: 881007, numero: '91007', situacao_nome: 'Finalizada', equipamento: 'martelete zzt999 220v', total: 250, data: dataHa(700) },
+  { bling_id: 881009, numero: '91009', situacao_nome: 'Montar equipamento', equipamento: 'MARTELETE ZZT 9-99 110V', total: 80, data: dataHa(15) },
   { bling_id: 881008, numero: '91008', situacao_nome: 'Orçada', equipamento: 'MARTELETE ZZQ 1-11 220V', total: 100, data: dataHa(30) },
 ];
 const P = { A: ['ZZ-IND', 'INDUZIDO ZZT', 120], B: ['ZZ-EST', 'ESTATOR ZZT', 90], C: ['ZZ-ESC', 'ESCOVA ZZT', 15], Q: ['ZQ-X', 'INDUZIDO ZZQ', 200] };
@@ -28,9 +29,9 @@ const itens = [
   [881007, 'A'],
   [881008, 'Q'],
 ].map(([os, k], i) => ({ os_bling_id: os, tipo: 'peca', ordem: i + 1, codigo: P[k][0], nome: P[k][1], quantidade: 1, valor_unitario: P[k][2] }));
-const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008].map((id) => ({
+const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009].map((id) => ({
   os_bling_id: id, funcao: 'Martelete', modelo: id === 881008 ? 'ZZQ 1-11' : 'ZZT 9-99', marca: 'Bosch',
-  tensao: id === 881004 ? null : id === 881006 ? '127V' : '220V',
+  tensao: id === 881004 ? null : id === 881006 || id === 881009 ? '127V' : '220V',
 }));
 (async () => {
   let falhas = 0;
@@ -46,65 +47,97 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008].map((id
     if (r.error) throw r.error;
   }
 
+  // Vista explodida: a tampa ZZ-VIS1 existe só na versão 220V; na 127V a vista não traz.
+  await admin.from('biblioteca_versoes').delete().in('codigo_produto', ['ZZT999D0', 'ZZT999E0']);
+  const vs = await admin.from('biblioteca_versoes').insert([
+    { fabricante: 'Bosch', modelo: 'ZZT 9-99', codigo_produto: 'ZZT999D0', tensao: '127V', apelidos: ['ZZT999'] },
+    { fabricante: 'Bosch', modelo: 'ZZT 9-99', codigo_produto: 'ZZT999E0', tensao: '230V', apelidos: ['ZZT999'] },
+  ]).select('id, codigo_produto');
+  if (vs.error) throw vs.error;
+  const vista = await admin.from('biblioteca_pecas').insert([
+    { versao_id: vs.data.find((v) => v.codigo_produto === 'ZZT999D0').id, pagina: 1, ordem: 1, codigo: 'ZZIND', codigo_formatado: 'ZZ-IND', nome: 'Induzido ZZT' },
+    { versao_id: vs.data.find((v) => v.codigo_produto === 'ZZT999E0').id, pagina: 1, ordem: 1, codigo: 'ZZVIS1', codigo_formatado: 'ZZ-VIS1', nome: 'Tampa ZZT' },
+  ]);
+  if (vista.error) throw vista.error;
+
   const browser = await chromium.launch();
   const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })).newPage();
+  p.on('pageerror', (e) => ok(false, 'erro na página: ' + e.message));
   await p.goto(B + '/login');
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
-  await p.click('nav >> text=Hunter'); await p.waitForSelector('[data-teste=modo-maquina]');
-  ok(await p.locator('[data-teste=modo-peca]').count() === 1 && await p.locator('[data-teste=hunter-tipo]').count() === 0,
-    'a tela começa só com os dois botões: Montar máquina e Peças');
+  await p.goto(B + '/hunter'); await p.waitForSelector('[data-teste=modo-modelo]');
+  const lista = () => p.locator('[data-teste=hunter-lista] .hlinha').evaluateAll((l) => l.map((t) => t.dataset.os).join(','));
+  const tensao = (t) => p.click(`[data-teste=hunter-tensao] [data-opcao="${t}"]`);
+  ok(await p.locator('.escolha-hunter button').count() === 3, 'três botões: modelo, função e código da peça');
+  ok(await p.locator('[data-teste=modo-modelo][aria-pressed=true]').count() === 1, 'começa em Modelo + tensão');
 
-  // Montar máquina: tipo genérico + tensão, sem modelo.
-  await p.click('[data-teste=modo-maquina]'); await p.waitForSelector('[data-teste=hunter-tipo]');
-  await p.click('[data-teste=hunter-tipo] a[data-tipo=martelete]'); await p.waitForSelector('[data-teste=hunter-tensao]');
-  await p.click('[data-teste=hunter-tensao] a:has-text("220V")'); await p.waitForSelector('[data-teste=hunter-plano]');
-  const bases = await p.locator('.bases a.base').evaluateAll((l) => l.map((t) => t.dataset.os));
-  ok(bases[0] === '91008' && bases[1] === '91002', 'base = a mais barata entre todos os modelos do tipo: ' + bases.join(', '));
-  ok(!bases.includes('91006') && !bases.includes('91004'), 'bases só da tensão escolhida (127V e sem tensão ficam fora)');
-  ok(await p.locator('[data-teste=comprar] li[data-codigo="ZQ-X"]').count() === 1 && await p.locator('[data-teste=qtd-doadoras]').innerText() === '0',
-    'doadoras só do mesmo modelo da base: ZZQ não tem outra, então comprar');
-  if (shots) await p.screenshot({ path: shots + '/hunter-maquina-tipo.png', fullPage: true });
-  await p.click('.bases a.base[data-os="91002"]'); await p.waitForURL(/base=881002/);
-  ok(await p.locator('[data-teste=qtd-doadoras]').innerText() === '1' && await p.locator('.doacao[data-os="91004"]').count() === 1,
-    'base ZZT: menor nº de doadoras (a sucata sem tensão cobre as 3 peças sozinha)');
+  // 1. Modelo + tensão
+  await p.fill('#hunter-modelo', 'zzt999');
+  ok(await lista() === '91009,91002,91001,91003,91006,91004', 'modelo em qualquer grafia, mais barata primeiro: ' + await lista());
+  await tensao('127V');
+  ok(await lista() === '91009,91006', '110V / 127V traz a cadastrada com 110V e a com 127V: ' + await lista());
+  await tensao('220V');
+  ok(await lista() === '91002,91001,91003', '220V só as 220V: ' + await lista());
+  ok((await p.innerText('[data-teste=hunter-lista]')).includes('Mais 1 sem tensão') , 'avisa quantas estão sem tensão cadastrada');
+  await p.click('.hlinha[data-os="91003"]');
+  await p.waitForSelector('[data-teste=hunter-detalhe] >> text=ESCOVA ZZT');
+  const det = await p.innerText('[data-teste=hunter-detalhe]');
+  ok(det.indexOf('ESCOVA ZZT') < det.indexOf('Boas prováveis') && det.indexOf('INDUZIDO ZZT') > det.indexOf('Boas prováveis'), 'detalhe separa as pedidas das boas prováveis');
+  if (shots) await p.screenshot({ path: shots + '/hunter-modelo.png', fullPage: true });
+
+  // Montar: o plano abre embaixo, na mesma tela.
+  await p.click('.hlinha[data-os="91002"]'); await p.click('[data-teste=montar]');
+  await p.waitForSelector('[data-teste=hunter-plano]');
+  ok(await lista() === '91002,91001,91003', 'a busca continua na tela com o plano aberto');
+  ok(await p.locator('[data-teste=qtd-doadoras]').innerText() === '1' && await p.locator('.doacao[data-os="91004"]').count() === 1, 'menor nº de doadoras (a sucata cobre as 3 peças sozinha)');
   ok((await p.locator('[data-teste=economia]').innerText()).includes('225'), 'economia estimada = 120 + 90 + 15');
-  if (shots) await p.screenshot({ path: shots + '/hunter-maquina.png', fullPage: true });
+  if (shots) await p.screenshot({ path: shots + '/hunter-plano.png', fullPage: true });
   await p.click('.doacao[data-os="91004"] li[data-codigo="ZZ-IND"] [data-teste=usei-peca]');
   await p.waitForSelector('.doacao.ja-usadas li[data-codigo="ZZ-IND"]');
   const { data: u2 } = await admin.from('hunter_pecas_usadas').select('destino_os_bling_id').eq('os_bling_id', 881004).eq('codigo', 'ZZ-IND').single();
   ok(u2?.destino_os_bling_id === 881002, 'peça tirada fica ligada à máquina que está sendo montada');
-  ok(await p.locator('.doacao[data-os="91004"] li').count() === 2, 'a base passa a precisar só das 2 que faltam');
-  await p.click('.bases a.base[data-os="91001"]'); await p.waitForURL(/base=881001/);
-  const doa = await p.locator('.doacao[data-os]').evaluateAll((l) => l.map((t) => t.dataset.os));
-  ok(JSON.stringify(doa) === JSON.stringify(['91003']), 'outra base: induzido já usado da sucata não volta; 91003 cobre as 2: ' + doa.join(', '));
-  await p.click('.bases a.base[data-os="91002"]'); await p.waitForURL(/base=881002/);
   await p.click('.doacao.ja-usadas li[data-codigo="ZZ-IND"] [data-teste=desfazer-usei]');
   await p.waitForSelector('.doacao[data-os="91004"] li[data-codigo="ZZ-IND"]');
-  ok(true, 'desfazer na máquina devolve a peça à doadora');
+  await p.reload(); await p.waitForSelector('[data-teste=hunter-plano]');
+  ok(await p.inputValue('#hunter-modelo') === 'ZZT 9-99' && await lista() === '91002,91001,91003', 'recarregar a página mantém a busca');
+  await p.click('[data-teste=hunter-plano] >> text=Fechar'); await p.waitForSelector('[data-teste=hunter-plano]', { state: 'detached' });
 
-  // Peças: modelo + tensão (127V, 220V ou Ambos) + código.
-  await p.click('[data-teste=modo-peca]'); await p.waitForSelector('[data-teste=hunter-peca]');
-  ok(await p.locator('[data-teste=hunter-peca] input[name=tensao][value=""]').isChecked(), 'tensão já vem em "Ambos"');
-  await p.fill('input[name=modelo]', 'zzt 9-99'); await p.fill('input[name=peca]', 'zz-ind');
-  await p.click('[data-teste=hunter-peca] button[type=submit]'); await p.waitForSelector('[data-teste=hunter-doadoras]');
-  const ordem = async () => p.locator('[data-teste=hunter-doadoras] tbody tr[data-os]').evaluateAll((l) => l.map((t) => t.dataset.os));
-  let o = await ordem();
-  ok(JSON.stringify(o) === JSON.stringify(['91006', '91003', '91004']), 'Ambos: onde o induzido NÃO foi orçado, na ordem do gestor: ' + o.join(', '));
-  await p.locator('[data-teste=hunter-peca] label:has-text("220V") input').check();
-  await p.click('[data-teste=hunter-peca] button[type=submit]'); await p.waitForURL(/tensao=220V/);
-  o = await ordem();
-  ok(JSON.stringify(o) === JSON.stringify(['91003', '91004']), '220V tira a 127V e mantém a sem tensão: ' + o.join(', '));
-  ok(await p.locator('tr[data-os="91004"] >> text=tensão?').count() === 1, 'máquina sem tensão leva o aviso "tensão?"');
-  ok(await p.locator('tr[data-os="91003"] >> text=90 dias').count() === 1, 'mostra os dias parada');
-  ok((await p.locator('[data-teste=hunter-peca] .chips-link a').allInnerTexts())[0]?.startsWith('INDUZIDO ZZT'), 'sem o código: peças mais usadas do modelo em 1 toque');
+  // 2. Função + tensão
+  await p.click('[data-teste=modo-funcao]'); await p.click('[data-opcao=martelete]'); await tensao('220V');
+  ok((await lista()).startsWith('91008,91002,91001,91003'), 'função mistura os modelos, mais barata primeiro: ' + await lista());
+  await tensao('127V');
+  ok(await lista() === '91009,91006', 'função em 110V / 127V: ' + await lista());
+  if (shots) await p.screenshot({ path: shots + '/hunter-funcao.png', fullPage: true });
+
+  // 3. Código da peça
+  const peca = async (c) => { await p.fill('#hunter-peca', c); await p.waitForSelector('[data-teste=hunter-filtros] >> text=Procurando'); await p.waitForSelector('[data-teste=hunter-filtros] >> text=Procurando', { state: 'detached' }); };
+  await p.click('[data-teste=modo-peca]'); await peca('zz-ind');
+  await tensao('todas');
+  ok(await lista() === '91009,91006,91003,91004', 'onde o induzido NÃO foi pedido, na ordem das doadoras: ' + await lista());
+  await tensao('220V');
+  ok(await lista() === '91003', '220V tira as 127V: ' + await lista());
+  await p.click('[data-teste=ver-pedidas]');
+  ok((await lista()).split(',').length === 3 && await p.locator('.hlinha >> text=já pedida').count() === 2, 'botão mostra também as 2 já pedidas');
   if (shots) await p.screenshot({ path: shots + '/hunter-peca.png', fullPage: true });
-  await p.click('tr[data-os="91003"] [data-teste=usei-peca]');
+  await p.click('.hlinha[data-os="91003"]');
+  await p.click('[data-teste=hunter-detalhe] [data-teste=usei-peca]');
   await p.waitForSelector('.linha-usada[data-os="91003"]');
-  ok(!(await ordem()).includes('91003'), '"Usei esta peça" tira a OS da lista');
+  ok(!(await lista()).includes('91003'), '"Usei esta peça" tira a OS da lista');
   await p.click('.linha-usada[data-os="91003"] [data-teste=desfazer-usei]');
-  await p.waitForSelector('[data-teste=hunter-doadoras] tr[data-os="91003"]');
+  await p.waitForSelector('.hlinha[data-os="91003"]');
   ok(true, 'desfazer volta a sugerir');
+  await peca('ZZ-VIS1'); await tensao('todas');
+  ok(await lista() === '91001,91002,91003,91004', 'peça nunca orçada: vem da vista explodida, só 220V e sem tensão: ' + await lista());
+  await peca('ZZ-IN'); await p.click('[data-teste=hunter-sugestoes] >> text=INDUZIDO ZZT'); await p.waitForSelector('.hlinha');
+  ok(await p.inputValue('#hunter-peca') === 'ZZ-IND', 'código incompleto sugere o inteiro em 1 toque');
+  await peca('NAOEXISTE9');
+  ok(await p.locator('text=Não achei este código').count() === 1, 'código desconhecido avisa');
+  await p.goto(B + '/hunter?modo=peca&peca=ZZ-IND'); await p.waitForSelector('.hlinha');
+  ok(await lista() === '91009,91006,91003,91004', 'endereço com o código já abre com o resultado');
+  await p.setViewportSize({ width: 375, height: 800 });
+  ok(await p.evaluate(() => document.querySelector('.tela-hunter').scrollWidth <= document.querySelector('.tela-hunter').clientWidth), 'no celular nada passa da largura');
+  if (shots) await p.screenshot({ path: shots + '/hunter-celular.png' });
   const { data: osDepois } = await admin.from('os_bling').select('situacao_nome').eq('bling_id', 881004).single();
   ok(osDepois.situacao_nome === 'Sucata', 'nada muda na OS (sem baixa, nada no Bling)');
 
@@ -115,8 +148,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008].map((id
   await p2.goto(B + '/login'); await p2.fill('#email', email); await p2.fill('#senha', 'Vend-12345');
   await p2.click('button[type=submit]'); await p2.waitForURL(B + '/');
   ok(await p2.locator('nav >> text=Hunter').count() === 0, 'vendedor não vê "Hunter" no menu');
-  await p2.goto(B + '/hunter?modo=peca&modelo=ZZT%209-99');
-  ok(await p2.locator('[data-teste=hunter-peca]').count() === 0, 'vendedor que digita o endereço não abre a tela');
+  await p2.goto(B + '/hunter?modo=peca&peca=ZZ-IND');
+  ok(await p2.locator('.escolha-hunter, .hlinha').count() === 0, 'vendedor que digita o endereço não abre a tela');
   const v = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
   await v.auth.signInWithPassword({ email, password: 'Vend-12345' });
   const r1 = await v.rpc('marcar_peca_usada', { p_os: 881003, p_codigo: 'ZZ-IND', p_usada: true });
@@ -126,6 +159,7 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008].map((id
   await admin.from('hunter_pecas_usadas').delete().in('os_bling_id', ids);
   await admin.from('os_bling_padrao').delete().in('os_bling_id', ids);
   await admin.from('os_bling').delete().in('bling_id', ids);
+  await admin.from('biblioteca_versoes').delete().in('codigo_produto', ['ZZT999D0', 'ZZT999E0']);
   await browser.close();
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);

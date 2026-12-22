@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { marcarPecaUsada } from "./acoes";
 
 /** Botão "Usei esta peça" / "Desfazer". */
-export default function BotaoUsei({ os, codigo, usada, destino = null }: { os: number; codigo: string; usada: boolean; destino?: number | null }) {
+export default function BotaoUsei({ os, codigo, usada, destino = null, aoMarcar }: { os: number; codigo: string; usada: boolean; destino?: number | null; aoMarcar?: () => void }) {
   const router = useRouter();
   const [enviando, iniciar] = useTransition();
   const [erro, setErro] = useState("");
@@ -21,7 +21,10 @@ export default function BotaoUsei({ os, codigo, usada, destino = null }: { os: n
             setErro("");
             const r = await marcarPecaUsada(os, codigo, !usada, destino);
             if (r.erro) setErro(r.erro);
-            else router.refresh();
+            else {
+              router.refresh();
+              aoMarcar?.();
+            }
           })
         }
       >
