@@ -8,7 +8,7 @@ import type { BuscaOs, BuscaPeca, DetalheMaquina, Parada } from "./dados";
 import { procurarPeca, verMaquina } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
 import PelaOs from "./PelaOs";
-import { contar, dias, Opcao, situacao, situacoesDe, Localizacao } from "./partes";
+import { contar, dias, Opcao, situacao, situacoesDe, Local, Localizacao } from "./partes";
 
 // Busca de máquinas do Hunter (gestor, 21 e 22/12/2026; protótipo v5 aprovado): nº da OS que precisa
 // de peças (PelaOs), modelo + tensão, função + tensão ou código da peça. Modelo e função filtram na
@@ -226,7 +226,7 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
             {modo === "peca" && servem.length === 0 && <p className="mensagem aviso">Nenhuma máquina parada na loja tem esta peça boa provável.</p>}
             {lista.slice(0, mostrar).map((m) => (
               <button key={m.os} type="button" className="hlinha" aria-pressed={m.os === osEscolhida} data-os={m.numero} onClick={() => setTocada(m.os)}>
-                <strong>OS {m.numero}</strong>
+                <span><strong>OS {m.numero}</strong><Local local={m.local} /></span>
                 <span>
                   <strong>{m.modelo || "modelo?"}</strong> {m.tensao ? <span className="selo">{m.tensao}</span> : <span className="selo selo-laranja">tensão?</span>}
                   {modo === "peca" && pedidas.has(m.os) && <> <span className="selo selo-laranja">já pedida</span></>}
@@ -265,7 +265,7 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
                 : <BotaoUsei os={escolhida.os} codigo={r.codigo} usada={false} aoMarcar={() => aoMarcar(escolhida.os)} />)}
               {escolhida.semPadrao && <p className="suave pequeno">Nome lido da OS, ainda não conferido em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
               {escolhida.conferir && <p className="suave pequeno">Na OS está escrito <strong>{escolhida.conferir}</strong>: confira em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
-              <Localizacao os={escolhida.os} />
+              <Localizacao os={escolhida.os} local={escolhida.local} />
               <p><Link href={linkPlano(escolhida.os)} className={modo === "peca" ? "" : "botao"} data-teste="montar">Montar esta máquina</Link></p>
               {det === undefined && <p className="suave pequeno" role="status">Lendo as peças…</p>}
               {det === null && <p className="suave pequeno">Não consegui ler as peças desta OS.</p>}

@@ -13,8 +13,8 @@ import { acertarModelo, nomesDasFamilias } from "@/lib/modelo-da-os";
 import { chaveDePara, mesmaPeca, type ParDePara } from "@/lib/de-para";
 
 export type PecaDoModelo = { codigo: string; nome: string; vezes: number; valor: number | null };
-/** Máquina parada na loja, ainda sem as peças. semPadrao = nome só sugerido; conferir = outro modelo escrito na OS (provável). */
-export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao; semPadrao: boolean; conferir: string };
+/** Máquina parada na loja, ainda sem as peças. semPadrao = nome só sugerido; conferir = outro modelo escrito na OS (provável); local = prateleira (vazio = sem local). */
+export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao; semPadrao: boolean; conferir: string; local: string };
 
 type Padrao = { origem: string | null; os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null };
 type OS = { bling_id: number; numero: string; situacao_nome: string | null; data: string | null; total: number | null; equipamento: string | null };
@@ -52,19 +52,33 @@ export const carregarParadas = cache(async (): Promise<{ paradas: Parada[]; nome
     admin.from("os_bling").select("bling_id, numero, situacao_nome, data, total, equipamento").or(FILTRO_SITUACAO_NA_LOJA).order("bling_id").range(de, ate),
   );
   const naLoja = lidas.filter((o) => prioridadeNaLoja(o.situacao_nome) != null);
-  const padroes = await emLotes<Padrao>(naLoja.map((o) => o.bling_id), (lote) =>
-    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, origem").in("os_bling_id", lote),
-  );
+  const [padroes, locais] = await Promise.all([
+    emLotes<Padrao>(naLoja.map((o) => o.bling_id), (lote) =>
+      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, origem").in("os_bling_id", lote)),
+    lerLocais(admin, naLoja.map((o) => o.bling_id)),
+  ]);
   const porId = new Map(padroes.map((p) => [p.os_bling_id, p]));
   const sugeridos = await sugerirNomes(admin, naLoja.filter((o) => !porId.has(o.bling_id)));
   const nomes = nomesDasFamilias([...padroes, ...sugeridos.values()].map((p) => p.modelo));
   const paradas = naLoja.map((o) => ({
     os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", prioridade: prioridadeNaLoja(o.situacao_nome)!, dias: diasDesde(o.data),
-    total: o.total == null ? null : Number(o.total), semPadrao: !porId.has(o.bling_id),
+    total: o.total == null ? null : Number(o.total), semPadrao: !porId.has(o.bling_id), local: locais.get(o.bling_id) ?? "",
     ...nomeCerto(o, porId.get(o.bling_id) ?? sugeridos.get(o.bling_id)!, nomes),
   }));
   return { paradas: classificar(paradas), nomes };
 });
+
+/** Prateleira de cada máquina (campo Localização do Bling, copiado: a API não envia). Falha aqui não derruba o Hunter. */
+async function lerLocais(admin: ReturnType<typeof clienteAdmin>, ids: number[]): Promise<Map<number, string>> {
+  try {
+    const l = await emLotes<{ os_bling_id: number; local: string }>(ids, (lote) =>
+      admin.from("os_bling_localizacao").select("os_bling_id, local").in("os_bling_id", lote));
+    return new Map(l.map((x) => [x.os_bling_id, x.local]));
+  } catch (e) {
+    console.error("os_bling_localizacao", e instanceof Error ? e.message : e);
+    return new Map();
+  }
+}
 
 /** O nome para a busca: o que o texto da OS contradiz com certeza é corrigido; o só provável fica marcado. */
 function nomeCerto(o: OS, p: Pick<Padrao, "funcao" | "modelo" | "tensao" | "marca" | "origem">, nomes: Map<string, string>) {

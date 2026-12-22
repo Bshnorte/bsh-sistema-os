@@ -32,7 +32,12 @@ export function situacoesDe(maquinas: Parada[]) {
   return contar(maquinas, (m) => chaveSituacao(m.situacao), (m) => situacao(m.situacao)).sort((a, b) => ordem.get(a.chave)! - ordem.get(b.chave)! || b.qtd - a.qtd);
 }
 
-/** O Bling não envia o campo Localização ao sistema (conferido em 22/12/2026): o botão abre a OS lá. */
-export function Localizacao({ os }: { os: number }) {
-  return <p className="hlocal"><strong>Localização:</strong> <a href={linkBling(os)} target="bling-os" data-teste="ver-local">ver na OS do Bling</a></p>;
+/** O Bling não envia o campo Localização ao sistema (conferido em 22/12/2026): o local vem da cópia; o link abre a OS lá. */
+export function Localizacao({ os, local }: { os: number; local: string }) {
+  return <p className="hlocal"><strong>Localização:</strong> <Local local={local} /> <a href={linkBling(os)} target="bling-os" data-teste="ver-local">{local ? "conferir" : "ver"} na OS do Bling</a></p>;
+}
+
+/** Prateleira da máquina, sempre visível: sem local cadastrado, avisa. */
+export function Local({ local }: { local: string }) {
+  return <span className={`hprateleira${local ? "" : " vazia"}`} data-teste="local">{local || "sem local"}</span>;
 }

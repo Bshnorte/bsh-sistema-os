@@ -7,7 +7,7 @@ import { chaveSituacao } from "@/lib/padronizacao";
 import type { BuscaOs, Parada, PecaDaOs } from "./dados";
 import { procurarOs } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
-import { dias, Localizacao, Opcao, situacao, situacoesDe } from "./partes";
+import { dias, Local, Localizacao, Opcao, situacao, situacoesDe } from "./partes";
 
 // Nº da OS de uma máquina que precisa de peças → as doadoras do mesmo modelo (gestor, 22/12/2026).
 // O código de cada peça aparece sempre, com o código novo quando a peça foi substituída.
@@ -170,7 +170,7 @@ export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, P
                   <ol>
                     {plano.doacoes.map((d) => (
                       <li key={d.doadora.os} data-os={d.doadora.numero}>
-                        <strong>OS {d.doadora.numero}</strong> · {situacao(d.doadora.situacao)}
+                        <strong>OS {d.doadora.numero}</strong> <Local local={d.doadora.local} /> · {situacao(d.doadora.situacao)}
                         <Pecas lista={pecas(d.codigos)} />
                       </li>
                     ))}
@@ -194,7 +194,7 @@ export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, P
             {todas.length > 0 && lista.length === 0 && <p className="mensagem aviso">Nenhuma doadora com esta escolha. Toque em “Todas”{!qualquerTensao && " ou em “Qualquer” tensão"}.</p>}
             {lista.slice(0, mostrar).map((m) => (
               <button key={m.os} type="button" className="hlinha" aria-pressed={m.os === escolhida?.os} data-os={m.numero} onClick={() => setTocada(m.os)}>
-                <strong>OS {m.numero}</strong>
+                <span><strong>OS {m.numero}</strong><Local local={m.local} /></span>
                 <span>
                   <strong>{situacao(m.situacao)}</strong> {m.tensao ? <span className="selo">{m.tensao}</span> : <span className="selo selo-laranja">tensão?</span>}
                   {m.conferir && <small>na OS está escrito {m.conferir}</small>}
@@ -212,7 +212,7 @@ export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, P
               <h2 className="htitulo">Doadora OS {escolhida.numero}</h2>
               <p className="suave pequeno">{[`${escolhida.tipo.nome} ${escolhida.modelo} ${escolhida.tensao}`.trim(), situacao(escolhida.situacao), escolhida.dias == null ? "" : `parada há ${dias(escolhida)}`].filter(Boolean).join(" · ")}</p>
               {(escolhida.semPadrao || escolhida.conferir) && <p className="suave pequeno">Modelo a conferir em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
-              <Localizacao os={escolhida.os} />
+              <Localizacao os={escolhida.os} local={escolhida.local} />
               <h3>Serve para a OS {r.numero}</h3>
               {daEscolhida.map((p) => (
                 <div key={p.codigo} className="hserve" data-codigo={p.codigo}>

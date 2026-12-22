@@ -650,6 +650,8 @@ button, input, select, textarea { font-family: inherit; }
 .hcod { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hnovo { display: inline-block; padding: 0 8px; border-radius: 6px; background: #fdebdc; color: #8a4b08; font-size: 13px; font-weight: 400; white-space: nowrap; }
 .hmaquina { margin: 14px 0 0; font-size: 16px; }
+.hprateleira { display: table; margin-top: 3px; padding: 1px 9px; border-radius: 6px; background: #dcefe3; color: #14532d; font-size: 14px; font-weight: 700; white-space: nowrap; } .hprateleira.vazia { background: #eef1f4; color: var(--suave); font-weight: 400; }
+.hlocal .hprateleira, .doacao-cab .hprateleira, li .hprateleira { display: inline-block; margin: 0 6px; }
 .hlocal { margin: 10px 0; padding: 9px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 14.5px; }
 .hopcao.hpeca { display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: 12px; text-align: left; }
 .hopcao.hpeca small { font-size: 13px; font-weight: 400; }

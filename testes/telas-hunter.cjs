@@ -53,6 +53,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
     const r = await admin.from(t).insert(linhas);
     if (r.error) throw r.error;
   }
+  const loc = await admin.from('os_bling_localizacao').insert([{ os_bling_id: 881003, local: 'a-05' }, { os_bling_id: 881004, local: 'b-04' }]);
+  if (loc.error) throw loc.error;
 
   // Vista explodida: a tampa ZZ-VIS1 existe só na versão 220V; na 127V a vista não traz.
   await admin.from('biblioteca_versoes').delete().in('codigo_produto', ['ZZT999D0', 'ZZT999E0']);
@@ -99,6 +101,7 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   await p.waitForSelector('[data-teste=hunter-plano]');
   ok(await lista() === '91001,91002,91003', 'a busca continua na tela com o plano aberto');
   ok(await p.locator('[data-teste=qtd-doadoras]').innerText() === '1' && await p.locator('.doacao[data-os="91004"]').count() === 1, 'menor nº de doadoras (a sucata cobre as 3 peças sozinha)');
+  ok(await p.locator('.doacao[data-os="91004"] [data-teste=local]').innerText() === 'b-04', 'plano de montagem mostra a prateleira da doadora');
   ok((await p.locator('[data-teste=economia]').innerText()).includes('225'), 'economia estimada = 120 + 90 + 15');
   if (shots) await p.screenshot({ path: shots + '/hunter-plano.png', fullPage: true });
   await p.click('.doacao[data-os="91004"] li[data-codigo="ZZ-IND"] [data-teste=usei-peca]');
@@ -190,6 +193,10 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   await tensao('mesma');
   await p.click('.hlinha[data-os="91004"]');
   ok((await p.getAttribute('[data-teste=ver-local]', 'href')).endsWith('#edit/881004'), 'localização abre a OS da doadora no Bling');
+  ok(await p.locator('[data-teste=hunter-detalhe] [data-teste=local]').innerText() === 'b-04', 'detalhe mostra a prateleira da doadora');
+  ok(await p.locator('.hlinha').count() === await p.locator('.hlinha [data-teste=local]').count(), 'toda doadora da lista mostra a localização (ou "sem local")');
+  ok(await p.locator('.hlinha[data-os="91003"] [data-teste=local]').innerText() === 'a-05', 'prateleira certa na linha da OS 91003');
+  ok(await p.locator('.hlinha [data-teste=local] >> text=sem local').count() > 0, 'máquina sem localização aparece como "sem local"');
   await p.click('[data-teste=hunter-detalhe] .hserve[data-codigo="ZZ-OLD1"] [data-teste=usei-peca]');
   await p.waitForSelector('[data-teste=ja-tiradas] [data-codigo="ZZ-OLD1"]');
   const { data: u4 } = await admin.from('hunter_pecas_usadas').select('destino_os_bling_id').eq('os_bling_id', 881004).eq('codigo', 'ZZ-OLD1').single();
