@@ -5,7 +5,8 @@ import { mensagemErroBling } from "@/lib/bling-leitura";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import { aceitar, confirmarGravacao, cancelarTeste, conferirAgora, eDestaOs, reconferir, removerNomeEquipamento, salvarNomeEquipamento } from "./acoes";
 import BotaoEnviar from "./BotaoEnviar";
-import Luzes, { Bolinha } from "./Luzes";
+import Luzes from "./Luzes";
+import QuadroHoje from "./QuadroHoje";
 import { enviosDeHoje, lerEnvio, type EnvioOs } from "@/lib/entrada-envio";
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -73,30 +74,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
       {(erro || erroPrevia) && <p className="mensagem erro" role="alert" data-teste="erro">{erro || erroPrevia}</p>}
       {envioAberto && <Luzes key={envioAberto.id} inicial={envioAberto} />}
 
-      {(hoje.length > 0 || peloMake.length > 0) && (
-        <div className="cartao" data-teste="quadro-hoje">
-          <h2>Quadro de hoje</h2>
-          <p className="pequeno suave">Luzes na ordem: Bling · Etiqueta · Mensagem · Entrega. Vermelho sobe para o topo. Até a virada, só as OS do TESTE BSH saem pelo sistema; as outras seguem pelo botão do Make.</p>
-          <table className="pequeno">
-            <tbody>
-              {hoje.map((e) => (
-                <tr key={e.id} data-teste="linha-hoje">
-                  <td><strong>{e.numero}</strong></td><td>{e.cliente}</td>
-                  <td><span style={{ display: "inline-flex", gap: 4 }}>{[e.luz_bling, e.luz_etiqueta, e.luz_mensagem, e.luz_entrega].map((l, i) => <Bolinha key={i} luz={l} tamanho={12} />)}</span></td>
-                  <td>{e.avisado_a_mao_em ? <span className="suave">avisado à mão</span> : null}</td>
-                  <td><Link className="botao secundario" href={`/bling-gravar?envio=${e.id}`} data-teste="ver-luzes">Ver luzes</Link></td>
-                </tr>
-              ))}
-              {peloMake.map((o) => (
-                <tr key={o.id}>
-                  <td><strong>{o.blingNumero}</strong></td><td>{o.cliente}</td><td colSpan={2}><span className="etiqueta">pelo botão do Make</span></td><td></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
+      <QuadroHoje hoje={hoje} peloMake={peloMake.map((o) => ({ id: o.id, blingNumero: o.blingNumero, cliente: o.cliente }))} linkLuzes={(id) => `/bling-gravar?envio=${id}`} destaque={envioAberto?.id} />
 
       {conferir.atencao.length > 0 && (
         <div className="cartao" data-teste="quadro-conferir" style={{ borderLeft: "6px solid #c0392b" }}>

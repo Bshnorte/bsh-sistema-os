@@ -25,7 +25,7 @@ function Caixa({ nome, luz, detalhe }: { nome: string; luz: Luz; detalhe: string
 }
 
 /** As 4 luzes de uma OS, conferindo sozinho enquanto alguma está amarela (até ~5 min). */
-export default function Luzes({ inicial }: { inicial: EnvioOs }) {
+export default function Luzes({ inicial, embutido }: { inicial: EnvioOs; embutido?: boolean }) {
   const [e, setE] = useState(inicial);
   const [aviso, setAviso] = useState("");
   const [pedirConfirmacao, setPedirConfirmacao] = useState(false);
@@ -54,8 +54,11 @@ export default function Luzes({ inicial }: { inicial: EnvioOs }) {
   });
 
   return (
-    <div className="cartao" data-teste="luzes" style={vermelha ? { borderColor: "#f1c0bb" } : undefined}>
-      <h2>OS {e.numero} · {e.cliente ?? ""} {e.formato === "garantia" && <span className="etiqueta">garantia</span>}</h2>
+    <div className={embutido ? "luzes-embutidas" : "cartao"} data-teste="luzes" style={vermelha && !embutido ? { borderColor: "#f1c0bb" } : undefined}>
+      {vermelha && embutido && <p className="mensagem erro" role="alert" data-teste="faixa-vermelha"><strong>Algo não saiu.</strong> Veja a luz vermelha e use o botão abaixo. Marcus e Neto foram avisados na Chavinha.</p>}
+      {!vermelha && embutido && !andando && <p className="mensagem ok" role="status" data-teste="faixa-ok"><strong>Tudo certo:</strong> OS no Bling, etiqueta impressa e cliente avisado.</p>}
+      {embutido ? <h3>OS {e.numero} · {e.cliente ?? ""} {e.formato === "garantia" && <span className="etiqueta">garantia</span>}</h3>
+        : <h2>OS {e.numero} · {e.cliente ?? ""} {e.formato === "garantia" && <span className="etiqueta">garantia</span>}</h2>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
         <Caixa nome="Bling" luz={e.luz_bling} detalhe={e.detalhe_bling} />
         <Caixa nome="Etiqueta" luz={e.luz_etiqueta} detalhe={e.detalhe_etiqueta} />

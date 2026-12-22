@@ -266,6 +266,18 @@ async function proximoNumero(): Promise<{ numero: number; maior: number }> {
   return { numero: proximoNumeroLivre(maior, ocupados), maior };
 }
 
+/** OS gravadas hoje (Manaus) que não têm envio pelo sistema: saem pelo botão do Make. */
+export async function gravadasHojePeloMake(): Promise<{ id: string; blingNumero: string | null; cliente: string }[]> {
+  const { gravadas } = await listarOsParaGravar();
+  const dia = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
+  const doDia = gravadas.filter((o) => o.blingOsId && dia(o.blingGravadaEm) === hoje);
+  if (doDia.length === 0) return [];
+  const { data } = await clienteAdmin().from("envios_os").select("bling_id").in("bling_id", doDia.map((o) => o.blingOsId!));
+  const comEnvio = new Set(((data ?? []) as { bling_id: number }[]).map((e) => e.bling_id));
+  return doDia.filter((o) => !comEnvio.has(o.blingOsId!)).map((o) => ({ id: o.id, blingNumero: o.blingNumero, cliente: o.cliente }));
+}
+
 export type Previa = {
   os: OsParaGravar;
   vendedorId: number;

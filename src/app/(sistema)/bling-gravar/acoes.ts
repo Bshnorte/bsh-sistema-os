@@ -12,37 +12,69 @@ import { avisarEntrada, conferirLuzes, marcarAvisadoAMao, reenviarMensagem, reim
 const UUID = /^[0-9a-f-]{36}$/i;
 const voltar = (p: Record<string, string>) => `/bling-gravar?${new URLSearchParams(p).toString()}`;
 
+type ResultadoConfirmar = { ok?: string; erro?: string; envio?: string; voltarPrevia: boolean };
+
+/** Grava, confere e (se conferida) imprime a etiqueta e manda as boas-vindas. Usado pelas duas telas. */
+async function gravarEAvisar(id: string, usuarioId: string, corpo: string, vendedor: FormDataEntryValue | null, contato?: string): Promise<ResultadoConfirmar> {
+  try {
+    const r = await gravarNoBling(id, usuarioId, corpo, vendedor, contato);
+    if (!r.ok) return { erro: r.erro, voltarPrevia: true };
+    if (r.conferencia !== "confirmada") {
+      // Gravação não conferida: nada é impresso nem enviado pelo sistema.
+      return { erro: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.aviso ?? ""} Etiqueta e boas-vindas NÃO saíram: confira e use o botão do Make.`, voltarPrevia: false };
+    }
+    // Pedaço 1 (21/12/2026): conferida -> etiqueta + boas-vindas pelo sistema (até a virada, só TESTE BSH).
+    const aviso = await avisarEntrada(id, r.blingId, r.numero ?? "", usuarioId);
+    const base = `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), conferida: tudo igual ao enviado.`;
+    return { ok: `${base} ${aviso.texto}`, envio: aviso.envioId ?? undefined, voltarPrevia: false };
+  } catch (e) {
+    return { erro: mensagemErroBling(e), voltarPrevia: true };
+  }
+}
+
+function lerConfirmar(form: FormData) {
+  return {
+    id: String(form.get("id") ?? ""),
+    corpo: String(form.get("corpo") ?? ""),
+    vendedor: form.get("vendedor"),
+    contato: String(form.get("contato") ?? "") || undefined,
+  };
+}
+
 /** "Confirmar e gravar no Bling": qualquer usuário ativo, só com a prévia que ele viu. */
 export async function confirmarGravacao(form: FormData) {
   const eu = await usuarioAtual();
-  const id = String(form.get("id") ?? "");
-  const corpo = String(form.get("corpo") ?? "");
-  const vendedor = form.get("vendedor");
-  const contato = String(form.get("contato") ?? "") || undefined;
+  const { id, corpo, vendedor, contato } = lerConfirmar(form);
   if (!UUID.test(id)) redirect(voltar({ erro: "Atendimento inválido." }));
-  let destino: string;
-  try {
-    const r = await gravarNoBling(id, eu.id, corpo, vendedor, contato);
-    const volta: Record<string, string> = { os: id, vendedor: String(vendedor ?? "") };
-    if (contato) volta.contato = contato;
-    if (!r.ok) {
-      destino = voltar({ ...volta, erro: r.erro });
-    } else if (r.conferencia !== "confirmada") {
-      // Gravação não conferida: nada é impresso nem enviado pelo sistema.
-      destino = voltar({ erro: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.aviso ?? ""} Etiqueta e boas-vindas NÃO saíram: confira e use o botão do Make.` });
-    } else {
-      // Pedaço 1 (21/12/2026): conferida -> etiqueta + boas-vindas pelo sistema (até a virada, só TESTE BSH).
-      const aviso = await avisarEntrada(id, r.blingId, r.numero ?? "", eu.id);
-      const base = `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), conferida: tudo igual ao enviado.`;
-      destino = aviso.envioId
-        ? voltar({ ok: `${base} ${aviso.texto}`, envio: aviso.envioId })
-        : voltar({ ok: `${base} ${aviso.texto}` });
-    }
-  } catch (e) {
-    destino = voltar({ os: id, erro: mensagemErroBling(e) });
-  }
+  const r = await gravarEAvisar(id, eu.id, corpo, vendedor, contato);
+  const volta: Record<string, string> = r.voltarPrevia ? { os: id, vendedor: String(vendedor ?? "") } : {};
+  if (r.voltarPrevia && contato) volta.contato = contato;
+  if (r.erro) volta.erro = r.erro;
+  if (r.ok) volta.ok = r.ok;
+  if (r.envio) volta.envio = r.envio;
   revalidatePath("/bling-gravar");
-  redirect(destino);
+  redirect(voltar(volta));
+}
+
+/**
+ * Mesmo "Confirmar e gravar", mas dentro do Atendimento (protótipo aprovado por Marcus em 22/12/2026:
+ * tudo numa tela só). Volta para o Atendimento com as luzes da OS.
+ */
+export async function confirmarNoAtendimento(form: FormData) {
+  const eu = await usuarioAtual();
+  const { id, corpo, vendedor, contato } = lerConfirmar(form);
+  if (!UUID.test(id)) redirect("/?erro=" + encodeURIComponent("Atendimento inválido."));
+  const r = await gravarEAvisar(id, eu.id, corpo, vendedor, contato);
+  const volta: Record<string, string> = {};
+  if (r.voltarPrevia || !r.envio) volta.salva = id;
+  if (r.voltarPrevia && vendedor) volta.vendedor = String(vendedor);
+  if (r.voltarPrevia && contato) volta.contato = contato;
+  if (r.erro) volta.erro = r.erro;
+  if (r.ok) volta.ok = r.ok;
+  if (r.envio) volta.envio = r.envio;
+  revalidatePath("/");
+  revalidatePath("/bling-gravar");
+  redirect(`/?${new URLSearchParams(volta).toString()}`);
 }
 
 /** Encerra no Bling uma OS de teste (situação Sucata; nunca apaga). Só o gestor. */
@@ -159,4 +191,5 @@ export async function avisadoAMao(id: string): Promise<void> {
   const eu = await usuarioAtual();
   if (ID_ENVIO.test(id)) await marcarAvisadoAMao(id, eu.nome);
   revalidatePath("/bling-gravar");
+  revalidatePath("/");
 }
