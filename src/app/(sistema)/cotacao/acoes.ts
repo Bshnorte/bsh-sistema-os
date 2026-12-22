@@ -9,7 +9,7 @@ import { chaveDePara } from "@/lib/de-para";
 import type { ItemCotacao } from "@/lib/cotacao";
 import {
   avisoDoBling, blingConfigurado, codigosAtuais, makitaPorCodigo, makitaPorTexto, montarItem,
-  produtosPorCodigo, produtosPorNome, sitePorCodigo, type LinhaMakitaCot, type ProdutoBling,
+  locaisPorId, produtosPorCodigo, produtosPorNome, sitePorCodigo, type LinhaMakitaCot, type ProdutoBling,
 } from "@/lib/cotacao-servidor";
 
 // Cotação rápida (Marcus, 21/12/2026). SOMENTE LEITURA: nada aqui grava no
@@ -217,4 +217,12 @@ export async function itensPorCodigo(texto: string): Promise<ResultadoBusca> {
     }));
   }
   return { itens, aviso, naoAchados };
+}
+
+/** Localização no estoque da loja (Bling) dos itens da cotação. */
+export async function locaisNoEstoque(ids: number[]): Promise<{ locais: Record<number, string>; aviso?: string }> {
+  await exigirVenda();
+  if (!blingConfigurado()) return { locais: {}, aviso: "Bling não configurado." };
+  try { return { locais: await locaisPorId(ids.map(Number)) }; }
+  catch (e) { return { locais: {}, aviso: avisoDoBling(e) }; }
 }

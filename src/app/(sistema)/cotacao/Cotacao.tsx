@@ -8,7 +8,7 @@ import {
   TIPOS, dinheiro, incluir, lerValor, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
   type ItemCotacao, type Tipo,
 } from "@/lib/cotacao";
-import { buscarItens, dadosDaVista, itensPorCodigo, maquinasNaBiblioteca, type MaquinaBiblioteca } from "./acoes";
+import { buscarItens, dadosDaVista, itensPorCodigo, locaisNoEstoque, maquinasNaBiblioteca, type MaquinaBiblioteca } from "./acoes";
 
 // Cotação rápida (modelo v7 aprovado por Marcus em 21/12/2026). Uma tela só:
 // três campos em cima (máquina → vista explodida; busca de máquinas e
@@ -40,6 +40,18 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   useEffect(() => {
     if (carregou.current) localStorage.setItem(GUARDA, JSON.stringify({ itens, cliente }));
   }, [itens, cliente]);
+
+  // Localização no estoque (Marcus, 22/12): lida no Bling quando o item entra na lista.
+  const pedindoLocal = useRef(new Set<number>());
+  useEffect(() => {
+    const ids = itens.filter((i) => i.idBling && i.localizacao === undefined && !pedindoLocal.current.has(i.idBling)).map((i) => i.idBling!);
+    if (!ids.length) return;
+    ids.forEach((id) => pedindoLocal.current.add(id));
+    locaisNoEstoque(ids)
+      .then((r) => setItens((l) => l.map((i) => (i.idBling && i.idBling in r.locais ? { ...i, localizacao: r.locais[i.idBling] } : i))))
+      .catch(() => {})
+      .finally(() => ids.forEach((id) => pedindoLocal.current.delete(id)));
+  }, [itens]);
 
   // Campo 1: máquina da Biblioteca técnica → vista explodida.
   const [textoMaq, setTextoMaq] = useState("");
@@ -275,6 +287,11 @@ function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i
         <span className="suave">custo {dinheiro(i.custo)}{i.origemCusto === "site" ? " (site Bosch)" : i.origemCusto === "makita" ? " (Makita)" : ""}</span>
         <span className={baixa ? "aviso-texto" : "ok-texto"} title={`Regra: ${alvo}%`}>margem {pct(m)}</span>
         <span className="suave">loja {saldo(i.saldoBling)}{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+        {i.idBling ? (
+          <span className={`cot-local${i.localizacao ? "" : " vazio"}`} title="Localização no estoque (cadastro do Bling)" data-teste="local-estoque">
+            📍 {i.localizacao === undefined ? "…" : i.localizacao || "sem local"}
+          </span>
+        ) : null}
         <strong className="cot-item-total">{p.valor === null ? "–" : dinheiro(p.valor * i.quantidade)}</strong>
       </div>
       {p.selo === "negociado" && (

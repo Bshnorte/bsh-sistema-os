@@ -124,7 +124,24 @@ export function montarItem(a: {
     precoBling, saldoBling: b ? b.saldo : null,
     custo, origemCusto,
     saldoMakita: m ? m.mk_saldo : null,
+    idBling: b ? b.id : null,
   };
+}
+
+/**
+ * Localização no estoque (campo "Localização" do cadastro do Bling). A lista do
+ * Bling não traz: um pedido por produto, só para os itens que estão na cotação.
+ */
+export async function locaisPorId(ids: number[]): Promise<Record<number, string>> {
+  const saida: Record<number, string> = {};
+  const unicos = [...new Set(ids.filter((i) => Number.isInteger(i) && i > 0))].slice(0, 30);
+  for (let i = 0; i < unicos.length; i += 2) {
+    await Promise.all(unicos.slice(i, i + 2).map(async (id) => {
+      const r = await blingGet<{ data?: { estoque?: { localizacao?: string } } }>(`/produtos/${id}`);
+      saida[id] = (r.data?.estoque?.localizacao ?? "").trim();
+    }));
+  }
+  return saida;
 }
 
 /** Código atual pelo de/para (cadeia seguida até o fim). */
