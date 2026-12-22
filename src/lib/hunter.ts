@@ -340,10 +340,10 @@ export function separarPorPeca<T extends MaquinaNaLoja>(maquinas: T[], chaves: S
   };
 }
 
-/** "a04", "a-4" e "A- 04" são a mesma prateleira "a-04"; textos livres ("chao", "sucata") ficam como estão. */
+/** "a04", "a-4", "a--04" e "A- 04" são a mesma prateleira "a-04"; textos livres ("chao", "sucata") ficam como estão. */
 export function escreverLocal(texto: string): string {
   const t = texto.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 20);
-  const m = /^([a-z])\s*-?\s*(\d{1,2})$/.exec(t);
+  const m = /^([a-z])[\s-]*(\d{1,2})$/.exec(t);
   return m ? `${m[1]}-${m[2].padStart(2, "0")}` : t;
 }
 

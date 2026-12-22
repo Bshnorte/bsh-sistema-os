@@ -7,7 +7,7 @@ import {
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
-ok(["a04", "a-4", "A- 04", "a-04"].every((t) => escreverLocal(t) === "a-04") && escreverLocal(" Chao ") === "chao", "a mesma prateleira escrita de vários jeitos");
+ok(["a04", "a-4", "a--04", "A- 04", "a-04"].every((t) => escreverLocal(t) === "a-04") && escreverLocal(" Chao ") === "chao", "a mesma prateleira escrita de vários jeitos");
 const copia = lerCopiaDeLocais("b-04=95019, 95002\r\n\nlinha solta\nchao=80085,abc\n=123");
 ok(copia.size === 3 && copia.get("95002") === "b-04" && copia.get("80085") === "chao", "lê a cópia das localizações e ignora o que não é OS");
 const peca = (codigo: string, valor = 10) => ({ codigo, nome: `Peça ${codigo}`, quantidade: 1, valor });
