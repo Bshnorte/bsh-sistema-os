@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { filtrarMaquinas } from "@/lib/busca-maquina";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { corrigirDasOs, lerConfigRevisao, travasDasOs } from "@/lib/revisao-ia-servidor";
@@ -51,12 +52,10 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
     for (const c of cl ?? []) if (c.nome) nomes.set(Number(c.bling_contato_id), String(c.nome));
   }
   const cliente = (o: Os) => nomes.get(Number(o.contato_bling_id)) ?? "";
-  // Busca só nas OS com o consultor: nº da OS, cliente ou máquina (sem acento, sem maiúsculas).
+  // Busca só nas OS com o consultor: nº da OS, cliente ou máquina (com ou sem espaço, hífen, acento e maiúsculas).
   const q = String((await searchParams).q ?? "").trim().slice(0, 80);
-  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const termos = norm(q).split(/\s+/).filter(Boolean);
-  const mostrar = termos.length
-    ? aguardando.filter((o) => { const alvo = norm(`${o.numero} ${cliente(o)} ${o.equipamento ?? ""}`); return termos.every((t) => alvo.includes(t)); })
+  const mostrar = q
+    ? filtrarMaquinas(aguardando, (o) => `${o.numero} ${cliente(o)} ${o.equipamento ?? ""}`, q)
     : aguardando;
   const travas = await travasDasOs(mostrar.map((o) => o.bling_id));
   const corrigirs = await corrigirDasOs(mostrar.map((o) => o.bling_id));

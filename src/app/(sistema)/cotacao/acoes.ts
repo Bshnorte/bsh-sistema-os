@@ -4,6 +4,7 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
 import { chaveModelo, type VersaoResumo } from "@/lib/biblioteca";
+import { filtrarMaquinas } from "@/lib/busca-maquina";
 import { chaveCodigo } from "@/lib/makita";
 import { chaveDePara } from "@/lib/de-para";
 import {
@@ -37,27 +38,23 @@ async function exigirVenda() {
 const tensaoTela = (t: string) => t.replace(/V$/, " V");
 export type MaquinaBiblioteca = { id: string; rotulo: string; fabricante: string; etiqueta: string | null };
 
-const semAcento = (s: string) => s.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
 /** Máquinas da Biblioteca técnica (Bosch e Makita) pelo modelo, apelido ou código do produto. */
 export async function maquinasNaBiblioteca(texto: string): Promise<MaquinaBiblioteca[]> {
   await exigirVenda();
-  const q = semAcento(texto).trim();
+  const q = texto.trim().slice(0, 80);
   if (q.length < 2) return [];
   const supabase = await clienteDaSessao();
   const todas = await versoesAtivas(supabase);
   const qModelo = chaveModelo(q);
-  const qCodigo = q.replace(/[^0-9A-Z]/g, "");
-  const palavras = q.split(/\s+/).filter(Boolean);
+  const qCodigo = chaveCodigo(q);
+  const achadas = new Set(filtrarMaquinas(todas, (v) => `${v.fabricante} ${v.modelo} ${v.tensao} ${(v.apelidos ?? []).join(" ")} ${v.codigo_formatado}`, q));
   const nota = (v: VersaoResumo) => {
     const modelo = chaveModelo(v.modelo);
     const apelidos = (v.apelidos ?? []).map(chaveModelo);
-    const codigo = String(v.codigo_produto ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase();
-    if (qCodigo.length >= 6 && codigo.startsWith(qCodigo)) return 4;
+    if (qCodigo.length >= 6 && chaveCodigo(v.codigo_produto).startsWith(qCodigo)) return 4;
     if (modelo === qModelo || apelidos.includes(qModelo)) return 3;
     if (qModelo && (modelo.startsWith(qModelo) || apelidos.some((a) => a.startsWith(qModelo)))) return 2;
-    const texto = semAcento(`${v.fabricante} ${v.modelo} ${v.tensao} ${(v.apelidos ?? []).join(" ")} ${v.codigo_formatado}`);
-    return palavras.every((p) => texto.includes(p) || chaveModelo(texto).includes(chaveModelo(p))) ? 1 : 0;
+    return achadas.has(v) ? 1 : 0;
   };
   return todas
     .map((v) => ({ v, n: nota(v) }))
@@ -151,10 +148,12 @@ export async function buscarItens(texto: string): Promise<ResultadoBusca> {
   if (q.length < 2) return { itens: [] };
   const supabase = await clienteDaSessao();
   let aviso: string | undefined;
+  // Nomes da Biblioteca: dizem onde vai o hífen quando o modelo foi digitado todo junto.
+  const modelos = (await versoesAtivas(supabase).catch(() => [])).map((v) => v.modelo);
   const [mk, bl] = await Promise.all([
     makitaPorTexto(supabase, q).catch(() => [] as LinhaMakitaCot[]),
     blingConfigurado()
-      ? produtosPorNome(q).catch((e) => { aviso = avisoDoBling(e); return [] as ProdutoBling[]; })
+      ? produtosPorNome(q, modelos).catch((e) => { aviso = avisoDoBling(e); return [] as ProdutoBling[]; })
       : Promise.resolve([] as ProdutoBling[]),
   ]);
   // Bling dos itens Makita achados (preço de venda e saldo da loja).

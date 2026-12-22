@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buscarMakita, conferirMakita, detalheNoBling, saldosNoBling, type LinhaConferida, type LinhaMakita } from "./acoes";
 import type { DetalheBling, SaldoBling } from "@/lib/makita-bling";
+import { modelosJuntos } from "@/lib/busca-maquina";
 import { chaveCodigo, conteudoDoKit, dinheiro, diasDesde, lerListaColada, listaDaPlanilha, situacaoDaLinha, type LinhaLista, type Situacao } from "@/lib/makita";
 import { lerPlanilha } from "@/lib/planilha-leitor";
 import { baixarXlsx } from "@/lib/planilha-escrever";
@@ -121,7 +122,7 @@ export default function ConsultaMakita({ dataEstoque, blingLigado }: { dataEstoq
 
   // Modelos buscados (para destacar em "Serve em").
   const modelos = useMemo(() => {
-    const toks = q.trim().split(/\s+/).map(chaveCodigo).filter((t) => t.length >= 4);
+    const toks = modelosJuntos(q).split(/\s+/).map(chaveCodigo).filter((t) => t.length >= 4);
     const ms = new Set<string>();
     if (!toks.length) return ms;
     for (const l of ativo ? linhas : []) for (const m of l.aplicacao) if (toks.some((t) => chaveCodigo(m).startsWith(t))) ms.add(m);

@@ -10,6 +10,7 @@ import PeriodoEntrada from "./Periodo";
 import FiltroSituacoes, { type OpcaoSituacao } from "./Situacoes";
 import { cookies } from "next/headers";
 import Documentos from "./Documentos";
+import { combinaMaquina } from "@/lib/busca-maquina";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import { nomeVendedorBling } from "@/lib/os-para-bling";
 
@@ -152,6 +153,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const encMarcadas = sitsMarcadas ? encerradas.filter((e) => sitsMarcadas.has(e.nome) && !contagem.has(e.nome)) : [];
   const listaEnc = await carregarEncerradas(encMarcadas.map((e) => e.id), periodo);
   const limitouEnc = listaEnc.length >= MAX_ENCERRADAS;
+  const maquinaDaBusca = combinaMaquina(p.q ?? "");
   const base = [...dados.lista, ...listaEnc].filter((o) => {
     if (sitsMarcadas && !sitsMarcadas.has(o.situacao)) return false;
     if (periodo) {
@@ -164,7 +166,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     if (p.pf === "pj" && o.pessoa !== "juridica") return false;
     if (p.q) {
       const q = norm(p.q);
-      if (!norm(`${o.numero} ${o.cliente} ${o.maquina}`).includes(q) && !o.textoBusca.includes(q)) return false;
+      if (!norm(`${o.numero} ${o.cliente} ${o.maquina}`).includes(q) && !o.textoBusca.includes(q) && !maquinaDaBusca(`${o.maquina} ${o.marca}`)) return false;
     }
     return true;
   });
@@ -172,13 +174,14 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   // Lista: cartão escolhido + filtros das colunas. Recusadas só quando pedidas.
   const sitEscolhida = SITUACOES_PAINEL.find((s) => s.chave === p.c_sit);
   const verRecusadas = sits !== "padrao" || p.g === "recusadas" || p.c_sit === "recusadas" || sitEscolhida?.grupo === "recusadas";
+  const maquinaDoFiltro = combinaMaquina(p.c_maq ?? "");
   const minimo = Number(String(p.c_min ?? "").replace(",", "."));
   let lista = doCartao(p.g ?? "", base, dados, hoje).filter((o) => {
     if (!verRecusadas && o.grupo === "recusadas") return false;
     if (p.c_sit === "recusadas" ? o.grupo !== "recusadas" : p.c_sit && o.chave !== p.c_sit) return false;
     if (p.c_os && !o.numero.includes(p.c_os.trim())) return false;
     if (p.c_cli && !norm(o.cliente).includes(norm(p.c_cli))) return false;
-    if (p.c_maq && !norm(`${o.maquina} ${o.marca}`).includes(norm(p.c_maq))) return false;
+    if (p.c_maq && !maquinaDoFiltro(`${o.maquina} ${o.marca}`)) return false;
     if (p.c_prazo === "atrasadas" && o.faixa !== "vermelho") return false;
     if (p.c_prazo === "vencendo" && o.faixa !== "amarelo") return false;
     if (p.c_prazo === "no_prazo" && o.faixa !== "ok") return false;
