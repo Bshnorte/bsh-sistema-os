@@ -12,6 +12,8 @@
 // * OS com total zero (garantia) ou de R$ 20 mil ou mais ficam fora;
 // * "problema" = o bloco da máquina com mais valor de peças na OS, pelo nome da peça.
 
+import { chaveBusca } from "./busca-maquina.ts";
+
 /** Mínimo de OS aprovadas do modelo para mostrar a estimativa. */
 export const MINIMO_APROVADAS = 20;
 /** Acima deste valor quase ninguém aprova: a linha fica vermelha (discreta) se o típico passar dele. */
@@ -55,7 +57,7 @@ const normal = (t: string | null | undefined) => semAcento(String(t ?? "")).toLo
 
 /** Chave do modelo: só letras e números, maiúsculas ("GBH 2-24 D" → "GBH224D"). */
 export function chaveModelo(modelo: string | null | undefined): string {
-  return semAcento(String(modelo ?? "")).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return chaveBusca(modelo);
 }
 
 /** Tira a tensão escrita junto do modelo ("GBH 2-24 D 127V" → "GBH 2-24 D"). */

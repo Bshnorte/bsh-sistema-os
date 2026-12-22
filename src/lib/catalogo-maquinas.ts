@@ -3,6 +3,8 @@
 // preço de orçamento dela (pedido do gestor em 07/12/2026). Aqui o nome do
 // serviço é lido para sugerir marca, tipo e modelo; a atendente confere.
 
+import { filtrarMaquinas } from "./busca-maquina.ts";
+
 export type MaquinaDoCatalogo = {
   servicoId: number;
   nomeServico: string;
@@ -202,13 +204,8 @@ export function servicosParaOutraMarca(catalogo: MaquinaDoCatalogo[], termo: str
 export function procurarNoCatalogo(catalogo: MaquinaDoCatalogo[], termo: string, limite = 8): MaquinaDoCatalogo[] {
   const palavras = semAcento(termo.toLowerCase()).split(/\s+/).filter(Boolean);
   if (palavras.length === 0) return [];
-  const compacto = (t: string) => semAcento(t.toLowerCase()).replace(/[\s-]/g, "");
   const alvoDe = (m: MaquinaDoCatalogo) => semAcento(`${m.nomeServico} ${m.marca ?? ""} ${m.modelo} ${m.tipo}`.toLowerCase());
-  const bate = (alvo: string, p: string) => alvo.includes(p) || compacto(alvo).includes(compacto(p));
-  const todas = catalogo.filter((m) => {
-    const alvo = alvoDe(m);
-    return palavras.every((p) => bate(alvo, p));
-  });
+  const todas = filtrarMaquinas(catalogo, alvoDe, termo);
   if (todas.length >= limite) return todas.slice(0, limite);
   const ja = new Set(todas.map((m) => m.servicoId));
   const longas = palavras.filter((p) => p.length >= 3);

@@ -5,10 +5,15 @@ import { VistaExplodida, type ControleVista } from "@/componentes/BibliotecaTecn
 import { chavePeca } from "@/componentes/ListaRapida";
 import type { PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import {
-  TIPOS, dinheiro, incluir, lerValor, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
-  type ItemCotacao, type Tipo,
+  CODIGO_COTACAO, TIPOS, bloqueiosPedido, dinheiro, incluir, novoCodigoCotacao, lerValor, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
+  type ClienteCotacao, type ItemCotacao, type Tipo,
 } from "@/lib/cotacao";
-import { buscarItens, dadosDaVista, itensPorCodigo, maquinasNaBiblioteca, type MaquinaBiblioteca } from "./acoes";
+import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import {
+  buscarItens, cadastrarCliente, dadosDaVista, enviarKommo, itensPorCodigo, lancarPedido, locaisNoEstoque, maquinasNaBiblioteca,
+  previaKommo, previaPedido, procurarClientes,
+  type MaquinaBiblioteca, type PreviaKommo, type PreviaPedido, type ResultadoKommo,
+} from "./acoes";
 
 // Cotação rápida (modelo v7 aprovado por Marcus em 21/12/2026). Uma tela só:
 // três campos em cima (máquina → vista explodida; busca de máquinas e
@@ -23,7 +28,10 @@ const saldo = (v: number | null) => (v === null ? "–" : v.toLocaleString("pt-B
 
 export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   const [itens, setItens] = useState<ItemCotacao[]>([]);
-  const [cliente, setCliente] = useState("");
+  const [cliente, setCliente] = useState<ClienteCotacao | null>(null);
+  const [codigo, setCodigo] = useState("");
+  const [vendedor, setVendedor] = useState<number | null>(null);
+  const [pedido, setPedido] = useState<{ id: number; numero: string } | null>(null);
   const carregou = useRef(false);
   // A cotação sobrevive a recarregar a página (fica só neste navegador).
   useEffect(() => {
@@ -31,15 +39,33 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
     const t = setTimeout(() => {
       try {
         const g = JSON.parse(localStorage.getItem(GUARDA) ?? "null");
-        if (g && Array.isArray(g.itens)) { setItens(g.itens); setCliente(String(g.cliente ?? "")); }
-      } catch { /* guarda estragada: começa vazia */ }
+        if (g && Array.isArray(g.itens)) {
+          setItens(g.itens);
+          if (g.cliente && typeof g.cliente === "object") setCliente(g.cliente);
+          if (typeof g.vendedor === "number") setVendedor(g.vendedor);
+          if (g.pedido && typeof g.pedido === "object") setPedido(g.pedido);
+        }
+        setCodigo(g && CODIGO_COTACAO.test(String(g.codigo ?? "")) ? g.codigo : novoCodigoCotacao(new Date()));
+      } catch { setCodigo(novoCodigoCotacao(new Date())); }
       carregou.current = true;
     }, 0);
     return () => clearTimeout(t);
   }, []);
   useEffect(() => {
-    if (carregou.current) localStorage.setItem(GUARDA, JSON.stringify({ itens, cliente }));
-  }, [itens, cliente]);
+    if (carregou.current) localStorage.setItem(GUARDA, JSON.stringify({ itens, cliente, codigo, vendedor, pedido }));
+  }, [itens, cliente, codigo, vendedor, pedido]);
+
+  // Localização no estoque (Marcus, 22/12): lida no Bling quando o item entra na lista.
+  const pedindoLocal = useRef(new Set<number>());
+  useEffect(() => {
+    const ids = itens.filter((i) => i.idBling && i.localizacao === undefined && !pedindoLocal.current.has(i.idBling)).map((i) => i.idBling!);
+    if (!ids.length) return;
+    ids.forEach((id) => pedindoLocal.current.add(id));
+    locaisNoEstoque(ids)
+      .then((r) => setItens((l) => l.map((i) => (i.idBling && i.idBling in r.locais ? { ...i, localizacao: r.locais[i.idBling] } : i))))
+      .catch(() => {})
+      .finally(() => ids.forEach((id) => pedindoLocal.current.delete(id)));
+  }, [itens]);
 
   // Campo 1: máquina da Biblioteca técnica → vista explodida.
   const [textoMaq, setTextoMaq] = useState("");
@@ -141,7 +167,7 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   const t = totais(itens);
   const [copiado, setCopiado] = useState("");
   const copiar = async () => {
-    try { await navigator.clipboard.writeText(textoWhatsApp(itens, new Date(), cliente.trim() || null)); setCopiado("Copiado! Cole no WhatsApp."); }
+    try { await navigator.clipboard.writeText(textoWhatsApp(itens, new Date(), cliente?.nome ?? null)); setCopiado("Copiado! Cole no WhatsApp."); }
     catch { setCopiado("Não consegui copiar."); }
     setTimeout(() => setCopiado(""), 3000);
   };
@@ -208,12 +234,12 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
             <strong>🧾 Cotação</strong>
             <span className="suave pequeno">{itens.length} item(ns)</span>
             {itens.length > 0 && (
-              <button type="button" className="secundario mini" onClick={() => { if (window.confirm("Começar uma cotação nova? A lista atual sai da tela.")) { setItens([]); setCliente(""); } }}>
+              <button type="button" className="secundario mini" onClick={() => { if (window.confirm("Começar uma cotação nova? A lista atual sai da tela.")) { setItens([]); setCliente(null); setPedido(null); setCodigo(novoCodigoCotacao(new Date())); } }}>
                 Nova
               </button>
             )}
           </div>
-          <input type="text" placeholder="Cliente (opcional, só para o texto)" value={cliente} onChange={(e) => setCliente(e.target.value)} aria-label="Cliente" />
+          <BlocoCliente cliente={cliente} setCliente={(c) => { setCliente(c); setPedido(null); }} />
           {itens.length === 0 && <p className="suave pequeno">Vazia. Toque numa peça da vista, em “Pôr” na busca ou digite códigos.</p>}
           {itens.map((i) => <LinhaItem key={i.chave} item={i} mudar={(f) => mudar(i.chave, f)} tirar={() => setItens((l) => l.filter((x) => x.chave !== i.chave))} />)}
           {itens.length > 0 && (
@@ -227,7 +253,7 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
                 <button type="button" onClick={copiar}>Copiar para WhatsApp</button>
                 {copiado && <span className="pequeno ok-texto">{copiado}</span>}
               </div>
-              <p className="suave pequeno">Só consulta: nada é gravado no Bling. Lançar como pedido de venda vem no próximo pedaço.</p>
+              <Fechamento itens={itens} cliente={cliente} codigo={codigo} vendedor={vendedor} setVendedor={setVendedor} pedido={pedido} setPedido={setPedido} total={t.total} />
             </div>
           )}
         </aside>
@@ -275,6 +301,11 @@ function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i
         <span className="suave">custo {dinheiro(i.custo)}{i.origemCusto === "site" ? " (site Bosch)" : i.origemCusto === "makita" ? " (Makita)" : ""}</span>
         <span className={baixa ? "aviso-texto" : "ok-texto"} title={`Regra: ${alvo}%`}>margem {pct(m)}</span>
         <span className="suave">loja {saldo(i.saldoBling)}{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+        {i.idBling ? (
+          <span className={`cot-local${i.localizacao ? "" : " vazio"}`} title="Localização no estoque (cadastro do Bling)" data-teste="local-estoque">
+            📍 {i.localizacao === undefined ? "…" : i.localizacao || "sem local"}
+          </span>
+        ) : null}
         <strong className="cot-item-total">{p.valor === null ? "–" : dinheiro(p.valor * i.quantidade)}</strong>
       </div>
       {p.selo === "negociado" && (
@@ -318,6 +349,143 @@ function Resultados({ resultado, naLista, por }: { resultado: { itens: ItemCotac
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Cliente da cotação: busca no Bling (nome, celular ou CPF/CNPJ) ou cadastro rápido nome + celular. */
+function BlocoCliente({ cliente, setCliente }: { cliente: ClienteCotacao | null; setCliente: (c: ClienteCotacao | null) => void }) {
+  const [termo, setTermo] = useState("");
+  const [achados, setAchados] = useState<ClienteCotacao[] | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [novo, setNovo] = useState(false);
+  const [nome, setNome] = useState("");
+  const [cel, setCel] = useState("");
+  const [ocupado, iniciar] = useTransition();
+  const procurar = () => iniciar(async () => {
+    const r = await procurarClientes(termo);
+    setAchados(r.clientes); setAviso(r.aviso ?? (r.clientes.length ? "" : "Nenhum cliente com isso no Bling."));
+  });
+  const cadastrar = () => iniciar(async () => {
+    const r = await cadastrarCliente(nome, cel);
+    setAviso(r.aviso ?? "");
+    if (r.cliente) { setCliente(r.cliente); setNovo(false); setAchados(null); setNome(""); setCel(""); }
+    else if (r.achados) { setAchados(r.achados); setNovo(false); }
+  });
+  if (cliente) {
+    return (
+      <div className="cot-cliente escolhido" data-teste="cliente-cotacao">
+        <span>👤 <strong>{cliente.nome}</strong> <span className="suave pequeno">{cliente.celular || "sem celular"} · Bling {cliente.blingId}</span></span>
+        <button type="button" className="link pequeno" onClick={() => setCliente(null)}>trocar</button>
+        {aviso && <span className="pequeno suave">{aviso}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="cot-cliente" data-teste="cliente-cotacao">
+      {!novo ? (
+        <div className="cot-linha">
+          <input type="search" placeholder="Cliente: nome, celular ou CPF/CNPJ" value={termo} aria-label="Procurar cliente"
+            onChange={(e) => setTermo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); procurar(); } }} />
+          <button type="button" className="secundario" onClick={procurar} disabled={ocupado || termo.trim().length < 3}>{ocupado ? "…" : "Procurar"}</button>
+        </div>
+      ) : (
+        <div className="cot-linha">
+          <input type="text" placeholder="Nome" value={nome} onChange={(e) => setNome(e.target.value)} aria-label="Nome do cliente" />
+          <input type="tel" placeholder="Celular com DDD" value={cel} onChange={(e) => setCel(e.target.value)} aria-label="Celular" style={{ maxWidth: "9rem" }} />
+          <button type="button" onClick={cadastrar} disabled={ocupado}>{ocupado ? "…" : "Cadastrar"}</button>
+        </div>
+      )}
+      {achados && achados.length > 0 && (
+        <div className="cot-chips">
+          {achados.map((c) => <button key={c.blingId} type="button" className="secundario" onClick={() => { setCliente(c); setAchados(null); setAviso(""); }}>{c.nome} · {c.celular || "sem celular"}</button>)}
+        </div>
+      )}
+      <span className="pequeno">
+        {aviso && <span className="aviso-texto">{aviso} </span>}
+        <button type="button" className="link" onClick={() => { setNovo(!novo); setAviso(""); }}>{novo ? "procurar cadastro" : "cadastro rápido (nome + celular)"}</button>
+      </span>
+    </div>
+  );
+}
+
+/** Vendedor, pedido de venda no Bling e envio pelo Kommo: sempre com prévia e Confirmar. */
+function Fechamento({ itens, cliente, codigo, vendedor, setVendedor, pedido, setPedido, total }: {
+  itens: ItemCotacao[]; cliente: ClienteCotacao | null; codigo: string; vendedor: number | null; setVendedor: (v: number) => void;
+  pedido: { id: number; numero: string } | null; setPedido: (p: { id: number; numero: string } | null) => void; total: number;
+}) {
+  const [previaP, setPreviaP] = useState<PreviaPedido | null>(null);
+  const [erroP, setErroP] = useState("");
+  const [previaK, setPreviaK] = useState<PreviaKommo | null>(null);
+  const [resK, setResK] = useState<ResultadoKommo | null>(null);
+  const [ocupado, iniciar] = useTransition();
+  const locais = bloqueiosPedido(itens, cliente, vendedor);
+  const abrirPrevia = () => iniciar(async () => { setErroP(""); setPreviaP(await previaPedido(itens, cliente, vendedor ?? 0)); });
+  const confirmar = () => iniciar(async () => {
+    const r = await lancarPedido(itens, cliente, vendedor ?? 0, codigo);
+    if (r.ok) { setPedido({ id: r.id, numero: r.numero }); setPreviaP(null); setErroP(r.jaExistia ? "Esta cotação já tinha virado pedido: mostrei o que existe (nada duplicado)." : ""); }
+    else setErroP(r.erro);
+  });
+  const abrirKommo = () => iniciar(async () => { setResK(null); setPreviaK(await previaKommo(itens, cliente)); });
+  const enviar = (reenviar: boolean) => iniciar(async () => {
+    if (!previaK) return;
+    const r = await enviarKommo(itens, cliente, codigo, previaK.quando, previaK.texto, reenviar);
+    setResK(r);
+    if (r.ok) setPreviaK(null);
+  });
+  return (
+    <div className="cot-fechar" data-teste="fechamento">
+      <div className="cot-botoes">
+        <span className="pequeno">Vendedor:</span>
+        <span className="cot-tipos">
+          {VENDEDORES_BLING.map((v) => <button key={v.id} type="button" className={vendedor === v.id ? "on" : ""} onClick={() => setVendedor(v.id)}>{v.curto}</button>)}
+        </span>
+      </div>
+      {pedido ? (
+        <p className="ok-texto pequeno" data-teste="pedido-gravado">
+          ✓ Pedido de venda nº {pedido.numero || pedido.id} no Bling (Em aberto).{" "}
+          <a href={`https://www.bling.com.br/vendas.php#edit/${pedido.id}`} target="_blank" rel="noreferrer">Abrir no Bling</a>
+        </p>
+      ) : !previaP ? (
+        <button type="button" onClick={abrirPrevia} disabled={ocupado || !codigo} title={locais.join(" ")}>Lançar pedido de venda…</button>
+      ) : (
+        <div className="cot-previa" data-teste="previa-pedido">
+          <strong>Prévia do pedido de venda</strong>
+          <span className="pequeno">Cliente: {previaP.cliente || "–"} · Vendedor: {previaP.vendedor || "–"}</span>
+          <span className="pequeno">{previaP.linhas} item(ns) · total {dinheiro(total)} · situação Em aberto · obs. interna “COTAÇÃO RÁPIDA {codigo}”</span>
+          {previaP.bloqueios.length > 0 && <ul className="aviso-texto pequeno">{previaP.bloqueios.map((b) => <li key={b}>{b}</li>)}</ul>}
+          <div className="cot-botoes">
+            <button type="button" onClick={confirmar} disabled={ocupado || previaP.bloqueios.length > 0}>{ocupado ? "Gravando…" : "Confirmar e gravar no Bling"}</button>
+            <button type="button" className="secundario" onClick={() => setPreviaP(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {erroP && <p className="aviso-texto pequeno">{erroP}</p>}
+
+      {!previaK ? (
+        <button type="button" className="secundario" onClick={abrirKommo} disabled={ocupado || !codigo}>Enviar pelo Kommo…</button>
+      ) : (
+        <div className="cot-previa" data-teste="previa-kommo">
+          <strong>Prévia do envio pelo Kommo</strong>
+          <span className="pequeno">Para: {previaK.para || "–"} {previaK.celular && `· ${previaK.celular}`}</span>
+          <pre className="cot-texto">{previaK.texto}</pre>
+          {previaK.bloqueio && <p className="aviso-texto pequeno">{previaK.bloqueio}</p>}
+          <div className="cot-botoes">
+            <button type="button" onClick={() => enviar(false)} disabled={ocupado || Boolean(previaK.bloqueio)}>{ocupado ? "Enviando…" : "Enviar agora"}</button>
+            {resK && !resK.ok && resK.passos.some((p) => p.detalhe.includes("Enviar de novo")) && (
+              <button type="button" className="secundario" onClick={() => enviar(true)} disabled={ocupado}>Enviar de novo</button>
+            )}
+            <button type="button" className="secundario" onClick={() => setPreviaK(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {resK && (
+        <div className="pequeno" data-teste="resultado-kommo">
+          {resK.passos.map((p) => <div key={p.nome} className={p.ok ? "ok-texto" : "aviso-texto"}>{p.ok ? "✓" : "✕"} {p.nome}: {p.detalhe}</div>)}
+          {resK.linkLead && <a href={resK.linkLead} target="_blank" rel="noreferrer">Abrir o lead no Kommo</a>}
+        </div>
+      )}
+      <p className="suave pequeno">Nada é gravado nem enviado sem o seu Confirmar. Cotação {codigo || "…"}.</p>
     </div>
   );
 }

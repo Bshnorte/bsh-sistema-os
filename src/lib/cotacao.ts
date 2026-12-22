@@ -66,6 +66,10 @@ export type ItemCotacao = {
   custo: number | null;
   origemCusto: OrigemCusto;
   saldoMakita: number | null;
+  /** Id do produto no Bling (para ler a localização no estoque). */
+  idBling?: number | null;
+  /** Localização no estoque da loja (cadastro do Bling); undefined = ainda não lida. */
+  localizacao?: string | null;
   /** Preço escrito na lista (negociado). */
   negociado?: number | null;
 };
@@ -193,4 +197,75 @@ export function textoWhatsApp(itens: ItemCotacao[], agora: Date, cliente?: strin
   if (estimado) l.push("* preço a confirmar");
   l.push("Cotação válida por 7 dias.");
   return l.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Pedaço 3 (Marcus, 22/12/2026 "OK, PODE FAZER"): cliente, pedido de venda no
+// Bling e envio pelo Kommo. Tudo com prévia e Confirmar; nada sai sozinho.
+// ---------------------------------------------------------------------------
+
+/** Cliente da cotação: sempre um contato do Bling (achado ou cadastrado na hora). */
+export type ClienteCotacao = { blingId: number; nome: string; celular: string };
+
+/** Código da cotação: vai nas observações internas do pedido e no nome do lead do Kommo. */
+export const CODIGO_COTACAO = /^COT-\d{6}-[A-Z0-9]{4}$/;
+
+export function novoCodigoCotacao(agora: Date, sorte: () => number = Math.random): string {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Manaus", year: "2-digit", month: "2-digit", day: "2-digit" }).formatToParts(agora);
+  const v = (t: string) => p.find((x) => x.type === t)?.value ?? "00";
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let fim = "";
+  for (let i = 0; i < 4; i++) fim += letras[Math.floor(sorte() * letras.length) % letras.length];
+  return `COT-${v("year")}${v("month")}${v("day")}-${fim}`;
+}
+
+/** Data de hoje em Manaus (AAAA-MM-DD). */
+export function hojeManaus(agora: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Manaus", year: "numeric", month: "2-digit", day: "2-digit" }).format(agora);
+}
+
+/** O que impede lançar o pedido de venda (vazio = pode). */
+export function bloqueiosPedido(itens: ItemCotacao[], cliente: ClienteCotacao | null, vendedor: number | null): string[] {
+  const b: string[] = [];
+  if (!cliente) b.push("Escolha ou cadastre o cliente.");
+  if (!vendedor) b.push("Escolha o vendedor (o Bling exige).");
+  if (!itens.length) b.push("A cotação está vazia.");
+  const semCadastro = itens.filter((i) => !i.idBling);
+  if (semCadastro.length) b.push(`Sem cadastro no Bling (cadastre antes ou tire da lista): ${semCadastro.map((i) => i.codigo).join(", ")}.`);
+  const semPreco = itens.filter((i) => precoItem(i).valor === null);
+  if (semPreco.length) b.push(`Sem preço (escreva o preço ou tire): ${semPreco.map((i) => i.codigo).join(", ")}.`);
+  return b;
+}
+
+export type CorpoPedidoVenda = {
+  data: string;
+  contato: { id: number };
+  vendedor: { id: number };
+  itens: { produto: { id: number }; codigo: string; descricao: string; quantidade: number; valor: number; unidade: string }[];
+  observacoesInternas: string;
+};
+
+/** Corpo do POST /pedidos/vendas (situação padrão do Bling: Em aberto). */
+export function corpoPedidoVenda(itens: ItemCotacao[], cliente: ClienteCotacao, vendedor: number, codigo: string, agora: Date): CorpoPedidoVenda {
+  return {
+    data: hojeManaus(agora),
+    contato: { id: cliente.blingId },
+    vendedor: { id: vendedor },
+    itens: itens.map((i) => ({
+      produto: { id: i.idBling! },
+      codigo: i.codigo,
+      descricao: i.nome.slice(0, 120),
+      quantidade: i.quantidade,
+      valor: precoItem(i).valor!,
+      unidade: "UN",
+    })),
+    observacoesInternas: `COTAÇÃO RÁPIDA ${codigo} (sistema de OS)`,
+  };
+}
+
+/** Celular com DDD (10 ou 11 dígitos, aceita 55 na frente). null = inválido. */
+export function celularValido(t: string): string | null {
+  let d = String(t ?? "").replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("55")) d = d.slice(2);
+  return d.length === 10 || d.length === 11 ? d : null;
 }

@@ -13,6 +13,8 @@
 // Busca de máquinas (gestor, 21/12/2026), 3 jeitos: modelo + tensão, função + tensão
 // ou código da peça. 110V e 127V são a mesma coisa (o nome padrão grava sempre "127V").
 
+import { chaveBusca } from "./busca-maquina.ts";
+
 export type PecaOrcada = { codigo: string; nome: string; quantidade: number; valor: number };
 
 export type MaquinaNaLoja = {
@@ -124,7 +126,7 @@ export function diasDesde(data: string | null | undefined, hoje = new Date()): n
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Modelo comparado só por letras e números (GBH 2-24 D = GBH224D). */
-export const chaveModelo = (m: string) => m.toUpperCase().replace(/[^A-Z0-9]/g, "");
+export const chaveModelo = (m: string) => chaveBusca(m);
 
 // Mesmo modelo escrito de outro jeito no nome padrão (conferido no banco em 17/12/2026).
 const MESMO_MODELO: Record<string, string> = {

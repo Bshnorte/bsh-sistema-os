@@ -4,12 +4,24 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
 import { chaveModelo, type VersaoResumo } from "@/lib/biblioteca";
+import { filtrarMaquinas } from "@/lib/busca-maquina";
 import { chaveCodigo } from "@/lib/makita";
 import { chaveDePara } from "@/lib/de-para";
-import type { ItemCotacao } from "@/lib/cotacao";
+import {
+  CODIGO_COTACAO, bloqueiosPedido, celularValido, corpoPedidoVenda, textoWhatsApp,
+  type ClienteCotacao, type ItemCotacao,
+} from "@/lib/cotacao";
+import { buscarClientes, cadastrarRapido, gravarPedido, type ResultadoPedido } from "@/lib/cotacao-pedido";
+import { enviarCotacaoPeloKommo } from "@/lib/cotacao-kommo";
+import { contatoParaEnvio, pedidoKommo } from "@/lib/kommo-envio";
+import { kommoConfigurado } from "@/lib/kommo-api";
+import { linkLeadKommo } from "@/lib/kommo";
+import { listaExcecao } from "@/lib/orcamento-servidor";
+import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import type { Passo } from "@/lib/kommo-envio-nucleo";
 import {
   avisoDoBling, blingConfigurado, codigosAtuais, makitaPorCodigo, makitaPorTexto, montarItem,
-  produtosPorCodigo, produtosPorNome, sitePorCodigo, type LinhaMakitaCot, type ProdutoBling,
+  locaisPorId, produtosPorCodigo, produtosPorNome, sitePorCodigo, type LinhaMakitaCot, type ProdutoBling,
 } from "@/lib/cotacao-servidor";
 
 // Cotação rápida (Marcus, 21/12/2026). SOMENTE LEITURA: nada aqui grava no
@@ -26,27 +38,23 @@ async function exigirVenda() {
 const tensaoTela = (t: string) => t.replace(/V$/, " V");
 export type MaquinaBiblioteca = { id: string; rotulo: string; fabricante: string; etiqueta: string | null };
 
-const semAcento = (s: string) => s.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-
 /** Máquinas da Biblioteca técnica (Bosch e Makita) pelo modelo, apelido ou código do produto. */
 export async function maquinasNaBiblioteca(texto: string): Promise<MaquinaBiblioteca[]> {
   await exigirVenda();
-  const q = semAcento(texto).trim();
+  const q = texto.trim().slice(0, 80);
   if (q.length < 2) return [];
   const supabase = await clienteDaSessao();
   const todas = await versoesAtivas(supabase);
   const qModelo = chaveModelo(q);
-  const qCodigo = q.replace(/[^0-9A-Z]/g, "");
-  const palavras = q.split(/\s+/).filter(Boolean);
+  const qCodigo = chaveCodigo(q);
+  const achadas = new Set(filtrarMaquinas(todas, (v) => `${v.fabricante} ${v.modelo} ${v.tensao} ${(v.apelidos ?? []).join(" ")} ${v.codigo_formatado}`, q));
   const nota = (v: VersaoResumo) => {
     const modelo = chaveModelo(v.modelo);
     const apelidos = (v.apelidos ?? []).map(chaveModelo);
-    const codigo = String(v.codigo_produto ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase();
-    if (qCodigo.length >= 6 && codigo.startsWith(qCodigo)) return 4;
+    if (qCodigo.length >= 6 && chaveCodigo(v.codigo_produto).startsWith(qCodigo)) return 4;
     if (modelo === qModelo || apelidos.includes(qModelo)) return 3;
     if (qModelo && (modelo.startsWith(qModelo) || apelidos.some((a) => a.startsWith(qModelo)))) return 2;
-    const texto = semAcento(`${v.fabricante} ${v.modelo} ${v.tensao} ${(v.apelidos ?? []).join(" ")} ${v.codigo_formatado}`);
-    return palavras.every((p) => texto.includes(p) || chaveModelo(texto).includes(chaveModelo(p))) ? 1 : 0;
+    return achadas.has(v) ? 1 : 0;
   };
   return todas
     .map((v) => ({ v, n: nota(v) }))
@@ -140,10 +148,12 @@ export async function buscarItens(texto: string): Promise<ResultadoBusca> {
   if (q.length < 2) return { itens: [] };
   const supabase = await clienteDaSessao();
   let aviso: string | undefined;
+  // Nomes da Biblioteca: dizem onde vai o hífen quando o modelo foi digitado todo junto.
+  const modelos = (await versoesAtivas(supabase).catch(() => [])).map((v) => v.modelo);
   const [mk, bl] = await Promise.all([
     makitaPorTexto(supabase, q).catch(() => [] as LinhaMakitaCot[]),
     blingConfigurado()
-      ? produtosPorNome(q).catch((e) => { aviso = avisoDoBling(e); return [] as ProdutoBling[]; })
+      ? produtosPorNome(q, modelos).catch((e) => { aviso = avisoDoBling(e); return [] as ProdutoBling[]; })
       : Promise.resolve([] as ProdutoBling[]),
   ]);
   // Bling dos itens Makita achados (preço de venda e saldo da loja).
@@ -217,4 +227,115 @@ export async function itensPorCodigo(texto: string): Promise<ResultadoBusca> {
     }));
   }
   return { itens, aviso, naoAchados };
+}
+
+/** Localização no estoque da loja (Bling) dos itens da cotação. */
+export async function locaisNoEstoque(ids: number[]): Promise<{ locais: Record<number, string>; aviso?: string }> {
+  await exigirVenda();
+  if (!blingConfigurado()) return { locais: {}, aviso: "Bling não configurado." };
+  try { return { locais: await locaisPorId(ids.map(Number)) }; }
+  catch (e) { return { locais: {}, aviso: avisoDoBling(e) }; }
+}
+
+// ---------------------------------------------------------------------------
+// Pedaço 3 (Marcus, 22/12/2026 "OK, PODE FAZER"): cliente, pedido de venda e Kommo.
+// Escreve no Bling e manda mensagem SÓ depois do Confirmar na prévia.
+// ---------------------------------------------------------------------------
+
+const erroTexto = (e: unknown) => (e instanceof Error ? e.message : "erro inesperado");
+
+/** Itens que chegam da tela: confere o mínimo (a tela é de quem negocia o preço). */
+function itensValidos(itens: unknown): ItemCotacao[] {
+  if (!Array.isArray(itens)) return [];
+  return itens.slice(0, 80).filter((i): i is ItemCotacao =>
+    Boolean(i) && typeof i.codigo === "string" && typeof i.nome === "string" && Number.isInteger(i.quantidade) && i.quantidade >= 1 && i.quantidade <= 999,
+  );
+}
+const clienteValido = (c: unknown): ClienteCotacao | null => {
+  const x = c as ClienteCotacao | null;
+  return x && Number.isSafeInteger(x.blingId) && x.blingId > 0 && typeof x.nome === "string" ? { blingId: x.blingId, nome: x.nome.slice(0, 120), celular: String(x.celular ?? "").replace(/\D/g, "") } : null;
+};
+
+export async function procurarClientes(termo: string): Promise<{ clientes: ClienteCotacao[]; aviso?: string }> {
+  await exigirVenda();
+  if (termo.trim().length < 3) return { clientes: [] };
+  if (!blingConfigurado()) return { clientes: [], aviso: "Bling não configurado." };
+  try { return { clientes: await buscarClientes(termo.trim().slice(0, 80)) }; }
+  catch (e) { return { clientes: [], aviso: avisoDoBling(e) }; }
+}
+
+export async function cadastrarCliente(nome: string, celular: string): Promise<{ cliente?: ClienteCotacao; achados?: ClienteCotacao[]; aviso?: string }> {
+  await exigirVenda();
+  if (!blingConfigurado()) return { aviso: "Bling não configurado." };
+  try { return await cadastrarRapido(String(nome ?? "").slice(0, 120), String(celular ?? "").slice(0, 30)); }
+  catch (e) { return { aviso: e instanceof Error ? e.message : avisoDoBling(e) }; }
+}
+
+export type PreviaPedido = { bloqueios: string[]; linhas: number; vendedor: string; cliente: string };
+
+export async function previaPedido(itensBrutos: unknown, clienteBruto: unknown, vendedor: number): Promise<PreviaPedido> {
+  await exigirVenda();
+  const itens = itensValidos(itensBrutos);
+  const cliente = clienteValido(clienteBruto);
+  const v = VENDEDORES_BLING.find((x) => x.id === Number(vendedor)) ?? null;
+  const bloqueios = bloqueiosPedido(itens, cliente, v?.id ?? null);
+  if (!blingConfigurado()) bloqueios.push("Bling não configurado.");
+  return { bloqueios, linhas: itens.length, vendedor: v?.nome ?? "", cliente: cliente ? `${cliente.nome} (${cliente.blingId})` : "" };
+}
+
+/** Confirmar na prévia: grava o pedido de venda (Em aberto). Repetir não duplica (procura pelo código). */
+export async function lancarPedido(itensBrutos: unknown, clienteBruto: unknown, vendedor: number, codigo: string): Promise<ResultadoPedido> {
+  await exigirVenda();
+  if (!CODIGO_COTACAO.test(codigo)) return { ok: false, erro: "Código da cotação inválido. Recarregue a página." };
+  const itens = itensValidos(itensBrutos);
+  const cliente = clienteValido(clienteBruto);
+  const v = VENDEDORES_BLING.find((x) => x.id === Number(vendedor))?.id ?? null;
+  const b = bloqueiosPedido(itens, cliente, v);
+  if (b.length) return { ok: false, erro: b.join(" ") };
+  if (!blingConfigurado()) return { ok: false, erro: "Bling não configurado." };
+  try { return await gravarPedido(corpoPedidoVenda(itens, cliente!, v!, codigo, new Date()), codigo); }
+  catch (e) { return { ok: false, erro: avisoDoBling(e) }; }
+}
+
+export type PreviaKommo = { texto: string; quando: string; para: string; celular: string; bloqueio: string | null };
+
+/** Prévia do envio: o texto exato e para quem vai. Nada é enviado aqui. */
+export async function previaKommo(itensBrutos: unknown, clienteBruto: unknown): Promise<PreviaKommo> {
+  await exigirVenda();
+  const itens = itensValidos(itensBrutos);
+  const cliente = clienteValido(clienteBruto);
+  const quando = new Date().toISOString();
+  const texto = itens.length ? textoWhatsApp(itens, new Date(quando), cliente?.nome ?? null) : "";
+  const cel = cliente ? celularValido(cliente.celular) : null;
+  let bloqueio: string | null = null;
+  if (!cliente) bloqueio = "Escolha ou cadastre o cliente.";
+  else if (!itens.length) bloqueio = "A cotação está vazia.";
+  else if (!cel) bloqueio = "O cadastro do cliente no Bling não tem celular válido.";
+  else if (!kommoConfigurado()) bloqueio = "Kommo não configurado neste endereço do sistema.";
+  else if ((await listaExcecao()).has(cliente.blingId)) bloqueio = "Cliente da LISTA DE EXCEÇÃO: não recebe por WhatsApp (só e-mail). Nada será enviado.";
+  return { texto, quando, para: cliente?.nome ?? "", celular: cel ?? "", bloqueio };
+}
+
+export type ResultadoKommo = { ok: boolean; passos: Passo[]; linkLead?: string };
+
+/** O toque de enviar: refaz o texto, confere que é o mesmo da prévia e manda pelo Kommo. */
+export async function enviarKommo(itensBrutos: unknown, clienteBruto: unknown, codigo: string, quando: string, textoVisto: string, reenviar: boolean): Promise<ResultadoKommo> {
+  await exigirVenda();
+  const falha = (nome: string, detalhe: string): ResultadoKommo => ({ ok: false, passos: [{ nome, ok: false, detalhe }] });
+  if (!CODIGO_COTACAO.test(codigo)) return falha("Cotação", "Código da cotação inválido. Recarregue a página.");
+  const p = await previaKommo(itensBrutos, clienteBruto);
+  if (p.bloqueio) return falha("Prévia", p.bloqueio);
+  const itens = itensValidos(itensBrutos);
+  const cliente = clienteValido(clienteBruto)!;
+  const data = new Date(quando);
+  if (Number.isNaN(data.getTime()) || Math.abs(Date.now() - data.getTime()) > 30 * 60_000) return falha("Prévia", "A prévia é velha: abra de novo.");
+  const texto = textoWhatsApp(itens, data, cliente.nome);
+  if (texto !== textoVisto) return falha("Prévia", "A cotação mudou depois da prévia: abra a prévia de novo. Nada enviado.");
+  let contato;
+  try { contato = await contatoParaEnvio(p.celular, cliente.nome); }
+  catch (e) { return falha("Contato no Kommo", erroTexto(e)); }
+  if (!contato.contatoId) return falha("Contato no Kommo", contato.motivo ?? "Contato não achado.");
+  const passos: Passo[] = [{ nome: "Contato no Kommo", ok: true, detalhe: contato.detalhe }];
+  const r = await enviarCotacaoPeloKommo(pedidoKommo, { codigo, contatoKommoId: contato.contatoId, mensagem: texto, reenviar });
+  return { ok: r.ok, passos: [...passos, ...r.passos], linkLead: r.leadId ? linkLeadKommo(r.leadId) : undefined };
 }

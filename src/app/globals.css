@@ -1646,3 +1646,11 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .ja-trouxe .item-ja-trouxe input { width: auto; flex: 0 0 auto; padding: 0; }
 .pessoa-contato label.caixa-mensagens { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 400; margin-top: 8px; }
 .pessoa-contato label.caixa-mensagens input { width: auto; padding: 0; }
+.cot-local { font-weight: 600; color: #0b4f8a; background: #eaf2fc; border-radius: 4px; padding: 0 5px; }
+.cot-local.vazio { font-weight: 400; color: var(--suave); background: none; }
+.cot-cliente { display: flex; flex-direction: column; gap: 4px; }
+.cot-cliente.escolhido { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; background: #f5f8fc; border-radius: 8px; padding: 4px 8px; }
+.cot-fechar { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--borda); padding-top: 6px; }
+.cot-previa { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--marca); border-radius: 8px; padding: 6px 8px; background: #f8fbff; }
+.cot-previa ul { margin: 0; padding-left: 1.1rem; }
+.cot-texto { white-space: pre-wrap; font-family: inherit; font-size: 0.8rem; background: #fff; border: 1px solid var(--borda); border-radius: 6px; padding: 6px; max-height: 220px; overflow: auto; margin: 0; }
