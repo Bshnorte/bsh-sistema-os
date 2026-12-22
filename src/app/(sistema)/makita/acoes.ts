@@ -1,5 +1,6 @@
 "use server";
 
+import { buscarNaTabelaMakita } from "@/lib/cotacao-servidor";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { ErroBling, blingConfigurado } from "@/lib/bling";
@@ -38,7 +39,7 @@ export async function buscarMakita(q: string, fam: string): Promise<{ linhas?: L
   const texto = String(q ?? "").slice(0, 120);
   const f = ["MAQ", "ACE", "PEC"].includes(fam) ? fam : "";
   const supabase = await clienteDaSessao();
-  const { data, error } = await supabase.rpc("makita_buscar", { p_q: texto, p_fam: f, p_so_estoque: false, p_limite: 200 });
+  const { data, error } = await buscarNaTabelaMakita(supabase, texto, f, 200);
   if (error) return { erro: `Não consegui buscar: ${error.message}` };
   return {
     linhas: (data ?? []).map((r: Record<string, unknown>) => ({

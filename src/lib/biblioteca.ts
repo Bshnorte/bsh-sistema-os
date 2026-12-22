@@ -1,6 +1,8 @@
 // Biblioteca técnica (vistas explodidas). Funções puras: valem no navegador,
 // no servidor e nos testes (testes/biblioteca.mts).
 
+import { chaveBusca } from "./busca-maquina.ts";
+
 /** Origem aceita para receber dados da Bosch na tela de importação. */
 export const ORIGEM_BOSCH = "https://www.boschtoolservice.com";
 /** Tipo da mensagem que o coletor (scripts/coletor-bosch.js) manda à tela de importação. */
@@ -8,12 +10,7 @@ export const TIPO_MENSAGEM_BOSCH = "bsh-biblioteca-bosch";
 
 /** Modelo só com letras e números, em maiúsculas, sem a marca: "GWS 850 BT" → "GWS850BT". */
 export function chaveModelo(texto: string | null | undefined): string {
-  return String(texto ?? "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toUpperCase()
-    .replace(/\b(BOSCH|MAKITA)\b/g, " ")
-    .replace(/[^A-Z0-9]/g, "");
+  return chaveBusca(String(texto ?? "").replace(/\b(BOSCH|MAKITA)\b/gi, " "));
 }
 
 /** Código da plaqueta só com letras e números: "3 601 C77 5D0" → "3601C775D0". */

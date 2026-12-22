@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { blingConfigurado, blingGet, ErroBling } from "@/lib/bling";
+import { grafiasDaBusca, modelosJuntos } from "@/lib/busca-maquina";
 import { chaveCodigo } from "@/lib/makita";
 import { consultarDePara } from "@/lib/de-para-servidor";
 import { chaveDePara } from "@/lib/de-para";
@@ -59,10 +60,17 @@ export async function produtosPorCodigo(codigos: string[]): Promise<Map<string, 
   return saida;
 }
 
-/** Produtos do Bling pelo nome (ativos), até 50. */
-export async function produtosPorNome(texto: string): Promise<ProdutoBling[]> {
-  const r = await blingGet<Lista<ProdutoApi>>("/produtos", { nome: texto.slice(0, 80), criterio: 2, limite: 50, pagina: 1 });
-  return (r.data ?? []).map(lerProduto).filter((p) => p.codigo || p.nome);
+/**
+ * Produtos do Bling pelo nome (ativos), até 50 por grafia. O Bling só acha o nome como está
+ * escrito: procura o modelo com e sem espaço e hífen, uma grafia por vez (limite de 3 pedidos por segundo).
+ */
+export async function produtosPorNome(texto: string, modelos: string[] = []): Promise<ProdutoBling[]> {
+  const achados = new Map<number, ProdutoBling>();
+  for (const nome of grafiasDaBusca(texto.slice(0, 80), modelos)) {
+    const r = await blingGet<Lista<ProdutoApi>>("/produtos", { nome, criterio: 2, limite: 50, pagina: 1 });
+    for (const p of (r.data ?? []).map(lerProduto)) if (p.codigo || p.nome) achados.set(p.id, p);
+  }
+  return [...achados.values()];
 }
 
 export async function makitaPorCodigo(supabase: SupabaseClient, codigos: string[]): Promise<Map<string, LinhaMakitaCot>> {
@@ -76,8 +84,17 @@ export async function makitaPorCodigo(supabase: SupabaseClient, codigos: string[
   return saida;
 }
 
+/** Busca na planilha Makita: primeiro com o modelo junto ("HW 101" = "HW101"); sem nada, como foi digitado. */
+export async function buscarNaTabelaMakita(supabase: SupabaseClient, texto: string, fam: string, limite: number) {
+  const ler = (q: string) => supabase.rpc("makita_buscar", { p_q: q, p_fam: fam, p_so_estoque: false, p_limite: limite });
+  const digitado = texto.trim().slice(0, 120);
+  const junto = modelosJuntos(digitado);
+  const r = await ler(junto);
+  return r.error || (r.data ?? []).length || junto === digitado ? r : ler(digitado);
+}
+
 export async function makitaPorTexto(supabase: SupabaseClient, texto: string): Promise<LinhaMakitaCot[]> {
-  const { data } = await supabase.rpc("makita_buscar", { p_q: texto.slice(0, 120), p_fam: "", p_so_estoque: false, p_limite: 40 });
+  const { data } = await buscarNaTabelaMakita(supabase, texto, "", 40);
   return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
     chave: chaveCodigo(String(r.codigo ?? "")), codigo: String(r.codigo ?? ""), fam: String(r.fam ?? ""), descricao: String(r.descricao ?? ""),
     preco: r.preco == null ? null : Number(r.preco), mk_saldo: Number(r.mk_saldo ?? 0),
