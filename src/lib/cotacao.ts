@@ -66,6 +66,10 @@ export type ItemCotacao = {
   custo: number | null;
   origemCusto: OrigemCusto;
   saldoMakita: number | null;
+  /** Id do produto no Bling (para ler a localização no estoque). */
+  idBling?: number | null;
+  /** Localização no estoque da loja (cadastro do Bling); undefined = ainda não lida. */
+  localizacao?: string | null;
   /** Preço escrito na lista (negociado). */
   negociado?: number | null;
 };
