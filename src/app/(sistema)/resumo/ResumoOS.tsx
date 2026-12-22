@@ -274,7 +274,7 @@ function Conteudo({ r, abrirFoto, reler, relendo, erroReler }: {
             ))}
           </ol>
         )}
-        <p className="suave pequeno">Mudanças de situação aparecem como o sistema viu na leitura do Bling (a cada 5 minutos).</p>
+        <p className="suave pequeno">Mudanças de situação aparecem como o sistema viu na leitura do Bling (a cada 5 minutos; a cada 20 das 17:30 às 21:00).</p>
       </section>
     </>
   );
