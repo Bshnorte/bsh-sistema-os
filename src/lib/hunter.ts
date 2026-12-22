@@ -339,3 +339,22 @@ export function separarPorPeca<T extends MaquinaNaLoja>(maquinas: T[], chaves: S
     boas: ordem.filter((m) => !tirada.has(m.os) && !pediu(m)),
   };
 }
+
+/** "a04", "a-4" e "A- 04" são a mesma prateleira "a-04"; textos livres ("chao", "sucata") ficam como estão. */
+export function escreverLocal(texto: string): string {
+  const t = texto.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 20);
+  const m = /^([a-z])\s*-?\s*(\d{1,2})$/.exec(t);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}` : t;
+}
+
+/** Cópia das localizações do Bling: uma linha por prateleira, "a-05=94991,94952". Devolve nº da OS -> prateleira. */
+export function lerCopiaDeLocais(texto: string): Map<string, string> {
+  const saida = new Map<string, string>();
+  for (const linha of texto.split(/\r?\n/)) {
+    const i = linha.lastIndexOf("=");
+    const local = i > 0 ? escreverLocal(linha.slice(0, i)) : "";
+    if (!local) continue;
+    for (const n of linha.slice(i + 1).split(",")) if (/^\d{1,10}$/.test(n.trim())) saida.set(n.trim(), local);
+  }
+  return saida;
+}

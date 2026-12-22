@@ -158,6 +158,12 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   ok(true, 'desfazer volta a sugerir');
   await peca('ZZ-VIS1'); await tensao('todas');
   ok(await lista() === '91001,91002,91003,91004', 'peça nunca orçada: vem da vista explodida, só 220V e sem tensão: ' + await lista());
+  await p.goto(B + '/hunter/localizacoes'); await p.fill('#copia', 'a-5=91003\nc02=91002,99999999'); await p.click('button:has-text("Gravar localizações")');
+  await p.waitForSelector('[data-teste=resultado-locais]');
+  ok((await p.innerText('[data-teste=resultado-locais]')).startsWith('2 OS gravadas; 1 '), 'grava a cópia das localizações: ' + await p.innerText('[data-teste=resultado-locais]'));
+  const { data: gl } = await admin.from('os_bling_localizacao').select('os_bling_id, local').in('os_bling_id', [881002, 881003]).order('os_bling_id');
+  ok(JSON.stringify(gl.map((x) => x.local)) === '["c-02","a-05"]', 'grava com a escrita padrão da prateleira');
+  await p.goto(B + '/hunter?modo=peca');
   await peca('ZZ-IN'); await p.click('[data-teste=hunter-sugestoes] >> text=INDUZIDO ZZT'); await p.waitForSelector('.hlinha');
   ok(await p.inputValue('#hunter-peca') === 'ZZ-IND', 'código incompleto sugere o inteiro em 1 toque');
   await peca('NAOEXISTE9');
@@ -223,6 +229,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   ok(await p2.locator('nav >> text=Hunter').count() === 0, 'vendedor não vê "Hunter" no menu');
   await p2.goto(B + '/hunter?modo=peca&peca=ZZ-IND');
   ok(await p2.locator('.escolha-hunter, .hlinha').count() === 0, 'vendedor que digita o endereço não abre a tela');
+  await p2.goto(B + '/hunter/localizacoes');
+  ok(await p2.locator('#copia').count() === 0, 'vendedor não abre a entrada das localizações');
   const v = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false } });
   await v.auth.signInWithPassword({ email, password: 'Vend-12345' });
   const r1 = await v.rpc('marcar_peca_usada', { p_os: 881003, p_codigo: 'ZZ-IND', p_usada: true });
