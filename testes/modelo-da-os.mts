@@ -21,5 +21,11 @@ ok(a("SERRA MARMORE GDC150-110V", "GDC 150 TITAN", "Bosch") === null, "nome mais
 ok(a("PARAFUSADEIRA 18V", "GSB 18V-50", "Bosch") === null && a("", "GWS 850", "Bosch") === null, "texto sem modelo: vale o gravado");
 ok(a("MARTELETE HR2630 127V MAKITA", "GBH 2-24 D", "Bosch", CORRIGIDO_PELO_GESTOR) === null, "o que o gestor conferiu não muda mais");
 
+// Grafias vistas nas máquinas reais em 22/12
+ok(nomesDasFamilias(["GWS 6-115 -"]).get("GWS6115") === "GWS 6-115", "nome gravado com traço sobrando sai limpo");
+const m = (t: string) => a(t, "GDC 150", "Bosch")?.modelo;
+ok(m("SERRA TICO TICO 4327 127V") === "4327", "TICO não é parte do modelo: " + m("SERRA TICO TICO 4327 127V"));
+ok(m("CHAVE DE IMPACTO GDS 18V-1000") === "GDS 18V-1000" && m("GWS 20-230") === "GWS 20-230" && m("GWS 20 230V") === "GWS 20", "18V-1000 e 20-230 inteiros; 230V é tensão");
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
