@@ -1,6 +1,6 @@
 // De/para de códigos de peça: regras puras (gestor, 17/12/2026). Dados de exemplo.
 // Uso: node --experimental-strip-types testes/de-para.mts
-import { codigosNaPergunta, pecaParecidaNaVista, resolverDePara, textoDePara, type ParDePara } from "../src/lib/de-para.ts";
+import { codigosNaPergunta, mesmaPeca, pecaParecidaNaVista, resolverDePara, textoDePara, type ParDePara } from "../src/lib/de-para.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -72,6 +72,11 @@ ok(pecaParecidaNaVista("MANCAL DE ACIONAMENTO (1600A01U33)", vista)?.codigo === 
 ok(pecaParecidaNaVista("INTERRUPTOR", vista) === null, "peça sem parecida: nada");
 
 ok(JSON.stringify(codigosNaPergunta("Serve o 1600A01U34 ou o 194992-4 na HR2470? E o 1950012?")) === JSON.stringify(["1600A01U34", "194992-4", "1950012"]), "acha códigos na pergunta (sem o modelo)");
+
+const troca = (antigo: string, novo: string, fonte: ParDePara["fonte"] = "telecontrol", modelo?: string): ParDePara => ({ fonte, tipo: "substituido", antigo, novo, novo_texto: novo, modelo });
+const mp = mesmaPeca("A-1", [troca("A1", "B2"), troca("B2", "C3"), troca("Z9", "C3"), troca("A1", "Y8", "vista_makita", "HR2470")], "HR2630");
+ok(mp.novo === "C3" && [...mp.chaves].sort().join() === "A1,B2,C3,Z9", "mesma peça: segue a cadeia, junta os antigos e ignora a vista de outro modelo");
+ok(mesmaPeca("C3", [troca("A1", "C3")]).novo === null && mesmaPeca("C3", [troca("A1", "C3")]).chaves.has("A1"), "código atual: sem novo, mas acha o antigo");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { nomePadrao, SITUACOES_NA_LOJA, type Confianca } from "@/lib/padronizacao";
 import type { LinhaPadrao } from "./dados";
 import { aplicarPadroes } from "./acoes";
+import { CORRIGIDO_PELO_GESTOR } from "@/lib/modelo-da-os";
 
 type Valor = { funcao: string; modelo: string; tensao: string; marca: string };
-type Filtro = "pendentes" | Confianca | "aplicadas" | "todas";
+type Filtro = "pendentes" | "modelo" | Confianca | "aplicadas" | "todas";
 
 const FILTROS: { chave: Filtro; rotulo: string }[] = [
   { chave: "pendentes", rotulo: "A conferir" },
+  { chave: "modelo", rotulo: "Modelo diferente do escrito na OS" },
   { chave: "alta", rotulo: "Certeza alta" },
   { chave: "media", rotulo: "Pelo código" },
   { chave: "baixa", rotulo: "Lido do texto" },
@@ -32,6 +34,8 @@ const TENSOES = [
 ];
 const nomeSituacao = (p: number) => SITUACOES_NA_LOJA.find((s) => s.prioridade === p)?.rotulo ?? "";
 
+const pelaOs = (l: LinhaPadrao) => ({ funcao: l.acerto!.funcao, modelo: l.acerto!.modelo, marca: l.acerto!.marca });
+
 export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
   const router = useRouter();
   const [editado, setEditado] = useState<Record<number, Valor>>({});
@@ -40,11 +44,11 @@ export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
   const [msg, setMsg] = useState<{ ok?: string; erro?: string }>({});
   const [enviando, iniciar] = useTransition();
 
-  const valor = (l: LinhaPadrao): Valor => editado[l.os] ?? l.aplicado ?? { funcao: l.sugestao.funcao, modelo: l.sugestao.modelo, tensao: l.sugestao.tensao, marca: l.sugestao.marca };
+  const valor = (l: LinhaPadrao): Valor => editado[l.os] ?? (l.aplicado && l.acerto ? { ...l.aplicado, ...pelaOs(l) } : l.aplicado) ?? { funcao: l.sugestao.funcao, modelo: l.sugestao.modelo, tensao: l.sugestao.tensao, marca: l.sugestao.marca };
   const mudar = (l: LinhaPadrao, campo: keyof Valor, v: string) => setEditado((e) => ({ ...e, [l.os]: { ...valor(l), [campo]: v } }));
 
   const passa = (l: LinhaPadrao, f: Filtro) =>
-    f === "todas" ? true : f === "aplicadas" ? Boolean(l.aplicado) : f === "pendentes" ? !l.aplicado : !l.aplicado && l.sugestao.confianca === f;
+    f === "todas" ? true : f === "modelo" ? Boolean(l.acerto) : f === "aplicadas" ? Boolean(l.aplicado) : f === "pendentes" ? !l.aplicado : !l.aplicado && l.sugestao.confianca === f;
   const contagem = useMemo(() => Object.fromEntries(FILTROS.map((f) => [f.chave, linhas.filter((l) => passa(l, f.chave)).length])), [linhas]);
   const visiveis = linhas.filter((l) => passa(l, filtro) && (situacao == null || l.prioridade === situacao));
   const prontas = visiveis.filter((l) => valor(l).funcao.trim() && valor(l).modelo.trim());
@@ -53,7 +57,8 @@ export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
     setMsg({});
     iniciar(async () => {
       const r = await aplicarPadroes(prontas.map((l) => ({
-        os: l.os, ...valor(l), servico: editado[l.os] ? null : l.aplicado ? null : l.sugestao.servicoId, origem: editado[l.os] ? "corrigido pelo gestor" : l.sugestao.origem,
+        os: l.os, ...valor(l), servico: editado[l.os] || l.aplicado ? null : l.sugestao.servicoId,
+        origem: editado[l.os] || l.acerto ? CORRIGIDO_PELO_GESTOR : l.aplicado ? l.aplicado.origem : l.sugestao.origem,
       })));
       setMsg(r);
       if (r.ok) { setEditado({}); router.refresh(); }
@@ -110,6 +115,13 @@ export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
                     {l.texto || <span className="suave">(vazio)</span>}
                     <div>
                       {l.aplicado ? <span className="selo s-final">aplicado</span> : <span className={`selo ${selo.classe}`}>{selo.rotulo}</span>}
+                      {l.acerto && l.aplicado && (
+                        <span className="opcoes mini" data-teste="acerto">
+                          <span className={`selo ${l.acerto.certo ? "s-aprov" : "s-aberto"}`}>{l.acerto.certo ? "quase certo" : "só provável"}</span>
+                          <label><input type="radio" name={`acerto-${l.os}`} checked={!editado[l.os] || editado[l.os].modelo === l.acerto.modelo} onChange={() => setEditado((e) => ({ ...e, [l.os]: { ...l.aplicado!, ...pelaOs(l) } }))} /> da OS: {l.acerto.modelo || "sem modelo"}</label>
+                          <label><input type="radio" name={`acerto-${l.os}`} checked={editado[l.os]?.modelo === l.aplicado.modelo} onChange={() => setEditado((e) => ({ ...e, [l.os]: { funcao: l.aplicado!.funcao, modelo: l.aplicado!.modelo, tensao: l.aplicado!.tensao, marca: l.aplicado!.marca } }))} /> gravado: {l.aplicado.modelo}</label>
+                        </span>
+                      )}
                       {editado[l.os] && <span className="selo s-aberto">corrigido</span>}
                     </div>
                   </td>

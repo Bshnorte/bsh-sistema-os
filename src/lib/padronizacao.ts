@@ -13,7 +13,7 @@ import { grupoDaMaquina } from "./atendimento.ts";
  */
 export const SITUACOES_NA_LOJA: { prioridade: number; rotulo: string; re: RegExp }[] = [
   { prioridade: 1, rotulo: "Montar equipamento", re: /(montar|consertar) (o )?equipamento/ },
-  { prioridade: 2, rotulo: "Orçada", re: /^orcad[ao]s?$/ },
+  { prioridade: 2, rotulo: "Orçada", re: /^orcad[ao]s?$|liberad[ao] (para|p\/) negocia|^aguardando consultor$/ },
   { prioridade: 3, rotulo: "Remontado sem conserto", re: /remontad/ },
   { prioridade: 4, rotulo: "Não aprovada", re: /nao aprovad/ },
   { prioridade: 5, rotulo: "Aguardando aprovação", re: /aguardando aprovac/ },
@@ -33,6 +33,8 @@ export const FILTRO_SITUACAO_NA_LOJA = [
   "situacao_nome.ilike.or*ad*",
   "situacao_nome.ilike.*remontad*",
   "situacao_nome.ilike.*aprova*",
+  "situacao_nome.ilike.*negocia*",
+  "situacao_nome.ilike.*consultor*",
   "situacao_nome.ilike.sucata",
   "situacao_nome.ilike.teste",
 ].join(",");
@@ -74,6 +76,8 @@ export function lerMarca(texto: string): string {
   if (/BOSCH/.test(t)) return "Bosch";
   if (/MAKITA/.test(t)) return "Makita";
   if (/DEWALT|DE WALT/.test(t)) return "DeWalt";
+  if (/(^|[^A-Z])SKILL?([^A-Z]|$)/.test(t)) return "Skil";
+  if (/DREMEL/.test(t)) return "Dremel";
   return "";
 }
 
@@ -126,6 +130,9 @@ function sugerirInterno(
     confianca,
     origem,
   });
+
+  // "SERVICO ... FURADEIRA 127 V" não tem modelo: a tensão não pode virar o modelo da máquina.
+  catalogo = catalogo.filter((c) => !/^\s*((110|127|220|230)\s*V?|\d{1,2}([.,]\d)?\s*V)\s*$/i.test(c.modelo));
 
   // 1. Serviço lançado na OS. O que só diz o tipo espera: o modelo pode estar escrito no texto.
   let soTipo: MaquinaDoCatalogo | null = null;

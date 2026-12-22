@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { classeTensao, tensaoNoTexto } from "@/lib/biblioteca";
@@ -6,14 +7,16 @@ import { montarCatalogo } from "@/lib/catalogo-maquinas";
 import { FILTRO_SITUACAO_NA_LOJA, lerTensao, primeiraLinha, prioridadeNaLoja, sugerirPadrao, type Sugestao } from "@/lib/padronizacao";
 import {
   chaveModelo, chavePeca, chaveUsada, classificar, diasDesde, familiaModelo, familiaNoTexto, grafiasDoCodigo, maquinaUsaPeca,
-  separarPorPeca, tensaoDaPeca, type Funcao, type MaquinaNaLoja, type PecaOrcada, type UsoNoModelo,
+  pecaServe, separarPorPeca, tensaoDaPeca, unicas, type Funcao, type MaquinaNaLoja, type PecaOrcada, type UsoNoModelo,
 } from "@/lib/hunter";
+import { acertarModelo, nomesDasFamilias } from "@/lib/modelo-da-os";
+import { chaveDePara, mesmaPeca, type ParDePara } from "@/lib/de-para";
 
 export type PecaDoModelo = { codigo: string; nome: string; vezes: number; valor: number | null };
-/** Máquina parada na loja, ainda sem as peças. semPadrao = nome só sugerido, a conferir em "Nome padrão". */
-export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao; semPadrao: boolean };
+/** Máquina parada na loja, ainda sem as peças. semPadrao = nome só sugerido; conferir = outro modelo escrito na OS (provável). */
+export type Parada = Omit<MaquinaNaLoja, "pecas"> & { funcao: string; modelo: string; marca: string; familia: string; nomeModelo: string; tipo: Funcao; semPadrao: boolean; conferir: string };
 
-type Padrao = { os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null };
+type Padrao = { origem: string | null; os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null };
 type OS = { bling_id: number; numero: string; situacao_nome: string | null; data: string | null; total: number | null; equipamento: string | null };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
@@ -43,26 +46,31 @@ async function emLotes<T>(ids: number[], ler: (lote: number[]) => Resposta<T>): 
  * sugerido (semPadrao), senão a máquina nova só apareceria depois de passar por "Nome padrão".
  * Lido após exigirGestor.
  */
-export async function carregarParadas(): Promise<{ paradas: Parada[] }> {
+export const carregarParadas = cache(async (): Promise<{ paradas: Parada[]; nomes: Map<string, string> }> => {
   const admin = clienteAdmin();
   const lidas = await lerTudo<OS>((de, ate) =>
     admin.from("os_bling").select("bling_id, numero, situacao_nome, data, total, equipamento").or(FILTRO_SITUACAO_NA_LOJA).order("bling_id").range(de, ate),
   );
   const naLoja = lidas.filter((o) => prioridadeNaLoja(o.situacao_nome) != null);
   const padroes = await emLotes<Padrao>(naLoja.map((o) => o.bling_id), (lote) =>
-    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
+    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, origem").in("os_bling_id", lote),
   );
   const porId = new Map(padroes.map((p) => [p.os_bling_id, p]));
   const sugeridos = await sugerirNomes(admin, naLoja.filter((o) => !porId.has(o.bling_id)));
-  const paradas = naLoja.map((o) => {
-    const p = porId.get(o.bling_id) ?? sugeridos.get(o.bling_id)!;
-    return {
-      os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", prioridade: prioridadeNaLoja(o.situacao_nome)!, dias: diasDesde(o.data),
-      tensao: p.tensao ?? "", total: o.total == null ? null : Number(o.total),
-      funcao: p.funcao, modelo: p.modelo, marca: p.marca ?? "", semPadrao: !porId.has(o.bling_id),
-    };
-  });
-  return { paradas: classificar(paradas) };
+  const nomes = nomesDasFamilias([...padroes, ...sugeridos.values()].map((p) => p.modelo));
+  const paradas = naLoja.map((o) => ({
+    os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", prioridade: prioridadeNaLoja(o.situacao_nome)!, dias: diasDesde(o.data),
+    total: o.total == null ? null : Number(o.total), semPadrao: !porId.has(o.bling_id),
+    ...nomeCerto(o, porId.get(o.bling_id) ?? sugeridos.get(o.bling_id)!, nomes),
+  }));
+  return { paradas: classificar(paradas), nomes };
+});
+
+/** O nome para a busca: o que o texto da OS contradiz com certeza é corrigido; o só provável fica marcado. */
+function nomeCerto(o: OS, p: Pick<Padrao, "funcao" | "modelo" | "tensao" | "marca" | "origem">, nomes: Map<string, string>) {
+  const a = acertarModelo(primeiraLinha(o.equipamento), p, nomes);
+  const n = a?.certo ? a : p;
+  return { funcao: n.funcao, modelo: n.modelo, marca: n.marca ?? "", tensao: p.tensao ?? "", conferir: a && !a.certo ? a.modelo : "" };
 }
 
 /** Nome sugerido (não grava nada) para as máquinas que ainda não passaram pelo "Nome padrão". */
@@ -232,6 +240,91 @@ async function sugerirCodigos(digitado: string, chave: string): Promise<{ codigo
     if (k && !achados.has(k)) achados.set(k, { codigo: String(x.codigo).trim(), nome: x.nome ?? "" });
   }
   return [...achados.values()].slice(0, 8);
+}
+
+export type PecaDaOs = PecaOrcada & {
+  /** Código que substituiu este (de/para), se houver. */
+  novo: string | null;
+  /** Já tirada de uma doadora para esta OS. */
+  tirada: { os: number; numero: string; codigo: string } | null;
+};
+export type BuscaOs = {
+  os: number; numero: string; situacao: string; funcao: string; modelo: string; marca: string; tensao: string; conferir: string;
+  pecas: PecaDaOs[];
+  /** Peças do orçamento sem código no Bling: não dá para procurar. */
+  semCodigo: string[];
+  /** Doadoras do mesmo modelo e os códigos (da OS) que cada uma tem bons prováveis. */
+  doadoras: { os: number; tem: string[] }[];
+};
+
+/** Trocas de código ligadas a estas peças, seguindo a cadeia (A→B→C). */
+async function lerTrocas(admin: ReturnType<typeof clienteAdmin>, codigos: string[]): Promise<ParDePara[]> {
+  const pares = new Map<string, ParDePara>();
+  const vistos = new Set<string>();
+  let faltam = codigos;
+  for (let volta = 0; volta < 6 && faltam.length; volta++) {
+    faltam.forEach((c) => vistos.add(c));
+    const lista = faltam.join(",");
+    const { data, error } = await admin.from("pecas_de_para").select("fonte, tipo, antigo, novo, antigo_texto, novo_texto, modelo")
+      .eq("tipo", "substituido").or(`antigo.in.(${lista}),novo.in.(${lista})`).limit(1000);
+    if (error) throw new Error(`Não consegui ler o de/para: ${error.message}`);
+    for (const p of (data ?? []) as ParDePara[]) pares.set(`${p.fonte}|${p.antigo}|${p.novo}|${p.modelo ?? ""}`, p);
+    faltam = [...new Set((data ?? []).map((p) => p.novo as string))].filter((c) => c && !vistos.has(c)).slice(0, 200);
+  }
+  return [...pares.values()];
+}
+
+/** A máquina de uma OS (em qualquer situação), as peças que ela pede e as doadoras do mesmo modelo. */
+export async function buscarOs(numero: string): Promise<BuscaOs | null> {
+  const n = numero.replace(/\D/g, "").slice(0, 12);
+  if (!n) return null;
+  const admin = clienteAdmin();
+  const [{ data: achadas, error }, { paradas, nomes }] = await Promise.all([
+    // Número repetido no Bling: vale a OS mais nova.
+    admin.from("os_bling").select("bling_id, numero, situacao_nome, data, total, equipamento").eq("numero", n).order("bling_id", { ascending: false }).limit(1),
+    carregarParadas(),
+  ]);
+  if (error) throw new Error(`Não consegui ler a OS: ${error.message}`);
+  const o = achadas?.[0] as OS | undefined;
+  if (!o) return null;
+  const [{ data: padrao }, { data: itens, error: erroItens }] = await Promise.all([
+    admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, origem").eq("os_bling_id", o.bling_id).maybeSingle(),
+    admin.from("os_bling_itens").select("codigo, nome, quantidade, valor_unitario").eq("tipo", "peca").eq("os_bling_id", o.bling_id).order("ordem"),
+  ]);
+  if (erroItens) throw new Error(`Não consegui ler as peças da OS: ${erroItens.message}`);
+  const nome = nomeCerto(o, (padrao as Padrao | null) ?? (await sugerirNomes(admin, [o])).get(o.bling_id)!, nomes);
+  const comCodigo = (itens ?? []).filter((i) => chavePeca(i.codigo ?? ""));
+  const pecas = unicas(comCodigo.map((i) => ({ codigo: i.codigo!.trim(), nome: i.nome ?? "", quantidade: Number(i.quantidade) || 1, valor: Number(i.valor_unitario) || 0 })));
+
+  const familia = familiaModelo(nome.modelo);
+  const [trocas, { maquinas, usadas, destino }] = await Promise.all([
+    lerTrocas(admin, pecas.map((p) => chaveDePara(p.codigo))),
+    comPecas(paradas.filter((m) => familia && m.familia === familia && m.os !== o.bling_id)),
+  ]);
+  const tiradasDe = new Map<number, { chave: string; codigo: string; destino: number | null }[]>();
+  for (const u of usadas) {
+    const os = Number(u.slice(0, u.indexOf("|")));
+    const codigo = u.slice(u.indexOf("|") + 1);
+    tiradasDe.set(os, [...(tiradasDe.get(os) ?? []), { chave: chavePeca(codigo), codigo, destino: destino.get(u) ?? null }]);
+  }
+  const iguais = new Map(pecas.map((p) => [p.codigo, mesmaPeca(p.codigo, trocas, nome.modelo)]));
+  return {
+    os: o.bling_id, numero: o.numero, situacao: o.situacao_nome ?? "", ...nome,
+    pecas: pecas.map((p) => {
+      const { chaves, novo } = iguais.get(p.codigo)!;
+      const m = maquinas.find((x) => tiradasDe.get(x.os)?.some((t) => t.destino === o.bling_id && chaves.has(t.chave)));
+      return { ...p, novo, tirada: m ? { os: m.os, numero: m.numero, codigo: tiradasDe.get(m.os)!.find((t) => t.destino === o.bling_id && chaves.has(t.chave))!.codigo } : null };
+    }),
+    semCodigo: (itens ?? []).filter((i) => !chavePeca(i.codigo ?? "")).map((i) => i.nome?.trim() || "Peça sem nome"),
+    doadoras: maquinas.map((m) => ({
+      os: m.os,
+      tem: pecas.filter((p) => {
+        const { chaves } = iguais.get(p.codigo)!;
+        return pecaServe(p.nome, m.tensao, nome.tensao)
+          && !m.pecas.some((q) => chaves.has(chavePeca(q.codigo))) && !tiradasDe.get(m.os)?.some((t) => chaves.has(t.chave));
+      }).map((p) => p.codigo),
+    })),
+  };
 }
 
 export type DetalheMaquina = { pedidas: { codigo: string; nome: string }[]; boas: { codigo: string; nome: string }[]; tiradas: string[] };

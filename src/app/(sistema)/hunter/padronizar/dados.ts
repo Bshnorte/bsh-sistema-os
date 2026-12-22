@@ -1,6 +1,7 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
+import { acertarModelo, nomesDasFamilias, type Acerto } from "@/lib/modelo-da-os";
 import { FILTRO_SITUACAO_NA_LOJA, prioridadeNaLoja, primeiraLinha, sugerirPadrao, SITUACOES_NA_LOJA, type Sugestao } from "@/lib/padronizacao";
 
 export type LinhaPadrao = {
@@ -10,7 +11,9 @@ export type LinhaPadrao = {
   prioridade: number;
   texto: string;
   sugestao: Sugestao;
-  aplicado: { funcao: string; modelo: string; tensao: string; marca: string; em: string } | null;
+  aplicado: { funcao: string; modelo: string; tensao: string; marca: string; em: string; origem: string } | null;
+  /** O texto da OS diz outro modelo (ou o gravado é só uma voltagem). */
+  acerto: Acerto | null;
 };
 
 /** Máquinas antigas (OS do Bling) que estão na loja, com a sugestão de nome padrão. Lido após exigirGestor. */
@@ -39,7 +42,7 @@ export async function carregarLinhas(): Promise<{ linhas: LinhaPadrao[]; aviso?:
     const lote = ids.slice(i, i + 200);
     const [{ data: itens }, { data: padroes }] = await Promise.all([
       admin.from("os_bling_itens").select("os_bling_id, produto_bling_id, nome").eq("tipo", "servico").in("os_bling_id", lote),
-      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, aplicado_em").in("os_bling_id", lote),
+      admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca, origem, aplicado_em").in("os_bling_id", lote),
     ]);
     for (const it of itens ?? []) {
       const l = servicos.get(it.os_bling_id) ?? [];
@@ -47,11 +50,16 @@ export async function carregarLinhas(): Promise<{ linhas: LinhaPadrao[]; aviso?:
       servicos.set(it.os_bling_id, l);
     }
     for (const p of padroes ?? []) {
-      aplicados.set(p.os_bling_id, { funcao: p.funcao, modelo: p.modelo, tensao: p.tensao ?? "", marca: p.marca ?? "", em: p.aplicado_em });
+      aplicados.set(p.os_bling_id, { funcao: p.funcao, modelo: p.modelo, tensao: p.tensao ?? "", marca: p.marca ?? "", em: p.aplicado_em, origem: p.origem ?? "" });
     }
   }
 
   const { catalogo, aviso } = await carregarCatalogo();
+  const nomes = nomesDasFamilias([...aplicados.values()].flatMap((a) => a?.modelo ?? []));
+  const acertar = (o: (typeof naLoja)[number]) => {
+    const a = aplicados.get(o.bling_id);
+    return a ? acertarModelo(primeiraLinha(o.equipamento), a, nomes) : null;
+  };
   const linhas = naLoja.map((o) => ({
     os: o.bling_id,
     numero: o.numero,
@@ -60,6 +68,7 @@ export async function carregarLinhas(): Promise<{ linhas: LinhaPadrao[]; aviso?:
     texto: primeiraLinha(o.equipamento),
     sugestao: sugerirPadrao({ equipamento: o.equipamento, servicos: servicos.get(o.bling_id) ?? [] }, catalogo),
     aplicado: aplicados.get(o.bling_id) ?? null,
+    acerto: acertar(o),
   }));
   linhas.sort((a, b) => a.prioridade - b.prioridade || Number(b.numero) - Number(a.numero));
   return { linhas, aviso };

@@ -2,7 +2,7 @@
 // Uso: node --experimental-strip-types testes/hunter.mts
 import {
   basesPorValor, chaveUsada, classificar, diasDesde, familiaModelo, familiaNoTexto, funcaoDaMaquina, grafiasDoCodigo, maquinaUsaPeca,
-  planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
+  menorCombinacao, pecaServe, planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
 } from "../src/lib/hunter.ts";
 
 let falhas = 0;
@@ -77,6 +77,12 @@ const pl3 = planoMaquina(base, outras, new Set(), new Set(["A", "B", "C", "D"]))
 ok(pl3.doacoes.length === 0 && pl3.jaTiradas.length === 4, "peças já tiradas para a base não faltam mais");
 const pl4 = planoMaquina(base, outras, new Set([chaveUsada(24, "B"), chaveUsada(24, "C"), chaveUsada(24, "D")]));
 ok(!pl4.doacoes.some((x) => x.doadora.os === 24), "peça já usada de uma doadora não é sugerida de novo");
+// Busca pela OS: menor combinação e tensão da peça
+const d = (o: number, prioridade: number, tem: string[]) => ({ os: o, prioridade, dias: 1, total: null, tem });
+const mc = menorCombinacao(["A", "B", "C", "X"], [d(1, 1, ["A"]), d(2, 6, ["A", "B"]), d(3, 3, ["B", "C"]), d(4, 2, ["B", "C"])]);
+ok(mc.doacoes.map((x) => `${x.doadora.os}:${x.codigos.join("")}`).join(" ") === "4:BC 1:A" && mc.comprar.join() === "X", "menor combinação: mais peças, depois a situação; o que ninguém tem = comprar");
+ok(pecaServe("INDUZIDO 127V", "127V", "127V") && !pecaServe("INDUZIDO 127V", "220V", "127V") && pecaServe("INDUZIDO 127V", "", "127V"), "induzido 127V não sai de máquina 220V");
+ok(!pecaServe("INDUZIDO", "220V", "127V") && pecaServe("ENGRENAGEM", "220V", "127V") && pecaServe("ESCOVAS 127/220", "220V", "127V"), "outra tensão: só peça que não é elétrica (ou serve nas duas)");
 ok(diasDesde("2026-12-01", new Date("2026-12-09T15:00:00")) === 8, "dias parada");
 
 // Função
