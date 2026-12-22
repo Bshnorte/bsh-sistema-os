@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Sistema de OS · BSH Norte",
+  title: "BSH Flow",
   description: "Sistema interno da BSH Norte",
   robots: { index: false, follow: false },
 };
