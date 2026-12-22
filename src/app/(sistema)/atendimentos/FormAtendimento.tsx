@@ -21,7 +21,8 @@ import { descartarRascunho, registrarEntrada, salvarAtendimento, type EstadoAten
 import { enviarFotosPendentes, limparFotosPendentes, temFotoPendente, temFotosPendentes } from "./Fotos";
 import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
-import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import { VENDEDORES_BLING, textoEquipamento } from "@/lib/os-para-bling";
+import { avisosTensao, categoriaPeloNome, sugerirCategorias, tipoNaoInformado, todasCategorias, type OpcaoCategoria } from "@/lib/categorias-servico";
 import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import PessoaContato from "./PessoaContato";
@@ -99,6 +100,9 @@ function faltasParaAbrir(form: HTMLFormElement): string[] {
   if (!marcado('input[name="acessorios_nenhum"]:checked') && !marcado('input[name^="acc_"][type="checkbox"]:checked')) f.push('acessórios (ou "Nenhum")');
   const servico = valor('[name="servico_bling_id"]');
   if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
+  // Tipo da máquina "Não informado" trava (gestor, 22/12/2026; OS 95089 foi ao Bling assim).
+  const maq = maquinaDaTela();
+  if (maq.modelo && tipoNaoInformado(maq.tipo)) f.push('função da máquina (furadeira, martelete…): está como "Não informado"');
   const tipo = valor('input[name="tipo_atendimento"]:checked');
   if (tipo === "retorno" && ((!marcado('input[name="mau_uso"]:checked') && !valor('input[type="hidden"][name="mau_uso"]'))
       || (!marcado('input[name="retorno_dentro_prazo"]:checked') && !valor('input[type="hidden"][name="retorno_dentro_prazo"]'))
@@ -127,13 +131,23 @@ function marcaDaTela(): string {
   return valor;
 }
 
-/** Modelo e série da máquina da entrada, como estão na tela agora. */
-function maquinaDaTela(): { modelo: string; serie: string; tipo: string } {
+/** Modelo, série, tipo e tensão da máquina da entrada, como estão na tela agora. */
+function maquinaDaTela(): { modelo: string; serie: string; tipo: string; tensao: string } {
   const maquina = document.querySelector('input[name="maquina_id"]:checked') as HTMLInputElement | null;
-  if (maquina && maquina.value !== "nova") return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "", tipo: maquina.dataset.tipo ?? "" };
+  if (maquina && maquina.value !== "nova") {
+    return { modelo: maquina.dataset.modelo ?? "", serie: maquina.dataset.serie ?? "", tipo: maquina.dataset.tipo ?? "", tensao: maquina.dataset.tensao ?? "" };
+  }
   const v = (sel: string) => ((document.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
-  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]'), tipo: v('input[name="tipo"]') };
+  return { modelo: v('input[name="modelo"]'), serie: v('input[name="numero_serie"]'), tipo: v('input[name="tipo"]'), tensao: v('input[name="tensao"]:checked') };
 }
+
+/** Linha de serviço como sai na OS do Bling e no orçamento (1 hora × preço). */
+function linhaServico(nome: string, preco: number): string {
+  return `${nome} · 1 h × ${reais(preco)} = ${reais(preco)}`;
+}
+
+/** "Outras máquinas" não é serviço de verdade (gestor, 22/12): a tela oferece a categoria. */
+const ehOutrasMaquinas = (nome: string) => /OUTRAS?\s+M[AÁ]QUINAS?/i.test(nome);
 
 const valorSimNao = (v: boolean | null) => (v === true ? "sim" : v === false ? "nao" : "");
 
@@ -150,6 +164,7 @@ export default function FormAtendimento({
   antes,
   marcaMaquina = "",
   maquinaTexto = "",
+  maquinaOs,
   agenda,
 }: {
   dados: DadosOS;
@@ -170,6 +185,8 @@ export default function FormAtendimento({
   marcaMaquina?: string;
   /** Função e modelo da máquina da OS já aberta, para mostrar só os acessórios do grupo dela. */
   maquinaTexto?: string;
+  /** Máquina da OS já aberta (tipo, modelo, tensão), para as categorias e os avisos de tensão. */
+  maquinaOs?: { tipo: string; modelo: string; tensao: string; marca: string };
 }) {
   const [estadoSalvo, acao, enviandoAcao] = useActionState<EstadoAtendimento, FormData>(salvarAtendimento, {});
   // Entrada nova: cliente, máquina e OS gravados juntos; depois sobem as fotos
@@ -243,14 +260,14 @@ export default function FormAtendimento({
   // (marca escolhida, marca vinda do catálogo do Bling ou máquina do cliente tocada).
   const [marca, setMarca] = useState(marcaMaquina);
   // Entrada nova: modelo e série na tela, para achar as OS anteriores da mesma máquina.
-  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "", tipo: "" });
+  const [maquinaTela, setMaquinaTela] = useState({ modelo: "", serie: "", tipo: "", tensao: "" });
   const [osLigada, setOsLigada] = useState<OsAnterior | null>(null);
   useEffect(() => {
     if (!novo) return;
     const ler = () => {
       setMarca(marcaDaTela());
       const m = maquinaDaTela();
-      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie && a.tipo === m.tipo ? a : m));
+      setMaquinaTela((a) => (a.modelo === m.modelo && a.serie === m.serie && a.tipo === m.tipo && a.tensao === m.tensao ? a : m));
     };
     const atualizar = () => { ler(); requestAnimationFrame(ler); };
     atualizar();
@@ -282,18 +299,44 @@ export default function FormAtendimento({
     d.servico_bling_id !== null ? String(d.servico_bling_id) : d.valor_servico !== null ? "outro" : "",
   );
   const [digitar, setDigitar] = useState(false);
+  // Serviço por categoria escolhido (gestor, 22/12/2026); reaberta, volta pela descrição gravada.
+  const [categoria, setCategoria] = useState<OpcaoCategoria | null>(() =>
+    d.servico_bling_id === null ? categoriaPeloNome(d.servico_descricao, servicos) : null);
+  const [verTodas, setVerTodas] = useState(false);
   // Entrada nova: a máquina escolhida (catálogo do Bling) já traz o serviço e o preço.
   useEffect(() => {
     if (!novo) return;
     const ouvir = (ev: Event) => {
       const id = (ev as CustomEvent<number | null>).detail;
       setServicoId(id === null ? "" : String(id));
+      setCategoria(null);
       if (id !== null) setDigitar(false);
     };
     window.addEventListener(EVENTO_SERVICO, ouvir);
     return () => window.removeEventListener(EVENTO_SERVICO, ouvir);
   }, [novo]);
   const servico = servicos.find((x) => String(x.id) === servicoId) ?? null;
+  // Serviço por categoria (gestor, 22/12/2026): máquina sem serviço próprio no Bling.
+  const maquinaAtual = novo ? { ...maquinaTela, marca } : (maquinaOs ?? { tipo: "", modelo: "", tensao: "", marca: marcaMaquina });
+  const opcoesCategoria = sugerirCategorias(maquinaAtual.tipo, maquinaAtual.tensao, servicos);
+  function escolherCategoria(op: OpcaoCategoria) {
+    setCategoria(op);
+    setVerTodas(false);
+    if (op.servicoId !== null) { setServicoId(String(op.servicoId)); setDigitar(false); }
+    else { setServicoId("outro"); setValorTexto(op.preco.toFixed(2).replace(".", ",")); }
+  }
+  function trocarCategoria() {
+    setCategoria(null);
+    setServicoId("");
+    setValorTexto("");
+  }
+  // Categoria ainda não cadastrada no Bling: vai como descrição + valor (a gravação no Bling espera o cadastro).
+  const categoriaSemBling = categoria !== null && categoria.servicoId === null;
+  const mostrarCategorias = !categoriaSemBling && (!servico || ehOutrasMaquinas(servico.nome));
+  const avisosDeTensao = maquinaAtual.modelo || maquinaAtual.tipo ? avisosTensao(maquinaAtual.modelo, maquinaAtual.tensao) : [];
+  const equipamentoPrevia = maquinaAtual.modelo
+    ? textoEquipamento({ tipo: tipoNaoInformado(maquinaAtual.tipo) ? "" : maquinaAtual.tipo, marca: maquinaAtual.marca, modelo: maquinaAtual.modelo, tensao: maquinaAtual.tensao, numeroSerie: "" })
+    : "";
   // Prazo do retorno calculado pelo banco com a data de conclusão do Bling.
   // Entrada nova: a OS escolhida fica só na tela até "Abrir OS".
   const anteriores = novo ? osAnteriores.map((o) => ({ ...o, mesmaMaquina: ehMesmaMaquina(o, maquinaTela.modelo, maquinaTela.serie) })) : osAnteriores;
@@ -305,7 +348,7 @@ export default function FormAtendimento({
   const prazoDoBling = novo ? Boolean(osLigada?.conclusao) : d.retorno_prazo_fonte === "bling_conclusao" && d.os_anterior_bling_id !== null;
   const prazoEfetivo = prazoDoBling ? ligadaDentro : dentroPrazo;
 
-  const valor = servico ? servico.preco : lerValor(valorTexto);
+  const valor = servico ? servico.preco : categoriaSemBling ? categoria.preco : lerValor(valorTexto);
   // Toda garantia entra EM ANÁLISE (gestor, 21/12/2026): nunca é dada na entrada, então a
   // taxa é sempre calculada e informada; só é cobrada se a garantia for negada.
   const garantiaEmAnalise = (tipo === "retorno" && prazoEfetivo === "sim" && mauUso === "nao") || tipo === "garantia_fabricante";
@@ -544,13 +587,62 @@ export default function FormAtendimento({
             <div className="cartao">
               <h2>Serviço e taxa de análise</h2>
               {avisosBling.map((a) => <p key={a} className="mensagem aviso pequeno">{a}</p>)}
-              {servico ? (
+              {avisosDeTensao.map((a) => <p key={a} className="mensagem aviso pequeno" data-teste="aviso-tensao">⚡ {a}</p>)}
+              {categoriaSemBling ? (
+                <div className="servico-da-os" data-teste="categoria-escolhida">
+                  <input type="hidden" name="servico_bling_id" value="" />
+                  <input type="hidden" name="servico_descricao" value={categoria.nome} />
+                  <input type="hidden" name="valor_servico" value={categoria.preco.toFixed(2).replace(".", ",")} />
+                  <span className="suave pequeno">Serviço por categoria</span>
+                  <strong>{categoria.nome}</strong>
+                  <span className="pequeno">Mão de obra: <strong>{reais(categoria.preco)}</strong></span>
+                  <p className="mensagem aviso pequeno">Esta categoria ainda não está cadastrada no Bling: a OS abre aqui, mas só vai ao Bling depois do cadastro.</p>
+                  {rascunho && <button type="button" className="link" onClick={trocarCategoria}>Trocar o serviço</button>}
+                </div>
+              ) : servico && !ehOutrasMaquinas(servico.nome) ? (
                 <div className="servico-da-os" data-teste="servico-da-os">
                   <input type="hidden" id="servico_bling_id" name="servico_bling_id" value={servicoId} />
-                  <span className="suave pequeno">Serviço da máquina (Bling)</span>
+                  <span className="suave pequeno">{categoria && categoria.servicoId === servico.id ? "Serviço por categoria (Bling)" : "Serviço da máquina (Bling)"}</span>
                   <strong>{servico.nome}</strong>
                   <span className="pequeno">Mão de obra pelo Bling: <strong>{reais(servico.preco)}</strong></span>
+                  {rascunho && categoria && categoria.servicoId === servico.id && <button type="button" className="link" onClick={trocarCategoria}>Trocar o serviço</button>}
                 </div>
+              ) : null}
+              {rascunho && mostrarCategorias && (opcoesCategoria.length > 0 || maquinaAtual.modelo !== "") && (
+                <div className="categorias-servico" data-teste="categorias-servico">
+                  <p className="mensagem aviso pequeno">
+                    {servico
+                      ? <>Em vez de <b>{servico.nome}</b>, escolha a categoria da máquina (1 toque):</>
+                      : opcoesCategoria.length
+                        ? <>Máquina sem serviço próprio na tabela do Bling. Escolha a categoria (1 toque):</>
+                        : <>Máquina sem serviço próprio na tabela do Bling e sem categoria pela função. Veja todas as categorias:</>}
+                  </p>
+                  <div className="opcoes-categoria">
+                    {opcoesCategoria.map((op) => (
+                      <button key={op.nome} type="button" className={op.sugerida ? "botao-categoria sugerida" : "botao-categoria"} onClick={() => escolherCategoria(op)} data-teste="botao-categoria">
+                        <span>{op.categoria.rotulo} <span className="suave">(REF. {op.categoria.ref})</span></span>
+                        <strong>{reais(op.preco)}</strong>
+                        {op.sugerida && <span className="etiqueta-sugerida">sugerida</span>}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className="link pequeno" onClick={() => setVerTodas((v) => !v)}>
+                    {verTodas ? "Fechar a lista" : "Ver todas as categorias"}
+                  </button>
+                  {verTodas && (
+                    <div className="opcoes-categoria todas" data-teste="todas-categorias">
+                      {todasCategorias(servicos).map((op) => (
+                        <button key={op.nome} type="button" className="botao-categoria" onClick={() => escolherCategoria(op)}>
+                          <span>{op.categoria.rotulo} <span className="suave">(REF. {op.categoria.ref})</span></span>
+                          <strong>{reais(op.preco)}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {categoriaSemBling || (servico && !ehOutrasMaquinas(servico.nome)) ? null : servico ? (
+                <input type="hidden" id="servico_bling_id" name="servico_bling_id" value={servicoId} />
               ) : novo && servicoId === "" && !digitar ? (
                 <p className="suave pequeno" data-teste="servico-pela-maquina">
                   O serviço e a mão de obra vêm da máquina escolhida no passo 2 (tabela do Bling).{" "}
@@ -580,6 +672,13 @@ export default function FormAtendimento({
                     </div>
                   )}
                 </>
+              )}
+              {(servico || categoriaSemBling) && (
+                <p className="previa-bling pequeno" data-teste="previa-servico">
+                  <span className="suave">Como sai no Bling e no orçamento:</span><br />
+                  <code>{servico ? linhaServico(servico.nome, servico.preco) : linhaServico(categoria!.nome, categoria!.preco)}</code>
+                  {equipamentoPrevia && <><br /><code>Equipamento: {equipamentoPrevia}</code></>}
+                </p>
               )}
               <div className="caixa-taxa">
                 <p className="taxa">
