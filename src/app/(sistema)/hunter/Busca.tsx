@@ -3,44 +3,29 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { basesPorValor, chaveModelo, familiaModelo, reais } from "@/lib/hunter";
-import { SITUACOES_NA_LOJA } from "@/lib/padronizacao";
-import type { BuscaPeca, DetalheMaquina, Parada } from "./dados";
+import { chaveSituacao } from "@/lib/padronizacao";
+import type { BuscaOs, BuscaPeca, DetalheMaquina, Parada } from "./dados";
 import { procurarPeca, verMaquina } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
+import PelaOs from "./PelaOs";
+import { contar, dias, Opcao, situacao, situacoesDe, Localizacao } from "./partes";
 
-// Busca de máquinas do Hunter (gestor, 21/12/2026; protótipo v2 aprovado): modelo + tensão,
-// função + tensão ou código da peça. Os dois primeiros filtram na hora, sem ir ao servidor.
-export type Modo = "modelo" | "funcao" | "peca";
-export type Inicio = { modo: Modo; modelo: string; tipo: string; peca: string; tensao: string };
+// Busca de máquinas do Hunter (gestor, 21 e 22/12/2026; protótipo v5 aprovado): nº da OS que precisa
+// de peças (PelaOs), modelo + tensão, função + tensão ou código da peça. Modelo e função filtram na
+// hora, sem ir ao servidor.
+export type Modo = "os" | "modelo" | "funcao" | "peca";
+export type Inicio = { modo: Modo; os: string; modelo: string; tipo: string; peca: string; tensao: string; sits: string[] };
 
 const TENSOES: [string, string][] = [["127V", "110V / 127V"], ["220V", "220V"], ["bateria", "Bateria"], ["bivolt", "Bivolt"]];
 const POR_VEZ = 10;
 const FUNCOES_VISIVEIS = 12;
 const rotuloTensao = (t: string) => TENSOES.find(([v]) => v === t)?.[1] ?? "";
-const situacao = (p: number) => SITUACOES_NA_LOJA.find((s) => s.prioridade === p)?.rotulo ?? "";
-const dias = (m: Parada) => (m.dias == null ? "—" : `${m.dias.toLocaleString("pt-BR")} dias`);
 
-function contar<T>(lista: T[], chave: (x: T) => string, nome: (x: T) => string) {
-  const g = new Map<string, { chave: string; nome: string; qtd: number }>();
-  for (const x of lista) {
-    const a = g.get(chave(x)) ?? { chave: chave(x), nome: nome(x), qtd: 0 };
-    a.qtd += 1;
-    g.set(a.chave, a);
-  }
-  return [...g.values()].sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome));
-}
-
-function Opcao({ ativo, onClick, children, qtd, desligada, teste }: { ativo: boolean; onClick: () => void; children: React.ReactNode; qtd?: number; desligada?: boolean; teste?: string }) {
-  return (
-    <button type="button" className="hopcao" aria-pressed={ativo} onClick={onClick} disabled={desligada} data-opcao={teste}>
-      {children}{qtd != null && <small> {qtd}</small>}
-    </button>
-  );
-}
-
-export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parada[]; inicio: Inicio; pecaInicial: BuscaPeca | null }) {
-  const modelos = useMemo(() => contar(paradas, (m) => m.familia, (m) => m.nomeModelo), [paradas]);
+export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { paradas: Parada[]; inicio: Inicio; pecaInicial: BuscaPeca | null; osInicial: BuscaOs | null }) {
+  const modelos = useMemo(() => contar(paradas.filter((m) => m.familia), (m) => m.familia, (m) => m.nomeModelo), [paradas]);
   const funcoes = useMemo(() => contar(paradas, (m) => m.tipo.chave, (m) => m.tipo.nome), [paradas]);
+  // Situações com máquina na loja, na ordem das doadoras (Sucata e Teste separadas, como no Bling).
+  const situacoes = useMemo(() => situacoesDe(paradas), [paradas]);
   const porOs = useMemo(() => new Map(paradas.map((m) => [m.os, m])), [paradas]);
 
   const [modo, setModo] = useState<Modo>(inicio.modo);
@@ -54,6 +39,7 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
   const [modeloDaPeca, setModeloDaPeca] = useState("");
   const [verPedidas, setVerPedidas] = useState(false);
   const [tensaoPedida, setTensao] = useState(inicio.tensao);
+  const [sits, setSits] = useState<string[]>(inicio.sits);
   const [mostrar, setMostrar] = useState(POR_VEZ);
   const [tocada, setTocada] = useState(0);
   const [detalhes, setDetalhes] = useState<Record<number, DetalheMaquina | null>>({});
@@ -72,25 +58,30 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
   const modelosDaPeca = contar(r ? [...r.boas, ...r.pedidas].flatMap((os) => porOs.get(os) ?? []) : [], (m) => m.familia, (m) => m.nomeModelo);
 
   const servem =
-    modo === "modelo" ? basesPorValor(modelo ? paradas.filter((m) => m.familia === modelo.chave) : [])
+    modo === "os" ? []
+    : modo === "modelo" ? basesPorValor(modelo ? paradas.filter((m) => m.familia === modelo.chave) : [])
     : modo === "funcao" ? basesPorValor(paradas.filter((m) => m.tipo.chave === tipo))
     : daPeca.filter((m) => !modeloDaPeca || m.familia === modeloDaPeca);
-  const qtdTensao = (t: string) => servem.filter((m) => m.tensao === t).length;
+  const naSituacao = sits.length ? servem.filter((m) => sits.includes(chaveSituacao(m.situacao))) : servem;
+  const qtdTensao = (t: string) => naSituacao.filter((m) => m.tensao === t).length;
   // Tensão que não existe no que foi buscado não deixa a tela vazia: mostra todas.
-  const tensao = tensaoPedida && qtdTensao(tensaoPedida) ? tensaoPedida : "";
-  const lista = tensao ? servem.filter((m) => m.tensao === tensao) : servem;
-  const semTensao = tensao === "127V" || tensao === "220V" ? servem.filter((m) => !m.tensao).length : 0;
+  const tensao = tensaoPedida && servem.some((m) => m.tensao === tensaoPedida) ? tensaoPedida : "";
+  const naTensao = tensao ? servem.filter((m) => m.tensao === tensao) : servem;
+  const qtdSituacao = (s: string) => naTensao.filter((m) => chaveSituacao(m.situacao) === s).length;
+  const lista = tensao ? naSituacao.filter((m) => m.tensao === tensao) : naSituacao;
+  const semTensao = tensao === "127V" || tensao === "220V" ? naSituacao.filter((m) => !m.tensao).length : 0;
   const escolhida = lista.find((m) => m.os === tocada) ?? lista[0];
   const osEscolhida = escolhida?.os;
 
   useEffect(() => {
     if (!osEscolhida || osEscolhida in detalhes) return;
     let vivo = true;
+    const m = porOs.get(osEscolhida);
     const t = setTimeout(() => {
-      verMaquina(osEscolhida).catch(() => null).then((d) => vivo && setDetalhes((a) => ({ ...a, [osEscolhida]: d })));
+      verMaquina(osEscolhida, m?.modelo ?? "", m?.tensao ?? "").catch(() => null).then((d) => vivo && setDetalhes((a) => ({ ...a, [osEscolhida]: d })));
     }, 250);
     return () => { vivo = false; clearTimeout(t); };
-  }, [osEscolhida, detalhes]);
+  }, [osEscolhida, detalhes, porOs]);
 
   const recomecar = () => { setMostrar(POR_VEZ); setTocada(0); };
 
@@ -132,6 +123,7 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
     if (modo === "funcao") p.set("tipo", tipo);
     if (modo === "peca") p.set("peca", textoPeca);
     if (tensao) p.set("tensao", tensao);
+    if (sits.length) p.set("sit", sits.join(","));
     return `/hunter?${p}#plano`;
   };
   const det = osEscolhida ? detalhes[osEscolhida] : undefined;
@@ -139,13 +131,15 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
   return (
     <>
       <div className="escolha-hunter" role="group" aria-label="Buscar máquinas por">
-        {([["modelo", "Modelo + tensão", "Ex.: HR2630 em 127V"], ["funcao", "Função + tensão", "Ex.: martelete em 220V"], ["peca", "Código da peça", "Mostra as máquinas que usam a peça"]] as const).map(([v, t, s]) => (
+        {([["os", "Nº da OS", "Máquina que precisa de peças"], ["modelo", "Modelo + tensão", "Ex.: HR2630 em 127V"], ["funcao", "Função + tensão", "Ex.: martelete em 220V"], ["peca", "Código da peça", "Mostra as máquinas que usam a peça"]] as const).map(([v, t, s]) => (
           <button key={v} type="button" aria-pressed={modo === v} data-teste={`modo-${v}`} onClick={() => { setModo(v); recomecar(); }}>
             <strong>{t}</strong><span>{s}</span>
           </button>
         ))}
       </div>
 
+      {modo === "os" && <PelaOs porOs={porOs} inicio={inicio.os} achada={osInicial} />}
+      {modo !== "os" && <>
       <section className="cartao" data-teste="hunter-filtros">
         {modo === "modelo" && (
           <>
@@ -200,10 +194,20 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
         {servem.length > 0 && (
           <div className="hcampo" data-teste="hunter-tensao">
             <span className="hrotulo">Tensão</span>
-            {TENSOES.filter(([v], i) => i < 2 || qtdTensao(v) > 0).map(([v, t]) => (
-              <Opcao key={v} ativo={tensao === v} qtd={qtdTensao(v)} desligada={!qtdTensao(v)} teste={v} onClick={() => { setTensao(v); recomecar(); }}>{t}</Opcao>
+            {TENSOES.filter(([v], i) => i < 2 || servem.some((m) => m.tensao === v)).map(([v, t]) => (
+              <Opcao key={v} ativo={tensao === v} qtd={qtdTensao(v)} desligada={!qtdTensao(v) && tensao !== v} teste={v} onClick={() => { setTensao(v); recomecar(); }}>{t}</Opcao>
             ))}
-            <Opcao ativo={!tensao} qtd={servem.length} teste="todas" onClick={() => { setTensao(""); recomecar(); }}>Todas</Opcao>
+            <Opcao ativo={!tensao} qtd={naSituacao.length} teste="todas" onClick={() => { setTensao(""); recomecar(); }}>Todas</Opcao>
+          </div>
+        )}
+        {servem.length > 0 && (
+          <div className="hcampo" data-teste="hunter-situacao">
+            <span className="hrotulo">Situação</span>
+            <Opcao ativo={!sits.length} qtd={naTensao.length} teste="todas" onClick={() => { setSits([]); recomecar(); }}>Todas</Opcao>
+            {situacoes.map((s) => (
+              <Opcao key={s.chave} ativo={sits.includes(s.chave)} qtd={qtdSituacao(s.chave)} desligada={!qtdSituacao(s.chave) && !sits.includes(s.chave)} teste={s.chave}
+                onClick={() => { setSits(sits.includes(s.chave) ? sits.filter((x) => x !== s.chave) : [...sits, s.chave]); recomecar(); }}>{s.nome}</Opcao>
+            ))}
           </div>
         )}
       </section>
@@ -211,21 +215,22 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
       {(servem.length > 0 || r) && (
         <div className="hresultado">
           <section className="cartao" data-teste="hunter-lista">
-            <h2 className="htitulo" aria-live="polite">{lista.length} {lista.length === 1 ? "máquina" : "máquinas"} · {alvo}{tensao && ` · ${rotuloTensao(tensao)}`}</h2>
+            <h2 className="htitulo" aria-live="polite">{lista.length} {lista.length === 1 ? "máquina" : "máquinas"} · {alvo}{tensao && ` · ${rotuloTensao(tensao)}`}{sits.length > 0 && ` · ${situacoes.filter((s) => sits.includes(s.chave)).map((s) => s.nome).join(" + ")}`}</h2>
             <p className="suave pequeno">
               {modo === "peca"
                 ? <>{verPedidas ? "As já pedidas para troca aparecem marcadas, no fim." : "Só as que têm a peça boa provável (não foi pedida para troca), na ordem das doadoras."}{r?.valor ? ` Último preço: ${reais(r.valor)}.` : ""}</>
-                : "A mais barata de consertar vem primeiro."}
+                : "Montar equipamento primeiro, sucata e teste por último. Em cada situação, a mais barata de consertar."}
               {semTensao > 0 && ` Mais ${semTensao} sem tensão cadastrada: veja em “Todas”.`}
             </p>
-            {modo === "peca" && lista.length === 0 && <p className="mensagem aviso">Nenhuma máquina parada na loja tem esta peça boa provável.</p>}
+            {servem.length > 0 && lista.length === 0 && <p className="mensagem aviso">Nenhuma máquina nesta situação. Toque em “Todas”.</p>}
+            {modo === "peca" && servem.length === 0 && <p className="mensagem aviso">Nenhuma máquina parada na loja tem esta peça boa provável.</p>}
             {lista.slice(0, mostrar).map((m) => (
               <button key={m.os} type="button" className="hlinha" aria-pressed={m.os === osEscolhida} data-os={m.numero} onClick={() => setTocada(m.os)}>
                 <strong>OS {m.numero}</strong>
                 <span>
-                  <strong>{m.modelo}</strong> {m.tensao ? <span className="selo">{m.tensao}</span> : <span className="selo selo-laranja">tensão?</span>}
+                  <strong>{m.modelo || "modelo?"}</strong> {m.tensao ? <span className="selo">{m.tensao}</span> : <span className="selo selo-laranja">tensão?</span>}
                   {modo === "peca" && pedidas.has(m.os) && <> <span className="selo selo-laranja">já pedida</span></>}
-                  <small>{m.prioridade}. {situacao(m.prioridade)}</small>
+                  <small>{situacao(m.situacao)}{m.semPadrao && " · nome a conferir"}{m.conferir && ` · na OS está escrito ${m.conferir}`}</small>
                 </span>
                 <span className="hdir">{dias(m)}</span>
                 <span className="hdir">{m.total ? reais(m.total) : "sem valor"}</span>
@@ -254,18 +259,21 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
           {escolhida && (
             <section className="cartao" data-teste="hunter-detalhe">
               <h2 className="htitulo">{escolhida.tipo.nome} {escolhida.modelo} {escolhida.tensao}</h2>
-              <p className="suave pequeno">{[escolhida.marca, `OS ${escolhida.numero}`, escolhida.situacao, escolhida.dias == null ? "" : `parada há ${dias(escolhida)}`].filter(Boolean).join(" · ")}</p>
+              <p className="suave pequeno">{[escolhida.marca, `OS ${escolhida.numero}`, situacao(escolhida.situacao), escolhida.dias == null ? "" : `parada há ${dias(escolhida)}`].filter(Boolean).join(" · ")}</p>
               {modo === "peca" && r && (pedidas.has(escolhida.os)
                 ? <p className="selo selo-laranja">Peça já pedida para troca nesta OS</p>
                 : <BotaoUsei os={escolhida.os} codigo={r.codigo} usada={false} aoMarcar={() => aoMarcar(escolhida.os)} />)}
+              {escolhida.semPadrao && <p className="suave pequeno">Nome lido da OS, ainda não conferido em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
+              {escolhida.conferir && <p className="suave pequeno">Na OS está escrito <strong>{escolhida.conferir}</strong>: confira em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
+              <Localizacao os={escolhida.os} />
               <p><Link href={linkPlano(escolhida.os)} className={modo === "peca" ? "" : "botao"} data-teste="montar">Montar esta máquina</Link></p>
               {det === undefined && <p className="suave pequeno" role="status">Lendo as peças…</p>}
               {det === null && <p className="suave pequeno">Não consegui ler as peças desta OS.</p>}
               {det && (
                 <>
                   <h3>Pedidas para troca (ruins prováveis)</h3>
-                  {det.pedidas.length ? <ul>{det.pedidas.map((x, i) => <li key={i}>{x.nome || x.codigo} <small className="suave">{x.codigo}</small></li>)}</ul> : <p className="suave pequeno">Nenhuma peça orçada.</p>}
-                  {det.boas.length > 0 && <><h3>Boas prováveis (as mais trocadas neste modelo)</h3><ul>{det.boas.map((x) => <li key={x.codigo}>{x.nome || x.codigo} <small className="suave">{x.codigo}</small></li>)}</ul></>}
+                  {det.pedidas.length ? <ul>{det.pedidas.map((x, i) => <li key={i}><strong className="hcod">{x.codigo}</strong> {x.nome}</li>)}</ul> : <p className="suave pequeno">Nenhuma peça orçada.</p>}
+                  {det.boas.length > 0 && <><h3>Boas prováveis (as mais trocadas neste modelo)</h3><ul>{det.boas.map((x) => <li key={x.codigo}><strong className="hcod">{x.codigo}</strong> {x.nome}</li>)}</ul></>}
                   {det.tiradas.length > 0 && <p className="suave pequeno">Já tiradas desta máquina: {det.tiradas.join(", ")}</p>}
                 </>
               )}
@@ -273,6 +281,7 @@ export default function Busca({ paradas, inicio, pecaInicial }: { paradas: Parad
           )}
         </div>
       )}
+      </>}
     </>
   );
 }

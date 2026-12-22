@@ -43,10 +43,14 @@ export function tensaoServe(tensaoMaquina: string, filtro: string): boolean {
   return !filtro || !tensaoMaquina || tensaoMaquina === filtro;
 }
 
-/** Bases possíveis: a mais barata de consertar primeiro; OS sem valor vão para o fim. */
+/**
+ * Bases possíveis: na ordem das situações (Montar primeiro, sucata e teste por último) e, dentro de
+ * cada uma, a mais barata de consertar; OS sem valor no fim da sua situação. Só pelo valor, as sucatas
+ * (mais de 80% das máquinas) enchiam a tela e escondiam as outras (gestor, 22/12/2026).
+ */
 export function basesPorValor<T extends ParaOrdenar>(maquinas: T[]): T[] {
-  const valor = (m: T) => (m.total && m.total > 0 ? m.total : Number.POSITIVE_INFINITY);
-  return [...maquinas].sort((a, b) => valor(a) - valor(b) || ordemDoadora(a, b));
+  const valor = (m: T) => (m.total && m.total > 0 ? m.total : Number.MAX_VALUE);
+  return [...maquinas].sort((a, b) => a.prioridade - b.prioridade || valor(a) - valor(b) || ordemDoadora(a, b));
 }
 
 export type Doacao = { doadora: MaquinaNaLoja; pecas: PecaOrcada[] };
@@ -74,34 +78,43 @@ export function planoMaquina(
 ): Plano {
   const precisaTudo = unicas(base.pecas);
   const jaTiradas = precisaTudo.filter((p) => paraEstaBase.has(p.codigo));
-  let faltam = precisaTudo.filter((p) => !paraEstaBase.has(p.codigo));
+  const faltam = precisaTudo.filter((p) => !paraEstaBase.has(p.codigo));
   const candidatas = maquinas.filter((m) => m.os !== base.os && tensaoServe(m.tensao, tensao));
   const cobre = (m: MaquinaNaLoja, lista: PecaOrcada[]) =>
     lista.filter((p) => !m.pecas.some((q) => q.codigo === p.codigo) && !usadas.has(chaveUsada(m.os, p.codigo)));
 
-  const doacoes: Doacao[] = [];
-  const restantes = [...candidatas];
-  while (faltam.length > 0) {
-    let melhor: { m: MaquinaNaLoja; pecas: PecaOrcada[] } | null = null;
-    for (const m of restantes) {
-      const pecas = cobre(m, faltam);
-      if (pecas.length === 0) continue;
-      if (!melhor || pecas.length > melhor.pecas.length || (pecas.length === melhor.pecas.length && ordemDoadora(m, melhor.m) < 0)) {
-        melhor = { m, pecas };
-      }
+  const plano = menorCombinacao(faltam.map((p) => p.codigo), candidatas.map((m) => ({ ...m, tem: cobre(m, faltam).map((p) => p.codigo) })));
+  const porCodigo = new Map(faltam.map((p) => [p.codigo, p]));
+  const doacoes = plano.doacoes.map((d) => ({ doadora: d.doadora as MaquinaNaLoja, pecas: d.codigos.map((c) => porCodigo.get(c)!) }));
+  const economia = doacoes.reduce((s, d) => s + d.pecas.reduce((t, p) => t + p.valor * p.quantidade, 0), 0);
+  return { base, precisa: precisaTudo, jaTiradas, doacoes, comprar: plano.comprar.map((c) => porCodigo.get(c)!), economia };
+}
+
+/**
+ * Menor número de doadoras: a cada passo, a que tem mais peças das que faltam (empate: situação e a
+ * parada há mais tempo). O que ninguém tem = comprar.
+ */
+export function menorCombinacao<D extends ParaOrdenar & { tem: string[] }>(codigos: string[], doadoras: D[]): { doacoes: { doadora: D; codigos: string[] }[]; comprar: string[] } {
+  let faltam = [...codigos];
+  const doacoes: { doadora: D; codigos: string[] }[] = [];
+  const restantes = new Set(doadoras);
+  while (faltam.length) {
+    let melhor: { doadora: D; codigos: string[] } | null = null;
+    for (const d of restantes) {
+      const da = faltam.filter((c) => d.tem.includes(c));
+      if (da.length && (!melhor || da.length > melhor.codigos.length || (da.length === melhor.codigos.length && ordemDoadora(d, melhor.doadora) < 0))) melhor = { doadora: d, codigos: da };
     }
     if (!melhor) break;
-    doacoes.push({ doadora: melhor.m, pecas: melhor.pecas });
-    restantes.splice(restantes.indexOf(melhor.m), 1);
-    const tiradas = new Set(melhor.pecas.map((p) => p.codigo));
-    faltam = faltam.filter((p) => !tiradas.has(p.codigo));
+    doacoes.push(melhor);
+    restantes.delete(melhor.doadora);
+    const dadas = melhor.codigos;
+    faltam = faltam.filter((c) => !dadas.includes(c));
   }
-  const economia = doacoes.reduce((s, d) => s + d.pecas.reduce((t, p) => t + p.valor * p.quantidade, 0), 0);
-  return { base, precisa: precisaTudo, jaTiradas, doacoes, comprar: faltam, economia };
+  return { doacoes, comprar: faltam };
 }
 
 /** Junta linhas repetidas do mesmo código (soma a quantidade). */
-function unicas(pecas: PecaOrcada[]): PecaOrcada[] {
+export function unicas(pecas: PecaOrcada[]): PecaOrcada[] {
   const m = new Map<string, PecaOrcada>();
   for (const p of pecas) {
     const atual = m.get(p.codigo);
@@ -128,12 +141,12 @@ export const chaveModelo = (m: string) => chaveBusca(m);
 const MESMO_MODELO: Record<string, string> = {
   GBH224: "GBH224D", GSR1000: "GSR1000SMART", GSR100SMART: "GSR1000SMART", GSR100SMARTE: "GSR1000SMART",
   GRS1000SMART: "GSR1000SMART", "1000": "GSR1000SMART", "850": "GWS850", "435FCT": "4350FCT", JV600: "JV0600",
-  "4100NH3Z": "4100NH3", F0121859: "1859",
+  "4100NH3Z": "4100NH3", F0121859: "1859", "224D": "GBH224D", SMART1000: "GSR1000SMART", MO801: "M0801", MO901: "M0901",
 };
 
 /** Chave que junta as grafias do mesmo modelo: "GBH 2-24", "gbh224d" e "GBH 2-24 D 127V" são o mesmo. */
 export function familiaModelo(modelo: string): string {
-  const semTensao = modelo.toUpperCase().replace(/(^|[^0-9])(110|127|220) ?V\b/g, "$1").replace(/\b\d+[.,]\d ?V\b/g, "");
+  const semTensao = modelo.toUpperCase().replace(/\bN[º°] ?\d+/g, "").replace(/(^|[^0-9])(110|127|220) ?V\b/g, "$1").replace(/\b\d+[.,]\d ?V\b/g, "");
   const k = chaveModelo(semTensao) || chaveModelo(modelo);
   return MESMO_MODELO[k] ?? k;
 }
@@ -141,7 +154,7 @@ export function familiaModelo(modelo: string): string {
 // Função da máquina para a busca. A ordem importa: a palavra escrita decide entre chave de
 // impacto e parafusadeira; nas outras o código do modelo ajuda (o Bling chama HR2470 de "Martelo").
 const FUNCOES: [string, string, RegExp][] = [
-  ["lavadora", "Lavadora", /LAVADORA|LAVA ?JATO|(^|[^A-Z])(GPO|GHP|AQT|HW\d)/],
+  ["lavadora", "Lavadora", /LAVADORA|LAVA[ -]?JATO|(^|[^A-Z])(GPO|GHP|AQT|HW\d)/],
   ["tico_tico", "Tico-tico", /TICO|(^|[^A-Z])(GST ?\d|JV\d)|(^|[^A-Z0-9])(4350|4329)/],
   ["chave_impacto", "Chave de impacto", /CHAVE (DE )?IMPACTO/],
   ["parafusadeira", "Parafusadeira", /PARAFUSADEIRA|PARAFUSADORA/],
@@ -180,6 +193,7 @@ export function classificar<T extends { funcao: string; modelo: string }>(maquin
   const grupos = new Map<string, T[]>();
   for (const m of maquinas) {
     const f = familiaModelo(m.modelo);
+    if (!f) continue; // sem modelo: não forma grupo
     grupos.set(f, [...(grupos.get(f) ?? []), m]);
   }
   const info = new Map<string, { nomeModelo: string; tipo: Funcao }>();
@@ -190,7 +204,7 @@ export function classificar<T extends { funcao: string; modelo: string }>(maquin
   }
   return maquinas.map((m) => {
     const familia = familiaModelo(m.modelo);
-    return { ...m, familia, ...info.get(familia)! };
+    return { ...m, familia, ...(info.get(familia) ?? { nomeModelo: "", tipo: funcaoDaMaquina(m.funcao, m.modelo) }) };
   });
 }
 
@@ -211,14 +225,29 @@ export function grafiasDoCodigo(codigos: string[]): string[] {
   return [...s];
 }
 
+const ELETRICA = /INDUZIDO|ROTOR|ESTATOR|BOBINA|CAMPO|MODULO|INTERRUPTOR|CABO/;
+
 /** Peça que só serve em uma tensão, lida do nome ("INDUZIDO 127V"). Escova "127/220" serve nas duas. */
 export function tensaoDaPeca(nome: string): "127V" | "220V" | "" {
   const t = semAcento(nome).toUpperCase();
-  const eletrica = /INDUZIDO|ROTOR|ESTATOR|BOBINA|CAMPO|MODULO|INTERRUPTOR|CABO/.test(t);
+  const eletrica = ELETRICA.test(t);
   const tem = (n: string) => new RegExp(`(^|\\D)(${n})${eletrica ? "(\\D|$)" : " ?V"}`).test(t);
   const baixa = tem("110|127");
   const alta = tem("220");
   return baixa === alta ? "" : baixa ? "127V" : "220V";
+}
+
+/**
+ * A peça da doadora serve na máquina que está sendo montada? Peça com a tensão no nome só sai de
+ * máquina dessa tensão; elétrica sem tensão no nome não sai de máquina de outra tensão.
+ */
+export function pecaServe(nome: string, tensaoDoadora: string, tensaoMaquina: string): boolean {
+  if (!tensaoDoadora) return true;
+  const daPeca = tensaoDaPeca(nome);
+  if (daPeca) return daPeca === tensaoDoadora;
+  const t = semAcento(nome).toUpperCase();
+  const asDuas = /110|127/.test(t) && /220/.test(t);
+  return !tensaoMaquina || tensaoDoadora === tensaoMaquina || asDuas || !ELETRICA.test(t) || /CABO/.test(t);
 }
 
 /** Modelo da loja escrito no texto livre da OS, por palavras inteiras; o mais comprido vence. */
@@ -239,6 +268,42 @@ export function familiaNoTexto(texto: string, familias: Set<string>): string | n
   const depois = p[melhor.fim + 1] ?? "";
   const outro = /^[A-Z]{1,3}$/.test(depois) && !["V", "DE", "DA", "DO", "COM", "SEM", "C", "S", "BIV"].includes(depois);
   return outro ? null : melhor.familia;
+}
+
+/** "127 V" gravado como modelo não é modelo. */
+export const modeloSoTensao = (modelo: string) => /^\s*((110|127|220|230|bivolt)\s*v?|\d{1,2}([.,]\d)?\s*v)\s*$/i.test(modelo);
+
+const NAO_CODIGO = new Set(["V", "VER", "DE", "DA", "DO", "COM", "SEM", "C", "S/", "BIV", "MM", "KG", "N", "NO", "BAT", "ROB"]);
+
+/** Código do modelo escrito na OS: "ESMERILHADEIRA GA7030C 127V" → "GA7030C"; "SERRA GKS 7 1/4" → "GKS 7-1-4". */
+export function codigoNoTexto(texto: string): string {
+  const p = semAcento(texto).toUpperCase().replace(/\bN[º°] ?\d+/g, " ").replace(/\b\d+([.,]\d)? ?(V|AH|W|KG|MM)\b/g, " ")
+    .split(/[^A-Z0-9]+/).filter(Boolean);
+  const tensao = (t: string) => /^(110|127|220|230)$/.test(t);
+  for (let i = 0; i < p.length; i++) {
+    const letras = /^[A-Z]{1,4}$/.test(p[i]) && !NAO_CODIGO.has(p[i]) && /^\d/.test(p[i + 1] ?? "") && !tensao(p[i + 1]);
+    if (!letras && (!/^([A-Z]{1,4}\d|\d{4})/.test(p[i]) || tensao(p[i]))) continue;
+    let j = letras ? i + 1 : i;
+    const numeros = [p[j]];
+    while (/^\d/.test(p[j + 1] ?? "") && !tensao(p[j + 1]) && p[j + 1].length <= 4) numeros.push(p[++j]);
+    const sufixo = /^[A-Z]{1,3}$/.test(p[j + 1] ?? "") && !NAO_CODIGO.has(p[j + 1]) ? ` ${p[j + 1]}` : "";
+    return `${letras ? `${p[i]} ` : ""}${numeros.join("-")}${sufixo}`;
+  }
+  return "";
+}
+
+/**
+ * Modelo certo da máquina: o que está ESCRITO na OS vale mais que o nome padrão. O nome padrão em
+ * lote pegou o serviço lançado na OS, que muitas vezes é de outra máquina ("MARTELETE HR2630" com o
+ * serviço do GBH 2-24 D), e "127 V" como modelo (conferido no sistema em 22/12/2026: 150 e 123 máquinas).
+ */
+export function modeloCerto(texto: string, modelo: string, familias: Set<string>): string {
+  const gravado = modeloSoTensao(modelo) ? "" : modelo;
+  const f = familiaModelo(gravado);
+  if (f && chaveModelo(texto).includes(f)) return gravado;
+  const conhecido = familiaNoTexto(texto, familias);
+  if (conhecido) return conhecido === f ? gravado : conhecido;
+  return codigoNoTexto(texto) || gravado;
 }
 
 export type UsoNoModelo = {

@@ -1,0 +1,38 @@
+"use client";
+
+import { chaveSituacao } from "@/lib/padronizacao";
+import { linkBling } from "@/lib/revisao-ia";
+import type { Parada } from "./dados";
+
+// Pedaços usados nos 4 jeitos de buscar do Hunter.
+export const situacao = (s: string) => { const t = s.trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const dias = (m: Pick<Parada, "dias">) => (m.dias == null ? "—" : `${m.dias.toLocaleString("pt-BR")} dias`);
+
+export function contar<T>(lista: T[], chave: (x: T) => string, nome: (x: T) => string) {
+  const g = new Map<string, { chave: string; nome: string; qtd: number }>();
+  for (const x of lista) {
+    const a = g.get(chave(x)) ?? { chave: chave(x), nome: nome(x), qtd: 0 };
+    a.qtd += 1;
+    g.set(a.chave, a);
+  }
+  return [...g.values()].sort((a, b) => b.qtd - a.qtd || a.nome.localeCompare(b.nome));
+}
+
+export function Opcao({ ativo, onClick, children, qtd, desligada, teste }: { ativo: boolean; onClick: () => void; children: React.ReactNode; qtd?: number; desligada?: boolean; teste?: string }) {
+  return (
+    <button type="button" className="hopcao" aria-pressed={ativo} onClick={onClick} disabled={desligada} data-opcao={teste}>
+      {children}{qtd != null && <small> {qtd}</small>}
+    </button>
+  );
+}
+
+/** Situações com máquina na loja, na ordem das doadoras (Sucata e Teste separadas, como no Bling). */
+export function situacoesDe(maquinas: Parada[]) {
+  const ordem = new Map(maquinas.map((m) => [chaveSituacao(m.situacao), m.prioridade]));
+  return contar(maquinas, (m) => chaveSituacao(m.situacao), (m) => situacao(m.situacao)).sort((a, b) => ordem.get(a.chave)! - ordem.get(b.chave)! || b.qtd - a.qtd);
+}
+
+/** O Bling não envia o campo Localização ao sistema (conferido em 22/12/2026): o botão abre a OS lá. */
+export function Localizacao({ os }: { os: number }) {
+  return <p className="hlocal"><strong>Localização:</strong> <a href={linkBling(os)} target="bling-os" data-teste="ver-local">ver na OS do Bling</a></p>;
+}

@@ -622,8 +622,8 @@ button, input, select, textarea { font-family: inherit; }
 .ja-usadas { margin-top: 10px; padding: 8px 10px; border-radius: 10px; }
 .linha-usada { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
 .botao-usei { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
-/* Hunter: busca de máquinas em 3 jeitos (21/12, protótipo v2) */
-.escolha-hunter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+/* Hunter: busca de máquinas em 4 jeitos (21 e 22/12, protótipo v5) */
+.escolha-hunter { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
 .escolha-hunter button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--borda); background: #fff; color: var(--texto); text-align: left; box-shadow: var(--sombra); }
 .escolha-hunter button:hover { border-color: var(--marca); }
 .escolha-hunter strong { font-size: 18px; }
@@ -645,9 +645,25 @@ button, input, select, textarea { font-family: inherit; }
 .hlinha small { display: block; color: var(--suave); }
 .hdir { text-align: right; font-variant-numeric: tabular-nums; }
 .hmais { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-teste=acerto] { display: flex; flex-direction: column; align-items: flex-start; margin: 6px 0; } [data-teste=acerto] > * { white-space: nowrap; }
+.hcod { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hnovo { display: inline-block; padding: 0 8px; border-radius: 6px; background: #fdebdc; color: #8a4b08; font-size: 13px; font-weight: 400; white-space: nowrap; }
+.hmaquina { margin: 14px 0 0; font-size: 16px; }
+.hlocal { margin: 10px 0; padding: 9px 12px; border: 1px solid var(--borda); border-radius: 10px; font-size: 14.5px; }
+.hopcao.hpeca { display: inline-flex; flex-direction: column; align-items: flex-start; border-radius: 12px; text-align: left; }
+.hopcao.hpeca small { font-size: 13px; font-weight: 400; }
+.hopcao.hpeca[aria-pressed=false] { opacity: .6; text-decoration: line-through; }
+.hplano { margin: 10px 0; padding: 12px 14px; border: 2px solid #0b5cad; border-radius: 12px; font-size: 15px; }
+.hplano ol { margin: 6px 0; padding-left: 22px; } .hplano li { margin: 6px 0; }
+.hpecas { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 2px 14px; margin-top: 4px; font-size: 14px; font-weight: 400; }
+.hpecas > span { display: flex; gap: 6px; } .hpecas i { font-style: normal; font-weight: 700; color: #1d7a45; }
+.hpecas .nao, .hpecas .nao i { color: var(--suave); }
+.hlinha > .hpecas { grid-column: 1 / -1; }
+.hserve { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--borda); font-size: 14.5px; }
 [data-teste=hunter-detalhe] h3 { font-size: 14.5px; margin: 14px 0 4px; }
 [data-teste=hunter-detalhe] ul { margin: 0; padding-left: 18px; font-size: 14px; }
-@media (max-width: 860px) { .hresultado { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .hresultado { grid-template-columns: minmax(0, 1fr); } .escolha-hunter { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .escolha-hunter button { padding: 12px 10px; } .escolha-hunter strong { font-size: 15px; } .escolha-hunter span { display: none; }
   .hlinha { grid-template-columns: minmax(0, 1fr) auto; } .hcampo > label, .hrotulo { width: 100%; }

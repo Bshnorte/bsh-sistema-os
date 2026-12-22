@@ -34,7 +34,7 @@ const OS = [
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   ok(await p.isVisible('nav >> text=Hunter'), 'gestor vê "Hunter" no menu');
-  await p.click('nav >> text=Hunter'); await p.waitForSelector('[data-teste=modo-maquina]');
+  await p.click('nav >> text=Hunter'); await p.waitForSelector('[data-teste=modo-modelo]');
   await p.click('text=Nome padrão das máquinas na loja'); await p.waitForSelector('[data-teste=padronizar]');
   const linha = (n) => p.locator(`tr[data-os="${n}"]`);
   ok(await linha('90001').count() === 1 && await linha('90002').count() === 1 && await linha('90003').count() === 1 && await linha('90004').count() === 1,
@@ -67,6 +67,22 @@ const OS = [
   ok(await linha('90001').count() === 0, 'depois de aplicar, saem da lista "A conferir"');
   await p.locator('label:has-text("Já aplicadas") input').check();
   ok(await linha('90004').isVisible('text=aplicado'), 'aparecem em "Já aplicadas"');
+
+  // Modelo gravado diferente do escrito na OS (22/12): o gestor escolhe e aplica.
+  await admin.from('os_bling_padrao').update({ modelo: 'GBH 2-24 D', marca: 'Bosch', origem: 'serviço do Bling lançado na OS' }).eq('os_bling_id', 880001);
+  await admin.from('os_bling').update({ equipamento: 'MARTELETE HR 2630 220V MAKITA' }).eq('bling_id', 880001);
+  await admin.from('os_bling_padrao').update({ modelo: 'GSB 450', marca: 'Bosch', origem: 'serviço do Bling lançado na OS' }).eq('os_bling_id', 880003);
+  await p.reload(); await p.waitForSelector('[data-teste=padronizar]');
+  await p.locator('label:has-text("Modelo diferente") input').check();
+  ok(await linha('90001').isVisible('text=quase certo') && await linha('90003').isVisible('text=só provável') && await linha('90002').count() === 0, 'lista só as diferentes, dizendo se é quase certo ou só provável');
+  ok(/HR ?2630 220V Makita$/.test(await nome('90001')) && /GWS 7-115 220V Bosch$/.test(await nome('90003')), 'já vem com o modelo escrito na OS: ' + await nome('90001') + ' / ' + await nome('90003'));
+  await linha('90003').locator('label:has-text("gravado") input').check();
+  ok(/GSB 450/.test(await nome('90003')), '1 toque mantém o gravado');
+  if (shots) await p.screenshot({ path: shots + '/padronizar-modelo.png', fullPage: true });
+  await p.click('[data-teste=aplicar-todas]'); await p.waitForSelector('.mensagem.ok'); await p.waitForTimeout(500);
+  const { data: conf } = await admin.from('os_bling_padrao').select('modelo, origem').in('os_bling_id', [880001, 880003]).order('os_bling_id');
+  ok(/HR ?2630/.test(conf[0].modelo) && conf[1].modelo === 'GSB 450' && conf.every((c) => c.origem === 'corrigido pelo gestor'), 'grava a escolha do gestor, que não muda mais');
+  ok(await linha('90001').count() === 0 && await linha('90003').count() === 0, 'conferidas saem da lista');
 
   // Vendedor não vê.
   const email = `vend.padrao.${Date.now()}@exemplo.com`;

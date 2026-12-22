@@ -2,13 +2,13 @@ import Link from "next/link";
 import { exigirGestor } from "@/lib/usuario";
 import { SITUACOES_NA_LOJA } from "@/lib/padronizacao";
 import { planoMaquina, reais, type MaquinaNaLoja } from "@/lib/hunter";
-import { buscarPeca, carregarParadas, comPecas, type Parada } from "./dados";
+import { buscarOs, buscarPeca, carregarParadas, comPecas, type Parada } from "./dados";
 import BotaoUsei from "./BotaoUsei";
 import Busca, { type Modo } from "./Busca";
 
-// Hunter (gestor, 21/12): a busca de máquinas tem 3 jeitos (modelo, função ou código da peça).
+// Hunter (gestor, 21 e 22/12): a busca tem 4 jeitos (nº da OS que precisa de peças, modelo, função ou código da peça).
 // "Montar esta máquina" abre o plano com as doadoras embaixo, na mesma tela.
-type Params = { modo?: string; tipo?: string; modelo?: string; peca?: string; tensao?: string; base?: string; qt?: string };
+type Params = { modo?: string; os?: string; tipo?: string; modelo?: string; peca?: string; tensao?: string; sit?: string; base?: string; qt?: string };
 
 const TENSOES_MAQUINA = ["127V", "220V", "bateria", "bivolt"];
 const SELO_SIT: Record<number, string> = { 1: "s-final", 2: "s-orcada", 3: "s-aprov", 4: "s-lib", 5: "s-aberto", 6: "s-recus" };
@@ -33,10 +33,12 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
   await exigirGestor();
   const p = await searchParams;
   // Endereços antigos: modo=maquina (tipo + tensão) abre a busca por função.
-  const modo: Modo = p.modo === "peca" ? "peca" : p.modo === "funcao" || p.modo === "maquina" ? "funcao" : "modelo";
-  const [{ paradas }, pecaInicial] = await Promise.all([carregarParadas(), modo === "peca" && p.peca ? buscarPeca(p.peca) : null]);
+  const modo: Modo = p.modo === "peca" ? "peca" : p.modo === "funcao" || p.modo === "maquina" ? "funcao" : p.modo === "modelo" || p.modelo ? "modelo" : "os";
+  const [{ paradas }, pecaInicial, osInicial] = await Promise.all([
+    carregarParadas(), modo === "peca" && p.peca ? buscarPeca(p.peca) : null, modo === "os" && p.os ? buscarOs(p.os) : null,
+  ]);
   const base = p.base ? paradas.find((m) => String(m.os) === p.base) : undefined;
-  const inicio = { modo, modelo: p.modelo ?? "", tipo: p.tipo ?? "", peca: p.peca ?? "", tensao: TENSOES_MAQUINA.includes(p.tensao ?? "") ? p.tensao! : "" };
+  const inicio = { modo, os: p.os ?? "", modelo: p.modelo ?? "", tipo: p.tipo ?? "", peca: p.peca ?? "", tensao: TENSOES_MAQUINA.includes(p.tensao ?? "") ? p.tensao! : "", sits: (p.sit ?? "").split(",").filter(Boolean) };
 
   return (
     <div className="tela-hunter">
@@ -49,8 +51,8 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
         não dá baixa em estoque e nada muda no Bling. Peça boa provável = peça que <strong>não</strong> foi orçada para troca naquela OS.
       </p>
       {paradas.length === 0
-        ? <p className="mensagem aviso pequeno">Nenhuma máquina na loja tem nome padrão ainda. Aplique em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>
-        : <Busca paradas={paradas} inicio={inicio} pecaInicial={pecaInicial} />}
+        ? <p className="mensagem aviso pequeno">Nenhuma máquina parada na loja.</p>
+        : <Busca paradas={paradas} inicio={inicio} pecaInicial={pecaInicial} osInicial={osInicial} />}
       {base && <PlanoMaquina p={p} paradas={paradas} escolhida={base} />}
     </div>
   );
@@ -59,7 +61,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
 async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Parada[]; escolhida: Parada }) {
   const qualquerTensao = p.qt === "1";
   // Doadoras: mesmo modelo da base (o código da peça muda de um modelo para outro).
-  const mesmoModelo = paradas.filter((m) => m.familia === escolhida.familia);
+  const mesmoModelo = paradas.filter((m) => m.os === escolhida.os || (m.familia && m.familia === escolhida.familia));
   const { maquinas, usadas, destino } = await comPecas(mesmoModelo);
   const base = maquinas.find((m) => m.os === escolhida.os)!;
   const paraEstaBase = new Set([...destino.entries()].filter(([, d]) => d === base.os).map(([k]) => k.slice(k.indexOf("|") + 1)));
@@ -98,7 +100,7 @@ async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Par
             <ul>
               {d.pecas.map((x) => (
                 <li key={x.codigo} data-codigo={x.codigo}>
-                  <span>{x.nome || x.codigo} <span className="suave pequeno">· {x.codigo}{x.quantidade > 1 ? ` · ${x.quantidade} un.` : ""}{x.valor ? ` · ${reais(x.valor * x.quantidade)}` : ""}</span></span>
+                  <span><strong className="hcod">{x.codigo}</strong> {x.nome} <span className="suave pequeno">{x.quantidade > 1 ? ` · ${x.quantidade} un.` : ""}{x.valor ? ` · ${reais(x.valor * x.quantidade)}` : ""}</span></span>
                   <BotaoUsei os={d.doadora.os} codigo={x.codigo} usada={false} destino={base.os} />
                 </li>
               ))}
@@ -114,7 +116,7 @@ async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Par
                 const de = origemTirada(x.codigo);
                 return (
                   <li key={x.codigo} data-codigo={x.codigo}>
-                    <span>✓ {x.nome || x.codigo} <span className="suave pequeno">· da OS {de?.numero ?? "?"}</span></span>
+                    <span>✓ <strong className="hcod">{x.codigo}</strong> {x.nome} <span className="suave pequeno">· da OS {de?.numero ?? "?"}</span></span>
                     {de && <BotaoUsei os={de.os} codigo={x.codigo} usada />}
                   </li>
                 );
@@ -129,7 +131,7 @@ async function PlanoMaquina({ p, paradas, escolhida }: { p: Params; paradas: Par
             <ul>
               {plano.comprar.map((x) => (
                 <li key={x.codigo} data-codigo={x.codigo}>
-                  <span>{x.nome || x.codigo} <span className="suave pequeno">· {x.codigo}{x.valor ? ` · ${reais(x.valor * x.quantidade)}` : ""}</span></span>
+                  <span><strong className="hcod">{x.codigo}</strong> {x.nome} <span className="suave pequeno">{x.valor ? ` · ${reais(x.valor * x.quantidade)}` : ""}</span></span>
                 </li>
               ))}
             </ul>

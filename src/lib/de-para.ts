@@ -148,6 +148,18 @@ export function textoDePara(r: ResultadoDePara): string {
   return partes.join("; ");
 }
 
+/** Todos os códigos da mesma peça (o pedido, os que o substituíram e os antigos deles) e o código novo, se houver. */
+export function mesmaPeca(codigoPedido: string, pares: ParDePara[], modeloMaquina?: string | null): { chaves: Set<string>; novo: string | null } {
+  const trocas = pares.filter((p) => p.tipo === "substituido");
+  const modelo = chaveDePara(modeloMaquina);
+  // Vista Makita sem modelo conhecido não confirma: o mesmo código antigo muda de destino conforme a máquina.
+  const validas = trocas.filter((p) => p.fonte !== "vista_makita" || (modelo !== "" && valeNoModelo(p, modelo)));
+  const r = resolverDePara(codigoPedido, validas, modeloMaquina);
+  const chaves = new Set([r.codigo, ...r.caminho.map((c) => c.para)]);
+  for (const p of validas) if (chaves.has(p.novo)) chaves.add(p.antigo);
+  return { chaves, novo: r.caminho.length && r.atual !== r.codigo ? r.atualTexto : null };
+}
+
 // ---------------- peça de outra versão da máquina ----------------
 
 const PALAVRAS_FRACAS = new Set(["DE", "DA", "DO", "DAS", "DOS", "COM", "SEM", "E", "P", "PARA", "MAKITA", "BOSCH", "COMPLETO", "COMPLETA", "CONJ", "CONJUNTO"]);
