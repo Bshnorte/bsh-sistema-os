@@ -92,6 +92,12 @@ async function atualizar(id: string, campos: Partial<Record<string, unknown>>) {
   if (error) console.error("envios_os", id, error.message);
 }
 
+/** Avisa na Chavinha e escreve no detalhe da luz quem foi avisado de verdade. */
+async function avisarFalha(id: string, coluna: "detalhe_etiqueta" | "detalhe_mensagem" | "detalhe_entrega", detalhe: string | null, numero: string, texto: string) {
+  const frase = await avisarFalhaNaChavinha(numero, texto);
+  await atualizar(id, { [coluna]: `${(detalhe ?? "").slice(0, 380)} ${frase}`.trim().slice(0, 500) });
+}
+
 /** Etiqueta: usa a mesma reimpressão do botão Reimprimir (fica em etiquetas_impressas). */
 /**
  * A etiqueta lê a cópia local do Bling (os_bling), que só pega OS novas na releitura de 5 min.
@@ -118,7 +124,7 @@ async function imprimir(id: string, blingId: number, numero: string) {
     falha = corta(e instanceof Error ? e.message : "erro inesperado");
     await atualizar(id, { luz_etiqueta: "vermelha", detalhe_etiqueta: falha });
   }
-  if (falha) await avisarFalhaNaChavinha(numero, `etiqueta não imprimiu (${falha})`);
+  if (falha) await avisarFalha(id, "detalhe_etiqueta", falha, numero, `etiqueta não imprimiu (${falha})`);
 }
 
 /**
@@ -149,12 +155,12 @@ async function enviarMensagem(id: string, os: OsParaMensagem, envios: number, re
     }
     const texto = corta(`${ultimo?.nome}: ${ultimo?.detalhe}`);
     await atualizar(id, { lead_id: r.leadId, luz_mensagem: r.jaEnviada ? "verde" : "vermelha", detalhe_mensagem: texto });
-    if (!r.jaEnviada) await avisarFalhaNaChavinha(os.numero, `mensagem não saiu (${texto})`);
+    if (!r.jaEnviada) await avisarFalha(id, "detalhe_mensagem", texto, os.numero, `mensagem não saiu (${texto})`);
     return Boolean(r.jaEnviada);
   } catch (e) {
     const texto = corta(e instanceof Error ? e.message : "erro inesperado");
     await atualizar(id, { luz_mensagem: "vermelha", detalhe_mensagem: texto });
-    await avisarFalhaNaChavinha(os.numero, `mensagem não saiu (${texto})`);
+    await avisarFalha(id, "detalhe_mensagem", texto, os.numero, `mensagem não saiu (${texto})`);
     return false;
   }
 }
@@ -188,7 +194,7 @@ export async function avisarEntrada(ordemId: string, blingId: number, numero: st
 
   await imprimir(novo.id, blingId, os.numero || numero);
   if (semEnvio) {
-    await avisarFalhaNaChavinha(os.numero || numero, `boas-vindas não enviadas (${semEnvio})`);
+    await avisarFalha(novo.id, "detalhe_mensagem", `Não enviada: ${semEnvio}`, os.numero || numero, `boas-vindas não enviadas (${semEnvio})`);
     return { envioId: novo.id, texto: `Etiqueta pedida. Boas-vindas NÃO enviadas: ${semEnvio}` };
   }
   await enviarMensagem(novo.id, os, 0, false);
@@ -216,7 +222,7 @@ export async function conferirLuzes(id: string): Promise<EnvioOs | null> {
     if (luz !== e.luz_etiqueta) {
       const detalhe = corta(luz === "verde" ? `Impressa na Argox · ${hora()}` : `${r.texto}${r.detalhe ? ` ${r.detalhe}` : ""}`);
       await atualizar(id, { luz_etiqueta: luz, detalhe_etiqueta: detalhe });
-      if (luz === "vermelha") await avisarFalhaNaChavinha(e.numero, `etiqueta não imprimiu (${detalhe})`);
+      if (luz === "vermelha") await avisarFalha(id, "detalhe_etiqueta", detalhe, e.numero, `etiqueta não imprimiu (${detalhe})`);
     }
   }
   if (e.luz_entrega === "amarela" && e.enviado_em && e.lead_id && e.kommo_contato_id) {
@@ -226,7 +232,7 @@ export async function conferirLuzes(id: string): Promise<EnvioOs | null> {
       const esperadas = e.formato === "garantia" ? 1 : 2;
       const luz = luzEntrega(r, esperadas);
       await atualizar(id, { luz_entrega: luz, detalhe_entrega: corta(luz === "verde" ? `${r.detalhe} · ${hora()}` : r.detalhe) });
-      if (luz === "vermelha") await avisarFalhaNaChavinha(e.numero, `o WhatsApp não entregou (${r.detalhe})`);
+      if (luz === "vermelha") await avisarFalha(id, "detalhe_entrega", r.detalhe, e.numero, `o WhatsApp não entregou (${r.detalhe})`);
     } catch (err) {
       await atualizar(id, { detalhe_entrega: corta(`Não consegui conferir agora (${err instanceof Error ? err.message : "erro"}).`) });
     }
