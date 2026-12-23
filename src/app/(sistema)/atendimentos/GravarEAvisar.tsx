@@ -2,8 +2,8 @@ import Link from "next/link";
 import { previaGravacao, type Previa } from "@/lib/bling-gravacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { envioDaOrdem, type EnvioOs } from "@/lib/entrada-envio";
-import { envioPeloSistema, VENDEDORES_BLING } from "@/lib/os-para-bling";
-import { confirmarNoAtendimento } from "../bling-gravar/acoes";
+import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import { avisarAgora, confirmarNoAtendimento } from "../bling-gravar/acoes";
 import BotaoEnviar from "../bling-gravar/BotaoEnviar";
 import Luzes from "../bling-gravar/Luzes";
 
@@ -13,11 +13,16 @@ import Luzes from "../bling-gravar/Luzes";
 
 const CAMPOS_RESUMO = ["Situação", "Vendedor", "Cliente", "Equipamento"];
 
-function AvisoMake({ numero }: { numero: string | null }) {
+function FaltaAvisar({ ordemId, numero }: { ordemId: string; numero: string | null }) {
   return (
-    <div className="aviso-make" role="alert" data-teste="aperte-make">
-      <strong>Agora aperte o botão de boas-vindas do Make</strong>
-      <span>A OS {numero ? `nº ${numero} ` : ""}já está no Bling. Até a virada, a etiqueta e as boas-vindas deste cliente saem pelo botão do Make, não pelo sistema.</span>
+    <div className="aviso-make" role="alert" data-teste="falta-avisar">
+      <strong>Etiqueta e boas-vindas ainda não saíram pelo sistema</strong>
+      <span>A OS {numero ? `nº ${numero} ` : ""}já está no Bling. Aperte abaixo: o sistema confere se já não avisou antes de mandar.</span>
+      <form action={avisarAgora}>
+        <input type="hidden" name="id" value={ordemId} />
+        <input type="hidden" name="tela" value="atendimento" />
+        <BotaoEnviar texto="Imprimir e avisar agora" enviando="Imprimindo e avisando…" teste="avisar-agora" />
+      </form>
     </div>
   );
 }
@@ -54,8 +59,8 @@ export default async function GravarEAvisar({ ordemId, vendedor, contato, envioI
       <h2><span className="n">3</span>Gravar no Bling e avisar o cliente</h2>
       {erro && <p className="mensagem erro" role="alert">{erro}</p>}
       {previa && previa.os.blingOsId ? (
-        // Gravada, sem envio pelo sistema: cliente real até a virada (ou gravada pela outra tela).
-        <AvisoMake numero={previa.os.blingNumero} />
+        // Gravada, mas o envio não começou: gravação sem conferir ou tela que caiu no meio.
+        <FaltaAvisar ordemId={ordemId} numero={previa.os.blingNumero} />
       ) : previa ? (
         <>
           <div className="pequeno" data-teste="vendedores">
@@ -91,7 +96,9 @@ export default async function GravarEAvisar({ ordemId, vendedor, contato, envioI
                 ))}
                 <tr>
                   <th>Etiqueta e boas-vindas</th>
-                  <td>{envioPeloSistema(previa.os.cliente) ? <strong>pelo sistema, logo após gravar</strong> : <>pelo <strong>botão do Make</strong> (até a virada)</>}</td>
+                  <td>{previa.semWhatsapp
+                    ? <><strong>só a etiqueta.</strong> Empresa da lista de exceção não recebe WhatsApp, a não ser que a OS tenha uma pessoa de contato.</>
+                    : <strong>pelo sistema, logo após gravar</strong>}</td>
                 </tr>
               </tbody>
             </table>

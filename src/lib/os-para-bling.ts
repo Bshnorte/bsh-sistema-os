@@ -294,9 +294,17 @@ export function proximoNumeroLivre(maiorConhecido: number, ocupados: Set<number>
  */
 export const MARCA_BSH_FLOW = "BSH FLOW: boas-vindas e etiqueta pelo sistema";
 
-/** Até a virada (5 testes aprovados por Marcus), só o cliente TESTE BSH sai pelo sistema. */
-export function envioPeloSistema(nomeCliente: string): boolean {
-  return ehClienteTeste(nomeCliente);
+/** A OS lida do Bling tem a marca? Sem ela (gravada antes da virada ou direto no Bling), é do Make. */
+export function temMarcaBshFlow(observacoesInternas: string | null | undefined): boolean {
+  return String(observacoesInternas ?? "").includes(MARCA_BSH_FLOW);
+}
+
+/**
+ * Lista de exceção (Marcus, 13 e 20/12/2026): a empresa não recebe WhatsApp, a não ser que a OS
+ * tenha uma PESSOA DE CONTATO com WhatsApp escolhida, que tem prioridade sobre o cadastro.
+ */
+export function semWhatsappPorExcecao(naLista: boolean, celularPessoa: string | null | undefined): boolean {
+  return naLista && !String(celularPessoa ?? "").replace(/\D/g, "");
 }
 
 /** Cliente de teste (protocolo de teste na conta real): nome tem "TESTE BSH". */

@@ -34,7 +34,7 @@ function dataHora(iso?: string | null) {
 // Pedaço 5 (fora do teste desde 16/12/2026, decisão de Marcus): tudo numa tela só.
 // À esquerda as OS abertas no balcão aguardando o Bling; ao clicar, a PRÉVIA do que
 // vai ao Bling (vendedor, cliente achado/novo) e o botão Confirmar. Gestor e vendedores
-// gravam. Pedaço 1 (21/12/2026): gravação conferida -> etiqueta + boas-vindas pelo sistema, com 4 luzes (até a virada, só TESTE BSH; os outros seguem no botão do Make).
+// gravam. Pedaço 1 (21/12/2026): gravação conferida -> etiqueta + boas-vindas pelo sistema, com 4 luzes.
 export default async function GravarBling({ searchParams }: { searchParams: Promise<{ os?: string; ok?: string; erro?: string; vendedor?: string; contato?: string; nomes?: string; envio?: string }> }) {
   const eu = await usuarioAtual();
   const gestor = eu.perfil === "gestor";
@@ -44,7 +44,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
   const diaManaus = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
   const hojeTxt = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
   const comEnvio = new Set(hoje.map((e) => e.bling_id));
-  const peloMake = lista.gravadas.filter((o) => diaManaus(o.blingGravadaEm) === hojeTxt && o.blingOsId && !comEnvio.has(o.blingOsId));
+  const semAviso = lista.gravadas.filter((o) => diaManaus(o.blingGravadaEm) === hojeTxt && o.blingOsId && !comEnvio.has(o.blingOsId));
   const conferenciaPorOs = new Map(conferir.recentes.map((i) => [i.ordemId, i]));
   let previa: Previa | null = null;
   let erroPrevia = "";
@@ -74,7 +74,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
       {(erro || erroPrevia) && <p className="mensagem erro" role="alert" data-teste="erro">{erro || erroPrevia}</p>}
       {envioAberto && <Luzes key={envioAberto.id} inicial={envioAberto} />}
 
-      <QuadroHoje hoje={hoje} peloMake={peloMake.map((o) => ({ id: o.id, blingNumero: o.blingNumero, cliente: o.cliente }))} linkLuzes={(id) => `/bling-gravar?envio=${id}`} destaque={envioAberto?.id} />
+      <QuadroHoje hoje={hoje} semAviso={semAviso.map((o) => ({ id: o.id, blingNumero: o.blingNumero, cliente: o.cliente }))} tela="bling-gravar" linkLuzes={(id) => `/bling-gravar?envio=${id}`} destaque={envioAberto?.id} />
 
       {conferir.atencao.length > 0 && (
         <div className="cartao" data-teste="quadro-conferir" style={{ borderLeft: "6px solid #c0392b" }}>
@@ -202,7 +202,7 @@ export default async function GravarBling({ searchParams }: { searchParams: Prom
               {previa.bloqueio && previa.contato?.tipo !== "escolher" && <p className="mensagem aviso" data-teste="bloqueio">{previa.bloqueio}</p>}
               {previa.corpo && !previa.bloqueio && (
                 <form action={confirmarGravacao}>
-                  <p className="pequeno suave">Um clique só: grava no Bling, confere a gravação e, só se estiver tudo certo, imprime a etiqueta e manda as boas-vindas (até a virada, só para o TESTE BSH; os outros clientes seguem pelo botão do Make).</p>
+                  <p className="pequeno suave">Um clique só: grava no Bling, confere a gravação e, só se estiver tudo certo, imprime a etiqueta e manda as boas-vindas.</p>
                   <input type="hidden" name="id" value={previa.os.id} />
                   <input type="hidden" name="corpo" value={JSON.stringify(previa.corpo)} />
                   <input type="hidden" name="vendedor" value={previa.vendedorId} />

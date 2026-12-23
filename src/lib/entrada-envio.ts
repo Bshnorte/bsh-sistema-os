@@ -5,7 +5,8 @@ import { kommoConfigurado } from "@/lib/kommo-api";
 import { contatoParaEnvio, pedidoKommo } from "@/lib/kommo-envio";
 import { avisarFalhaNaChavinha } from "@/lib/chavinha-aviso";
 import { enviarBoasVindasPeloKommo, entregaDesde, luzEntrega } from "@/lib/kommo-envio-nucleo";
-import { envioPeloSistema, pessoaDeContato } from "@/lib/os-para-bling";
+import { pessoaDeContato, semWhatsappPorExcecao, temMarcaBshFlow } from "@/lib/os-para-bling";
+import { naListaDeExcecao } from "@/lib/orcamento-servidor";
 import { pareceGarantia, saudacaoOrcamento, textoBoasVindas, textoBoasVindasGarantia, textoCombinado } from "@/lib/mensagens-cliente";
 import { acompanharEtiqueta, reimprimirEtiqueta } from "@/app/(sistema)/etiqueta/acoes";
 import { completarOs, importarUmaOs } from "@/lib/bling-importacao";
@@ -14,9 +15,10 @@ import { completarOs, importarUmaOs } from "@/lib/bling-importacao";
 // em 21/12/2026): depois de gravar e CONFERIR a OS no Bling, o próprio sistema imprime a etiqueta
 // e manda as boas-vindas pelo Kommo, e guarda as 4 luzes em envios_os.
 //
-// ATÉ A VIRADA (5 testes aprovados), só OS do cliente TESTE BSH, e só para o celular de Marcus
-// ou o da loja. Essas OS levam a marca BSH FLOW nas obs internas (o Make pula).
-// Clientes reais continuam pelo botão do Make: o sistema não imprime nem envia nada para eles.
+// VIRADA (testes de 21 a 23/12/2026): vale para todos os clientes. Toda OS gravada pelo sistema
+// leva a marca BSH FLOW nas obs internas e o Make pula. OS sem a marca (aberta direto no Bling ou
+// gravada antes da virada) continua no botão do Make, que fica de reserva.
+// Empresa da lista de exceção: só a etiqueta, a não ser que a OS tenha pessoa de contato.
 
 export type Luz = "cinza" | "amarela" | "verde" | "vermelha";
 export type EnvioOs = {
@@ -43,14 +45,16 @@ export type OsParaMensagem = {
   destino: string; formato: "normal" | "garantia"; mensagem: string; combinado: string;
   /** Contato do Kommo para onde vai (null = não envia pelo sistema). */
   kommoContatoId: number | null;
-  /** Por que não envia pelo sistema (cliente real até a virada, sem serviço...). */
+  /** Por que não envia (sem serviço, sem celular...): luz vermelha e Chavinha. */
   motivo: string | null;
+  /** Não é para enviar (lista de exceção): luz cinza, sem alarme. */
+  semWhatsapp: string | null;
 };
 
 const corta = (t: string | null | undefined) => (t ? t.slice(0, 500) : t ?? null);
 const hora = (d = new Date()) => d.toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
 
-/** Lê a OS do Bling e decide o texto e para quem vai (até a virada: só TESTE BSH). */
+/** Lê a OS do Bling e decide o texto e para quem vai. */
 export async function lerOsParaMensagem(blingId: number): Promise<OsParaMensagem> {
   const os = (await blingGet<{ data?: OsApi }>(`/ordens/servico/${blingId}`)).data;
   if (!os) throw new Error("O Bling não devolveu a OS.");
@@ -64,27 +68,30 @@ export async function lerOsParaMensagem(blingId: number): Promise<OsParaMensagem
   const mensagem = garantia ? textoBoasVindasGarantia({ ...dados, valorServico }) : textoBoasVindas(dados);
   const combinado = garantia ? "" : textoCombinado(valorServico);
 
-  const pelosistema = envioPeloSistema(nome);
+  const pelosistema = temMarcaBshFlow(os.observacoesInternas);
+  // Pessoa de contato da OS (linha "WHATSAPP: 92999998743 (NOME)") vem antes do cadastro.
+  const pessoa = pessoaDeContato(os.observacoesInternas);
+  let semWhatsapp: string | null = null;
   let kommoContatoId: number | null = null;
   let motivo: string | null = null;
   let destino = "";
   if (!pelosistema) {
-    motivo = "Cliente real: boas-vindas e etiqueta continuam pelo botão do Make até a virada.";
+    motivo = "Esta OS não tem a marca BSH FLOW: a etiqueta e as boas-vindas dela saem pelo botão do Make.";
+  } else if (semWhatsappPorExcecao(await naListaDeExcecao(contatoId), pessoa?.celular)) {
+    semWhatsapp = "Empresa da lista de exceção: não recebe WhatsApp. Nada foi enviado.";
   } else if (!(valorServico > 0)) {
     motivo = "OS sem valor de serviço: a taxa sairia R$ 0,00. Avise o cliente à mão.";
   } else if (!String(os.descricaoProblema ?? "").trim()) {
     motivo = "OS sem problema relatado. Avise o cliente à mão.";
   } else {
-    // Pessoa de contato da OS (linha "WHATSAPP: 92999998743 (NOME)") vem antes do cadastro.
-    const pessoa = pessoaDeContato(os.observacoesInternas);
     const celular = pessoa?.celular || contato?.celular || contato?.telefone || "";
-    const c = await contatoParaEnvio(celular, pessoa?.nome || nome);
+    const c = await contatoParaEnvio(celular, pessoa?.nome || nome, { clientesReais: true });
     kommoContatoId = c.contatoId;
     motivo = c.motivo;
     const fone = celular.replace(/\D/g, "");
     destino = `${pessoa ? `pessoa de contato ${pessoa.nome || "sem nome"}` : `celular do cadastro de ${nome}`} ${fone || "(sem número)"}${c.detalhe ? `, ${c.detalhe}` : ""}`;
   }
-  return { numero: dados.numero, cliente: nome, pelosistema, destino, formato: garantia ? "garantia" : "normal", mensagem, combinado, kommoContatoId, motivo };
+  return { numero: dados.numero, cliente: nome, pelosistema, destino, formato: garantia ? "garantia" : "normal", mensagem, combinado, kommoContatoId, motivo, semWhatsapp };
 }
 
 async function atualizar(id: string, campos: Partial<Record<string, unknown>>) {
@@ -176,29 +183,50 @@ export async function avisarEntrada(ordemId: string, blingId: number, numero: st
   try {
     os = await lerOsParaMensagem(blingId);
   } catch (e) {
-    return { envioId: null, texto: `Não consegui ler a OS para avisar o cliente (${e instanceof Error ? e.message : "erro"}). Use o botão do Make.` };
+    const texto = `etiqueta e boas-vindas não saíram: não consegui preparar o envio (${e instanceof Error ? e.message : "erro"})`;
+    return { envioId: null, texto: `Atenção: ${texto}. Use "Imprimir e avisar agora". ${await avisarFalhaNaChavinha(numero, texto)}` };
   }
-  // OS sem a marca BSH FLOW: o Make cuida (cliente real até a virada).
+  // OS sem a marca BSH FLOW: o Make cuida.
   if (!os.pelosistema) return { envioId: null, texto: os.motivo ?? "Use o botão do Make." };
-  const semEnvio = !kommoConfigurado() ? "KOMMO_TOKEN não configurado." : os.motivo || (!os.kommoContatoId ? "Sem contato no Kommo." : null);
+  const semEnvio = os.semWhatsapp ? null : !kommoConfigurado() ? "KOMMO_TOKEN não configurado." : os.motivo || (!os.kommoContatoId ? "Sem contato no Kommo." : null);
 
   const admin = clienteAdmin();
   const { data: novo, error } = await admin.from("envios_os").insert({
     ordem_id: ordemId, bling_id: blingId, numero: os.numero || numero, cliente: os.cliente, formato: os.formato,
     kommo_contato_id: os.kommoContatoId, luz_bling: "verde", detalhe_bling: `Nº ${os.numero || numero} · conferida no Bling · ${hora()}`,
-    luz_etiqueta: "amarela", luz_mensagem: semEnvio ? "vermelha" : "amarela", detalhe_mensagem: semEnvio ? corta(`Não enviada: ${semEnvio}`) : corta(os.destino ? `Enviando para ${os.destino}` : null),
+    luz_etiqueta: "amarela", luz_mensagem: os.semWhatsapp ? "cinza" : semEnvio ? "vermelha" : "amarela", detalhe_mensagem: os.semWhatsapp ? os.semWhatsapp : semEnvio ? corta(`Não enviada: ${semEnvio}`) : corta(os.destino ? `Enviando para ${os.destino}` : null),
     criado_por: usuarioId,
   }).select("id").single();
   // Já existe linha desta OS: nunca envia de novo sozinho (o Reenviar é manual).
-  if (error || !novo) return { envioId: null, texto: /duplicate|unique/i.test(error?.message ?? "") ? "Esta OS já tinha envio registrado: nada foi enviado de novo." : "Não consegui registrar o envio (o SQL do diário de envios já foi rodado?). Use o botão do Make." };
+  if (error || !novo) return { envioId: null, texto: /duplicate|unique/i.test(error?.message ?? "") ? "Esta OS já tinha envio registrado: nada foi enviado de novo." : 'Não consegui registrar o envio: nada saiu. Use "Imprimir e avisar agora".' };
 
   await imprimir(novo.id, blingId, os.numero || numero);
+  if (os.semWhatsapp) return { envioId: novo.id, texto: `Etiqueta pedida. ${os.semWhatsapp}` };
   if (semEnvio) {
     await avisarFalha(novo.id, "detalhe_mensagem", `Não enviada: ${semEnvio}`, os.numero || numero, `boas-vindas não enviadas (${semEnvio})`);
     return { envioId: novo.id, texto: `Etiqueta pedida. Boas-vindas NÃO enviadas: ${semEnvio}` };
   }
   await enviarMensagem(novo.id, os, 0, false);
   return { envioId: novo.id, texto: "Etiqueta e boas-vindas pedidas pelo sistema: acompanhe as luzes." };
+}
+
+/** Gravada mas não conferida: nada sai, e o Make também pula. Avisa quem pode resolver. */
+export function avisarNaoConferida(numero: string): Promise<string> {
+  return avisarFalhaNaChavinha(numero, 'a gravação não pôde ser confirmada, então etiqueta e boas-vindas estão paradas. Resolva em "Gravações para conferir" e use "Imprimir e avisar agora"');
+}
+
+/**
+ * "Imprimir e avisar agora": OS já gravada cujo envio não começou (gravação só conferida depois,
+ * ou a tela caiu no meio). Só com a gravação conferida; avisarEntrada nunca envia duas vezes.
+ */
+export async function avisarDepois(ordemId: string, usuarioId: string): Promise<ResultadoAviso> {
+  const { data, error } = await clienteAdmin().from("gravacoes_bling").select("bling_os_id, bling_numero, conferencia")
+    .eq("ordem_id", ordemId).eq("acao", "criar").eq("situacao", "ok").order("id", { ascending: false }).limit(1).maybeSingle();
+  if (error || !data?.bling_os_id) return { envioId: null, texto: "Não achei a gravação desta OS no Bling. Nada foi enviado." };
+  if (data.conferencia !== "confirmada" && data.conferencia !== "aceita") {
+    return { envioId: null, texto: 'A gravação desta OS ainda não foi conferida. O gestor resolve em Gravar no Bling, no quadro "Gravações para conferir"; depois aperte de novo. Nada foi enviado.' };
+  }
+  return avisarEntrada(ordemId, Number(data.bling_os_id), String(data.bling_numero ?? ""), usuarioId);
 }
 
 export async function lerEnvio(id: string): Promise<EnvioOs | null> {
@@ -246,6 +274,7 @@ export async function reenviarMensagem(id: string, confirmado: boolean): Promise
   if (!e) return { ok: false, texto: "Envio não encontrado." };
   if (e.luz_mensagem === "verde" && e.luz_entrega !== "vermelha" && !confirmado) return { ok: false, texto: "A mensagem já saiu para esta OS. Confirme se quer mandar de novo." };
   const os = await lerOsParaMensagem(e.bling_id);
+  if (os.semWhatsapp) return { ok: false, texto: os.semWhatsapp };
   if (os.motivo || !os.kommoContatoId) return { ok: false, texto: os.motivo ?? "Sem contato no Kommo." };
   await atualizar(id, { kommo_contato_id: os.kommoContatoId, luz_mensagem: "amarela", luz_entrega: "cinza", detalhe_entrega: null });
   await enviarMensagem(id, os, e.envios, true);

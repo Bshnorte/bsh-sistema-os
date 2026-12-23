@@ -53,6 +53,13 @@ export async function listaExcecao(): Promise<Set<number>> {
   return new Set(ids.map((x) => Number(x)).filter(Number.isSafeInteger));
 }
 
+/** Como listaExcecao, mas lança erro se não conseguir ler: quem ENVIA não pode supor lista vazia. */
+export async function naListaDeExcecao(contatoBlingId: number): Promise<boolean> {
+  const { data, error } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", "lista_excecao").maybeSingle();
+  if (error || !Array.isArray(data?.valor)) throw new Error("Não consegui ler a lista de exceção (empresas que não recebem WhatsApp).");
+  return (data.valor as unknown[]).some((x) => Number(x) === contatoBlingId);
+}
+
 export async function lerDadosOrcamento(blingId: number, excecao?: Set<number>): Promise<DadosOrcamento> {
   const os = (await blingGet<{ data?: OsApi }>(`/ordens/servico/${blingId}`)).data;
   if (!os) throw new Error("OS não encontrada no Bling.");
