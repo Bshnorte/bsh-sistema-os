@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { caminhoImagem, imagensDe, precisaReduzir, agruparPendencias, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, type Conversa } from "../src/lib/chavinha.ts";
+import { caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, agruparPendencias, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -58,6 +58,12 @@ ok(!precisaReduzir(arq("image/png", 800000)), "print pequeno vai como está");
 ok(precisaReduzir(arq("image/png", 3000000)), "print grande é reduzido");
 ok(precisaReduzir(arq("image/heic", 1000)), "formato não aceito é convertido");
 ok(caminhoImagem("u1", "image/jpeg", 1, 0.5).startsWith("u1/1-") && caminhoImagem("u1", "image/jpeg", 1, 0.5).endsWith(".jpg"), "caminho na pasta da pessoa");
+
+// Falha de envio ao cliente (23/12/2026): gestor e Neto, e a tela só cita quem recebeu
+const equipe = [{ nome: "vendas", perfil: "gestor" }, { nome: "jose oliveira neto", perfil: "vendedor" }, { nome: "Caio Teste", perfil: "vendedor" }, { nome: "Netolino", perfil: "vendedor" }];
+ok(equipe.filter(recebeFalhaDeEnvio).map((u) => u.nome).join() === "vendas,jose oliveira neto", "aviso de falha vai ao gestor e ao Neto");
+ok(fraseDoAviso(["vendas", "jose oliveira neto"]) === "Avisados na Chavinha: vendas e jose oliveira neto.", "diz quem foi avisado");
+ok(/NÃO saiu/.test(fraseDoAviso([])), "ninguém avisado: a tela diz que não saiu");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTUDO OK");
 process.exit(falhas ? 1 : 0);

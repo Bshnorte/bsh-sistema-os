@@ -55,7 +55,7 @@ export default function Luzes({ inicial, embutido }: { inicial: EnvioOs; embutid
 
   return (
     <div className={embutido ? "luzes-embutidas" : "cartao"} data-teste="luzes" style={vermelha && !embutido ? { borderColor: "#f1c0bb" } : undefined}>
-      {vermelha && embutido && <p className="mensagem erro" role="alert" data-teste="faixa-vermelha"><strong>Algo não saiu.</strong> Veja a luz vermelha e use o botão abaixo. Marcus e Neto foram avisados na Chavinha.</p>}
+      {vermelha && embutido && <p className="mensagem erro" role="alert" data-teste="faixa-vermelha"><strong>Algo não saiu.</strong> Veja a luz vermelha e use o botão abaixo. Ela também diz quem foi avisado na Chavinha.</p>}
       {!vermelha && embutido && !andando && <p className="mensagem ok" role="status" data-teste="faixa-ok"><strong>Tudo certo:</strong> OS no Bling, etiqueta impressa e cliente avisado.</p>}
       {embutido ? <h3>OS {e.numero} · {e.cliente ?? ""} {e.formato === "garantia" && <span className="etiqueta">garantia</span>}</h3>
         : <h2>OS {e.numero} · {e.cliente ?? ""} {e.formato === "garantia" && <span className="etiqueta">garantia</span>}</h2>}

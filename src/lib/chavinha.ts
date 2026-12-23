@@ -183,3 +183,12 @@ export function caminhoImagem(usuarioId: string, tipo: string, agora = Date.now(
   const ext = tipo === "image/jpeg" ? "jpg" : tipo === "image/webp" ? "webp" : tipo === "image/gif" ? "gif" : "png";
   return `${usuarioId}/${agora}-${Math.floor(sorteio * 1e9).toString(36)}.${ext}`;
 }
+
+/** Falha de envio ao cliente vai para Marcus (gestor) e Neto (cadastro "jose oliveira neto"). */
+export const recebeFalhaDeEnvio = (u: { nome: string; perfil: string }) => u.perfil === "gestor" || /\bneto\b/i.test(u.nome);
+
+/** O que a tela diz sobre o aviso: só quem recebeu de verdade. */
+export function fraseDoAviso(avisados: string[]): string {
+  if (!avisados.length) return "O aviso na Chavinha NÃO saiu: fale com o gestor.";
+  return `Avisados na Chavinha: ${avisados.join(" e ")}.`;
+}
