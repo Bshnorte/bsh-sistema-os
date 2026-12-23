@@ -5,7 +5,8 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { relerSeAntiga, relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { mensagemErroBling } from "@/lib/bling-leitura";
-import { ehGarantiaFabrica, nomeVendedorBling } from "@/lib/os-para-bling";
+import { ehGarantiaFabrica, nomeVendedorBling, semAcentoMaiusculo } from "@/lib/os-para-bling";
+import { primeiraLinhaTexto } from "@/lib/mensagens-cliente";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
   alocarPagamentos, desdeQuando, diasNaSituacao, faixaDe, lerLimites, LIMITES_INICIAIS, situacaoDoPainel,
@@ -157,7 +158,16 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
       S("Número de série", m.sem_serie ? "sem número de série" : (m.numero_serie as string | null));
     }
     const defeitos = [...((o.defeitos_rapidos as string[] | null) ?? []), (o.defeito_relatado as string | null) ?? ""].filter((x) => x.trim());
-    S("Defeito relatado", defeitos.join(" · "));
+    // O Bling manda (Marcus: os dois sempre iguais). Defeito corrigido lá depois da entrada aparece
+    // aqui, e o que foi anotado no balcão fica como histórico. 1ª linha = defeito (montarCorpoOs).
+    const defeitoBling = primeiraLinhaTexto(os.problema);
+    const anotado = [((o.defeitos_rapidos as string[] | null) ?? []).join(", "), (o.defeito_relatado as string | null) ?? ""].filter((x) => x.trim()).join(". ");
+    if (defeitoBling && semAcentoMaiusculo(defeitoBling) !== semAcentoMaiusculo(anotado)) {
+      B("Defeito relatado", defeitoBling);
+      S("Defeito anotado na entrada", defeitos.join(" · "));
+    } else {
+      S("Defeito relatado", defeitos.join(" · "));
+    }
     S("Pedidos do cliente", o.pedidos_cliente as string | null);
     const acess = ((o.acessorios as { item: string; quantidade?: number }[] | null) ?? []).map((a) => {
       const r = ACESSORIOS.find((x) => x.valor === a.item)?.rotulo ?? a.item;
