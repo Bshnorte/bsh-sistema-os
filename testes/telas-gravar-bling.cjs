@@ -104,7 +104,7 @@ async function abrirOs(gestor, o) { const r = await prepararOs(gestor, o); await
   ok((await postsOs()).length === antes, 'ver a prévia não grava nada no Bling');
   if (shots) await p.screenshot({ path: shots + '/gravar-bling-previa.png', fullPage: true });
   let r = await confirmar();
-  ok(r.ok && /nº 1251/.test(r.ok) && /Em aberto/.test(r.ok) && /botão do Make/.test(r.ok), 'gravou nº 1251 Em aberto e lembra do botão do Make');
+  ok(r.ok && /nº 1251/.test(r.ok) && /Em aberto/.test(r.ok) && !/botão do Make/.test(r.ok), 'gravou nº 1251 Em aberto e não manda usar o Make');
   let post = (await postsOs()).at(-1);
   ok(post && post.corpo.vendedor.id === CAIO && post.corpo.categoria.id === 14023324089 && post.corpo.contato.id === 9001 && post.corpo.total === 60 && /     REMESSA 8134$/.test(post.corpo.numeroSerieEquipamento) && post.corpo.dataPrevista === '2026-12-30', 'POST: Caio, Venda de Serviços, contato, total, série + REMESSA e Data prevista');
   const { data: g1 } = await admin.from('ordens_servico').select('bling_numero, bling_teste').eq('id', a1.osId).single();

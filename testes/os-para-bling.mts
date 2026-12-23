@@ -1,6 +1,6 @@
 // OS que vai ao Bling (pedaço 5). Uso: node --experimental-strip-types testes/os-para-bling.mts
 import { remessaDoTexto } from "../src/lib/orcamento.ts";
-import { retornoEmGarantia, ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, conferirOsGravada, ehOsDoAtendimento, envioPeloSistema, MARCA_BSH_FLOW, pessoaDeContato, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
+import { retornoEmGarantia, ehGarantiaFabrica, nomeVendedorBling, linhaWhatsapp, CATEGORIA_GARANTIA, CATEGORIA_VENDA_SERVICOS, CONTATO_NOVO, proximoDoRodizio, proximoNumeroLivre, ehClienteTeste, faltasParaBling, MARCA_TESTE, montarCorpoOs, textoAcessorios, textoEquipamento, conferirOsGravada, ehOsDoAtendimento, MARCA_BSH_FLOW, pessoaDeContato, semWhatsappPorExcecao, temMarcaBshFlow, type EntradaParaBling } from "../src/lib/os-para-bling.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -121,7 +121,9 @@ ok(!ehGarantiaFabrica({ categoria: CATEGORIA_VENDA_SERVICOS }), "OS normal não 
 // Marca BSH FLOW (Marcus 20/12): só quando o sistema envia; o Make pula a OS que tem a marca.
 ok(montarCorpoOs({ ...base, envioPeloSistema: true }).observacoesInternas.split("\n").includes(MARCA_BSH_FLOW), "OS do sistema leva a marca BSH FLOW");
 ok(!montarCorpoOs({ ...base, envioPeloSistema: false }).observacoesInternas.includes("BSH FLOW"), "OS sem envio pelo sistema não leva a marca");
-ok(envioPeloSistema("TESTE BSH LOJA") && !envioPeloSistema("JOSE DA SILVA"), "até a virada só TESTE BSH sai pelo sistema");
+ok(temMarcaBshFlow(`Observação qualquer\n${MARCA_BSH_FLOW}`) && !temMarcaBshFlow("Entrada pelo Sistema de OS (ATD-1)") && !temMarcaBshFlow(undefined), "só OS com a marca sai pelo sistema; sem marca é do Make");
+ok(semWhatsappPorExcecao(true, null) && semWhatsappPorExcecao(true, ""), "lista de exceção sem pessoa de contato: não manda WhatsApp");
+ok(!semWhatsappPorExcecao(true, "92999998743") && !semWhatsappPorExcecao(false, null), "pessoa de contato tem prioridade; fora da lista manda normal");
 // Pessoa de contato lida de volta das obs internas (prioridade sobre o celular do cadastro).
 const pc = pessoaDeContato(`Entrada pelo Sistema de OS (ATD-1)\n${linhaWhatsapp({ nome: "Pedro Ávila", telefone: "(92) 99999-8743" })}\n${MARCA_BSH_FLOW}`);
 ok(pc?.celular === "92999998743" && pc?.nome === "PEDRO AVILA", "pessoa de contato: número e nome");

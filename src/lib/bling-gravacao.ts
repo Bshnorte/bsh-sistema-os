@@ -3,8 +3,9 @@ import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { hojeManaus, type Acessorio } from "@/lib/atendimento";
 import { paraLinha, normalizar } from "@/lib/bling-leitura";
+import { naListaDeExcecao } from "@/lib/orcamento-servidor";
 import {
-  CATEGORIA_GARANTIA, CONTATO_NOVO, ehClienteTeste, envioPeloSistema, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoDoRodizio, proximoNumeroLivre,
+  CATEGORIA_GARANTIA, CONTATO_NOVO, ehClienteTeste, faltasParaBling, LIMITE_OS_TESTE, montarCorpoOs, proximoDoRodizio, proximoNumeroLivre, semWhatsappPorExcecao,
   RODIZIO_VENDEDORES, VENDEDORES_BLING, conferirOsGravada, ehOsDoAtendimento, type CorpoOsBling, type Divergencia, type EntradaParaBling,
 } from "@/lib/os-para-bling";
 
@@ -103,7 +104,7 @@ function paraEntrada(l: Linha, vendedorBlingId: number, contatoId: number | null
     mensagensPara: l.mensagens?.telefone ? { nome: l.mensagens.nome, telefone: l.mensagens.telefone } : null,
     vendedorBlingId,
     teste: MODO_TESTE,
-    envioPeloSistema: envioPeloSistema(nome),
+    envioPeloSistema: true, // virada: toda OS gravada aqui leva a marca BSH FLOW e o Make pula
   };
 }
 
@@ -266,8 +267,8 @@ async function proximoNumero(): Promise<{ numero: number; maior: number }> {
   return { numero: proximoNumeroLivre(maior, ocupados), maior };
 }
 
-/** OS gravadas hoje (Manaus) que não têm envio pelo sistema: saem pelo botão do Make. */
-export async function gravadasHojePeloMake(): Promise<{ id: string; blingNumero: string | null; cliente: string }[]> {
+/** OS gravadas hoje (Manaus) cuja etiqueta e boas-vindas ainda não saíram pelo sistema. */
+export async function gravadasHojeSemAviso(): Promise<{ id: string; blingNumero: string | null; cliente: string }[]> {
   const { gravadas } = await listarOsParaGravar();
   const dia = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
@@ -287,6 +288,8 @@ export type Previa = {
   faltas: string[];
   bloqueio: string | null;
   corpo: CorpoOsBling | null;
+  /** Empresa da lista de exceção sem pessoa de contato: só a etiqueta sai. */
+  semWhatsapp: boolean;
   /** Campos em português, na ordem da tela do Bling. */
   campos: [string, string][];
 };
@@ -320,6 +323,9 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
   const e = paraEntrada(l, vendedorId, contatoId, await nomesEquipamento());
   const faltas = faltasParaBling(e).filter((f) => !(contato?.tipo === "escolher" && f.includes("contato do Bling")));
   const corpo = faltas.length || contatoId === null ? null : montarCorpoOs(e);
+  // Só para mostrar na prévia: quem decide é o envio, que lê a lista de novo.
+  const semWhatsapp = contatoId !== null && contatoId !== CONTATO_NOVO
+    && semWhatsappPorExcecao(await naListaDeExcecao(contatoId).catch(() => false), l.mensagens?.telefone);
   let numeroHoje = "";
   if (corpo && !bloqueio) {
     try { numeroHoje = String((await proximoNumero()).numero); } catch { numeroHoje = "?"; }
@@ -346,7 +352,7 @@ export async function previaGravacao(ordemId: string, vendedor?: unknown, contat
     ["Serviço", `${e.servicoDescricao ?? "serviço"} (ID ${corpo.servicos[0].produto.id}) · 1 hora × R$ ${corpo.servicos[0].valorUnitario.toFixed(2).replace(".", ",")}`],
     ["Total da OS", `R$ ${corpo.total.toFixed(2).replace(".", ",")}`],
   ] : [];
-  return { os: resumo(l), vendedorId, vendedorOrigem, contato, faltas, bloqueio, corpo, campos };
+  return { os: resumo(l), vendedorId, vendedorOrigem, contato, faltas, bloqueio, corpo, semWhatsapp, campos };
 }
 
 let cacheSituacoes: { id: number; nome: string }[] | null = null;

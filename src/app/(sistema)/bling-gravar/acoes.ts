@@ -7,7 +7,7 @@ import { aceitarConferencia, cancelarTesteNoBling, conferirTentativa, gravarNoBl
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { semAcentoMaiusculo } from "@/lib/os-para-bling";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { avisarEntrada, conferirLuzes, marcarAvisadoAMao, reenviarMensagem, reimprimirDoEnvio, type EnvioOs } from "@/lib/entrada-envio";
+import { avisarDepois, avisarEntrada, avisarNaoConferida, conferirLuzes, marcarAvisadoAMao, reenviarMensagem, reimprimirDoEnvio, type EnvioOs } from "@/lib/entrada-envio";
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const voltar = (p: Record<string, string>) => `/bling-gravar?${new URLSearchParams(p).toString()}`;
@@ -21,9 +21,10 @@ async function gravarEAvisar(id: string, usuarioId: string, corpo: string, vende
     if (!r.ok) return { erro: r.erro, voltarPrevia: true };
     if (r.conferencia !== "confirmada") {
       // Gravação não conferida: nada é impresso nem enviado pelo sistema.
-      return { erro: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.aviso ?? ""} Etiqueta e boas-vindas NÃO saíram: confira e use o botão do Make.`, voltarPrevia: false };
+      const frase = await avisarNaoConferida(r.numero ?? "?");
+      return { erro: `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), situação ${r.situacao ?? "?"}. ${r.aviso ?? ""} Etiqueta e boas-vindas NÃO saíram: depois da conferência do gestor, use "Imprimir e avisar agora". ${frase}`, voltarPrevia: false };
     }
-    // Pedaço 1 (21/12/2026): conferida -> etiqueta + boas-vindas pelo sistema (até a virada, só TESTE BSH).
+    // Pedaço 1 (21/12/2026): conferida -> etiqueta + boas-vindas pelo sistema.
     const aviso = await avisarEntrada(id, r.blingId, r.numero ?? "", usuarioId);
     const base = `OS gravada no Bling: nº ${r.numero ?? "?"} (ID ${r.blingId}), conferida: tudo igual ao enviado.`;
     return { ok: `${base} ${aviso.texto}`, envio: aviso.envioId ?? undefined, voltarPrevia: false };
@@ -75,6 +76,25 @@ export async function confirmarNoAtendimento(form: FormData) {
   revalidatePath("/");
   revalidatePath("/bling-gravar");
   redirect(`/?${new URLSearchParams(volta).toString()}`);
+}
+
+/** "Imprimir e avisar agora": OS gravada cujo envio não começou. Volta para a tela de onde veio. */
+export async function avisarAgora(form: FormData) {
+  const eu = await usuarioAtual();
+  const id = String(form.get("id") ?? "");
+  const base = form.get("tela") === "atendimento" ? "/" : "/bling-gravar";
+  const ir = (p: Record<string, string>) => `${base}?${new URLSearchParams(p).toString()}`;
+  if (!UUID.test(id)) redirect(ir({ erro: "Atendimento inválido." }));
+  let destino: string;
+  try {
+    const r = await avisarDepois(id, eu.id);
+    destino = ir(r.envioId ? { ok: r.texto, envio: r.envioId } : { erro: r.texto });
+  } catch (e) {
+    destino = ir({ erro: mensagemErroBling(e) });
+  }
+  revalidatePath("/");
+  revalidatePath("/bling-gravar");
+  redirect(destino);
 }
 
 /** Encerra no Bling uma OS de teste (situação Sucata; nunca apaga). Só o gestor. */

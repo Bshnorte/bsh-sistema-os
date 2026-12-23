@@ -32,7 +32,7 @@ import LinhaEstimativa from "@/componentes/LinhaEstimativa";
 import GravarEAvisar from "./atendimentos/GravarEAvisar";
 import QuadroHoje from "./bling-gravar/QuadroHoje";
 import { enviosDeHoje, lerEnvio, type EnvioOs } from "@/lib/entrada-envio";
-import { gravadasHojePeloMake } from "@/lib/bling-gravacao";
+import { gravadasHojeSemAviso } from "@/lib/bling-gravacao";
 
 // Tela principal: o ATENDIMENTO (decisão do gestor em 07/12/2026).
 // Cliente, máquina e atendimento na mesma tela, de cima para baixo.
@@ -62,7 +62,7 @@ export default async function TelaAtendimento({
   const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva, maquina: maquinaParam, envio: envioParam, vendedor: vendedorParam, contato: contatoParam } = await searchParams;
   // Entrada numa tela só (protótipo aprovado por Marcus em 22/12/2026): luzes e quadro de hoje aqui mesmo.
   const envioAberto = envioParam && UUID.test(envioParam) ? await lerEnvio(envioParam).catch(() => null) : null;
-  const [enviosHoje, gravadasHoje] = await Promise.all([enviosDeHoje().catch(() => [] as EnvioOs[]), gravadasHojePeloMake().catch(() => [])]);
+  const [enviosHoje, gravadasHoje] = await Promise.all([enviosDeHoje().catch(() => [] as EnvioOs[]), gravadasHojeSemAviso().catch(() => [])]);
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -453,7 +453,7 @@ export default async function TelaAtendimento({
             <PainelOS id={osAtual.id as string} />
           </section>
         ) : null}
-        <QuadroHoje hoje={enviosHoje} peloMake={gravadasHoje} linkLuzes={(id) => `/?envio=${id}`} destaque={envioAberto?.id} />
+        <QuadroHoje hoje={enviosHoje} semAviso={gravadasHoje} tela="atendimento" linkLuzes={(id) => `/?envio=${id}`} destaque={envioAberto?.id} />
       </div>
 
       {/* Perfil do cliente sempre à direita (gestor, 08/12); cliente novo escreve e grava ao abrir a OS. */}
