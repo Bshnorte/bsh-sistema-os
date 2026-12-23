@@ -17,12 +17,22 @@ export function primeiraLinhaTexto(t: string | null | undefined): string {
   return String(t ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
 }
 
+/**
+ * "assistência autorizada ...": igual ao Make, conferido em OS reais no Kommo (23/12/2026):
+ * Bosch (95080), Makita (95090 e orçamento 95045), outra marca = "Bosch e Makita" (95086 e 95089, DeWalt).
+ */
+export function marcaAutorizada(equipamento: string | null | undefined): "Bosch" | "Makita" | "Bosch e Makita" {
+  const t = String(equipamento ?? "");
+  const bosch = /bosch/i.test(t), makita = /makita/i.test(t);
+  return bosch === makita ? "Bosch e Makita" : bosch ? "Bosch" : "Makita";
+}
+
 /** 1ª mensagem: termina em "*Problema relatado:*" + defeito (o salesbot 61882 manda o Combinado 5 s depois). */
 export function textoBoasVindas(d: DadosBoasVindas): string {
   const nome = String(d.cliente ?? "").trim();
   return [
     nome ? `Olá, ${nome}!` : "Olá!",
-    "Obrigado por escolher a *BSH Norte*, assistência autorizada *Bosch*.",
+    `Obrigado por escolher a *BSH Norte*, assistência autorizada *${marcaAutorizada(d.equipamento)}*.`,
     `*OS ${String(d.numero).trim()}*`,
     primeiraLinhaTexto(d.equipamento),
     "*Problema relatado:*",
@@ -117,7 +127,7 @@ export function textoOrcamento(d: DadosOrcamento): string {
   const { total, pix, economia } = totaisOrcamento(d);
   const defeito = primeiraLinhaTexto(d.problema) || "conforme avaliação técnica";
   const linhas = [
-    `Olá, ${d.saudacao}!  Aqui é a BSH Norte, assistência autorizada Bosch.`,
+    `Olá, ${d.saudacao}!  Aqui é a BSH Norte, assistência autorizada ${marcaAutorizada(d.equipamento)}.`,
     "",
     `Seu equipamento *${primeiraLinhaTexto(d.equipamento)}* (OS ${String(d.numero).trim()}) já foi avaliado.`,
     ` *Defeito:* ${defeito}`,
@@ -154,7 +164,7 @@ export function textoBoasVindasGarantia(d: DadosBoasVindas & { valorServico: num
   const nome = String(d.cliente ?? "").trim();
   return [
     nome ? `Olá, ${nome}!` : "Olá!",
-    "Obrigado por escolher a *BSH Norte*, assistência autorizada *Bosch*.",
+    `Obrigado por escolher a *BSH Norte*, assistência autorizada *${marcaAutorizada(d.equipamento)}*.`,
     "",
     `*OS ${String(d.numero).trim()}*`,
     primeiraLinhaTexto(d.equipamento),

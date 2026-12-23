@@ -1,7 +1,7 @@
 // Textos das boas-vindas e do Combinado: têm de sair IGUAIS aos do Make (Boas-vindas 7083441).
 // E o envio pelo Kommo (lead, texto, salesbot) contra um Kommo SIMULADO (nada sai de verdade).
 // Uso: node --experimental-strip-types testes/mensagens-cliente.mts
-import { marcaDaGarantia, pareceGarantia, saudacaoOrcamento, textoBoasVindasGarantia, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado, textoOrcamento, totaisOrcamento } from "../src/lib/mensagens-cliente.ts";
+import { marcaAutorizada, marcaDaGarantia, pareceGarantia, saudacaoOrcamento, textoBoasVindasGarantia, taxaAnalise, temEmojiQueOKommoApaga, textoBoasVindas, textoCombinado, textoOrcamento, totaisOrcamento } from "../src/lib/mensagens-cliente.ts";
 import { CAMPO_COMBINADO, CAMPO_MENSAGEM, enviarBoasVindasPeloKommo, enviarOrcamentoPeloKommo, entregaDesde, luzEntrega, ETAPA_ORCAMENTO_ENVIADO, ETAPA_MAQUINA_RECEBIDA, FUNIL_OS, mensagensQueSairam, SALESBOT_BOAS_VINDAS, type PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
 
 let falhas = 0;
@@ -11,6 +11,11 @@ const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + 
 const real = "Olá, Fulano!\nObrigado por escolher a *BSH Norte*, assistência autorizada *Bosch*.\n*OS 95062*\nPARAFUSADEIRA GSR 1000 SMART BATERIA BOSCH\n*Problema relatado:*\nNão segura carga";
 ok(textoBoasVindas({ numero: "95062", cliente: "Fulano", equipamento: "PARAFUSADEIRA GSR 1000 SMART BATERIA BOSCH\nsem maleta", problema: "Não segura carga\ndesliga sozinha" }) === real, "boas-vindas igual à do Make (1ª linha do equipamento e do problema)");
 ok(textoBoasVindas({ numero: "1", cliente: "", equipamento: null, problema: null }).startsWith("Olá!\n"), "sem nome: Olá!");
+
+// Marca da "assistência autorizada": textos reais do Make (OS 95090 Makita e 95086 DeWalt), nome fictício.
+ok(textoBoasVindas({ numero: "95090", cliente: "Fulano", equipamento: "MARTELETE HR2630 127V MAKITA", problema: "O cliente não relatou" }) === "Olá, Fulano!\nObrigado por escolher a *BSH Norte*, assistência autorizada *Makita*.\n*OS 95090*\nMARTELETE HR2630 127V MAKITA\n*Problema relatado:*\nO cliente não relatou", "boas-vindas de máquina Makita igual à do Make");
+ok(textoBoasVindas({ numero: "95086", cliente: "Fulano", equipamento: "PARAFUSADEIRA DWD502-B2 220V DEWALT", problema: "x" }).includes("autorizada *Bosch e Makita*."), "outra marca: Bosch e Makita, como o Make");
+ok(marcaAutorizada("GWS 850 bosch") === "Bosch" && marcaAutorizada("GSR 1000") === "Bosch e Makita" && marcaAutorizada(null) === "Bosch e Makita", "marca pelo equipamento; sem marca = Bosch e Makita");
 
 const combinadoReal = "━━━━━━━━━━\n⚠ *COMBINADO BSH NORTE* ⚠\n*LEIA ANTES DE DEIXAR A MÁQUINA*\n━━━━━━━━━━\n\n❗ *SUA MÁQUINA, SUA RESPONSABILIDADE:* *RETIRE NO PRAZO E EVITE CUSTOS.* ❗\n\n⏰ *Máquina pronta ou orçamento recusado?* Retire em até *7 dias*. Depois, estadia de *R$ 2,00 por dia*.\n\n⭐ *Taxa de análise técnica: R$ 35,00*, cobrada só se o serviço for recusado.\n━━━━━━━━━━";
 ok(textoCombinado(50) === combinadoReal, "Combinado igual ao do Make (serviço R$ 50 = taxa R$ 35)");
@@ -24,6 +29,7 @@ const orc = { numero: "95065", saudacao: saudacaoOrcamento("FULANO DE TAL"), equ
   pecas: [{ nome: "CABECA DA BOMBA", valor: 96.5 }, { nome: "GUIA DO EMBOLO", valor: 89.5 }, { nome: "ANEL ORING", valor: 25 }, { nome: "VALVULA DE RETENCAO RVR", valor: 22 }] };
 ok(textoOrcamento(orc) === orcReal, "orçamento igual ao do Make (peças, mão de obra, total, Pix 5%)");
 ok(JSON.stringify(totaisOrcamento({ pecas: [{ nome: "a", valor: 31 }, { nome: "b", valor: 150.03 }, { nome: "c", valor: 20 }], maoDeObra: 45 })) === JSON.stringify({ total: 246.03, pix: 233.73, economia: 12.3 }), "Pix e economia iguais à OS 94687 (R$ 233,73 / R$ 12,30)");
+ok(textoOrcamento({ ...orc, equipamento: "MARTELETE HR2470 110V MAKITA" }).startsWith("Olá, Fulano!  Aqui é a BSH Norte, assistência autorizada Makita.\n"), "orçamento de máquina Makita diz Makita (como a OS 95045)");
 ok(textoOrcamento({ ...orc, problema: "" }).includes(" *Defeito:* conforme avaliação técnica"), "sem problema: 'conforme avaliação técnica'");
 ok(saudacaoOrcamento("SV SILVA LTDA", "SV SILVA") === "SV SILVA" && saudacaoOrcamento("MAURILIO SOUZA") === "Maurilio", "saudação: fantasia ou 1º nome");
 ok(!temEmojiQueOKommoApaga(orcReal), "orçamento sem emoji que o Kommo apaga");
