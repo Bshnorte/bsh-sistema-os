@@ -135,7 +135,7 @@ export default function OsAnteriores({
           {verTudo
             ? `Todas as OS deste cliente no Bling (${lista.length}). `
             : daMaquina.length > 0
-              ? `OS desta máquina (mesmo modelo ou série) no Bling: ${daMaquina.length}. `
+              ? `OS do mesmo modelo ou série no Bling: ${daMaquina.length}. Modelo igual pode ser outra máquina do cliente: confira a OS e a data antes de escolher. `
               : "Nenhuma OS anterior deste modelo ou série no Bling. "}
           {escondidas > 0 && (
             <button type="button" className="link" data-teste="ver-tudo-os" onClick={() => setVerTudo(!verTudo)}>
@@ -151,7 +151,7 @@ export default function OsAnteriores({
               <details key={o.id} className={`os-anterior${o.mesmaMaquina ? " mesma-maquina" : ""}`} open={o.mesmaMaquina}>
                 <summary>
                   <strong>OS nº {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao)}`}>{o.situacao}</span> <span className="pequeno">· {o.data ? dataCurta(o.data) : "sem data"}{o.equipamento ? ` · ${o.equipamento}` : ""}</span>
-                  {o.mesmaMaquina && <span className="etiqueta sim">mesma máquina?</span>}
+                  {o.mesmaMaquina && <span className="etiqueta sim">mesmo modelo ou série</span>}
                   <br />
                   <PrazoRetorno conclusao={o.conclusao} />
                 </summary>

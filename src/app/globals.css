@@ -1700,4 +1700,9 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .ja-trouxe .item-ja-trouxe.na-garantia-servico { border-color: #8fcba4; background: #f0faf3; }
 .ja-trouxe .item-ja-trouxe.na-garantia-servico.marcado { border-color: #0b5cad; }
 .ja-trouxe .garantia-servico { display: block; font-size: 12px; font-weight: 600; color: var(--ok); }
+.ja-trouxe .os-parecida { display: block; font-size: 12px; color: #8a5a00; }
+.ja-trouxe .grupo-ja-trouxe { margin-top: 4px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+.ja-trouxe .abrir-grupo { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 8px 4px 34px; border: 0; background: none; color: inherit; font-size: 13.5px; font-weight: 400; line-height: 1.3; text-align: left; cursor: pointer; }
+.ja-trouxe .aviso-grupo { display: block; font-size: 12px; color: var(--suave); }
+.ja-trouxe .grupo-ja-trouxe .item-ja-trouxe { margin: 4px 6px 6px; }
 .ja-trouxe .ver-todas-maquinas { width: 100%; margin-top: 6px; padding: 5px 10px; font-size: 13px; }

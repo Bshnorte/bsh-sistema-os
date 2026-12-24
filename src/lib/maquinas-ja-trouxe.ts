@@ -1,5 +1,6 @@
-// "Máquinas que já trouxe" no Atendimento (gestor, 24/12/2026): repetidas numa linha só,
-// retorno na garantia do serviço em destaque e o resto recolhido.
+// "Máquinas que já trouxe" no Atendimento (gestor, 24/12/2026): lista recolhida, sem presumir que
+// modelo igual é a mesma máquina (o cliente pode ter várias). Só a série ou o próprio cadastro
+// da máquina provam que é a mesma; o resto aparece por entrada, com data e OS, para o atendente decidir.
 // Funções puras: valem no navegador e nos testes (testes/maquinas-ja-trouxe.mts).
 
 import { chaveBusca } from "./busca-maquina.ts";
@@ -18,7 +19,7 @@ export type MaquinaTrazida = {
 };
 
 /** OS do sistema de uma máquina do cliente. */
-export type EntradaDaMaquina = { maquina_id: string; situacao: string; criado_em: string; bling_os_id: number | string | null };
+export type EntradaDaMaquina = { maquina_id: string; situacao: string; criado_em: string; bling_os_id: number | string | null; bling_numero?: string | null; codigo?: string | null };
 
 /** OS do Bling concluída nos últimos 90 dias. */
 export type OsConcluida = {
@@ -30,15 +31,20 @@ export type OsConcluida = {
   numero_serie: string | null;
 };
 
-export type GarantiaServico = {
-  /** Último dia (aaaa-mm-dd): 90 dias da conclusão. */
-  ate: string;
-  numero: string;
-  /** Achada só pelo modelo e há outra máquina igual deste cliente: não dá para saber de qual é. */
-  conferir: boolean;
-};
+/** Garantia do serviço confirmada: a OS é desta máquina (pelo cadastro ou pela série). */
+export type GarantiaServico = { /** Último dia (aaaa-mm-dd): 90 dias da conclusão. */ ate: string; numero: string };
+/** OS recente do mesmo modelo, sem prova de ser a mesma máquina. */
+export type OsParecida = { numero: string; conclusao: string };
 
-export type LinhaTrazida<M> = { chave: string; maquina: M; ids: string[]; vezes: number; ultima: string; garantia: GarantiaServico | null };
+/** Uma máquina que se sabe ser a mesma: um cadastro, ou cadastros com a mesma série. */
+export type Unidade<M> = {
+  maquina: M; ids: string[]; vezes: number; ultima: string;
+  /** Datas (dia de Manaus) e OS de cada vez que entrou, da última para a primeira. */
+  entradas: { data: string; os: string }[];
+  garantia: GarantiaServico | null; parecida: OsParecida | null;
+};
+/** Linha da lista: uma máquina certa ou, com mais de uma unidade, entradas do mesmo modelo sem série. */
+export type LinhaTrazida<M> = { chave: string; unidades: Unidade<M>[]; ultima: string };
 
 export const DIAS_GARANTIA_SERVICO = 90;
 export const LINHAS_RECOLHIDA = 3;
@@ -54,7 +60,13 @@ const tensaoDa = (m: MaquinaTrazida) => {
   const t = (m.tensao ?? "").trim().toLowerCase();
   return t && t !== "outra" ? t : tensaoDoTexto(m.modelo) ?? "";
 };
-const serieDa = (m: MaquinaTrazida) => (m.sem_serie ? "" : chaveBusca(m.numero_serie));
+/** Série que identifica a máquina: "0000", "xxxx" e pedaços curtos não provam nada. */
+function serieValida(texto: string | null | undefined): string {
+  const s = chaveBusca(texto);
+  return s.length >= 4 && !/^(.)\1+$/.test(s) && !/^SEM(SERIE|NUMERO)?$/.test(s) ? s : "";
+}
+const serieDa = (m: MaquinaTrazida) => (m.sem_serie ? "" : serieValida(m.numero_serie));
+const diaManaus = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
 
 const NAO_SUFIXO = /^(V|E|COM|SEM|DE|DA|DO|BIV)$/;
 
@@ -80,78 +92,80 @@ export function textoTemModelo(texto: string | null | undefined, modelo: string)
   return false;
 }
 
-/** A OS do Bling pode ser desta máquina? Série dos dois lados decide; senão, modelo e tensão. */
+/** A OS do Bling é desta máquina? "serie" = provado; "modelo" = só parecida, não confirma nada. */
 function osPodeSer(o: OsConcluida, m: MaquinaTrazida): "serie" | "modelo" | null {
   const serie = serieDa(m);
-  const daOs = chaveBusca(o.numero_serie);
-  const temModelo = textoTemModelo(o.equipamento, m.modelo);
-  if (serie.length >= 4 && daOs.includes(serie)) return "serie";
+  const daOs = serieValida(o.numero_serie);
+  if (serie && daOs === serie) return "serie";
+  if (!textoTemModelo(o.equipamento, m.modelo)) return null;
   // O campo série do Bling às vezes repete o nome da máquina: aí não vale como série.
-  const osTemSerie = daOs.length >= 4 && daOs !== chaveBusca(o.equipamento) && !daOs.includes(familiaModelo(m.modelo));
-  if (!temModelo || (serie.length >= 4 && osTemSerie)) return null;
+  const osTemSerie = daOs !== "" && daOs !== chaveBusca(o.equipamento) && !daOs.includes(familiaModelo(m.modelo));
+  if (serie && osTemSerie) return null;
   const t = tensaoDoTexto(o.equipamento);
   const minha = tensaoDa(m);
   return !t || !minha || t === minha ? "modelo" : null;
 }
 
 /**
- * Uma linha por máquina: mesma marca, modelo e tensão ficam juntos; só separa se a série for
- * diferente. As sem série entram na linha da série conhecida quando só existe uma.
- * Ordem: na garantia do serviço primeiro, depois a trazida por último.
+ * Monta a lista. Mesma série (ou o mesmo cadastro) = uma máquina, "trouxe Nx". Do mesmo modelo
+ * e sem série, as entradas dividem uma linha que abre, nunca somadas como uma máquina só.
+ * Ordem: garantia do serviço confirmada primeiro, depois a trazida por último.
  */
 export function agruparTrazidas<M extends MaquinaTrazida>(
   maquinas: M[], entradas: EntradaDaMaquina[], concluidas: OsConcluida[], hoje: string,
 ): LinhaTrazida<M>[] {
   const valem = entradas.filter((e) => !/rascunho|descartado/.test(e.situacao));
-  const entradasDe = (id: string) => valem.filter((e) => e.maquina_id === id);
-  const ultimaDe = (m: M) => [m.criado_em ?? "", ...entradasDe(m.id).map((e) => e.criado_em)].sort().at(-1) ?? "";
+  const modeloDe = (m: M) => [chaveBusca(m.marca), familiaModelo(m.modelo), tensaoDa(m)].join("|");
 
-  const modelos = new Map<string, M[]>();
+  const porMaquina = new Map<string, M[]>();
   for (const m of maquinas) {
-    const chave = [chaveBusca(m.marca), familiaModelo(m.modelo), tensaoDa(m)].join("|");
-    modelos.set(chave, [...(modelos.get(chave) ?? []), m]);
+    const chave = serieDa(m) ? `${modeloDe(m)}|${serieDa(m)}` : `id:${m.id}`;
+    porMaquina.set(chave, [...(porMaquina.get(chave) ?? []), m]);
   }
-  const linhas: LinhaTrazida<M>[] = [];
-  for (const [chave, iguais] of modelos) {
-    const series = new Set(iguais.map(serieDa).filter(Boolean));
-    const unica = series.size === 1 ? [...series][0] : "";
-    const porSerie = new Map<string, M[]>();
-    for (const m of iguais) {
-      const s = serieDa(m) || unica;
-      porSerie.set(s, [...(porSerie.get(s) ?? []), m]);
-    }
-    for (const [serie, grupo] of porSerie) {
-      // Quem representa a linha: a que tem série; entre elas, a última trazida.
-      const ordem = [...grupo].sort((a, b) => Number(Boolean(serieDa(b))) - Number(Boolean(serieDa(a))) || ultimaDe(b).localeCompare(ultimaDe(a)));
-      linhas.push({
-        chave: `${chave}|${serie}`, maquina: ordem[0], ids: grupo.map((m) => m.id),
-        vezes: grupo.reduce((n, m) => n + Math.max(1, entradasDe(m.id).length), 0),
-        ultima: grupo.map(ultimaDe).sort().at(-1) ?? "", garantia: null,
-      });
-    }
-  }
+  const unidades: Unidade<M>[] = [...porMaquina.values()].map((grupo) => {
+    const vindas = grupo.flatMap((m) => {
+      const dela = valem.filter((e) => e.maquina_id === m.id).map((e) => ({ quando: e.criado_em, os: e.bling_numero || e.codigo || "", m }));
+      return dela.length ? dela : [{ quando: m.criado_em ?? "", os: "", m }];
+    }).sort((a, b) => b.quando.localeCompare(a.quando));
+    return {
+      maquina: vindas[0].m, ids: grupo.map((m) => m.id), vezes: vindas.length, ultima: vindas[0].quando,
+      entradas: vindas.map((v) => ({ data: diaManaus(v.quando), os: v.os })), garantia: null, parecida: null,
+    };
+  });
 
   for (const o of concluidas) {
     const etapa = etapaDaOs(o.situacao_nome);
     if (!o.data_conclusao || (etapa !== "concluida" && etapa !== "pronta")) continue;
     const ate = somarDias(o.data_conclusao, DIAS_GARANTIA_SERVICO);
     if (ate < hoje) continue;
-    // Ligação certa: a OS saiu deste sistema para esta máquina. Sem ela: série, depois modelo.
     const dona = valem.find((e) => e.bling_os_id !== null && String(e.bling_os_id) === String(o.bling_id))?.maquina_id;
-    let achadas = dona ? linhas.filter((l) => l.ids.includes(dona)) : [];
-    if (!achadas.length) {
-      const tipos = linhas.map((l) => ({ l, tipo: osPodeSer(o, l.maquina) }));
-      const pelaSerie = tipos.filter((x) => x.tipo === "serie");
-      achadas = (pelaSerie.length ? pelaSerie : tipos.filter((x) => x.tipo)).map((x) => x.l);
+    const certa = (dona && unidades.find((u) => u.ids.includes(dona))) || unidades.find((u) => osPodeSer(o, u.maquina) === "serie");
+    if (certa) {
+      if (!certa.garantia || ate > certa.garantia.ate) certa.garantia = { ate, numero: o.numero };
+      continue;
     }
-    for (const l of achadas) {
-      if (!l.garantia || ate > l.garantia.ate) l.garantia = { ate, numero: o.numero, conferir: achadas.length > 1 };
+    const conclusao = o.data_conclusao.slice(0, 10);
+    for (const u of unidades) {
+      if (osPodeSer(o, u.maquina) && (!u.parecida || conclusao > u.parecida.conclusao)) u.parecida = { numero: o.numero, conclusao };
     }
   }
-  return linhas.sort((a, b) => Number(Boolean(b.garantia)) - Number(Boolean(a.garantia)) || b.ultima.localeCompare(a.ultima));
+
+  const linhas = new Map<string, Unidade<M>[]>();
+  for (const u of unidades) {
+    // Com série ou garantia confirmada, a máquina tem a linha dela; sem série, divide a do modelo.
+    const chave = serieDa(u.maquina) || u.garantia ? `u:${u.ids[0]}` : `m:${modeloDe(u.maquina)}`;
+    linhas.set(chave, [...(linhas.get(chave) ?? []), u]);
+  }
+  return [...linhas].map(([chave, us]) => {
+    const ordem = us.sort((a, b) => b.ultima.localeCompare(a.ultima));
+    return { chave, unidades: ordem, ultima: ordem[0].ultima };
+  }).sort((a, b) => Number(Boolean(b.unidades[0].garantia)) - Number(Boolean(a.unidades[0].garantia)) || b.ultima.localeCompare(a.ultima));
 }
+
+/** A linha tem esta máquina? */
+export const linhaTem = <M>(l: LinhaTrazida<M>, id: string) => l.unidades.some((u) => u.ids.includes(id));
 
 /** O que aparece com a lista recolhida: as primeiras e, se ficou de fora, a escolhida. */
 export function linhasVisiveis<M>(linhas: LinhaTrazida<M>[], aberta: boolean, escolhida: string): LinhaTrazida<M>[] {
-  return aberta ? linhas : linhas.filter((l, i) => i < LINHAS_RECOLHIDA || l.ids.includes(escolhida));
+  return aberta ? linhas : linhas.filter((l, i) => i < LINHAS_RECOLHIDA || linhaTem(l, escolhida));
 }

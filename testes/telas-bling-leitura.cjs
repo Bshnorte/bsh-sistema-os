@@ -64,11 +64,11 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   const resumo = (await p.locator('[data-teste=resumo-cliente] > div').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase());
   ok(resumo.join('|') === 'aprovadas 2|recusadas 0|em processo 0|gasto r$ 245,00',
     'resumo do cliente: aprovadas, recusadas, em processo e valor gasto');
-  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
+  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.sem-dado:has-text("OS 1201")').count() === 1
     && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,
-    'garantia: mesma máquina no prazo fica verde; máquina diferente sem cor');
-  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('garantia da loja até'),
-    'garantia da loja: mostra até quando vale (90 dias da conclusão)');
+    'garantia: mesmo modelo sem a mesma série não fica verde (pode ser outra máquina); modelo diferente sem cor');
+  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('confira se é a mesma máquina'),
+    'garantia da loja: pede para conferir se é a mesma máquina');
   // Garantia de fábrica também destaca; sem a nota fiscal daquela máquina, não fica verde e diz o motivo
   await p.click('label.tipo-bosch');
   await p.waitForFunction(() => document.querySelector('li.os-historico.sem-dado'));

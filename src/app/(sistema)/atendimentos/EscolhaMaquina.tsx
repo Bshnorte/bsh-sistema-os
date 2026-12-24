@@ -8,7 +8,7 @@ import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO, EVENTO_USAR_MAQUINA } from "
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
-import { LINHAS_RECOLHIDA, agruparTrazidas, linhasVisiveis, type EntradaDaMaquina, type OsConcluida } from "@/lib/maquinas-ja-trouxe";
+import { LINHAS_RECOLHIDA, agruparTrazidas, linhaTem, linhasVisiveis, type EntradaDaMaquina, type OsConcluida, type Unidade } from "@/lib/maquinas-ja-trouxe";
 import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
 import EstimativaModelo from "@/componentes/EstimativaModelo";
 
@@ -31,6 +31,12 @@ export type MaquinaDoCliente = {
 function tensaoVisivel(m: MaquinaDoCliente): string {
   if (!m.tensao || m.tensao === "outra" || /\b(110|127|220) ?V\b/i.test(m.modelo)) return "";
   return TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao;
+}
+
+/** Dia sem o ano quando é o ano atual ou o próximo ("04/03"); senão "04/03/25". */
+function diaCurto(iso: string): string {
+  const [dia, mes, ano] = dataCurta(iso).split("/");
+  return ano >= hojeManaus().slice(0, 4) ? `${dia}/${mes}` : `${dia}/${mes}/${ano.slice(2)}`;
 }
 
 /**
@@ -105,35 +111,73 @@ export default function EscolhaMaquina({
   const aberta = abertaPara === clienteId;
   const linhas = useMemo(() => agruparTrazidas(maquinas, entradas, concluidas, hojeManaus()), [maquinas, entradas, concluidas]);
   const visiveis = linhasVisiveis(linhas, aberta, escolha);
+  // Entradas do mesmo modelo sem série: a linha abre para mostrar cada uma (gestor, 24/12).
+  const [grupoAberto, setGrupoAberto] = useState<string | null>(null);
+
+  function opcao(u: Unidade<MaquinaDoCliente>, dentroDoGrupo: boolean) {
+    // A máquina marcada (ficha, "É a mesma?") representa a linha dela; senão, a trazida por último.
+    const m = (u.ids.includes(escolha) && usada) || u.maquina;
+    const ultima = u.entradas[0];
+    return (
+      <label key={u.ids[0]} className={`item-ja-trouxe${escolha === m.id ? " marcado" : ""}${u.garantia ? " na-garantia-servico" : ""}`}>
+        <input type="radio" name="maquina_id" form="form-entrada" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""} data-versao={m.biblioteca_versao_id ?? ""}
+          onChange={() => escolher(m.id, m.servico_bling_id)} />
+        <span>
+          {dentroDoGrupo
+            ? <strong>{ultima.os ? `OS ${ultima.os}` : "Sem OS"}</strong>
+            : <strong>{m.marca} {m.modelo}</strong>}
+          <span className="suave pequeno">
+            {!dentroDoGrupo && tensaoVisivel(m) && ` · ${tensaoVisivel(m)}`}
+            {!dentroDoGrupo && !m.sem_serie && m.numero_serie && ` · série ${m.numero_serie}`}
+            {!dentroDoGrupo && !u.garantia && ultima.os && ` · OS ${ultima.os}`}
+            {!u.garantia && ultima.data && ` · ${dentroDoGrupo ? (ultima.os ? "entrou " : "cadastrada ") : ""}${diaCurto(ultima.data)}`}
+            {u.vezes > 1 && ` · trouxe ${u.vezes}x`}
+          </span>
+          {u.garantia && (
+            <span className="garantia-servico" data-teste="garantia-servico">
+              ↩ garantia do serviço até {diaCurto(u.garantia.ate)} · OS {u.garantia.numero}
+            </span>
+          )}
+          {!u.garantia && u.parecida && !dentroDoGrupo && avisoParecida(u.parecida)}
+        </span>
+      </label>
+    );
+  }
+  const avisoParecida = (p: { numero: string; conclusao: string }) => (
+    <span className="os-parecida" data-teste="os-parecida">OS {p.numero} ({diaCurto(p.conclusao)}), mesmo modelo: confira</span>
+  );
+  const total = linhas.reduce((n, l) => n + l.unidades.length, 0);
+
   const listaJaTrouxe = (
     <section className="ja-trouxe" data-teste="ja-trouxe">
-      <h2>Máquinas que já trouxe ({linhas.length})</h2>
+      <h2>Máquinas que já trouxe ({total})</h2>
       <p className="suave pequeno">Toque para usar neste atendimento.</p>
       <div role="radiogroup" aria-label="Máquinas que o cliente já trouxe">
         {visiveis.map((l) => {
-          // A máquina marcada (ficha, "É a mesma?") representa a linha dela; senão, a da própria linha.
-          const m = (l.ids.includes(escolha) && usada) || l.maquina;
+          if (l.unidades.length === 1) return opcao(l.unidades[0], false);
+          const m = l.unidades[0].maquina;
+          const expandido = grupoAberto === l.chave || linhaTem(l, escolha);
+          const datas = l.unidades.map((u) => u.entradas[0].data).filter(Boolean).map((d) => diaCurto(d));
           return (
-            <label key={l.chave} className={`item-ja-trouxe${escolha === m.id ? " marcado" : ""}${l.garantia ? " na-garantia-servico" : ""}`}>
-              <input type="radio" name="maquina_id" form="form-entrada" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""} data-versao={m.biblioteca_versao_id ?? ""}
-                onChange={() => escolher(m.id, m.servico_bling_id)} />
-              <span>
-                <strong>{m.marca} {m.modelo}</strong>
-                <span className="suave pequeno">{tensaoVisivel(m) && ` · ${tensaoVisivel(m)}`}{!m.sem_serie && m.numero_serie && ` · série ${m.numero_serie}`}{l.vezes > 1 && ` · trouxe ${l.vezes}x`}</span>
-                {l.garantia && (
-                  <span className="garantia-servico" data-teste="garantia-servico">
-                    ↩ garantia do serviço até {dataCurta(l.garantia.ate).slice(0, 5)} · OS {l.garantia.numero}{l.garantia.conferir && " (confira se é esta máquina)"}
-                  </span>
-                )}
-              </span>
-            </label>
+            <div key={l.chave} className="grupo-ja-trouxe" data-teste="grupo-ja-trouxe">
+              <button type="button" className="abrir-grupo" aria-expanded={expandido} onClick={() => setGrupoAberto(expandido ? null : l.chave)}>
+                <span>
+                  <strong>{m.marca} {m.modelo}</strong>
+                  <span className="suave pequeno">{tensaoVisivel(m) && ` · ${tensaoVisivel(m)}`} · {l.unidades.length} entradas{datas.length > 0 && ` (${datas.slice(0, 3).join(", ")}${datas.length > 3 ? "…" : ""})`}</span>
+                  <span className="aviso-grupo">pode ser mais de uma máquina</span>
+                  {l.unidades[0].parecida && avisoParecida(l.unidades[0].parecida)}
+                </span>
+                <span aria-hidden>{expandido ? "▴" : "▾"}</span>
+              </button>
+              {expandido && l.unidades.map((u) => opcao(u, true))}
+            </div>
           );
         })}
       </div>
       {linhas.length > LINHAS_RECOLHIDA && (
         <button type="button" className="secundario ver-todas-maquinas" data-teste="ver-todas-maquinas" aria-expanded={aberta}
           onClick={() => setAbertaPara(aberta ? null : clienteId)}>
-          {aberta ? "Recolher" : `Ver todas (${linhas.length})`}
+          {aberta ? "Recolher" : `Ver todas (${total})`}
         </button>
       )}
     </section>

@@ -47,7 +47,7 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
   }, [maquinaFixa]);
 
   // Qualquer garantia escolhida (loja, Bosch ou Makita) destaca as máquinas do mesmo modelo e tensão.
-  const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja" }
+  const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja", serie: tela.maquina?.serie ?? "" }
     : tela.tipo === "garantia_fabricante" && tela.fabricante
       ? { tipo: "fabrica", fabricante: tela.fabricante, linha: tela.linha, dataNota: tela.dataNota, serie: tela.maquina?.serie ?? "" }
       : null;

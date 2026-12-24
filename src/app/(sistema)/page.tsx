@@ -180,7 +180,7 @@ export default async function TelaAtendimento({
         ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
       cliente && maquinas.length > 0
-        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id").eq("cliente_id", cliente.id)
+        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id, bling_numero, codigo").eq("cliente_id", cliente.id)
         : Promise.resolve({ data: [] }),
       contato && maquinas.length > 0
         ? supabase.from("os_bling").select("bling_id, numero, data_conclusao, situacao_nome, equipamento, numero_serie")

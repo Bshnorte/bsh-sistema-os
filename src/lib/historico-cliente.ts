@@ -83,7 +83,7 @@ export function dentroDaGarantia(dataConclusao: string | null | undefined, hoje:
 
 /** Qual garantia foi escolhida na entrada e os dados que ela pede. */
 export type CasoGarantia =
-  | { tipo: "loja" }
+  | { tipo: "loja"; /** Série da máquina na tela. */ serie: string }
   | { tipo: "fabrica"; fabricante: string; linha: string; dataNota: string; serie: string };
 
 export type Avaliacao = { estado: "dentro" | "fora" | "sem-dado"; motivo: string };
@@ -92,7 +92,8 @@ const dataBR = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "UTC" });
 
 /**
  * Prazo de garantia de uma máquina do histórico, pelo caso escolhido:
- * - loja: 90 dias da conclusão do serviço (data de conclusão da OS no Bling);
+ * - loja: 90 dias da conclusão do serviço (data de conclusão da OS no Bling). Só confirma com a
+ *   mesma série: modelo igual pode ser outra máquina do cliente (gestor, 24/12);
  * - fábrica: pela data da nota fiscal (Makita 1 ano; Bosch 1 ano profissional, 2 industrial).
  *   A nota digitada na entrada só vale para a OS antiga da MESMA unidade (mesma série);
  *   para outra unidade o sistema não tem a nota, então não confirma.
@@ -104,6 +105,10 @@ export function avaliarGarantia(o: OsHistorico, caso: CasoGarantia, hoje: string
     const fim = new Date(o.data_conclusao.slice(0, 10) + "T12:00:00Z");
     fim.setUTCDate(fim.getUTCDate() + 90);
     const dentro = hoje <= fim.toISOString().slice(0, 10);
+    const minha = compacto(caso.serie);
+    if (dentro && (minha.length < 4 || minha !== compacto(o.numero_serie ?? ""))) {
+      return { estado: "sem-dado", motivo: `mesmo modelo, no prazo até ${dataBR(fim)}: confira se é a mesma máquina` };
+    }
     return { estado: dentro ? "dentro" : "fora", motivo: `garantia da loja ${dentro ? "até" : "venceu em"} ${dataBR(fim)} (90 dias da conclusão)` };
   }
   const nome = caso.fabricante === "makita" ? "Makita" : "Bosch";
