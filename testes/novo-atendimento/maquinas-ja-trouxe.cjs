@@ -83,6 +83,15 @@ const E = { maquinas: [], historico, antigas, osDoBling: [...historico, ...antig
   await botao.click();
   ok(await lista.locator('li').count() === 11 && await valor() === 'nova', 'cliente só do Bling: o botão aparece, com uma linha por OS');
   if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-5-so-bling.png' });
+  const busca = p.locator('[data-teste=buscar-anterior]');
+  await busca.fill('gws850'); ok(await lista.locator('li').count() === 2, 'relação comprida tem busca, com ou sem espaço');
+  await busca.press('Enter'); ok(await lista.count() === 1 && await p.locator('.mensagem.erro').count() === 0, 'Enter na busca não envia o atendimento');
+  await busca.fill('80050'); ok(await lista.locator('li').count() === 1, 'a busca acha pelo nº da OS');
+  await busca.fill('zzz'); ok(/Nenhuma máquina/.test(await lista.textContent()), 'busca sem resultado avisa'); await p.keyboard.press('Escape');
+  await p.fill('#modelo', 'gbh 2-24'); await botao.click();
+  ok(await busca.inputValue() === 'gbh 2-24' && await lista.locator('li').count() === 3, 'com o modelo digitado, a relação abre só com as dele');
+  if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-7-modelo-digitado.png' });
+  await p.keyboard.press('Escape'); await p.fill('#modelo', ''); await botao.click();
   await lista.locator('button', { hasText: 'GWS 850' }).first().click(); await p.waitForTimeout(100);
   ok(JSON.stringify(await vistas()) === '["OS 90001"]', 'destaca a OS clicada');
   await usar.click(); await p.waitForTimeout(100);

@@ -9,6 +9,8 @@ import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { EVENTO_VER_MAQUINA, maquinasDasOs, unidadesTrazidas, type EntradaDaMaquina, type MaquinaDaOs, type OsDoCliente, type Unidade, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
 import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
+import { filtrarMaquinas } from "@/lib/busca-maquina";
+import { modeloSemTensao } from "@/lib/estimativa-modelo";
 import EstimativaModelo from "@/componentes/EstimativaModelo";
 
 export type MaquinaDoCliente = {
@@ -32,7 +34,7 @@ function tensaoVisivel(m: Pick<MaquinaDoCliente, "tensao" | "modelo">): string {
   return TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao;
 }
 
-const serieVisivel = (m: Pick<MaquinaDoCliente, "sem_serie" | "numero_serie">) => (!m.sem_serie && m.numero_serie ? `série ${m.numero_serie}` : "");
+const serieVisivel = (m: Pick<MaquinaDoCliente, "sem_serie" | "numero_serie">) => (!m.sem_serie && m.numero_serie ? `${/^\d{1,6}$/.test(m.numero_serie) ? "nº" : "série"} ${m.numero_serie}` : "");
 
 /** "Bosch GWS 850"; sem modelo reconhecido na OS do Bling, o nome que está nela. */
 const nomeDe = (m: MaquinaDoCliente | MaquinaDaOs) => ("descricao" in m && !m.modelo ? m.descricao : `${m.marca} ${m.modelo}`.trim());
@@ -40,6 +42,11 @@ const nomeDe = (m: MaquinaDoCliente | MaquinaDaOs) => ("descricao" in m && !m.mo
 const dadosDaOs = (m: MaquinaDaOs): Partial<DadosMaquina> => ({
   marca: m.marca, modelo: m.modelo, tipo: m.tipo, tensao: m.tensao, numero_serie: m.numero_serie ?? "", servico_bling_id: m.servico_bling_id,
 });
+
+/** Relação maior que isto ganha a busca (gestor, 24/12: empresa com centenas de OS). */
+const LINHAS_SEM_BUSCA = 8;
+const textoDaBusca = ({ maquina: m }: Unidade<MaquinaDoCliente | MaquinaDaOs>) =>
+  [m.marca, m.modelo, m.tipo, m.numero_serie, "descricao" in m ? `${m.descricao} ${m.os}` : ""].filter(Boolean).join(" ");
 
 /** Dia sem o ano quando é o ano atual ou o próximo ("04/03"); senão "04/03/25". */
 function diaCurto(iso: string): string {
@@ -137,6 +144,14 @@ export default function EscolhaMaquina({
   const usada = maquinas.find((m) => m.id === escolha);
   // Só um botão, fechado por padrão, como se fosse máquina nova (gestor, 24/12).
   const [aberta, setAberta] = useState(false);
+  const [filtro, setFiltro] = useState("");
+  const mostradas = filtro.trim() ? filtrarMaquinas(anteriores, textoDaBusca, filtro) : anteriores;
+  /** Com um modelo já digitado no cadastro, a relação abre só com as máquinas dele. */
+  function abrir() {
+    const digitado = modeloSemTensao(bloco.current?.querySelector<HTMLInputElement>('input[name="modelo"]')?.value ?? "");
+    setFiltro(digitado.length > 1 && filtrarMaquinas(anteriores, textoDaBusca, digitado).length > 0 ? digitado : "");
+    setAberta(true);
+  }
   const relacao = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!aberta) return;
@@ -148,9 +163,9 @@ export default function EscolhaMaquina({
   }, [aberta]);
 
   /** Mostra a máquina no histórico da esquerda; sem histórico na tela, já usa ela no atendimento. */
-  function ver({ maquina: m, entradas: vezes, serie }: Unidade<MaquinaDoCliente | MaquinaDaOs>) {
+  function ver({ maquina: m, entradas: vezes }: Unidade<MaquinaDoCliente | MaquinaDaOs>) {
     setAberta(false);
-    const detail: VerMaquina = { id: m.id, nome: [nomeDe(m), tensaoVisivel(m), serieVisivel(m)].filter(Boolean).join(" · "), osBling: vezes.map((e) => e.blingId).filter(Boolean), serie };
+    const detail: VerMaquina = { id: m.id, nome: [nomeDe(m), tensaoVisivel(m), serieVisivel(m)].filter(Boolean).join(" · "), osBling: vezes.map((e) => e.blingId).filter(Boolean) };
     const ninguemMostrou = window.dispatchEvent(new CustomEvent(EVENTO_VER_MAQUINA, { detail, cancelable: true }));
     if (ninguemMostrou) usar(m.id);
   }
@@ -161,10 +176,16 @@ export default function EscolhaMaquina({
         <h2 className="sec-maquina"><span className="n">2</span>Máquina</h2>
         {anteriores.length > 0 && (
           <div className="maquinas-anteriores" ref={relacao}>
-            <button type="button" className="secundario" data-teste="maquinas-anteriores" aria-expanded={aberta} onClick={() => setAberta(!aberta)}>Máquinas anteriores</button>
+            <button type="button" className="secundario" data-teste="maquinas-anteriores" aria-expanded={aberta} onClick={() => (aberta ? setAberta(false) : abrir())}>Máquinas anteriores</button>
             {aberta && (
+              <div className="relacao">
+              {(anteriores.length > LINHAS_SEM_BUSCA || filtro) && (
+                <input type="search" data-teste="buscar-anterior" aria-label="Buscar nas máquinas anteriores" placeholder="Buscar: modelo, nº da máquina ou da OS" autoComplete="off" autoFocus
+                  value={filtro} onChange={(e) => setFiltro(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} />
+              )}
               <ul data-teste="lista-anteriores">
-                {anteriores.map((u) => (
+                {mostradas.length === 0 && <li className="suave pequeno">Nenhuma máquina com essa busca.</li>}
+                {mostradas.map((u) => (
                   <li key={u.ids[0]}>
                     <button type="button" onClick={() => ver(u)}>
                       <span>
@@ -180,6 +201,7 @@ export default function EscolhaMaquina({
                   </li>
                 ))}
               </ul>
+              </div>
             )}
           </div>
         )}

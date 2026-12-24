@@ -1,6 +1,6 @@
 // Botão "Máquinas anteriores" (gestor, 24/12/2026). Dados fictícios.
 // Uso: npm run teste:maquinas-ja-trouxe
-import { maquinasDasOs, osDaMaquina, unidadesTrazidas, type EntradaDaMaquina, type OsDoCliente } from "../src/lib/maquinas-ja-trouxe.ts";
+import { lerNomeDaOs, maquinasDasOs, unidadesTrazidas, type EntradaDaMaquina, type OsDoCliente } from "../src/lib/maquinas-ja-trouxe.ts";
 import { avaliarGarantia } from "../src/lib/historico-cliente.ts";
 
 let falhas = 0;
@@ -40,7 +40,8 @@ igual("mesmo cadastro com 2 OS: as duas datas (dia de Manaus), sem as descartada
 const g = (ms: M[], o: Partial<OsDoCliente>, e: EntradaDaMaquina[] = []) => unidadesTrazidas(ms, e, [os(o)], HOJE).filter((u) => u.garantia).map((u) => [u.ids[0], u.garantia!.ate]);
 const ligada = [ent(C.id, "aberta", "2026-11-20T12:00:00Z", 1)];
 igual("sem ligação e sem série: não afirma garantia", g([C], {}), []);
-igual("mesma série confirma", g([A, B], { numero_serie: "bbbb-2" }), [[B.id, "2027-03-01"]]);
+const pelaSerie = [os({ equipamento: "HR2470 127V", numero_serie: "bbbb-2" })];
+igual("mesma série confirma", unidadesTrazidas<{ id: string; modelo: string; marca: string; numero_serie: string | null; sem_serie: boolean }>([A, B, ...maquinasDasOs(pelaSerie, [], [])], [], pelaSerie, HOJE).filter((u) => u.garantia).map((u) => [u.maquina.id, u.garantia!.ate]), [[B.id, "2027-03-01"]]);
 igual("OS ligada ao cadastro confirma só nele", g([C, E], {}, ligada), [[C.id, "2027-03-01"]]);
 igual("último dia ainda vale", g([C], { data_conclusao: "2026-09-25" }, ligada).length, 1);
 igual("no dia 91 não vale mais", g([C], { data_conclusao: "2026-09-24" }, ligada), []);
@@ -70,10 +71,18 @@ igual("cliente só do Bling: uma linha por OS, o mesmo modelo não se junta", so
 const junta = unidadesTrazidas<{ id: string; marca: string; modelo: string; numero_serie: string | null; sem_serie: boolean; criado_em?: string | null }>([A, ...maquinasDasOs(hist, [], [])], [], hist, HOJE).find((u) => u.ids.includes(A.id))!;
 igual("mesma série no sistema e no Bling: uma linha, vale o cadastro do sistema", [junta.maquina.id, junta.ids.length, junta.entradas.map((e) => e.blingId)], [A.id, 2, ["", "13"]]);
 
-// Destaque no histórico da esquerda
-const v = (osBling: string[], serie: string) => ({ id: "x", nome: "x", osBling, serie });
-igual("destaca a OS ligada (número ou texto)", [osDaMaquina({ bling_id: 5, numero_serie: null, equipamento: "HR2470" }, v(["5"], "")), osDaMaquina({ bling_id: 6, numero_serie: null, equipamento: "HR2470" }, v(["5"], ""))], [true, false]);
-igual("destaca a mesma série; sem série não casa com sem série", [osDaMaquina({ bling_id: 9, numero_serie: "aaaa-1", equipamento: "HR2470" }, v([], "AAAA1")), osDaMaquina({ bling_id: 9, numero_serie: null, equipamento: "HR2470" }, v([], ""))], [true, false]);
+// Como a loja escreve as máquinas de empresa: número da máquina, remessa e recados no nome
+for (const [texto, modelo, tensao, numero] of [
+  ["ESMERILHADEIRA GWS 28-180 220V Nº 2725 BOSCH REMESSA 7305", "GWS 28-180", "220V", "2725"], ["ESMERILHADEIRA GWS 9-125 220V Nº 2748 BOSCH REMESSA 7305", "GWS 9-125", "220V", "2748"],
+  ["ESMERILHADEIRA GWS 28-180 VERIFICAR VOLTAGEM N° 2579 BOSCH", "GWS 28-180", "", "2579"], ["ESMERILHADEIRA GWS 28-180 N°2566220 V BOSCH", "GWS 28-180", "220V", "2566"], ["ESMERILHADEIRA GWS 28-180 220VBOSCH", "GWS 28-180", "220V", null],
+  ["GWS 850 Nº S/N 220V", "GWS 850", "220V", null], ["GWS 8-115 VERIFICAR VOLTAGEM S/N°", "GWS 8-115", "", null], ["GGS 28CE N°S-N 220V", "GGS 28CE", "220V", null], ["GWS 850 N° 2550 SEM ACESSÓRIOS 220V BOSCH", "GWS 850", "220V", "2550"],
+  ["GWS 850 N 2542 220V", "GWS 850", "220V", "2542"], ["GSB 13RE N° P02536 220V", "GSB 13RE", "220V", "P02536"], ["GWS 9-125 S N°149", "GWS 9-125 S", "", "149"], ["HR2470 127V", "HR2470", "127V", null], ["GWS 850 127V NF Nº 4567", "GWS 850", "127V", null],
+] as const) { const m = maquinasDasOs([os({ equipamento: texto, numero_serie: texto })], [], [])[0]; igual(texto, [m.modelo, m.tensao, m.numero_serie], [modelo, tensao, numero]); }
+igual("recado some do nome", lerNomeDaOs("SERRA CIRCULAR GKS 67 220V N°23 BOSCH COM DISCO E FLANGES").nome, "SERRA CIRCULAR GKS 67 BOSCH");
+const emp = (bling_id: number, data: string, equipamento: string) => os({ bling_id, data, equipamento, numero_serie: equipamento });
+const empresa = [emp(21, "2026-12-03", "GWS 9-125 220V Nº 2748 BOSCH REMESSA 7305"), emp(22, "2026-12-03", "GWS 9-125 220V Nº 2042 BOSCH REMESSA 7305"), emp(23, "2026-06-16", "GWS 9-125 VERIFICAR VOLTAGEM N° 2748"), emp(24, "2026-06-16", "GWS 28-180 220V Nº 2748")];
+igual("mesmo modelo e mesmo nº da máquina: uma linha com as 2 datas; a mesma remessa não junta",
+  unidadesTrazidas(maquinasDasOs(empresa, [], []), [], empresa, HOJE).map((u) => u.entradas.map((e) => e.blingId)), [["21", "23"], ["22"], ["24"]]);
 
 // Retorno no histórico: verde só com a mesma série
 const h = (serieOs: string | null, serie: string) => avaliarGarantia({ ...os({ numero_serie: serieOs }), equipamento: "HR2470", bling_id: 1, problema: null, total: null }, { tipo: "loja", serie }, HOJE).estado;

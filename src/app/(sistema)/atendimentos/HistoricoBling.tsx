@@ -5,7 +5,7 @@ import { EVENTO_USAR_MAQUINA } from "../maquinas/FormMaquina";
 import { JanelaResumo } from "../resumo/ResumoOS";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
-import { EVENTO_VER_MAQUINA, osDaMaquina, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
+import { EVENTO_VER_MAQUINA, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
 
 type MaquinaAtual = { modelo: string; tensao: string; serie?: string };
 type Tela = { tipo: string; maquina: MaquinaAtual | null; fabricante: string; linha: string; dataNota: string };
@@ -41,7 +41,7 @@ export default function HistoricoBling({ lista, antigas = [], maquinaFixa }: {
   // Máquina clicada em "Máquinas anteriores" (gestor, 24/12): as OS dela ficam destacadas aqui.
   // Ver não muda a máquina que está sendo cadastrada; isso só no botão "Usar esta máquina".
   const [vista, setVista] = useState<VerMaquina | null>(null);
-  const daVista = vista ? [...lista, ...antigas].filter((o) => osDaMaquina(o, vista)) : [];
+  const daVista = vista ? [...lista, ...antigas].filter((o) => vista.osBling.includes(String(o.bling_id))) : [];
   const naTela = [...lista, ...daVista.filter((o) => antigas.includes(o))];
   const resumo = resumoFinanceiro(lista);
   const hoje = hojeManaus();

@@ -63,14 +63,12 @@ export type Unidade<M> = {
   ids: string[];
   /** Dia de Manaus e OS do Bling (id) de cada vez que entrou, da última para a primeira. */
   entradas: { data: string; blingId: string }[];
-  /** Série que identifica a máquina, já normalizada; vazia quando não há. */
-  serie: string;
   garantia: GarantiaServico | null;
 };
 
 /** Clique numa máquina anterior: o histórico da esquerda destaca as OS dela. */
 export const EVENTO_VER_MAQUINA = "bsh:ver-maquina";
-export type VerMaquina = { id: string; nome: string; osBling: string[]; serie: string };
+export type VerMaquina = { id: string; nome: string; osBling: string[] };
 
 export const DIAS_GARANTIA_SERVICO = 90;
 
@@ -81,25 +79,39 @@ export function somarDias(iso: string, dias: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** No Bling a loja também escreve a remessa ou a nota no campo da série: uma remessa traz várias máquinas. */
-const semRemessa = (texto: string | null | undefined) => String(texto ?? "").replace(/\b(REMESSA|NF-?E?|NOTA)\b.*/i, "").trim();
-/** Série que identifica a máquina: "0000", "ilegível", remessa e pedaços curtos não provam nada. */
+/** Série que identifica a máquina: "0000", "ilegível" e pedaços curtos não provam nada. */
 function serieValida(texto: string | null | undefined): string {
-  const s = chaveBusca(semRemessa(texto));
-  return s.length >= 4 && /\d/.test(s) && !/^(.)\1+$/.test(s) && !s.startsWith("SEM") ? s : "";
+  const s = chaveBusca(texto);
+  return s.length >= (/^\d+$/.test(s) ? 3 : 4) && /\d/.test(s) && !/^(.)\1+$/.test(s) && !s.startsWith("SEM") ? s : "";
 }
-/** Série da OS do Bling; o campo às vezes só repete o nome da máquina, e aí não vale. */
-function serieDaOs(o: { numero_serie: string | null; equipamento: string | null }): string {
-  const s = serieValida(o.numero_serie);
-  const nome = chaveBusca(primeiraLinha(o.equipamento));
-  return s && !chaveBusca(o.equipamento).includes(s) && !(nome.length > 8 && s.includes(nome)) ? s : "";
+
+const VOLTAGEM = /(^|[^0-9]|\d{3,})(110|127|220)\s?V(OLTS?)?(?![A-Z]*AGEM)/gi;
+// Uma remessa ou nota traz várias máquinas: o número dela não identifica nenhuma.
+const REMESSA = /\b(REMESSA|NF-?E?|NOTA( FISCAL)?)\b[\s:.#-]*(N\s?[º°.]?\s*)?\S*\d\S*/gi;
+const NUMERO = /\bN(?:\s?[º°]\s*|\s+(?=\d{3}))([A-Z]{0,2}\d[\dA-Z-]*)/i;
+
+/**
+ * Nome da máquina na OS do Bling sem o que a loja escreve junto, e o número de identificação dela:
+ * "ESMERILHADEIRA GWS 28-180 220V Nº 2725 BOSCH REMESSA 7305" → "ESMERILHADEIRA GWS 28-180 BOSCH", "2725".
+ */
+export function lerNomeDaOs(texto: string | null | undefined): { nome: string; numero: string } {
+  const t = primeiraLinha(texto).replace(REMESSA, " ").replace(VOLTAGEM, "$1 ");
+  const nome = t.replace(NUMERO, " ").replace(/\bN\s?[º°](\s*S[/-]?N\b)?|\bS[/-]N\b\s*[º°]?/gi, " ")
+    .replace(/\bVERIF\w*\s+VOL\w*/gi, " ").replace(/\b(SEM|COM)\s+(ACESS|DISCO|MALETA|PUNHO|FLANGE|CAIXA).*$/i, " ");
+  return { nome: nome.replace(/\s+/g, " ").trim(), numero: NUMERO.exec(t)?.[1] ?? "" };
+}
+
+/** Série da OS do Bling. O campo às vezes repete o nome da máquina; aí vale o Nº escrito no nome. */
+function serieDaOs(o: { numero_serie: string | null; equipamento: string | null }, modelo: string): string {
+  const campo = String(o.numero_serie ?? "").replace(REMESSA, " ").replace(/\s+/g, " ").trim();
+  const s = serieValida(campo);
+  const m = chaveBusca(modelo);
+  const repeteNome = chaveBusca(o.equipamento).includes(s) || (m.length > 3 && s.includes(m)) || /BOSCH|MAKITA/.test(s);
+  if (s && !repeteNome) return campo;
+  return lerNomeDaOs(o.equipamento).numero || (repeteNome ? lerNomeDaOs(o.numero_serie).numero : "");
 }
 const serieDa = (m: MaquinaTrazida) => (m.sem_serie ? "" : serieValida(m.numero_serie));
 const diaManaus = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Manaus" }) : "");
-
-/** A OS do histórico é desta máquina? Só pela ligação com o sistema ou pela mesma série, nunca pelo modelo. */
-export const osDaMaquina = (o: { bling_id: number | string; numero_serie: string | null; equipamento: string | null }, v: VerMaquina) =>
-  v.osBling.includes(String(o.bling_id)) || (v.serie !== "" && serieDaOs(o) === v.serie);
 
 /**
  * As máquinas das OS do Bling que ainda não têm cadastro no sistema (quase todas as de antes dele),
@@ -109,16 +121,17 @@ export function maquinasDasOs(os: OsDoCliente[], entradas: EntradaDaMaquina[], c
   const noSistema = new Set(entradas.map((e) => String(e.bling_os_id ?? "")));
   return os.filter((o) => !noSistema.has(String(o.bling_id)) && primeiraLinha(o.equipamento) && !/^(teste|dummy)/i.test(o.situacao_nome ?? "")).map((o) => {
     const descricao = primeiraLinha(o.equipamento);
-    const lido = lerServico(descricao);
+    const lido = lerServico(lerNomeDaOs(descricao).nome);
+    const marca = lido?.marca ?? lerServico(descricao)?.marca ?? "";
     const modelo = modeloSemTensao(lido?.modelo ?? "").replace(/\s+(A )?BATERIA$/i, "");
-    const tensao = (tensaoDoTexto(descricao) ?? "").replace(/v$/, "V");
+    const tensao = (tensaoDoTexto(descricao) ?? new RegExp(VOLTAGEM, "i").exec(descricao)?.[2].replace("110", "127").concat("V") ?? "").replace(/v$/, "V");
     // Serviço do Bling só quando não há dúvida: mesma marca e modelo, e um só com a tensão da máquina.
-    const servicos = modelo ? catalogo.filter((c) => c.marca && c.marca === lido?.marca && familiaModelo(c.modelo) === familiaModelo(modelo)
+    const servicos = modelo ? catalogo.filter((c) => c.marca && c.marca === marca && familiaModelo(c.modelo) === familiaModelo(modelo)
       && (!tensao || !tensaoDoTexto(c.modelo) || tensaoDoTexto(c.modelo) === tensao.toLowerCase())) : [];
     const servico = servicos.length === 1 ? servicos[0] : null;
-    const serie = serieDaOs(o) ? semRemessa(o.numero_serie) : null;
+    const serie = serieDaOs(o, modelo) || null;
     return {
-      id: `bling:${o.bling_id}`, marca: lido?.marca ?? "", modelo: servico?.modelo ?? modelo, tipo: servico?.tipo || (lido?.tipo ?? ""), tensao,
+      id: `bling:${o.bling_id}`, marca, modelo: servico?.modelo ?? modelo, tipo: servico?.tipo || (lido?.tipo ?? ""), tensao,
       numero_serie: serie, sem_serie: !serie, servico_bling_id: servico?.servicoId ?? null,
       criado_em: o.data ? `${o.data.slice(0, 10)}T12:00:00Z` : "", descricao, os: o.numero,
     };
@@ -144,7 +157,7 @@ export function unidadesTrazidas<M extends MaquinaTrazida>(
     }).sort((a, b) => b.quando.localeCompare(a.quando));
     const unidade: Unidade<M> = {
       // O cadastro do sistema vale mais que o nome escrito na OS do Bling.
-      maquina: (vindas.find((v) => !soNoBling(v.m.id)) ?? vindas[0]).m, ids: grupo.map((m) => m.id), serie: serieDa(vindas[0].m), garantia: null,
+      maquina: (vindas.find((v) => !soNoBling(v.m.id)) ?? vindas[0]).m, ids: grupo.map((m) => m.id), garantia: null,
       entradas: vindas.map((v) => ({ data: diaManaus(v.quando), blingId: v.blingId })),
     };
     return { unidade, ultima: vindas[0].quando };
@@ -155,9 +168,7 @@ export function unidadesTrazidas<M extends MaquinaTrazida>(
     if (!o.data_conclusao || (etapa !== "concluida" && etapa !== "pronta")) continue;
     const ate = somarDias(o.data_conclusao, DIAS_GARANTIA_SERVICO);
     if (ate < hoje) continue;
-    const serie = serieDaOs(o);
-    const dona = unidades.find((u) => u.entradas.some((e) => e.blingId === String(o.bling_id)))
-      ?? unidades.find((u) => serie !== "" && u.serie === serie);
+    const dona = unidades.find((u) => u.entradas.some((e) => e.blingId === String(o.bling_id)));
     if (dona && (!dona.garantia || ate > dona.garantia.ate)) dona.garantia = { ate, numero: o.numero };
   }
   return unidades;
