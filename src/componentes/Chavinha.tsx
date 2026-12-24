@@ -58,6 +58,8 @@ function avisoDoComputador(titulo: string, corpo: string, tag: string) {
 
 const primeiroNome = (n: string | null) => (n ?? "").split(/\s+/)[0] || "—";
 
+const chaveBusca = (termo: string, pessoa: string | null) => `${termo.trim()}|${pessoa ?? ""}`;
+
 type Destino = { tipo: "setor"; id: number } | { tipo: "pessoa"; id: string } | null;
 
 export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; gestor: boolean }) {
@@ -81,6 +83,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const pedido = useRef({ filtro, termo, pessoa, limite });
   useEffect(() => { pedido.current = { filtro, termo, pessoa, limite }; }, [filtro, termo, pessoa, limite]);
   const [listaDe, setListaDe] = useState<Filtro>("abertas"); // de qual aba é a lista que está na tela
+  const [buscaDe, setBuscaDe] = useState(chaveBusca("", null)); // de qual busca é a lista que está na tela
   const carregando = useRef(false);
   const denovo = useRef(false);
 
@@ -100,6 +103,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
         if (denovo.current) continue; // a aba ou a busca mudou: esta lista já não vale
         setCaixa(data as Caixa);
         setListaDe(q.filtro);
+        setBuscaDe(chaveBusca(q.termo, q.pessoa));
         setErro(null);
       } while (denovo.current);
     } catch {
@@ -265,6 +269,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 
   const conversas = caixa?.conversas ?? [];
   const pronta = Boolean(caixa) && listaDe === filtro;
+  const buscando = pronta && buscaDe !== chaveBusca(termo, pessoa); // a lista na tela ainda é da busca anterior
   const grupos = separarAbertas(filtro === "abertas" && pronta ? conversas : [], eu.id, undefined, recemLidas);
   const totalAbertas = caixa?.total_abertas ?? 0;
   const cartao = (c: Conversa) => (
@@ -337,6 +342,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               </div>
             )}
             {(!caixa || listaDe !== filtro) && !erro && <p className="suave pequeno">Carregando…</p>}
+            {buscando && !erro && <p className="suave pequeno" role="status" data-teste="chavinha-buscando">Buscando…</p>}
             {pronta && filtro === "abertas" && (
               <>
                 {grupo("Com você", grupos.comVoce, "comvoce")}
@@ -352,7 +358,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               </>
             )}
             {pronta && filtro !== "abertas" && conversas.map(cartao)}
-            {pronta && conversas.length === 0 && (
+            {pronta && !buscando && conversas.length === 0 && (
               <p className="suave" data-teste="chavinha-vazio">
                 {termo.trim() || pessoa ? "Nada encontrado com essa busca." : filtro === "abertas" ? "Nada em aberto. Tudo resolvido." : filtro === "historico" ? "Nenhum assunto resolvido ainda." : "Nenhuma conversa ainda."}
               </p>
