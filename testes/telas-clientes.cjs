@@ -95,7 +95,8 @@ const serie = `TST-${suf}`;
   await p.check('input[name=tensao][value="127V"]');
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/);
-  ok(await p.isVisible('text=já está registrada') && await p.locator('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova])').count() === 1,
+  await p.click('[data-teste=maquinas-anteriores]');
+  ok(await p.isVisible('text=já está registrada') && await p.locator('[data-teste=lista-anteriores] li').count() === 1,
     'mesma série usa a máquina existente, sem criar outra (CA-06)');
 
   // CA-07: mesma série em outro cliente pede troca de dono com motivo

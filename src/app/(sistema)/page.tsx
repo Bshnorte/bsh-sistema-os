@@ -7,12 +7,13 @@ import { formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/li
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
+import type { EntradaDaMaquina } from "@/lib/maquinas-ja-trouxe";
 import EntradaNova from "./atendimentos/EntradaNova";
 import type { ContatoDaOs } from "./atendimentos/FormAtendimento";
 import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
-import { SITUACOES, classeSituacao } from "@/lib/atendimento";
+import { SITUACOES, classeSituacao, hojeManaus } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
 import BibliotecaTecnica from "@/componentes/BibliotecaTecnica";
@@ -51,6 +52,7 @@ type Maquina = {
   servico_bling_id: number | null;
 };
 type OsDoBling = OsHistorico;
+const COLUNAS_HISTORICO = "bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total";
 type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
 
 export default async function TelaAtendimento({
@@ -127,7 +129,7 @@ export default async function TelaAtendimento({
     }
     const [{ data: hb }, { data: hl }, { data: nt }, { data: nm }] = await Promise.all([
       contato
-        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
+        ? supabase.from("os_bling").select(COLUNAS_HISTORICO)
             .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
         : Promise.resolve({ data: [] }),
       supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
@@ -160,6 +162,9 @@ export default async function TelaAtendimento({
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
   let contatos: ContatoDaOs[] = [];
+  // Botão "Máquinas anteriores": quando cada uma entrou e quais estão na garantia do serviço.
+  let entradas: EntradaDaMaquina[] = [];
+  let osDoBling: OsDoBling[] = [];
   const avisosBling: string[] = [];
   if (entradaNova) {
     try {
@@ -169,16 +174,26 @@ export default async function TelaAtendimento({
     }
     if (novoSemCliente) catalogo = await carregarCatalogo();
     const contato = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
-    const [ls, la, { data: lc }] = await Promise.all([
+    const [ls, la, { data: lc }, { data: le }, { data: lg }] = await Promise.all([
       listarServicos(supabase),
       listarOsAnteriores(supabase, contato, null),
       cliente
         ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
+      cliente && maquinas.length > 0
+        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id").eq("cliente_id", cliente.id).order("criado_em", { ascending: false })
+        : Promise.resolve({ data: [] }),
+      // Histórico inteiro do cliente no Bling, sem as peças e os serviços (o Resumo da OS busca os dele).
+      contato
+        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, total")
+            .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(300)
+        : Promise.resolve({ data: [] }),
     ]);
     servicos = ls;
     osAnteriores = la;
     contatos = (lc ?? []) as ContatoDaOs[];
+    entradas = (le ?? []) as EntradaDaMaquina[];
+    osDoBling = (lg ?? []) as OsDoBling[];
   }
 
   const digitos = soDigitos(busca);
@@ -192,15 +207,13 @@ export default async function TelaAtendimento({
       {osSalva && <EsquecerCliente />}
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
-      {/* Entrada nova: as máquinas que o cliente já trouxe aparecem aqui (gestor, 21/12). */}
-      {entradaNova && <div id="maquinas-ja-trouxe" />}
       {cliente.bling_contato_id ? (
         <>
           <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
           {historicoBling.length === 0 ? (
             <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
           ) : (
-            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
+            <HistoricoBling key={cliente.id as string} lista={historicoBling} antigas={osDoBling.filter((o) => !historicoBling.some((h) => h.bling_id === o.bling_id))} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
           )}
           {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
         </>
@@ -442,6 +455,8 @@ export default async function TelaAtendimento({
             clienteNoBling={Boolean(cliente?.bling_contato_id)}
             avisosBling={avisosBling}
             contatos={contatos}
+            entradas={entradas}
+            osDoBling={osDoBling}
             agenda={agenda ? <PrazoOrcamento agenda={agenda} gestor={eu.perfil === "gestor"} /> : null}
             maquinaInicial={maquinaParam && UUID.test(maquinaParam) ? maquinaParam : undefined}
           />

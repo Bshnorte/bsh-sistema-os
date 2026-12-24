@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EVENTO_USAR_MAQUINA } from "../maquinas/FormMaquina";
 import { JanelaResumo } from "../resumo/ResumoOS";
 import { classeSituacao, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import { avaliarGarantia, mesmaMaquina, resumoFinanceiro, type Avaliacao, type CasoGarantia, type OsHistorico } from "@/lib/historico-cliente";
+import { EVENTO_VER_MAQUINA, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
 
 type MaquinaAtual = { modelo: string; tensao: string; serie?: string };
 type Tela = { tipo: string; maquina: MaquinaAtual | null; fabricante: string; linha: string; dataNota: string };
@@ -28,9 +30,19 @@ function lerDaTela(fixa: MaquinaAtual | null): Tela {
  * Atendimentos anteriores no Bling: resumo do cliente, cores da garantia e,
  * com um clique, o Resumo da OS por cima da tela (sem sair do atendimento).
  */
-export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistorico[]; maquinaFixa: MaquinaAtual | null }) {
+export default function HistoricoBling({ lista, antigas = [], maquinaFixa }: {
+  lista: OsHistorico[];
+  /** OS das máquinas do cliente que ficaram fora da lista: só aparecem quando a máquina delas é vista. */
+  antigas?: OsHistorico[];
+  maquinaFixa: MaquinaAtual | null;
+}) {
   const [aberta, setAberta] = useState<OsHistorico | null>(null);
   const [tela, setTela] = useState<Tela>({ tipo: "normal", maquina: maquinaFixa, fabricante: "", linha: "", dataNota: "" });
+  // Máquina clicada em "Máquinas anteriores" (gestor, 24/12): as OS dela ficam destacadas aqui.
+  // Ver não muda a máquina que está sendo cadastrada; isso só no botão "Usar esta máquina".
+  const [vista, setVista] = useState<VerMaquina | null>(null);
+  const daVista = vista ? [...lista, ...antigas].filter((o) => vista.osBling.includes(String(o.bling_id))) : [];
+  const naTela = [...lista, ...daVista.filter((o) => antigas.includes(o))];
   const resumo = resumoFinanceiro(lista);
   const hoje = hojeManaus();
 
@@ -46,8 +58,33 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
     };
   }, [maquinaFixa]);
 
+  useEffect(() => {
+    const ver = (e: Event) => { e.preventDefault(); setVista((e as CustomEvent<VerMaquina>).detail); };
+    window.addEventListener(EVENTO_VER_MAQUINA, ver);
+    return () => window.removeEventListener(EVENTO_VER_MAQUINA, ver);
+  }, []);
+  useEffect(() => {
+    if (!vista) return;
+    const alvo = document.querySelector<HTMLElement>("[data-vista]");
+    const coluna = alvo?.closest<HTMLElement>("aside");
+    if (!alvo || !coluna) return;
+    // Tela larga: rola só a coluna; tela estreita (colunas empilhadas): leva a página até a OS.
+    if (coluna.scrollHeight > coluna.clientHeight + 4) coluna.scrollTo({ top: alvo.getBoundingClientRect().top - coluna.getBoundingClientRect().top + coluna.scrollTop - 12 });
+    else alvo.scrollIntoView({ block: "nearest" });
+  }, [vista]);
+
+  function usarVista() {
+    window.dispatchEvent(new CustomEvent(EVENTO_USAR_MAQUINA, { detail: vista?.id }));
+    setVista(null);
+    document.querySelector("[data-teste=passo-maquina]")?.scrollIntoView({ block: "nearest" });
+  }
+  const botaoUsar = (
+    <button type="button" className="usar-vista" data-teste="usar-vista" onKeyDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); usarVista(); }}>Usar esta máquina no atendimento</button>
+  );
+
   // Qualquer garantia escolhida (loja, Bosch ou Makita) destaca as máquinas do mesmo modelo e tensão.
-  const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja" }
+  const caso: CasoGarantia | null = tela.tipo === "retorno" ? { tipo: "loja", serie: tela.maquina?.serie ?? "" }
     : tela.tipo === "garantia_fabricante" && tela.fabricante
       ? { tipo: "fabrica", fabricante: tela.fabricante, linha: tela.linha, dataNota: tela.dataNota, serie: tela.maquina?.serie ?? "" }
       : null;
@@ -80,9 +117,16 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
         </div>
       )}
       <p className="suave pequeno" style={{ margin: "0 0 4px" }}>Clique numa OS para ver o resumo dela.</p>
+      {vista && daVista.length === 0 && (
+        <div className="maquina-sem-os os-vista" data-teste="maquina-sem-os" data-vista>
+          <strong>{vista.nome}</strong><br />
+          <span className="suave">Sem OS ligada a esta máquina.</span>
+          {botaoUsar}
+        </div>
+      )}
       <ul className="lista-historico">
-        {lista.map((o) => { const a = avaliar(o); return (
-          <li key={o.bling_id} className={`os-historico${classe(a)}`} data-teste="os-historico" tabIndex={0}
+        {naTela.map((o) => { const a = avaliar(o); return (
+          <li key={o.bling_id} className={`os-historico${classe(a)}${daVista.includes(o) ? " os-vista" : ""}`} data-teste="os-historico" data-vista={daVista[0] === o || undefined} tabIndex={0}
             onClick={() => setAberta(o)} onKeyDown={(e) => { if (e.key === "Enter") setAberta(o); }}>
             <strong>OS {o.numero}</strong> <span className={`sit ${classeSituacao(o.situacao_nome)}`}>{o.situacao_nome ?? ""}</span>
             {o.total === null ? "" : <span className="suave"> · {reais(Number(o.total))}</span>}<br />
@@ -91,6 +135,7 @@ export default function HistoricoBling({ lista, maquinaFixa }: { lista: OsHistor
             {o.numero_serie && o.numero_serie !== o.equipamento ? <span className="suave"> · série {o.numero_serie}</span> : null}
             {o.problema && <><br /><span className="suave">Defeito:</span> {o.problema}</>}
             {a && <><br /><span className="motivo-garantia" data-teste="motivo-garantia">{a.estado === "dentro" ? "✓ " : "⚠ "}{a.motivo}</span></>}
+            {daVista[0] === o && botaoUsar}
           </li>
         ); })}
       </ul>

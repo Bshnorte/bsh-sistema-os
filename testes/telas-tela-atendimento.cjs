@@ -8,6 +8,13 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 // Uso: node --env-file=.env.local testes/telas-tela-atendimento.cjs /pasta/para/prints
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const shots = process.argv[2];
+// Botão "Máquinas anteriores": usa a primeira da relação (com histórico na tela, confirma na coluna da esquerda).
+async function usarPrimeiraAnterior(p) {
+  await p.click('[data-teste=maquinas-anteriores]');
+  await p.click('[data-teste=lista-anteriores] button >> nth=0');
+  const usar = p.locator('[data-teste=usar-vista]');
+  if (await usar.count()) await usar.click();
+}
 (async () => {
   const browser = await chromium.launch();
   let falhas = 0;
@@ -181,15 +188,15 @@ const shots = process.argv[2];
   await p.fill('input[name=termo]', 'cicrano teste'); await p.waitForURL(/termo=/);
   await p.click('[data-teste=clientes-achados] >> text=Atender');
   await p.waitForURL(/[?&]cliente=/); await p.waitForSelector('[data-teste=passo-maquina]');
-  ok(await p.isVisible('[data-teste=passo-maquina] >> text=GSB 13 RE') && await p.isVisible('[data-teste=passo-maquina] >> text=Máquina nova')
-    && await p.isChecked('input[name=maquina_id][value=nova]') && await p.inputValue('#modelo') === '',
-    'cliente existente: abre com a máquina nova em branco; as que ele já trouxe ficam como atalho, nenhuma marcada');
+  ok(await p.isVisible('[data-teste=maquinas-anteriores]') && await p.locator('[data-teste=lista-anteriores]').count() === 0
+    && await p.inputValue('input[name=maquina_id]') === 'nova' && await p.inputValue('#modelo') === '',
+    'cliente existente: abre com a máquina nova em branco; as que ele já trouxe ficam no botão, fechado');
   const urlCliente = p.url();
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
+  await usarPrimeiraAnterior(p);
   ok(await p.isVisible('text=Mão de obra pelo Bling: R$ 40,00'), 'escolher a máquina com um toque já traz o serviço do Bling');
   ok(await p.isVisible('label.tipo-bosch') && await p.locator('label.tipo-makita').count() === 0, 'máquina Bosch do cliente tocada: só a garantia BOSCH');
   // Máquina digitada fora da tabela do Bling (sem mão de obra): Abrir OS avisa o que falta
-  await p.check('input[name=maquina_id][value=nova]');
+  await p.click('[data-teste=outra-maquina]');
   await p.check('input[name=marca][value=Bosch]');
   await p.fill('#modelo', 'QQ-777 digitada'); await p.check('input[name=tensao][value="220V"]');
   await p.fill('#defeito_relatado', 'não liga');

@@ -9,6 +9,13 @@ const { createClient } = require('@supabase/supabase-js');
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const shots = process.argv[2];
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
+// Botão "Máquinas anteriores": usa a primeira da relação (com histórico na tela, confirma na coluna da esquerda).
+async function usarPrimeiraAnterior(p) {
+  await p.click('[data-teste=maquinas-anteriores]');
+  await p.click('[data-teste=lista-anteriores] button >> nth=0');
+  const usar = p.locator('[data-teste=usar-vista]');
+  if (await usar.count()) await usar.click();
+}
 (async () => {
   const browser = await chromium.launch();
   let falhas = 0;
@@ -49,7 +56,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
   const { count: osAntes } = await admin.from('ordens_servico').select('id', { count: 'exact', head: true }).eq('cliente_id', clienteId);
   ok(osAntes === 0, 'cadastrar a máquina na ficha volta à tela de atendimento sem criar OS (sem rascunho)');
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
+  await usarPrimeiraAnterior(p);
   await p.click('[data-teste=servico-pela-maquina] button');
   const opcoes = await p.locator('#servico_bling_id option').allTextContents();
   ok(opcoes.some((o) => o.includes('Mão de obra furadeira')) && !opcoes.some((o) => o.includes('inativo')), 'lista os serviços ativos do Bling com preço');
@@ -64,11 +71,11 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   const resumo = (await p.locator('[data-teste=resumo-cliente] > div').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim().toLowerCase());
   ok(resumo.join('|') === 'aprovadas 2|recusadas 0|em processo 0|gasto r$ 245,00',
     'resumo do cliente: aprovadas, recusadas, em processo e valor gasto');
-  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.na-garantia:has-text("OS 1201")').count() === 1
+  ok(await p.isVisible('[data-teste=legenda-garantia]') && await p.locator('li.os-historico.sem-dado:has-text("OS 1201")').count() === 1
     && await p.locator('li.os-historico:has-text("OS 1100").na-garantia, li.os-historico:has-text("OS 1100").fora-garantia').count() === 0,
-    'garantia: mesma máquina no prazo fica verde; máquina diferente sem cor');
-  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('garantia da loja até'),
-    'garantia da loja: mostra até quando vale (90 dias da conclusão)');
+    'garantia: mesmo modelo sem a mesma série não fica verde (pode ser outra máquina); modelo diferente sem cor');
+  ok((await p.textContent('li.os-historico:has-text("OS 1201") [data-teste=motivo-garantia]')).includes('confira se é a mesma máquina'),
+    'garantia da loja: pede para conferir se é a mesma máquina');
   // Garantia de fábrica também destaca; sem a nota fiscal daquela máquina, não fica verde e diz o motivo
   await p.click('label.tipo-bosch');
   await p.waitForFunction(() => document.querySelector('li.os-historico.sem-dado'));
@@ -150,7 +157,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   if (shots) await p.screenshot({ path: shots + '/catalogo-maquina.png', fullPage: true });
   await p.click('[data-teste=cadastrar-e-abrir]');
   await p.waitForURL(/[?&]cliente=[0-9a-f-]{36}/, { waitUntil: 'networkidle' });
-  await p.check('[data-teste=passo-maquina] input[name=maquina_id]:not([value=nova]) >> nth=0');
+  await usarPrimeiraAnterior(p);
   ok((await p.inputValue('#servico_bling_id')) === '7005' && await p.isVisible('text=Mão de obra pelo Bling: R$ 60,00'),
     'tocar na máquina do catálogo já traz o serviço e o preço do Bling');
   await p.goto(B + `/clientes/${local.id}`);
