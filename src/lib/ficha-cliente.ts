@@ -3,7 +3,7 @@
 // Financeiro aqui é só pelas OS do Bling (situação e valores). O financeiro
 // real (contas a receber, pagamentos) entra depois.
 
-import { calcularTaxa, classeSituacao } from "./atendimento";
+import { calcularTaxa, classeSituacao } from "./atendimento.ts";
 
 export type OsFicha = {
   bling_id: number;

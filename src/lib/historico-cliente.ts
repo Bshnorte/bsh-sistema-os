@@ -1,7 +1,7 @@
 // Regras do histórico do cliente (OS lidas do Bling), usadas na tela de Atendimento.
 // Sem dependência de servidor: roda no navegador e nos testes.
 
-import { classeSituacao, fimGarantia } from "./atendimento";
+import { classeSituacao, fimGarantia } from "./atendimento.ts";
 
 export type OsHistorico = {
   bling_id: number;

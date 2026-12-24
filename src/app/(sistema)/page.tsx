@@ -7,12 +7,13 @@ import { formatarCelular, formatarDocumento, soDigitos, tipoVisivel } from "@/li
 import { buscarClientesEMaquinas, type ResultadoBusca } from "@/lib/busca-clientes";
 import { carregarCatalogo } from "@/lib/catalogo-servidor";
 import BuscaAutomatica from "@/componentes/BuscaAutomatica";
+import { DIAS_GARANTIA_SERVICO, somarDias, type EntradaDaMaquina, type OsConcluida } from "@/lib/maquinas-ja-trouxe";
 import EntradaNova from "./atendimentos/EntradaNova";
 import type { ContatoDaOs } from "./atendimentos/FormAtendimento";
 import { listarOsAnteriores, listarServicos } from "./atendimentos/dados-entrada";
 import { ligarAoBling, trazerDoBling } from "./clientes/acoes-bling";
 import { buscarContatosBling, lerOsDoContato, mensagemErroBling, servicosEmDia, type ContatoBling } from "@/lib/bling-leitura";
-import { SITUACOES, classeSituacao } from "@/lib/atendimento";
+import { SITUACOES, classeSituacao, hojeManaus } from "@/lib/atendimento";
 import { iniciarAtendimento } from "./atendimentos/acoes";
 import PainelOS from "./atendimentos/PainelOS";
 import BibliotecaTecnica from "@/componentes/BibliotecaTecnica";
@@ -160,6 +161,9 @@ export default async function TelaAtendimento({
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
   let contatos: ContatoDaOs[] = [];
+  // "Máquinas que já trouxe": quantas vezes cada uma entrou e quais estão na garantia do serviço.
+  let entradas: EntradaDaMaquina[] = [];
+  let concluidas: OsConcluida[] = [];
   const avisosBling: string[] = [];
   if (entradaNova) {
     try {
@@ -169,16 +173,25 @@ export default async function TelaAtendimento({
     }
     if (novoSemCliente) catalogo = await carregarCatalogo();
     const contato = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
-    const [ls, la, { data: lc }] = await Promise.all([
+    const [ls, la, { data: lc }, { data: le }, { data: lg }] = await Promise.all([
       listarServicos(supabase),
       listarOsAnteriores(supabase, contato, null),
       cliente
         ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
+      cliente && maquinas.length > 0
+        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id").eq("cliente_id", cliente.id)
+        : Promise.resolve({ data: [] }),
+      contato && maquinas.length > 0
+        ? supabase.from("os_bling").select("bling_id, numero, data_conclusao, situacao_nome, equipamento, numero_serie")
+            .eq("contato_bling_id", contato).gte("data_conclusao", somarDias(hojeManaus(), -DIAS_GARANTIA_SERVICO))
+        : Promise.resolve({ data: [] }),
     ]);
     servicos = ls;
     osAnteriores = la;
     contatos = (lc ?? []) as ContatoDaOs[];
+    entradas = (le ?? []) as EntradaDaMaquina[];
+    concluidas = (lg ?? []) as OsConcluida[];
   }
 
   const digitos = soDigitos(busca);
@@ -442,6 +455,8 @@ export default async function TelaAtendimento({
             clienteNoBling={Boolean(cliente?.bling_contato_id)}
             avisosBling={avisosBling}
             contatos={contatos}
+            entradas={entradas}
+            concluidas={concluidas}
             agenda={agenda ? <PrazoOrcamento agenda={agenda} gestor={eu.perfil === "gestor"} /> : null}
             maquinaInicial={maquinaParam && UUID.test(maquinaParam) ? maquinaParam : undefined}
           />

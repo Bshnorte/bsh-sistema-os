@@ -9,6 +9,7 @@
     "lint": "eslint",
     "teste:catalogo": "node --experimental-strip-types testes/catalogo-maquinas.mts",
     "teste:busca-maquina": "node --experimental-strip-types testes/busca-maquina.mts",
+    "teste:maquinas-ja-trouxe": "node --experimental-strip-types testes/maquinas-ja-trouxe.mts",
     "teste:painel": "node --experimental-strip-types testes/painel.mts",
     "teste:etiqueta": "node --experimental-strip-types testes/etiqueta.mts",
     "teste:orcamento": "node --experimental-strip-types testes/orcamento.mts",

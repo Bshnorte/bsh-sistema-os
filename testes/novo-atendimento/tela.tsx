@@ -3,21 +3,30 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import EntradaNova from "@/app/(sistema)/atendimentos/EntradaNova";
 import SairDoAtendimento from "@/app/(sistema)/atendimentos/SairDoAtendimento";
+import type { MaquinaDoCliente } from "@/app/(sistema)/atendimentos/EscolhaMaquina";
+import type { EntradaDaMaquina, OsConcluida } from "@/lib/maquinas-ja-trouxe";
 import { guardarClienteAtual } from "@/componentes/ClienteAtual";
 
+type Trazidas = { maquinas: MaquinaDoCliente[]; entradas?: EntradaDaMaquina[]; concluidas?: OsConcluida[] };
+const SEM_MAQUINAS: Trazidas = { maquinas: [] };
+
 function Tela() {
+  const [trazidas, setTrazidas] = useState<Trazidas>(SEM_MAQUINAS);
   const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
   useEffect(() => {
     const w = window as unknown as Record<string, unknown>;
-    w.__navegar = (h: string) => { if (h === "/") setCliente(null); };
-    w.__escolher = (id: string, nome: string) => { guardarClienteAtual({ id, nome }); setCliente({ id, nome }); };
+    w.__navegar = (h: string) => { if (h === "/") { setCliente(null); setTrazidas(SEM_MAQUINAS); } };
+    w.__escolher = (id: string, nome: string, t?: Trazidas) => { guardarClienteAtual({ id, nome }); setTrazidas(t ?? SEM_MAQUINAS); setCliente({ id, nome }); };
   }, []);
   return (
-    <div>
+    <div className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}`}>
+      {cliente && <aside className="cartao historico-cliente"><div id="maquinas-ja-trouxe" /><h2>Atendimentos anteriores no Bling</h2></aside>}
+      <div className="coluna-principal">
       <SairDoAtendimento teste="novo-atendimento">+ Novo atendimento</SairDoAtendimento>
       <p data-teste="cliente">{cliente?.nome ?? "(cliente novo)"}</p>
-      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={[]} catalogo={[]} servicos={[]} osAnteriores={[]}
+      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={trazidas.maquinas} entradas={trazidas.entradas} concluidas={trazidas.concluidas} catalogo={[]} servicos={[]} osAnteriores={[]}
         clienteNoBling={false} avisosBling={[]} contatos={[]} />
+      </div>
     </div>
   );
 }

@@ -1694,3 +1694,10 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .aviso-make { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px; background: #fff4cc; border: 2px solid #e0a800; color: #5c4400; }
 .aviso-make strong { font-size: 18px; }
 .luzes-embutidas h3 { margin: 6px 0 10px; }
+
+/* Máquinas que já trouxe: linhas compactas, retorno em destaque e o resto recolhido (gestor, 24/12/2026) */
+.ja-trouxe .item-ja-trouxe { padding: 4px 8px; font-size: 13.5px; }
+.ja-trouxe .item-ja-trouxe.na-garantia-servico { border-color: #8fcba4; background: #f0faf3; }
+.ja-trouxe .item-ja-trouxe.na-garantia-servico.marcado { border-color: #0b5cad; }
+.ja-trouxe .garantia-servico { display: block; font-size: 12px; font-weight: 600; color: var(--ok); }
+.ja-trouxe .ver-todas-maquinas { width: 100%; margin-top: 6px; padding: 5px 10px; font-size: 13px; }

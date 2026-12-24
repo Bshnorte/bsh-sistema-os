@@ -1,13 +1,14 @@
 "use client";
-import { tipoVisivel } from "@/lib/formatos";
+import { TENSOES, tipoVisivel } from "@/lib/formatos";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO, EVENTO_USAR_MAQUINA } from "../maquinas/FormMaquina";
 import type { EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
-import { reais } from "@/lib/atendimento";
+import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
+import { LINHAS_RECOLHIDA, agruparTrazidas, linhasVisiveis, type EntradaDaMaquina, type OsConcluida } from "@/lib/maquinas-ja-trouxe";
 import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
 import EstimativaModelo from "@/componentes/EstimativaModelo";
 
@@ -23,7 +24,14 @@ export type MaquinaDoCliente = {
   /** Código da plaqueta (opcional; liga à biblioteca técnica). */
   codigo_produto?: string | null;
   biblioteca_versao_id?: string | null;
+  criado_em?: string | null;
 };
+
+/** Tensão para a linha compacta; some quando já está escrita no modelo ("GSB 13 RE 127V"). */
+function tensaoVisivel(m: MaquinaDoCliente): string {
+  if (!m.tensao || m.tensao === "outra" || /\b(110|127|220) ?V\b/i.test(m.modelo)) return "";
+  return TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao;
+}
 
 /**
  * Passo 2 da tela de trabalho: escolhe uma máquina do cliente com um toque
@@ -38,6 +46,8 @@ export default function EscolhaMaquina({
   avisoCatalogo,
   estado,
   inicial,
+  entradas = [],
+  concluidas = [],
   children,
 }: {
   maquinas: MaquinaDoCliente[];
@@ -48,6 +58,10 @@ export default function EscolhaMaquina({
   estado?: EstadoMaquina;
   /** Máquina já escolhida ao chegar (ficha da máquina → "Abrir atendimento"). */
   inicial?: string;
+  /** OS do sistema das máquinas deste cliente (quantas vezes trouxe). */
+  entradas?: EntradaDaMaquina[];
+  /** OS concluídas no Bling nos últimos 90 dias (garantia do serviço). */
+  concluidas?: OsConcluida[];
   /** Acessórios entregues: fazem parte do conjunto da máquina (gestor, 08/12). */
   children?: React.ReactNode;
 }) {
@@ -81,27 +95,47 @@ export default function EscolhaMaquina({
 
   // Coluna lateral (ao lado do histórico); sem ela (tela estreita, cliente novo), a lista fica aqui mesmo.
   const [lateral, setLateral] = useState<HTMLElement | null>(null);
-  // O lugar da coluna só existe no navegador, depois de montar.
+  // O lugar da coluna só existe no navegador, depois de montar, e aparece quando o cliente é
+  // escolhido na busca (a tela continua a mesma): procura de novo a cada cliente.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setLateral(document.getElementById("maquinas-ja-trouxe")); }, []);
+  useEffect(() => { setLateral(document.getElementById("maquinas-ja-trouxe")); }, [clienteId, maquinas]);
   const usada = maquinas.find((m) => m.id === escolha);
+  // Recolhida por padrão (gestor, 24/12): o foco é o cadastro. Vale por cliente: outro cliente começa recolhida.
+  const [abertaPara, setAbertaPara] = useState<string | null>(null);
+  const aberta = abertaPara === clienteId;
+  const linhas = useMemo(() => agruparTrazidas(maquinas, entradas, concluidas, hojeManaus()), [maquinas, entradas, concluidas]);
+  const visiveis = linhasVisiveis(linhas, aberta, escolha);
   const listaJaTrouxe = (
     <section className="ja-trouxe" data-teste="ja-trouxe">
-      <h2>Máquinas que já trouxe ({maquinas.length})</h2>
+      <h2>Máquinas que já trouxe ({linhas.length})</h2>
       <p className="suave pequeno">Toque para usar neste atendimento.</p>
       <div role="radiogroup" aria-label="Máquinas que o cliente já trouxe">
-        {maquinas.map((m) => (
-          <label key={m.id} className={`item-ja-trouxe${escolha === m.id ? " marcado" : ""}`}>
-            <input type="radio" name="maquina_id" form="form-entrada" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""} data-versao={m.biblioteca_versao_id ?? ""}
-              onChange={() => escolher(m.id, m.servico_bling_id)} />
-            <span>
-              <strong>{m.marca} {m.modelo}</strong>
-              <span className="suave pequeno">{tipoVisivel(m.tipo) && ` · ${tipoVisivel(m.tipo)}`} · {m.sem_serie ? "sem série" : `série ${m.numero_serie}`}
-                {preco(m.servico_bling_id) !== undefined && <> · {reais(preco(m.servico_bling_id)!)}</>}</span>
-            </span>
-          </label>
-        ))}
+        {visiveis.map((l) => {
+          // A máquina marcada (ficha, "É a mesma?") representa a linha dela; senão, a da própria linha.
+          const m = (l.ids.includes(escolha) && usada) || l.maquina;
+          return (
+            <label key={l.chave} className={`item-ja-trouxe${escolha === m.id ? " marcado" : ""}${l.garantia ? " na-garantia-servico" : ""}`}>
+              <input type="radio" name="maquina_id" form="form-entrada" value={m.id} required checked={escolha === m.id} data-modelo={m.modelo} data-tipo={m.tipo ?? ""} data-tensao={m.tensao ?? ""} data-serie={m.sem_serie ? "" : m.numero_serie ?? ""} data-marca={m.marca} data-codigo={m.codigo_produto ?? ""} data-versao={m.biblioteca_versao_id ?? ""}
+                onChange={() => escolher(m.id, m.servico_bling_id)} />
+              <span>
+                <strong>{m.marca} {m.modelo}</strong>
+                <span className="suave pequeno">{tensaoVisivel(m) && ` · ${tensaoVisivel(m)}`}{!m.sem_serie && m.numero_serie && ` · série ${m.numero_serie}`}{l.vezes > 1 && ` · trouxe ${l.vezes}x`}</span>
+                {l.garantia && (
+                  <span className="garantia-servico" data-teste="garantia-servico">
+                    ↩ garantia do serviço até {dataCurta(l.garantia.ate).slice(0, 5)} · OS {l.garantia.numero}{l.garantia.conferir && " (confira se é esta máquina)"}
+                  </span>
+                )}
+              </span>
+            </label>
+          );
+        })}
       </div>
+      {linhas.length > LINHAS_RECOLHIDA && (
+        <button type="button" className="secundario ver-todas-maquinas" data-teste="ver-todas-maquinas" aria-expanded={aberta}
+          onClick={() => setAbertaPara(aberta ? null : clienteId)}>
+          {aberta ? "Recolher" : `Ver todas (${linhas.length})`}
+        </button>
+      )}
     </section>
   );
 
