@@ -58,6 +58,8 @@ export type Caixa = {
   parametros: Parametros;
   gestor: boolean;
   nao_lidas: number;
+  /** Assuntos em aberto (só depois do SQL de 24/12/2026). */
+  total_abertas?: number;
   pendentes: Pendente[];
 };
 
@@ -72,7 +74,8 @@ export function avisarOsAberta(numero: string | null) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(EVENTO_OS, { detail: { numero } }));
 }
 
-export type Filtro = "para_mim" | "enviadas" | "pendencias" | "todas";
+/** Abas (gestor, 24/12/2026): o que falta resolver na frente; o resolvido no Histórico. */
+export type Filtro = "abertas" | "historico" | "todas";
 
 export const NOME_NIVEL: Record<Nivel, string> = { normal: "Normal", urgente: "Urgente", critico: "Crítico" };
 
@@ -151,16 +154,36 @@ export function destino(c: { para_setor: string | null; para_usuario: string | n
   return c.para_setor ? `Setor ${c.para_setor}` : c.para_usuario ?? "—";
 }
 
-/** Agrupa pendências por destino (tela de pendências do gestor). */
-export function agruparPendencias(lista: Conversa[]): { destino: string; itens: Conversa[] }[] {
-  const mapa = new Map<string, Conversa[]>();
+/** Dias sem movimento para um assunto já respondido ir ao grupo "falta encerrar". */
+export const DIAS_SEM_MOVIMENTO = 2;
+
+export type GruposAbertos = { comVoce: Conversa[]; esperando: Conversa[]; foraDoPrazo: Conversa[]; faltaEncerrar: Conversa[] };
+
+/**
+ * Separa o que está em aberto por quem tem a vez de falar:
+ *  - comVoce: a última fala é de outra pessoa;
+ *  - esperando: a última fala é sua;
+ *  - foraDoPrazo: conversa de outras pessoas que passou do prazo sem resposta (só gestor);
+ *  - faltaEncerrar: já respondido e parado há dias, falta só tocar em Resolvido.
+ * recemLidas: lidas agora, com o painel aberto; não mudam de lugar na frente da pessoa.
+ * Sem resposta nunca cai em faltaEncerrar. Em cada grupo: crítico e depois o mais antigo.
+ */
+export function separarAbertas(lista: Conversa[], eu: string, agora = Date.now(), recemLidas: ReadonlySet<string> = new Set()): GruposAbertos {
+  const g: GruposAbertos = { comVoce: [], esperando: [], foraDoPrazo: [], faltaEncerrar: [] };
   for (const c of lista) {
-    const k = destino(c);
-    mapa.set(k, [...(mapa.get(k) ?? []), c]);
+    if (c.resolvido_em) continue;
+    const participo = c.para_mim || c.autor_id === eu || c.respostas.some((r) => r.autor_id === eu);
+    const ultima = c.respostas.at(-1) ?? c;
+    const naoLida = recemLidas.has(c.id) || !c.lida || c.respostas.some((r) => !r.lida);
+    if (!participo) g.foraDoPrazo.push(c);
+    else if (c.recebido_em && !naoLida && agora - new Date(ultima.criado_em).getTime() > DIAS_SEM_MOVIMENTO * 86400000) g.faltaEncerrar.push(c);
+    else if (ultima.autor_id === eu) g.esperando.push(c);
+    else g.comVoce.push(c);
   }
-  return [...mapa.entries()]
-    .map(([d, itens]) => ({ destino: d, itens: itens.sort((a, b) => a.criado_em.localeCompare(b.criado_em)) }))
-    .sort((a, b) => b.itens.length - a.itens.length || a.destino.localeCompare(b.destino));
+  const ordem = (a: Conversa, b: Conversa) =>
+    Number(b.nivel === "critico") - Number(a.nivel === "critico") || a.criado_em.localeCompare(b.criado_em);
+  for (const l of Object.values(g)) l.sort(ordem);
+  return g;
 }
 
 // ---------- imagens (prints) ----------

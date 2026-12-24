@@ -40,11 +40,11 @@ create function public.eh_usuario_ativo() returns boolean language sql stable se
   select exists (select 1 from public.usuarios u where u.id = (select auth.uid()) and u.ativo) $$;
 grant execute on function public.eh_usuario_ativo() to authenticated;
 create table public.ordens_servico (id uuid primary key default gen_random_uuid(), codigo text not null);
-create table public.os_bling (bling_id bigint primary key, numero text not null);
+create table public.os_bling (bling_id bigint primary key, numero text not null, equipamento text);
 create table public.parametros_loja (chave text primary key, valor jsonb not null, descricao text,
   atualizado_em timestamptz not null default now(), atualizado_por uuid references public.usuarios (id));
 grant select on public.parametros_loja to authenticated;
-insert into public.os_bling values (555001, '98767');
+insert into public.os_bling values (555001, '98767', 'ESMERILHADEIRA GA7020 220V');
 -- Pessoas de exemplo (fictícias): gestor, duas vendedoras/vendedores e um técnico.
 insert into auth.users (id, email, raw_app_meta_data, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000a', 'gestor@exemplo.com', '{"perfil":"gestor"}', '{"nome":"Gestor Teste"}'),
@@ -60,6 +60,9 @@ P -c "insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0
 P -c "delete from public.setor_membros where usuario_id = '00000000-0000-0000-0000-00000000000f'" >/dev/null
 P -f supabase/migrations/20261216060000_chavinha_prints.sql >/dev/null
 P -f supabase/migrations/20261216070000_perfil_pcp.sql >/dev/null
+# Duas vezes: o SQL do pedaço 1 pode ser rodado de novo sem problema.
+P -f supabase/migrations/20261224010000_chavinha_abertas_historico.sql >/dev/null
+P -f supabase/migrations/20261224010000_chavinha_abertas_historico.sql >/dev/null 2>&1
 
 P <<'SQL'
 \set QUIET on
@@ -239,6 +242,47 @@ reset role;
 select pg_temp.como(:G);
 insert into r select (select count(*) from storage.objects where name like '%resp.png') = 1, 'gestor vê a imagem da resposta';
 insert into r select pg_temp.erro($$delete from storage.objects$$) is not null or (select count(*) from storage.objects) = 2, 'ninguém apaga imagem';
+reset role;
+
+-- Pedaço 1 (24/12/2026): Em aberto e Histórico
+create function pg_temp.tem(p_filtro text, p_nome text, p_busca text default null, p_pessoa uuid default null) returns boolean language sql as $$
+  select exists (select 1 from jsonb_array_elements(public.chavinha_caixa(p_filtro, p_busca, 60, p_pessoa) -> 'conversas') c
+    where c ->> 'id' = (select id::text from ids where nome = p_nome)) $$;
+select pg_temp.como(:G);
+insert into r select pg_temp.tem('abertas', 'pergunta'), 'respondida e não resolvida continua em Em aberto';
+insert into r select not pg_temp.tem('historico', 'pergunta'), 'respondida e não resolvida não vai ao Histórico';
+insert into r select not pg_temp.tem('abertas', 'critico') and not pg_temp.tem('historico', 'critico'), 'conversa de outras pessoas não entra nas abas do gestor';
+insert into r select pg_temp.tem('todas', 'critico'), 'gestor ainda acha a conversa dos outros em Todas';
+insert into r select (public.chavinha_caixa('abertas') ->> 'total_abertas')::int = jsonb_array_length(public.chavinha_caixa('abertas') -> 'conversas'), 'total em aberto igual à lista';
+reset role;
+select pg_temp.como(:T);
+insert into r select pg_temp.tem('historico', 'critico') and not pg_temp.tem('abertas', 'critico'), 'resolvida sai de Em aberto e vai ao Histórico';
+insert into r select pg_temp.tem('historico', 'critico', 'ga7020'), 'Histórico: busca pela máquina da OS';
+insert into r select pg_temp.tem('historico', 'critico', 'retirar'), 'Histórico: busca por palavra';
+insert into r select not pg_temp.tem('historico', 'critico', 'furadeira'), 'Histórico: busca que não bate não traz nada';
+insert into r select pg_temp.tem('historico', 'critico', null, :PA) and not pg_temp.tem('historico', 'critico', null, :N), 'Histórico: filtro por pessoa';
+reset role;
+select pg_temp.como(:N);
+insert into r select pg_temp.erro(format($$select public.chavinha_reabrir('%s')$$, (select id from ids where nome = 'critico'))) like 'Sem permissão%', 'quem não participa não reabre';
+insert into r select not pg_temp.tem('historico', 'critico') and not pg_temp.tem('todas', 'critico'), 'quem não participa não vê, em nenhuma aba';
+insert into r select pg_temp.erro($$select public.chavinha_participo('00000000-0000-0000-0000-000000000001')$$) is not null, 'função interna não é chamada de fora';
+reset role;
+select pg_temp.como(:PA);
+select public.chavinha_reabrir((select id from ids where nome = 'critico'));
+select public.chavinha_reabrir((select id from ids where nome = 'critico'));
+insert into r select pg_temp.tem('abertas', 'critico') and not pg_temp.tem('historico', 'critico'), 'reaberta volta para Em aberto';
+insert into r select (select count(*) from public.chavinha_mensagens where fio_id = (select id from ids where nome = 'critico') and texto like '↩ Reabriu%Tecnico Teste%') = 1, 'fica escrito quem reabriu e quem tinha resolvido (uma vez só)';
+reset role;
+select pg_temp.como(:T);
+insert into r select not exists (select 1 from jsonb_array_elements(public.chavinha_caixa() -> 'pendentes') x where x ->> 'nivel' = 'critico'), 'reabrir crítico não trava a tela de novo';
+reset role;
+select pg_temp.como(null);
+insert into r select pg_temp.erro($$select public.chavinha_reabrir('00000000-0000-0000-0000-000000000001')$$) is not null, 'sem login não reabre';
+reset role;
+-- Limite pequeno: o assunto aberto mais antigo nunca fica escondido
+select pg_temp.como(:G);
+select public.chavinha_enviar(jsonb_build_object('para_usuario', :N, 'texto', 'recente ' || n)) from generate_series(1, 5) n;
+insert into r select (public.chavinha_caixa('abertas', null, 1) -> 'conversas' -> 0 ->> 'id') = (select m.id::text from public.chavinha_mensagens m where m.fio_id is null and m.resolvido_em is null and (m.autor_id = :G or m.para_usuario_id = :G) order by m.criado_em limit 1), 'Em aberto: o mais antigo vem primeiro';
 reset role;
 
 -- Ninguém apaga nem altera direto

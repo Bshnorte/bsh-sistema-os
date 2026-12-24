@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, agruparPendencias, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, type Conversa } from "../src/lib/chavinha.ts";
+import { caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -46,10 +46,31 @@ ok(quando("2026-12-16T14:59:30Z", ref) === "agora", "agora");
 ok(quando("2026-12-16T14:50:00Z", ref) === "10 min", "10 min");
 ok(quando("2026-12-15T15:00:00Z", ref).startsWith("ontem"), "ontem");
 
-// Pendências por destino
-const c = (id: string, setor: string | null, pessoa: string | null, criado: string) => ({ id, para_setor: setor, para_usuario: pessoa, criado_em: criado }) as Conversa;
-const g = agruparPendencias([c("a", "Oficina", null, "2"), c("b", null, "Neto", "1"), c("c", "Oficina", null, "1")]);
-ok(g[0].destino === "Setor Oficina" && g[0].itens.length === 2 && g[0].itens[0].id === "c", "agrupa por destino, mais antigas primeiro");
+// Em aberto: de quem é a vez (pedaço 1, 24/12/2026)
+const agoraAb = new Date("2026-12-24T16:00:00Z").getTime();
+const ha = (h: number) => new Date(agoraAb - h * 3600000).toISOString();
+const fala = (autor_id: string, horas: number, lida = true) => ({ id: autor_id + horas, autor_id, criado_em: ha(horas), lida }) as Conversa["respostas"][number];
+const conv = (id: string, x: Partial<Conversa>) => ({ id, autor_id: "outro", para_mim: true, nivel: "normal", criado_em: ha(1), recebido_em: null, resolvido_em: null, lida: true, respostas: [], ...x }) as Conversa;
+const nomes = (l: Conversa[]) => l.map((c) => c.id).join(",");
+const g = separarAbertas([
+  conv("nova", {}),
+  conv("antiga", { criado_em: ha(100) }),
+  conv("critica", { nivel: "critico" }),
+  conv("minha", { autor_id: "eu", para_mim: false }),
+  conv("respondi", { recebido_em: ha(1), respostas: [fala("eu", 1)] }),
+  conv("responderam", { autor_id: "eu", para_mim: false, recebido_em: ha(1), criado_em: ha(3), respostas: [fala("outro", 1)] }),
+  conv("parada", { criado_em: ha(90), recebido_em: ha(80), respostas: [fala("eu", 80)] }),
+  conv("paradaNaoLida", { autor_id: "eu", para_mim: false, criado_em: ha(90), recebido_em: ha(80), respostas: [fala("outro", 80, false)] }),
+  conv("alheia", { para_mim: false }),
+  conv("resolvida", { resolvido_em: ha(1) }),
+], "eu", agoraAb);
+ok(nomes(g.comVoce) === "critica,antiga,paradaNaoLida,responderam,nova", "com você: crítico, depois o mais antigo; sem resposta nunca é escondido");
+ok(nomes(g.esperando) === "minha,respondi", "esperando os outros: a última fala é minha");
+ok(nomes(g.foraDoPrazo) === "alheia", "conversa de outras pessoas fora do prazo fica em grupo próprio");
+ok(nomes(g.faltaEncerrar) === "parada", "respondida e parada há dias: falta encerrar");
+ok(!Object.values(g).flat().some((c) => c.id === "resolvida"), "resolvida não aparece em aberto");
+const lidaAgora = separarAbertas([conv("x", { criado_em: ha(90), recebido_em: ha(80), respostas: [fala("outro", 80)] })], "eu", agoraAb, new Set(["x"]));
+ok(lidaAgora.comVoce.length === 1, "resposta antiga lida agora não some da frente enquanto o painel está aberto");
 
 // Prints
 const arq = (type: string, size = 1000) => ({ type, size }) as File;
