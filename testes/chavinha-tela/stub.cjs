@@ -3,7 +3,7 @@
 // Imita as funções chavinha_* do banco (regras principais) sem Supabase.
 const React = require("react");
 const eu = () => new URLSearchParams(location.search).get("eu") || "G";
-const USU = { G: "Marcus Teste", N: "Neto Teste", P: "Patricia Teste", J: "Janderson Teste" };
+const USU = { G: "Marcus Teste", N: "Neto Teste", P: "Patricia Teste", J: "Janderson Teste", R: "robo-revisao-ia" };
 const SET = [{ id: 1, nome: "Gestor", m: ["G"] }, { id: 2, nome: "Vendas", m: ["N", "P"] }, { id: 3, nome: "Oficina", m: ["J"] }, { id: 4, nome: "Peças", m: [] }, { id: 5, nome: "Entrega", m: [] }];
 const ler = () => JSON.parse(localStorage.getItem("chv_falso") || '{"msgs":[],"lidas":[],"par":{"critico_minutos":5,"lembrete_minutos":10,"pendente_gestor_minutos":60}}');
 const gravar = (s) => localStorage.setItem("chv_falso", JSON.stringify(s));
@@ -76,8 +76,15 @@ const storage = { from: () => ({
 }) };
 const supabase = { rpc, channel: () => canal, removeChannel: async () => {}, storage };
 function Link(p) { const { href, children, ...r } = p; return React.createElement("a", { href: String(href), ...r }, children); }
-function JanelaResumo(p) { return React.createElement("div", { "data-teste": "resumo-falso", style: { position: "fixed", inset: "20% 30%", background: "#fff", border: "2px solid #000", zIndex: 3000 } }, "Resumo da OS (falso) ", React.createElement("button", { onClick: p.onFechar }, "Fechar")); }
+function JanelaResumo(p) { return React.createElement("div", { "data-teste": "resumo-falso", style: { position: "fixed", inset: "20% 30%", background: "#fff", border: "2px solid #000", zIndex: 3000 } }, "Resumo da OS (falso) ", p.voltar || "", React.createElement("button", { onClick: p.onFechar }, "Fechar")); }
+// OS falsas: só a 95078 existe.
+const consultarOs = async (numeros) => {
+  await new Promise((ok) => setTimeout(ok, 250));
+  const tem = numeros.filter((n) => n === "95078");
+  return { naoAchei: numeros.filter((n) => n !== "95078"), falhou: [], os: tem.map((numero) => ({ numero, blingId: 7, frase: `A ${numero} está em Aguardando componentes há 2 dias.`, avisos: [],
+    linhas: [{ rotulo: "Máquina", valor: "GA7020 220V MAKITA" }, { rotulo: "Cliente", valor: "Cliente Exemplo" }, { rotulo: "Técnico", valor: "Induzido queimado e rolamento com folga" }, { rotulo: "Peças", valor: "Rotor, 2 Rolamento, Escova de carvão" }, { rotulo: "Falta receber", valor: "R$ 412,00" }] })) };
+};
 module.exports = {
-  __esModule: true, default: Link, clienteNavegador: () => supabase, JanelaResumo,
+  __esModule: true, consultarOs, default: Link, clienteNavegador: () => supabase, JanelaResumo,
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
 };

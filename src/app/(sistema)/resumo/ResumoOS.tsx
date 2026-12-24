@@ -30,7 +30,7 @@ export function BotaoResumo({ blingId, numero, comoNumero }: { blingId: number; 
 }
 
 /** Resumo da OS: ênfase na OS (todos os dados dela); do cliente só nome e celular. */
-export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar: () => void }) {
+export function JanelaResumo({ blingId, onFechar, voltar }: { blingId: number; onFechar: () => void; voltar?: string }) {
   const [r, setR] = useState<Resumo | null>(null);
   const [, iniciar] = useTransition();
   const [foto, setFoto] = useState<string | null>(null);
@@ -96,6 +96,7 @@ export function JanelaResumo({ blingId, onFechar }: { blingId: number; onFechar:
     <div className="sobreposto" role="dialog" aria-modal="true" aria-label="Resumo da OS" onClick={onFechar}>
       <div className="janela janela-resumo" onClick={(e) => e.stopPropagation()} data-teste="resumo-os">
         <button type="button" className="fechar" onClick={onFechar} aria-label="Fechar" data-teste="fechar-resumo">✕</button>
+        {voltar && <p className="resumo-voltar"><button type="button" onClick={onFechar} data-teste="resumo-voltar">← {voltar}</button></p>}
         {!r ? (
           <p className="suave">Carregando o resumo…</p>
         ) : r.tipo === "erro" ? (

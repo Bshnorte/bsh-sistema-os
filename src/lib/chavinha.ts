@@ -111,7 +111,7 @@ export function pessoaNoComeco<T extends { id: string; nome: string }>(texto: st
   const citado = semAcento(m[1]);
   const achados = pessoas.filter((p) => {
     const nome = semAcento(p.nome);
-    return nome === citado || nome.split(/\s+/)[0] === citado;
+    return nome === citado || nome.split(/\s+/)[0] === citado || semAcento(apelido(p.nome)) === citado;
   });
   return achados.length === 1 ? achados[0] : null;
 }
@@ -214,4 +214,108 @@ export const recebeFalhaDeEnvio = (u: { nome: string; perfil: string }) => u.per
 export function fraseDoAviso(avisados: string[]): string {
   if (!avisados.length) return "O aviso na Chavinha NÃO saiu: fale com o gestor.";
   return `Avisados na Chavinha: ${avisados.join(" e ")}.`;
+}
+
+// ---------- Conversa com a Chavinha (gestor, 24/12/2026: um campo só, embaixo) ----------
+
+/** Como a loja chama a pessoa: primeiro nome, ou "Neto" quando é o último sobrenome ("jose oliveira neto"). */
+export function apelido(nome: string | null | undefined): string {
+  const partes = (nome ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return "—";
+  const n = partes.length > 1 && /^neto$/i.test(partes[partes.length - 1]) ? partes[partes.length - 1] : partes[0];
+  return n === n.toUpperCase() || n === n.toLowerCase() ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : n;
+}
+
+/** Usuário do sistema (revisão da IA): não aparece entre as pessoas para quem escrever. */
+export const ehRobo = (p: { nome: string }) => /^rob[oô]\b/i.test(p.nome.trim());
+
+/** Todas as OS citadas, sem repetir, na ordem do texto. */
+export function todasOsNoTexto(texto: string): string[] {
+  const achadas: string[] = [];
+  let resto = texto;
+  for (let n = osNoTexto(resto); n; n = osNoTexto(resto)) {
+    if (!achadas.includes(n)) achadas.push(n);
+    resto = resto.split(n).join(" ");
+  }
+  return achadas;
+}
+
+export const MAX_OS_POR_PERGUNTA = 3;
+
+export type Pedido =
+  | { tipo: "os"; numeros: string[]; sobraram: number }
+  | { tipo: "ainda_nao"; oQue: string; numeros: string[] }
+  | { tipo: "sem_numero" };
+
+// Pedidos que a Chavinha ainda não faz: diz com clareza em vez de responder outra coisa.
+const AINDA_NAO: [RegExp, string][] = [
+  [/\b(avis(a|ar|e|em)|me avis\w*|lembr(a|ar|e|ete)|agend\w+|vigi\w+)\b/, "guardar avisos e lembretes"],
+  [/\b(cobr(ar|e))\b/, "cobrar alguém por você"],
+  [/\b(reimprim\w+|imprim(a|ir|e))\b/, "imprimir por aqui"],
+  [/\bmud(a|ar|e)\b|\b(troc(a|ar|que)|pass(a|ar|e)|coloc(a|ar|que))\b.*\b(situacao|status|na frente)\b/, "mudar a OS por aqui"],
+  [/\b(mand(a|ar|e)|envi(a|ar|e)|reenvi(a|ar|e))\b/, "enviar nada ao cliente por aqui"],
+  [/\b(cancel(a|ar|e)|exclu(a|ir)|apag(a|ar|ue)|fatur(a|ar|e))\b/, "mudar a OS por aqui"],
+];
+
+/** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, ou "ainda não sei". */
+export function entenderPedido(texto: string): Pedido {
+  const numeros = todasOsNoTexto(texto);
+  const t = semAcento(texto);
+  const nao = AINDA_NAO.find(([re]) => re.test(t));
+  if (nao) return { tipo: "ainda_nao", oQue: nao[1], numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA) };
+  if (!numeros.length) return { tipo: "sem_numero" };
+  return { tipo: "os", numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA), sobraram: Math.max(0, numeros.length - MAX_OS_POR_PERGUNTA) };
+}
+
+/** Resposta da Chavinha sobre uma OS (montada no servidor, com o que a pessoa pode ver). */
+export type RespostaOs = {
+  numero: string;
+  blingId: number;
+  frase: string;
+  linhas: { rotulo: string; valor: string }[];
+  avisos: string[];
+};
+
+export type FalaChavinha = { id: string; em: string; de: "eu" | "chavinha"; texto: string; os?: RespostaOs[] };
+
+export function saudacao(nome: string, esperando: number, agora = new Date()): string {
+  const h = Number(agora.toLocaleString("en-US", { timeZone: "America/Manaus", hour: "2-digit", hourCycle: "h23" }));
+  const oi = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  const resto = esperando === 0 ? "Nada esperando você agora." : esperando === 1 ? "Você tem 1 assunto esperando você." : `Você tem ${esperando} assuntos esperando você.`;
+  return `${oi}, ${apelido(nome)}. ${resto}`;
+}
+
+/** Há quanto tempo, por extenso curto: "35 min", "4 h", "5 dias". */
+export function haQuanto(iso: string, agora = Date.now()): string {
+  const min = Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60000));
+  if (min < 60) return `${Math.max(1, min)} min`;
+  if (min < 1440) return `${Math.floor(min / 60)} h`;
+  const d = Math.floor(min / 1440);
+  return `${d} ${d === 1 ? "dia" : "dias"}`;
+}
+
+/** Fala de uma pessoa da loja, para a aba Conversa. */
+export type FalaEquipe = { id: string; em: string; minha: boolean; autor: string; para: string; texto: string; anexos?: string[]; sobre: string | null; conversa: Conversa; ultima: boolean };
+
+/**
+ * O que a equipe falou com você hoje (Manaus) e o que ainda não foi lido, na ordem do relógio.
+ * mostrar: ids lidos agora, com o painel aberto; não somem da frente da pessoa.
+ */
+export function falasDaEquipe(lista: Conversa[], eu: string, mostrar: ReadonlySet<string>, agora = new Date()): FalaEquipe[] {
+  const dia = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
+  const hoje = dia(agora);
+  const falas: FalaEquipe[] = [];
+  for (const c of lista) {
+    if (!(c.para_mim || c.autor_id === eu || c.respostas.some((r) => r.autor_id === eu))) continue;
+    const todas = [{ ...c, raiz: true }, ...c.respostas.map((r) => ({ ...r, raiz: false }))];
+    todas.forEach((m, i) => {
+      if (dia(new Date(m.criado_em)) !== hoje && m.lida && !mostrar.has(m.id)) return;
+      falas.push({
+        id: m.id, em: m.criado_em, minha: m.autor_id === eu, autor: m.autor, texto: m.texto, anexos: m.anexos,
+        para: m.autor_id === c.autor_id ? (c.para_usuario ?? c.para_setor ?? "") : c.autor,
+        sobre: m.raiz ? null : c.texto, conversa: c, ultima: i === todas.length - 1,
+      });
+    });
+  }
+  return falas.sort((a, b) => a.em.localeCompare(b.em));
 }
