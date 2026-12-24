@@ -1,8 +1,8 @@
 "use client";
 
 // Chavinha: o mascote da BSH Norte, porta de comunicação interna da loja (gestor, 16/12/2026).
-// Fica no canto de todas as telas. Mensagens para pessoa ou setor, normal/urgente/crítico,
-// ligadas a OS. Toda mensagem precisa de resposta: crítico TRAVA a tela do destinatário até
+// Fica no canto de todas as telas. Abas (gestor, 24/12/2026): Em aberto (o que falta resolver,
+// só sai com "Resolvido") e Histórico (resolvidos, com busca e Reabrir). Mensagens ligadas a OS. Toda mensagem precisa de resposta: crítico TRAVA a tela do destinatário até
 // responder; normal e urgente ficam pendentes e lembram a cada X minutos. Sem IA, nada vai
 // ao Bling, nenhuma mensagem a cliente.
 
@@ -13,11 +13,13 @@ import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
-  agruparPendencias, contextoDaTela, destino, EVENTO_OS, horaDeLembrar, NOME_NIVEL, osNoTexto, pessoaNoComeco, quando, respostasRapidas,
+  contextoDaTela, destino, EVENTO_OS, horaDeLembrar, NOME_NIVEL, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas,
   type Caixa, type Contatos, type Conversa, type Filtro, type Nivel, type Pendente,
 } from "@/lib/chavinha";
 
 const CONFERIR_A_CADA_MS = 20000;
+const POR_PAGINA = 60;
+const MAX_LISTA = 1000; // teto do banco
 
 // ---------- som ----------
 let audio: AudioContext | null = null;
@@ -64,8 +66,11 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const [aberto, setAberto] = useState(false);
   const [caixa, setCaixa] = useState<Caixa | null>(null);
   const [contatos, setContatos] = useState<Contatos | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>("para_mim");
+  const [filtro, setFiltro] = useState<Filtro>("abertas");
   const [termo, setTermo] = useState("");
+  const [pessoa, setPessoa] = useState<string | null>(null);
+  const [recemLidas, setRecemLidas] = useState<ReadonlySet<string>>(new Set());
+  const [limite, setLimite] = useState(POR_PAGINA);
   const [erro, setErro] = useState<string | null>(null);
   const [resumo, setResumo] = useState<number | null>(null);
   const [lembretes, setLembretes] = useState<Pendente[]>([]);
@@ -73,23 +78,35 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 
   // ---------- carregar ----------
   const supabase = useMemo(() => clienteNavegador(), []);
-  const filtroRef = useRef(filtro);
-  const termoRef = useRef(termo);
-  useEffect(() => { filtroRef.current = filtro; termoRef.current = termo; }, [filtro, termo]);
+  const pedido = useRef({ filtro, termo, pessoa, limite });
+  useEffect(() => { pedido.current = { filtro, termo, pessoa, limite }; }, [filtro, termo, pessoa, limite]);
+  const [listaDe, setListaDe] = useState<Filtro>("abertas"); // de qual aba é a lista que está na tela
   const carregando = useRef(false);
+  const denovo = useRef(false);
 
   const carregar = useCallback(async () => {
-    if (carregando.current) return;
+    // Pedido novo durante uma leitura (trocou de aba, buscou): lê de novo ao terminar.
+    if (carregando.current) { denovo.current = true; return; }
     carregando.current = true;
     try {
-      const { data, error } = await supabase.rpc("chavinha_caixa", { p_filtro: filtroRef.current, p_busca: termoRef.current || null, p_limite: 60 });
-      if (error) throw error;
-      setCaixa(data as Caixa);
-      setErro(null);
+      do {
+        denovo.current = false;
+        const q = pedido.current;
+        const { data, error } = await supabase.rpc("chavinha_caixa", {
+          p_filtro: q.filtro, p_busca: q.termo.trim() || null, p_limite: q.filtro === "abertas" ? MAX_LISTA : q.limite,
+          ...(q.pessoa ? { p_pessoa: q.pessoa } : {}),
+        });
+        if (error) throw error;
+        if (denovo.current) continue; // a aba ou a busca mudou: esta lista já não vale
+        setCaixa(data as Caixa);
+        setListaDe(q.filtro);
+        setErro(null);
+      } while (denovo.current);
     } catch {
       setErro("Sem conexão com a Chavinha agora. Tentando de novo…");
     } finally {
       carregando.current = false;
+      denovo.current = false;
     }
   }, [supabase]);
 
@@ -129,7 +146,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   useEffect(() => {
     const t = setTimeout(() => void carregar(), termo ? 350 : 0);
     return () => clearTimeout(t);
-  }, [filtro, termo, carregar]);
+  }, [filtro, termo, pessoa, limite, carregar]);
 
   // OS aberta em outra janela (Resumo da OS)
   useEffect(() => {
@@ -207,18 +224,29 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     return true;
   }, [supabase, caminho, carregar]);
 
+  const irPara = useCallback((f: Filtro) => { setFiltro(f); setTermo(""); setPessoa(null); setLimite(POR_PAGINA); }, []);
+
   const resolver = useCallback(async (id: string) => {
     const { error } = await supabase.rpc("chavinha_resolvido", { p_id: id });
     if (error) setErro(error.message);
     await carregar();
   }, [supabase, carregar]);
 
+  const reabrir = useCallback(async (id: string) => {
+    const { error } = await supabase.rpc("chavinha_reabrir", { p_id: id });
+    if (error) { setErro(error.message); return; }
+    irPara("abertas");
+    await carregar();
+  }, [supabase, carregar, irPara]);
+
   // Abrindo o painel: o que está na lista conta como lido.
   useEffect(() => {
     if (!aberto || !caixa) return;
     const ids = caixa.conversas.flatMap((c) => [...(c.lida ? [] : [c.id]), ...c.respostas.filter((r) => !r.lida).map((r) => r.id)]);
     if (!ids.length) return;
+    const lidasAgora = caixa.conversas.filter((c) => !c.lida || c.respostas.some((r) => !r.lida)).map((c) => c.id);
     const t = setTimeout(async () => {
+      setRecemLidas((s) => new Set([...s, ...lidasAgora]));
       await supabase.rpc("chavinha_marcar_lidas", { p_ids: ids });
       void carregar();
     }, 1500);
@@ -234,6 +262,20 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const contexto = contextoDaTela(caminho, busca.toString());
   const osContexto = osDaTela ?? contexto.os;
   const contador = minhasPendentes.length || caixa?.nao_lidas || 0;
+
+  const conversas = caixa?.conversas ?? [];
+  const pronta = Boolean(caixa) && listaDe === filtro;
+  const grupos = separarAbertas(filtro === "abertas" && pronta ? conversas : [], eu.id, undefined, recemLidas);
+  const totalAbertas = caixa?.total_abertas ?? 0;
+  const cartao = (c: Conversa) => (
+    <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} reabrir={reabrir} abrirOs={setResumo} supabase={supabase} setErro={setErro} />
+  );
+  const grupo = (titulo: string, itens: Conversa[], teste: string) => itens.length > 0 && (
+    <div className="chv-grupo" data-teste={`chavinha-grupo-${teste}`}>
+      <h4>{titulo} ({itens.length})</h4>
+      {itens.map(cartao)}
+    </div>
+  );
 
   return (
     <>
@@ -255,7 +297,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                 <div className="chv-txt">{p.texto}</div>
               </div>
               <div className="chv-acoes">
-                <button type="button" onClick={() => { setFiltro(p.para_mim ? "para_mim" : "pendencias"); abrir(); setLembretes((l) => l.filter((x) => x.id !== p.id)); }}>Responder</button>
+                <button type="button" onClick={() => { irPara("abertas"); abrir(); setLembretes((l) => l.filter((x) => x.id !== p.id)); }}>Responder</button>
                 <button type="button" className="secundario" onClick={() => setLembretes((l) => l.filter((x) => x.id !== p.id))} title="Esconder (volta a lembrar depois)">✕</button>
               </div>
             </div>
@@ -268,35 +310,59 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
           <header className="chv-topo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/chavinha.png" alt="" width={44} height={34} />
-            <div><strong>Chavinha</strong><span>comunicação interna da loja</span></div>
-            <button type="button" onClick={() => setAberto(false)} aria-label="Fechar" data-teste="chavinha-fechar">✕</button>
+            <div><strong>Chavinha</strong><span>{primeiroNome(eu.nome)}, comunicação interna da loja</span></div>
+            <button type="button" onClick={() => { setAberto(false); setRecemLidas(new Set()); }} aria-label="Fechar" data-teste="chavinha-fechar">✕</button>
+            <nav className="chv-abas" aria-label="Assuntos">
+              {([
+                ["abertas", `Em aberto${totalAbertas ? ` (${totalAbertas})` : ""}`],
+                ["historico", "Histórico"],
+                // Só até existir a Supervisão: o gestor não perde o acesso às conversas da equipe.
+                ...(gestor ? [["todas", "Todas"]] : []),
+              ] as [Filtro, string][]).map(([f, r]) => (
+                <button key={f} type="button" className={filtro === f ? "ativo" : ""} aria-pressed={filtro === f} onClick={() => irPara(f)} data-teste={`chavinha-aba-${f}`}>{r}</button>
+              ))}
+            </nav>
           </header>
           {erro && <p className="chv-erro" role="alert">{erro}</p>}
-          <Escrever eu={eu} contatos={contatos} osContexto={osContexto} atendimentoId={contexto.atendimentoId} caminho={caminho}
-            aoEnviar={async () => { setFiltro("enviadas"); await carregar(); }} setErro={setErro} supabase={supabase} />
-          <div className="chv-filtros">
-            {([
-              ["para_mim", `Para mim${minhasPendentes.length ? ` (${minhasPendentes.length})` : ""}`],
-              ["enviadas", "Enviadas"],
-              ["pendencias", gestor ? "Pendências" : "Sem resposta"],
-              ...(gestor ? [["todas", "Todas"]] : []),
-            ] as [Filtro, string][]).map(([f, r]) => (
-              <button key={f} type="button" className={filtro === f ? "ativo" : ""} onClick={() => setFiltro(f)} data-teste={`chavinha-filtro-${f}`}>{r}</button>
-            ))}
-            <input type="search" placeholder="Buscar: texto, nome, OS" value={termo} onChange={(e) => setTermo(e.target.value)} aria-label="Buscar mensagens" />
-          </div>
           <div className="chv-lista" data-teste="chavinha-lista">
-            {!caixa && <p className="suave pequeno">Carregando…</p>}
-            {caixa && caixa.conversas.length === 0 && <p className="suave pequeno">Nada por aqui.</p>}
-            {caixa && filtro === "pendencias"
-              ? agruparPendencias(caixa.conversas).map((g) => (
-                  <div key={g.destino} className="chv-grupo">
-                    <h4>{g.destino} <span>({g.itens.length} sem resposta)</span></h4>
-                    {g.itens.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} supabase={supabase} setErro={setErro} />)}
-                  </div>
-                ))
-              : caixa?.conversas.map((c) => <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} abrirOs={setResumo} supabase={supabase} setErro={setErro} />)}
+            <input type="search" className="chv-busca" placeholder="Buscar: palavra, pessoa, OS, máquina" value={termo}
+              onChange={(e) => { setTermo(e.target.value); setLimite(POR_PAGINA); }} aria-label="Buscar assuntos" data-teste="chavinha-busca" />
+            {filtro !== "abertas" && (
+              <div className="chv-chips chv-pessoas" data-teste="chavinha-pessoas">
+                <button type="button" className={pessoa ? "" : "ativo"} onClick={() => setPessoa(null)}>Todos</button>
+                {(contatos?.pessoas ?? []).map((p) => (
+                  <button key={p.id} type="button" className={pessoa === p.id ? "ativo" : ""} title={p.nome}
+                    onClick={() => { setPessoa(pessoa === p.id ? null : p.id); setLimite(POR_PAGINA); }}>{primeiroNome(p.nome)}</button>
+                ))}
+              </div>
+            )}
+            {(!caixa || listaDe !== filtro) && !erro && <p className="suave pequeno">Carregando…</p>}
+            {pronta && filtro === "abertas" && (
+              <>
+                {grupo("Com você", grupos.comVoce, "comvoce")}
+                {grupo("Esperando os outros", grupos.esperando, "esperando")}
+                {grupo("Sem resposta no prazo", grupos.foraDoPrazo, "foradoprazo")}
+                {grupos.faltaEncerrar.length > 0 && (
+                  <details className="chv-encerrar" data-teste="chavinha-falta-encerrar" open={Boolean(termo.trim())}>
+                    <summary>Respondidas, falta encerrar ({grupos.faltaEncerrar.length})</summary>
+                    <p className="suave pequeno">Já tiveram resposta e estão paradas. Se acabou, toque em Resolvido.</p>
+                    {grupos.faltaEncerrar.map(cartao)}
+                  </details>
+                )}
+              </>
+            )}
+            {pronta && filtro !== "abertas" && conversas.map(cartao)}
+            {pronta && conversas.length === 0 && (
+              <p className="suave" data-teste="chavinha-vazio">
+                {termo.trim() || pessoa ? "Nada encontrado com essa busca." : filtro === "abertas" ? "Nada em aberto. Tudo resolvido." : filtro === "historico" ? "Nenhum assunto resolvido ainda." : "Nenhuma conversa ainda."}
+              </p>
+            )}
+            {pronta && filtro !== "abertas" && conversas.length >= limite && limite < MAX_LISTA && (
+              <button type="button" className="secundario" onClick={() => setLimite(limite + POR_PAGINA)} data-teste="chavinha-mais">Mostrar mais antigos</button>
+            )}
           </div>
+          <Escrever eu={eu} contatos={contatos} osContexto={osContexto} atendimentoId={contexto.atendimentoId} caminho={caminho}
+            aoEnviar={async () => { irPara("abertas"); await carregar(); }} setErro={setErro} supabase={supabase} />
         </section>
       )}
 
@@ -369,50 +435,40 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
 
   return (
     <div className="chv-escrever" data-teste="chavinha-escrever">
-      <div className="chv-linha">
-        <span className="chv-rot">Para</span>
-        <div className="chv-chips">
-          {pessoas.map((p) => (
-            <button key={p.id} type="button" className={`pessoa${para?.tipo === "pessoa" && para.id === p.id ? " ativo" : ""}`}
-              onClick={() => { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(false); }} title={p.nome}>
-              {primeiroNome(p.nome)}
-            </button>
-          ))}
-          {!contatos && <span className="suave pequeno">carregando…</span>}
-        </div>
-      </div>
-      <div className="chv-linha">
-        <span className="chv-rot"></span>
-        <div className="chv-chips">
-          {/* Gestor, 17/12: só "Crítico" para marcar; sem marcar vai normal. */}
-          <button type="button" className={`nivel n-critico${nivel === "critico" ? " ativo" : ""}`} data-teste="chavinha-critico"
-            onClick={() => setNivel(nivel === "critico" ? "normal" : "critico")} title="Trava a tela de quem recebe até responder">
-            {nivel === "critico" ? "🔴 Crítico (trava a tela)" : "Crítico"}
-          </button>
-          <span className="suave pequeno">{nivel === "critico" ? "" : "sem marcar, vai normal"}</span>
-        </div>
-      </div>
-      <textarea rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
-        onPaste={imgs.aoColar}
-        placeholder="Ex.: Janderson, por que o porta-escovas da 98767 foi pedido? Está danificado? (Ctrl+V cola um print)"
-        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
-      <div className="chv-linha chv-rodape">
-        <div className="chv-chips">
-          <BarraAnexos a={imgs} />
-          {osSugerida && (
-            <span className="chv-ctx" data-teste="chavinha-os">OS {osSugerida}
-              <button type="button" onClick={() => { setOs(null); setOsTirada(true); }} aria-label="Tirar a OS">✕</button>
-            </span>
-          )}
-          {!osSugerida && osTirada && <button type="button" className="secundario" onClick={() => setOsTirada(false)}>+ OS</button>}
-          {atendimentoId && (
-            <span className={`chv-ctx${ligarAtd ? "" : " off"}`}>Atendimento aberto
-              <button type="button" onClick={() => setLigarAtd(!ligarAtd)} aria-label={ligarAtd ? "Não ligar ao atendimento" : "Ligar ao atendimento"}>{ligarAtd ? "✕" : "+"}</button>
-            </span>
-          )}
-          {ok && <span className="chv-ok" role="status">{ok}</span>}
-        </div>
+      <div className="chv-linha chv-campo">
+        <textarea rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
+          onPaste={imgs.aoColar} aria-label="Escrever mensagem"
+          placeholder="Ex.: Neto, a 98767 está pronta? (Ctrl+V cola um print)"
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
         <button type="button" onClick={() => void enviar()} disabled={enviando} data-teste="chavinha-enviar">{enviando ? "Enviando…" : "Enviar"}</button>
+      </div>
+      <div className="chv-chips">
+        <span className="chv-rot">Para</span>
+        {pessoas.map((p) => (
+          <button key={p.id} type="button" className={`pessoa${para?.tipo === "pessoa" && para.id === p.id ? " ativo" : ""}`}
+            onClick={() => { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(false); }} title={p.nome}>
+            {primeiroNome(p.nome)}
+          </button>
+        ))}
+        {!contatos && <span className="suave pequeno">carregando…</span>}
+        {/* Gestor, 17/12: só "Crítico" para marcar; sem marcar vai normal. */}
+        <button type="button" className={`nivel n-critico${nivel === "critico" ? " ativo" : ""}`} data-teste="chavinha-critico" aria-pressed={nivel === "critico"}
+          onClick={() => setNivel(nivel === "critico" ? "normal" : "critico")} title="Trava a tela de quem recebe até responder. Sem marcar, vai normal.">
+          {nivel === "critico" ? "🔴 Crítico (trava a tela)" : "Crítico"}
+        </button>
+        <BarraAnexos a={imgs} />
+        {osSugerida && (
+          <span className="chv-ctx" data-teste="chavinha-os">OS {osSugerida}
+            <button type="button" onClick={() => { setOs(null); setOsTirada(true); }} aria-label="Tirar a OS">✕</button>
+          </span>
+        )}
+        {!osSugerida && osTirada && <button type="button" className="secundario" onClick={() => setOsTirada(false)}>+ OS</button>}
+        {atendimentoId && (
+          <span className={`chv-ctx${ligarAtd ? "" : " off"}`}>Atendimento aberto
+            <button type="button" onClick={() => setLigarAtd(!ligarAtd)} aria-label={ligarAtd ? "Não ligar ao atendimento" : "Ligar ao atendimento"}>{ligarAtd ? "✕" : "+"}</button>
+          </span>
+        )}
+        {ok && <span className="chv-ok" role="status">{ok}</span>}
       </div>
       <span className="chv-eu suave pequeno">Você: {primeiroNome(eu.nome)}</span>
     </div>
@@ -420,12 +476,13 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
 }
 
 // ---------- uma conversa ----------
-function Cartao({ c, eu, gestor, responder, resolver, abrirOs, supabase, setErro }: {
+function Cartao({ c, eu, gestor, responder, resolver, reabrir, abrirOs, supabase, setErro }: {
   c: Conversa;
   eu: { id: string; nome: string };
   gestor: boolean;
   responder: (id: string, texto: string, anexos?: string[]) => Promise<boolean>;
   resolver: (id: string) => Promise<void>;
+  reabrir: (id: string) => Promise<void>;
   abrirOs: (blingId: number) => void;
   supabase: ReturnType<typeof clienteNavegador>;
   setErro: (e: string | null) => void;
@@ -470,6 +527,9 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs, supabase, setErro
           : pendente ? <span className={c.escalado ? "atrasada" : "espera"}>⏳ Sem resposta{c.escalado ? " (passou do prazo)" : ""}</span>
           : <span className="ok">✓ Respondida por {primeiroNome(c.recebido_por)} · {quando(c.recebido_em!)}</span>}
       </div>
+      {podeResponder && c.resolvido_em && (
+        <div><button type="button" className="secundario" onClick={() => void reabrir(c.id)} title="Não resolveu de verdade: volta para Em aberto" data-teste="chavinha-reabrir">Reabrir</button></div>
+      )}
       {podeResponder && !c.resolvido_em && (
         <div className="chv-responder">
           {(c.para_mim || gestor) && !meu && (
@@ -484,7 +544,7 @@ function Cartao({ c, eu, gestor, responder, resolver, abrirOs, supabase, setErro
             <input type="text" value={texto} maxLength={1000} placeholder={meu ? "Escrever mais…" : "Responder…"} onChange={(e) => setTexto(e.target.value)}
               onPaste={imgs.aoColar} onKeyDown={(e) => { if (e.key === "Enter" && temAlgo) void mandar(); }} data-teste="chavinha-responder" />
             <button type="button" disabled={!temAlgo || imgs.enviando > 0} onClick={() => void mandar()}>Enviar</button>
-            <button type="button" className="secundario" onClick={() => void resolver(c.id)} title="Assunto encerrado" data-teste="chavinha-resolvido">Resolvido</button>
+            <button type="button" className="resolver" onClick={() => void resolver(c.id)} title="Encerra o assunto: vai para o Histórico" data-teste="chavinha-resolvido">Resolvido</button>
           </div>
         </div>
       )}

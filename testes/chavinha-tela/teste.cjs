@@ -28,7 +28,8 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   ok((await p.locator('button.nivel').count()) === 1, 'nível: só o botão Crítico (sem marcar vai normal)');
   await foto('1-gestor-escrevendo');
   await p.click('[data-teste=chavinha-enviar]'); await p.waitForTimeout(400);
-  ok((await p.locator('[data-teste=chavinha-cartao]').count()) === 1, 'enviada aparece em Enviadas');
+  ok((await p.locator('[data-teste=chavinha-cartao]').count()) === 1, 'enviada aparece em Em aberto');
+  ok(await p.locator('[data-teste=chavinha-grupo-esperando] [data-teste=chavinha-cartao]').count() === 1, 'fica em "Esperando os outros"');
   ok((await p.innerText('[data-teste=chavinha-cartao]')).includes('Sem resposta'), 'fica "Sem resposta" até o técnico responder');
 
   // Crítico para o Janderson (pelo nome)
@@ -67,7 +68,7 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await p.locator('[data-teste=chavinha-abrir-os]').first().click(); await p.waitForTimeout(200);
   ok(await p.isVisible('[data-teste=resumo-falso]'), '"OS" na mensagem abre o resumo da OS por cima');
   await p.click('[data-teste=resumo-falso] button');
-  await p.fill('.chv-filtros input', '98767'); await p.waitForTimeout(700);
+  await p.fill('[data-teste=chavinha-busca]', '98767'); await p.waitForTimeout(700);
   ok((await p.locator('[data-teste=chavinha-cartao]').count()) >= 1, 'busca pelo número da OS');
 
   // Print colado com Ctrl+V (gestor, 16/12): vai para a Patricia, sem texto
@@ -79,7 +80,7 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
     const alvo = document.querySelector(sel); alvo.focus();
     alvo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
   }, seletor);
-  await p.fill('.chv-filtros input', '');
+  await p.fill('[data-teste=chavinha-busca]', '');
   await p.locator('[data-teste=chavinha-escrever] button.pessoa', { hasText: 'Patricia' }).click();
   await colar('[data-teste=chavinha-texto]');
   await p.waitForSelector('[data-teste=chavinha-previas] img');
@@ -106,9 +107,55 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await como('G');
   await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
 
-  // Pendências do gestor agrupadas
-  await p.fill('.chv-filtros input', ''); await p.click('[data-teste=chavinha-filtro-pendencias]'); await p.waitForTimeout(500);
-  ok((await p.locator('[data-teste=chavinha-cartao]').count()) === 0, 'tudo respondido: nenhuma pendência');
+  // Em aberto e Histórico (pedaço 1, gestor 24/12/2026)
+  const n = async () => p.locator('[data-teste=chavinha-cartao]').count();
+  const esc = p.locator('[data-teste=chavinha-cartao]', { hasText: 'porta-escovas' });
+  ok(await p.locator('[data-teste=chavinha-grupo-comvoce] [data-teste=chavinha-cartao]', { hasText: 'porta-escovas' }).count() === 1, 'respondido não sai da frente: fica com quem perguntou');
+  const antes = await n();
+  ok((await p.innerText('[data-teste=chavinha-aba-abertas]')) === `Em aberto (${antes})`, 'a aba mostra o total em aberto');
+  await foto('9-gestor-em-aberto');
+  await esc.locator('[data-teste=chavinha-resolvido]').click(); await p.waitForTimeout(500);
+  ok((await n()) === antes - 1 && (await esc.count()) === 0, 'Resolvido tira o assunto da frente');
+  await p.click('[data-teste=chavinha-aba-historico]'); await p.waitForTimeout(500);
+  ok((await n()) === 1 && (await p.innerText('[data-teste=chavinha-cartao]')).includes('Resolvida por Marcus'), 'Histórico mostra só o resolvido e quem resolveu');
+  await foto('10-gestor-historico');
+  await p.fill('[data-teste=chavinha-busca]', 'escovas'); await p.waitForTimeout(700);
+  ok((await n()) === 1, 'Histórico: busca por palavra');
+  await p.fill('[data-teste=chavinha-busca]', 'nada disso'); await p.waitForTimeout(700);
+  ok(await p.isVisible('[data-teste=chavinha-vazio]'), 'Histórico: busca sem resultado avisa');
+  await p.fill('[data-teste=chavinha-busca]', ''); await p.waitForTimeout(500);
+  await p.locator('[data-teste=chavinha-pessoas] button', { hasText: 'Patricia' }).click(); await p.waitForTimeout(400);
+  ok((await n()) === 0, 'Histórico: filtro por pessoa');
+  await p.locator('[data-teste=chavinha-pessoas] button', { hasText: 'Janderson' }).click(); await p.waitForTimeout(400);
+  ok((await n()) === 1, 'Histórico: troca de pessoa');
+  await p.click('[data-teste=chavinha-reabrir]'); await p.waitForTimeout(600);
+  ok((await n()) === antes && (await esc.innerText()).includes('Reabriu o assunto'), 'Reabrir devolve para Em aberto e deixa escrito');
+  // Teclado: escrever e enviar sem usar o mouse, também a partir do Histórico
+  await p.click('[data-teste=chavinha-aba-historico]'); await p.waitForTimeout(300);
+  await p.click('[data-teste=chavinha-texto]'); await p.keyboard.type('Neto, chegou o rolamento?'); await p.keyboard.press('Enter'); await p.waitForTimeout(600);
+  ok((await n()) === antes + 1 && (await p.locator('[data-teste=chavinha-aba-abertas].ativo').count()) === 1, 'digitar e Enter envia; a tela volta para Em aberto');
+
+  // Assunto respondido há dias e nunca encerrado: grupo recolhido
+  await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('chv_falso')); const v = new Date(Date.now() - 6 * 86400000).toISOString();
+    s.msgs.push({ id: 'velha', fio_id: null, autor_id: 'G', para_usuario_id: 'N', para_setor_id: null, nivel: 'normal', texto: 'Assunto antigo já respondido', anexos: [], criado_em: v, recebido_em: v, recebido_por: 'N', resolvido_em: null });
+    s.msgs.push({ id: 'velha2', fio_id: 'velha', autor_id: 'N', nivel: 'normal', texto: 'Já fiz', anexos: [], criado_em: v }); s.lidas.push('velha2|G');
+    const x = new Date(Date.now() - 2 * 3600000).toISOString();
+    s.msgs.push({ id: 'alheia', fio_id: null, autor_id: 'P', para_usuario_id: 'N', para_setor_id: null, nivel: 'normal', texto: 'Neto, ligou para o cliente?', anexos: [], criado_em: x, recebido_em: null, resolvido_em: null });
+    localStorage.setItem('chv_falso', JSON.stringify(s)); });
+  await como('G'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(500);
+  ok((await p.innerText('[data-teste=chavinha-falta-encerrar] summary')).includes('(1)') && !(await p.getByText('Assunto antigo já respondido').isVisible()), 'antigos respondidos ficam recolhidos em "falta encerrar"');
+  ok((await p.innerText('[data-teste=chavinha-grupo-foradoprazo]')).includes('ligou para o cliente'), 'gestor vê o que passou do prazo entre outras pessoas');
+  await p.click('[data-teste=chavinha-falta-encerrar] summary'); await foto('11-falta-encerrar');
+  await p.locator('[data-teste=chavinha-falta-encerrar] [data-teste=chavinha-resolvido]').click(); await p.waitForTimeout(500);
+  ok((await p.locator('[data-teste=chavinha-falta-encerrar]').count()) === 0, 'um toque encerra o antigo');
+  await como('N'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
+  ok((await p.locator('[data-teste=chavinha-aba-todas]').count()) === 0, 'vendedor não tem a aba Todas');
+
+  // Celular
+  await p.setViewportSize({ width: 360, height: 740 }); await como('G'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(500);
+  const med = await p.evaluate(() => { const l = document.querySelector('[data-teste=chavinha-lista]'); const e = document.querySelector('[data-teste=chavinha-texto]').getBoundingClientRect(); return { lado: document.querySelector('.chv-painel').scrollWidth <= document.querySelector('.chv-painel').clientWidth, lista: l.scrollWidth <= l.clientWidth, alt: l.clientHeight, campo: e.bottom <= innerHeight }; });
+  ok(med.lado && med.lista && med.campo && med.alt > 200, 'celular 360: sem corte, campo à vista, lista com espaço ' + JSON.stringify(med));
+  await foto('12-celular');
   ok(erros.length === 0, 'sem erro na página' + (erros.length ? ': ' + erros.join(' | ') : ''));
   await b.close();
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK');

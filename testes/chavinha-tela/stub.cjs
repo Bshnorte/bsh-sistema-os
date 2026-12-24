@@ -38,6 +38,7 @@ const rpc = async (nome, a = {}) => {
   }
   if (nome === "chavinha_marcar_lidas") { for (const id of a.p_ids || []) if (!s.lidas.includes(id + "|" + u)) s.lidas.push(id + "|" + u); gravar(s); return { data: 1, error: null }; }
   if (nome === "chavinha_resolvido") { const r = raiz(a.p_id); r.resolvido_em = new Date().toISOString(); r.resolvido_por = u; r.recebido_em ||= r.resolvido_em; r.recebido_por ||= u; gravar(s); avisar(); return { data: null, error: null }; }
+  if (nome === "chavinha_reabrir") { const r = raiz(a.p_id); const id = "m" + Date.now() + "-" + (seq++); s.msgs.push({ id, fio_id: r.id, autor_id: u, texto: "↩ Reabriu o assunto. Tinha sido resolvido por " + USU[r.resolvido_por] + ".", nivel: "normal", anexos: [], criado_em: new Date().toISOString() }); r.resolvido_em = null; r.resolvido_por = null; gravar(s); avisar(); return { data: null, error: null }; }
   if (nome === "chavinha_caixa") {
     const nomeDe = (k) => USU[k] || null; const setor = (id) => (SET.find((x) => x.id === id) || {}).nome || null;
     const roots = s.msgs.filter((m) => !m.fio_id && vejo(m)).map((r) => {
@@ -48,17 +49,19 @@ const rpc = async (nome, a = {}) => {
         respostas: resp.map((f) => ({ ...f, autor: nomeDe(f.autor_id), lida: lida(s, f, u) })) };
     }).filter((x) => {
       const f = a.p_filtro || "para_mim";
-      if (f === "enviadas") return x.autor_id === u;
+      const participo = x.para_mim || x.autor_id === u || x.respostas.some((r) => r.autor_id === u);
+      if (f === "abertas") return !x.resolvido_em && (participo || (g && x.escalado));
+      if (f === "historico") return !!x.resolvido_em && participo;
       if (f === "todas") return true;
-      if (f === "pendencias") return !x.recebido_em && !x.resolvido_em;
-      return x.para_mim || (g && x.escalado) || (x.autor_id === u && x.respostas.some((r) => !r.lida));
-    }).filter((x) => !a.p_busca || JSON.stringify(x).toLowerCase().includes(String(a.p_busca).toLowerCase()))
-      .sort((p, q) => q.atividade.localeCompare(p.atividade));
+      throw new Error("filtro desconhecido: " + f);
+    }).filter((x) => !a.p_pessoa || x.autor_id === a.p_pessoa || x.para_usuario_id === a.p_pessoa || x.respostas.some((r) => r.autor_id === a.p_pessoa)).filter((x) => !a.p_busca || JSON.stringify(x).toLowerCase().includes(String(a.p_busca).toLowerCase()))
+      .sort((p, q) => q.atividade.localeCompare(p.atividade)).slice(0, a.p_limite || 60);
+    const totalAbertas = s.msgs.filter((m) => !m.fio_id && !m.resolvido_em && (m.autor_id === u || paraMim(m, u) || s.msgs.some((f) => f.fio_id === m.id && f.autor_id === u) || (g && escalado(s, m)))).length;
     const pendentes = s.msgs.filter((r) => !r.fio_id && !r.recebido_em && !r.resolvido_em && r.autor_id !== u && (paraMim(r, u) || (g && escalado(s, r))))
       .map((r) => ({ ...r, autor: nomeDe(r.autor_id), para_usuario: nomeDe(r.para_usuario_id), para_setor: setor(r.para_setor_id), para_mim: paraMim(r, u), escalado: escalado(s, r) }))
       .sort((p, q) => (q.nivel === "critico") - (p.nivel === "critico"));
     const naoLidas = s.msgs.filter((m) => { const r = raiz(m.id); return m.autor_id !== u && (r.autor_id === u || paraMim(r, u)) && !lida(s, m, u); }).length;
-    return { data: { conversas: roots, parametros: s.par, gestor: g, nao_lidas: naoLidas, pendentes }, error: null };
+    return { data: { conversas: roots, parametros: s.par, gestor: g, total_abertas: totalAbertas, nao_lidas: naoLidas, pendentes }, error: null };
   }
   return { data: null, error: null };
 };
