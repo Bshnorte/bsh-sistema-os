@@ -47,7 +47,7 @@ export default function EntradaNova({
   agenda?: React.ReactNode;
   /** Máquina marcada ao chegar pela ficha da máquina ("Abrir atendimento desta máquina"). */
   maquinaInicial?: string;
-  /** Para a lista "Máquinas que já trouxe": OS do sistema e concluídas no Bling há até 90 dias. */
+  /** Para o botão "Máquinas anteriores": OS do sistema e concluídas no Bling há até 90 dias. */
   entradas?: EntradaDaMaquina[];
   concluidas?: OsConcluida[];
 }) {

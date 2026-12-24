@@ -412,7 +412,6 @@ button.grande { width: 100%; padding: 15px; font-size: 16px; font-weight: 700; }
 .os-sobreposta .total-os { text-align: right; font-size: 16px; margin-top: 10px; }
 .lista-historico li.sem-dado, .legenda-garantia .sem-dado { border-style: dashed; }
 .motivo-garantia { font-size: 12px; font-weight: 600; color: #344054; }
-.lista-maquinas .rotulo-atalho { align-self: center; margin: 0 2px 0 8px; }
 .calendario-prazo .cal-grade { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; max-width: 360px; }
 .calendario-prazo .cal-semana { font-size: 10.5px; font-weight: 600; text-transform: uppercase; color: #667085; text-align: center; }
 .calendario-prazo .cal-dia { position: relative; padding: 6px 0 4px; min-height: 34px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; color: #101828; font-size: 13px; font-weight: 600; cursor: pointer; line-height: 1.1; }
@@ -1651,17 +1650,8 @@ main:has(.tela-cotacao) { max-width: 1500px; }
   .cot-corpo { grid-template-columns: 1fr; }
   .cot-lista { position: static; max-height: none; }
 }
-/* Máquinas que o cliente já trouxe, na coluna lateral do Atendimento (gestor, 21/12). */
-.ja-trouxe { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--borda); }
-.ja-trouxe h2 { margin-bottom: 2px; }
-.ja-trouxe .item-ja-trouxe { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--borda); border-radius: 8px; cursor: pointer; background: #fff; line-height: 1.3; }
-.ja-trouxe .item-ja-trouxe input { margin-top: 3px; }
-.ja-trouxe .item-ja-trouxe:hover { border-color: #0b5cad; }
-.ja-trouxe .item-ja-trouxe.marcado { border-color: #0b5cad; background: #eaf2fc; }
-.lista-maquinas .maquina-usada { align-self: center; margin-left: 8px; }
+/* Quem está entregando (gestor, 21/12). */
 .pessoa-contato .campos-2 { margin-top: 6px; }
-.ja-trouxe .item-ja-trouxe { font-weight: 400; margin: 4px 0 0; }
-.ja-trouxe .item-ja-trouxe input { width: auto; flex: 0 0 auto; padding: 0; }
 .pessoa-contato label.caixa-mensagens { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 400; margin-top: 8px; }
 .pessoa-contato label.caixa-mensagens input { width: auto; padding: 0; }
 .cot-local { font-weight: 600; color: #0b4f8a; background: #eaf2fc; border-radius: 4px; padding: 0 5px; }
@@ -1695,14 +1685,19 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .aviso-make strong { font-size: 18px; }
 .luzes-embutidas h3 { margin: 6px 0 10px; }
 
-/* Máquinas que já trouxe: linhas compactas, retorno em destaque e o resto recolhido (gestor, 24/12/2026) */
-.ja-trouxe .item-ja-trouxe { padding: 4px 8px; font-size: 13.5px; }
-.ja-trouxe .item-ja-trouxe.na-garantia-servico { border-color: #8fcba4; background: #f0faf3; }
-.ja-trouxe .item-ja-trouxe.na-garantia-servico.marcado { border-color: #0b5cad; }
-.ja-trouxe .garantia-servico { display: block; font-size: 12px; font-weight: 600; color: var(--ok); }
-.ja-trouxe .os-parecida { display: block; font-size: 12px; color: #8a5a00; }
-.ja-trouxe .grupo-ja-trouxe { margin-top: 4px; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
-.ja-trouxe .abrir-grupo { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 8px 4px 34px; border: 0; background: none; color: inherit; font-size: 13.5px; font-weight: 400; line-height: 1.3; text-align: left; cursor: pointer; }
-.ja-trouxe .aviso-grupo { display: block; font-size: 12px; color: var(--suave); }
-.ja-trouxe .grupo-ja-trouxe .item-ja-trouxe { margin: 4px 6px 6px; }
-.ja-trouxe .ver-todas-maquinas { width: 100%; margin-top: 6px; padding: 5px 10px; font-size: 13px; }
+/* Botão "Máquinas anteriores" e a máquina vista no histórico da esquerda (gestor, 24/12/2026) */
+.topo-maquina { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.topo-maquina h2.sec-maquina { margin: 0; }
+.maquinas-anteriores { position: relative; }
+.maquinas-anteriores > button { margin: 0; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.maquinas-anteriores ul { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); width: min(460px, calc(100vw - 64px)); max-height: 300px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #d0d7e2; border-radius: 10px; box-shadow: 0 8px 24px #10182826; }
+.maquinas-anteriores li button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 36px; margin: 0; padding: 6px 10px; border: 0; border-radius: 7px; background: none; color: inherit; font-size: 13.5px; font-weight: 400; text-align: left; cursor: pointer; }
+.maquinas-anteriores li button:hover, .maquinas-anteriores li button:focus-visible { background: #eaf2fc; }
+.maquinas-anteriores .quando { color: var(--suave); text-align: right; }
+.maquinas-anteriores em { margin-right: 8px; padding: 1px 8px; border-radius: 99px; background: #e7f6ec; color: #157f3b; font-size: 12px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.maquina-usada { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 10px; }
+.maquina-usada input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.maquina-usada .link { color: #0b5cad; font-size: 13px; }
+.lista-historico li.os-historico.os-vista, .maquina-sem-os.os-vista { border: 2px solid #0b5cad; background: #eaf2fc; }
+.maquina-sem-os { margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; }
+.usar-vista { display: block; width: 100%; margin-top: 8px; padding: 7px 10px; font-size: 13px; }

@@ -52,6 +52,7 @@ type Maquina = {
   servico_bling_id: number | null;
 };
 type OsDoBling = OsHistorico;
+const COLUNAS_HISTORICO = "bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total";
 type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
 
 export default async function TelaAtendimento({
@@ -106,6 +107,7 @@ export default async function TelaAtendimento({
   let catalogo: Awaited<ReturnType<typeof carregarCatalogo>> = { catalogo: [] };
   // Histórico do cliente: OS do Bling (só leitura) e atendimentos do sistema.
   let historicoBling: OsDoBling[] = [];
+  let antigasBling: OsDoBling[] = [];
   let historicoLocal: OsLocal[] = [];
   let candidatosBling: ContatoBling[] = [];
   let avisoBling = "";
@@ -128,7 +130,7 @@ export default async function TelaAtendimento({
     }
     const [{ data: hb }, { data: hl }, { data: nt }, { data: nm }] = await Promise.all([
       contato
-        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
+        ? supabase.from("os_bling").select(COLUNAS_HISTORICO)
             .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
         : Promise.resolve({ data: [] }),
       supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
@@ -161,7 +163,7 @@ export default async function TelaAtendimento({
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
   let contatos: ContatoDaOs[] = [];
-  // "Máquinas que já trouxe": quantas vezes cada uma entrou e quais estão na garantia do serviço.
+  // Botão "Máquinas anteriores": quando cada uma entrou e quais estão na garantia do serviço.
   let entradas: EntradaDaMaquina[] = [];
   let concluidas: OsConcluida[] = [];
   const avisosBling: string[] = [];
@@ -180,10 +182,10 @@ export default async function TelaAtendimento({
         ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
       cliente && maquinas.length > 0
-        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id, bling_numero, codigo").eq("cliente_id", cliente.id)
+        ? supabase.from("ordens_servico").select("maquina_id, situacao, criado_em, bling_os_id").eq("cliente_id", cliente.id).order("criado_em", { ascending: false })
         : Promise.resolve({ data: [] }),
       contato && maquinas.length > 0
-        ? supabase.from("os_bling").select("bling_id, numero, data_conclusao, situacao_nome, equipamento, numero_serie")
+        ? supabase.from("os_bling").select("bling_id, numero, data_conclusao, situacao_nome, numero_serie")
             .eq("contato_bling_id", contato).gte("data_conclusao", somarDias(hojeManaus(), -DIAS_GARANTIA_SERVICO))
         : Promise.resolve({ data: [] }),
     ]);
@@ -192,6 +194,13 @@ export default async function TelaAtendimento({
     contatos = (lc ?? []) as ContatoDaOs[];
     entradas = (le ?? []) as EntradaDaMaquina[];
     concluidas = (lg ?? []) as OsConcluida[];
+    // O histórico só traz as 10 OS mais recentes: as das máquinas deste cliente vêm à parte, para o clique na máquina.
+    const naLista = new Set(historicoBling.map((o) => String(o.bling_id)));
+    const faltam = entradas.map((e) => e.bling_os_id).filter((id) => id !== null && !naLista.has(String(id))).slice(0, 200);
+    if (faltam.length > 0) {
+      const { data } = await supabase.from("os_bling").select(COLUNAS_HISTORICO).in("bling_id", faltam).order("data", { ascending: false });
+      antigasBling = (data ?? []) as OsDoBling[];
+    }
   }
 
   const digitos = soDigitos(busca);
@@ -205,15 +214,13 @@ export default async function TelaAtendimento({
       {osSalva && <EsquecerCliente />}
       {cliente && (
     <aside className="cartao historico-cliente" data-teste="historico-cliente">
-      {/* Entrada nova: as máquinas que o cliente já trouxe aparecem aqui (gestor, 21/12). */}
-      {entradaNova && <div id="maquinas-ja-trouxe" />}
       {cliente.bling_contato_id ? (
         <>
           <h2>Atendimentos anteriores no Bling ({historicoBling.length}{historicoBling.length === 10 ? ", os 10 mais recentes" : ""})</h2>
           {historicoBling.length === 0 ? (
             <p className="suave pequeno">{avisoBling || "Nenhuma OS deste contato no Bling."}</p>
           ) : (
-            <HistoricoBling lista={historicoBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
+            <HistoricoBling key={cliente.id as string} lista={historicoBling} antigas={antigasBling} maquinaFixa={osAtual && maquinaAtual ? { modelo: String(maquinaAtual.modelo ?? ""), tensao: String(maquinaAtual.tensao ?? ""), serie: maquinaAtual.sem_serie ? "" : String(maquinaAtual.numero_serie ?? "") } : null} />
           )}
           {avisoBling && historicoBling.length > 0 && <p className="suave pequeno">{avisoBling}</p>}
         </>

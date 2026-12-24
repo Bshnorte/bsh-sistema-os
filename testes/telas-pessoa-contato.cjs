@@ -31,19 +31,25 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   await p.goto(B + '/?cliente=' + cli.id, { waitUntil: 'networkidle' });
 
-  // Máquinas na lateral
-  await p.waitForSelector('[data-teste=ja-trouxe]');
-  ok(await p.locator('.historico-cliente [data-teste=ja-trouxe] .item-ja-trouxe').count() === 2, 'as 2 máquinas que o cliente já trouxe ficam na coluna lateral');
-  ok(await p.locator('[data-teste=passo-maquina] .item-ja-trouxe').count() === 0, 'o bloco Máquina não tem mais a lista de botões');
-  ok(await p.isChecked('input[name=maquina_id][value=nova]') && await p.isVisible('[data-teste=passo-maquina] [data-teste=campos-maquina]'), 'começa com Máquina nova (campos em branco)');
+  // Botão "Máquinas anteriores": fechado, como se fosse máquina nova. A relação só destaca no histórico;
+  // aqui o cliente não tem histórico do Bling na tela, então o clique já usa a máquina.
+  const usarAnterior = async (modelo) => {
+    await p.click('[data-teste=maquinas-anteriores]');
+    await p.click(`[data-teste=lista-anteriores] button:has-text("${modelo}")`);
+    const usar = p.locator('[data-teste=usar-vista]');
+    if (await usar.count()) await usar.click();
+  };
+  await p.waitForSelector('[data-teste=maquinas-anteriores]');
+  ok(await p.locator('[data-teste=lista-anteriores]').count() === 0, 'a relação de máquinas começa fechada');
+  ok(await p.inputValue('input[name=maquina_id]') === 'nova' && await p.isVisible('[data-teste=passo-maquina] [data-teste=campos-maquina]'), 'começa como máquina nova (campos em branco)');
   // Pessoa de contato
   ok(await p.isVisible('[data-teste=pessoa-contato]') && await p.isChecked('input[name=contato_os][value=""]'), 'Quem está entregando aparece na tela, começa no próprio cliente');
   if (shots) await p.screenshot({ path: shots + '/pessoa-contato-1-inicio.png', fullPage: true });
 
-  await p.click(`.item-ja-trouxe:has(input[value="${hr.id}"])`);
+  await usarAnterior('HR2470');
   ok(await p.isVisible('[data-teste=maquina-usada] >> text=Makita HR2470') && await p.locator('[data-teste=passo-maquina] [data-teste=campos-maquina]').count() === 0,
-    'tocar na máquina da lateral carrega ela no atendimento');
-  ok(await p.locator(`.item-ja-trouxe.marcado input[value="${hr.id}"]`).count() === 1, 'a máquina escolhida fica destacada na lateral');
+    'usar uma máquina anterior carrega ela no atendimento');
+  ok(await p.inputValue('input[name=maquina_id]') === hr.id, 'é exatamente a máquina escolhida');
 
   await p.fill('input[name=contato_novo_nome]', 'Joao Entregador');
   await p.fill('input[name=contato_novo_telefone]', '(92) 99111-2233');
@@ -83,7 +89,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   // Telefone errado avisa
   await p.fill('input[name=contato_novo_nome]', 'Maria');
   await p.fill('input[name=contato_novo_telefone]', '1234');
-  await p.click(`.item-ja-trouxe:has(input[value="${hr.id}"])`);
+  await usarAnterior('HR2470');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou');
   await p.click('[data-teste=condicao-tudo-bom]');

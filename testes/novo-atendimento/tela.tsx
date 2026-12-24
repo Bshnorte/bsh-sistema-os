@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import EntradaNova from "@/app/(sistema)/atendimentos/EntradaNova";
 import SairDoAtendimento from "@/app/(sistema)/atendimentos/SairDoAtendimento";
+import HistoricoBling from "@/app/(sistema)/atendimentos/HistoricoBling";
 import type { MaquinaDoCliente } from "@/app/(sistema)/atendimentos/EscolhaMaquina";
+import type { OsHistorico } from "@/lib/historico-cliente";
 import type { EntradaDaMaquina, OsConcluida } from "@/lib/maquinas-ja-trouxe";
 import { guardarClienteAtual } from "@/componentes/ClienteAtual";
 
-type Trazidas = { maquinas: MaquinaDoCliente[]; entradas?: EntradaDaMaquina[]; concluidas?: OsConcluida[] };
+type Trazidas = { maquinas: MaquinaDoCliente[]; entradas?: EntradaDaMaquina[]; concluidas?: OsConcluida[]; historico?: OsHistorico[]; antigas?: OsHistorico[] };
 const SEM_MAQUINAS: Trazidas = { maquinas: [] };
 
 function Tela() {
@@ -20,7 +22,8 @@ function Tela() {
   }, []);
   return (
     <div className={`tela-atendimento com-perfil${cliente ? " com-historico" : ""}`}>
-      {cliente && <aside className="cartao historico-cliente"><div id="maquinas-ja-trouxe" /><h2>Atendimentos anteriores no Bling</h2></aside>}
+      {cliente && <aside className="cartao historico-cliente"><h2>Atendimentos anteriores no Bling</h2>
+        {trazidas.historico && <HistoricoBling key={cliente.id} lista={trazidas.historico} antigas={trazidas.antigas} maquinaFixa={null} />}</aside>}
       <div className="coluna-principal">
       <SairDoAtendimento teste="novo-atendimento">+ Novo atendimento</SairDoAtendimento>
       <p data-teste="cliente">{cliente?.nome ?? "(cliente novo)"}</p>
