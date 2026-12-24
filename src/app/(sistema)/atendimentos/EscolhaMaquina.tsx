@@ -4,10 +4,10 @@ import CampoNotaFiscal from "./CampoNotaFiscal";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import FormMaquina, { EVENTO_MARCA, EVENTO_SERVICO, EVENTO_USAR_MAQUINA } from "../maquinas/FormMaquina";
-import type { EstadoMaquina } from "../maquinas/acoes";
+import type { DadosMaquina, EstadoMaquina } from "../maquinas/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { dataCurta, hojeManaus, reais } from "@/lib/atendimento";
-import { EVENTO_VER_MAQUINA, unidadesTrazidas, type EntradaDaMaquina, type OsConcluida, type Unidade, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
+import { EVENTO_VER_MAQUINA, maquinasDasOs, unidadesTrazidas, type EntradaDaMaquina, type MaquinaDaOs, type OsDoCliente, type Unidade, type VerMaquina } from "@/lib/maquinas-ja-trouxe";
 import LigacaoBiblioteca from "@/componentes/LigacaoBiblioteca";
 import EstimativaModelo from "@/componentes/EstimativaModelo";
 
@@ -27,12 +27,19 @@ export type MaquinaDoCliente = {
 };
 
 /** Tensão para a linha compacta; some quando já está escrita no modelo ("GSB 13 RE 127V"). */
-function tensaoVisivel(m: MaquinaDoCliente): string {
+function tensaoVisivel(m: Pick<MaquinaDoCliente, "tensao" | "modelo">): string {
   if (!m.tensao || m.tensao === "outra" || /\b(110|127|220) ?V\b/i.test(m.modelo)) return "";
   return TENSOES.find((t) => t.valor === m.tensao)?.rotulo ?? m.tensao;
 }
 
-const serieVisivel = (m: MaquinaDoCliente) => (!m.sem_serie && m.numero_serie ? `série ${m.numero_serie}` : "");
+const serieVisivel = (m: Pick<MaquinaDoCliente, "sem_serie" | "numero_serie">) => (!m.sem_serie && m.numero_serie ? `série ${m.numero_serie}` : "");
+
+/** "Bosch GWS 850"; sem modelo reconhecido na OS do Bling, o nome que está nela. */
+const nomeDe = (m: MaquinaDoCliente | MaquinaDaOs) => ("descricao" in m && !m.modelo ? m.descricao : `${m.marca} ${m.modelo}`.trim());
+
+const dadosDaOs = (m: MaquinaDaOs): Partial<DadosMaquina> => ({
+  marca: m.marca, modelo: m.modelo, tipo: m.tipo, tensao: m.tensao, numero_serie: m.numero_serie ?? "", servico_bling_id: m.servico_bling_id,
+});
 
 /** Dia sem o ano quando é o ano atual ou o próximo ("04/03"); senão "04/03/25". */
 function diaCurto(iso: string): string {
@@ -54,7 +61,7 @@ export default function EscolhaMaquina({
   estado,
   inicial,
   entradas = [],
-  concluidas = [],
+  osDoBling = [],
   children,
 }: {
   maquinas: MaquinaDoCliente[];
@@ -67,8 +74,8 @@ export default function EscolhaMaquina({
   inicial?: string;
   /** OS do sistema das máquinas deste cliente (quando cada uma entrou). */
   entradas?: EntradaDaMaquina[];
-  /** OS concluídas no Bling nos últimos 90 dias (garantia do serviço). */
-  concluidas?: OsConcluida[];
+  /** OS do cliente no Bling: máquinas de antes do sistema novo e garantia do serviço. */
+  osDoBling?: OsDoCliente[];
   /** Acessórios entregues: fazem parte do conjunto da máquina (gestor, 08/12). */
   children?: React.ReactNode;
 }) {
@@ -79,8 +86,27 @@ export default function EscolhaMaquina({
   const campoNf = <CampoNotaFiscal valor={nf} aoMudar={setNf} />;
   const preco = (id: number | null) => catalogo.find((c) => c.servicoId === id)?.preco;
 
+  // Máquina que só existe na OS do Bling: preenche a máquina nova, que é cadastrada ao abrir a OS.
+  // Guarda a resposta do servidor daquela hora: o que voltou de um erro anterior não pode cobrir estes dados.
+  const [daOs, setDaOs] = useState<{ maquina: MaquinaDaOs; estado?: EstadoMaquina } | null>(null);
+  const anteriores = useMemo(() => {
+    const doBling = maquinasDasOs(osDoBling, entradas, catalogo);
+    return unidadesTrazidas<MaquinaDoCliente | MaquinaDaOs>([...maquinas, ...doBling], entradas, osDoBling, hojeManaus());
+  }, [maquinas, entradas, osDoBling, catalogo]);
+
+  /** Usa a máquina clicada: a cadastrada é marcada; a que só está no Bling preenche os campos. */
+  function usar(id: string) {
+    const cadastrada = maquinas.find((x) => x.id === id);
+    if (cadastrada) return escolher(id, cadastrada.servico_bling_id);
+    const m = anteriores.find((u) => u.maquina.id === id)?.maquina;
+    if (!m || !("os" in m)) return;
+    escolher("nova", m.servico_bling_id);
+    setDaOs({ maquina: m, estado });
+  }
+
   function escolher(valor: string, servico: number | null) {
     setEscolha(valor);
+    setDaOs(null);
     const m = maquinas.find((x) => x.id === valor);
     if (m) window.dispatchEvent(new CustomEvent(EVENTO_MARCA, { detail: m.marca }));
     window.dispatchEvent(new CustomEvent(EVENTO_SERVICO, { detail: servico }));
@@ -89,31 +115,28 @@ export default function EscolhaMaquina({
   // "É a mesma?" → "Sim, é esta: usar": marca a máquina já cadastrada aqui mesmo.
   // Também vale para a máquina que veio marcada pela ficha (serviço e marca na tela).
   useEffect(() => {
-    const usar = (ev: Event) => {
-      const m = maquinas.find((x) => x.id === (ev as CustomEvent<string>).detail);
-      if (m) escolher(m.id, m.servico_bling_id);
-    };
-    window.addEventListener(EVENTO_USAR_MAQUINA, usar);
+    const aoPedir = (ev: Event) => usar((ev as CustomEvent<string>).detail);
+    window.addEventListener(EVENTO_USAR_MAQUINA, aoPedir);
     // Depois que o resto da tela já escuta (efeitos do pai rodam depois dos do filho).
     const t = escolha !== "nova" ? window.setTimeout(() => window.dispatchEvent(new CustomEvent(EVENTO_USAR_MAQUINA, { detail: escolha })), 0) : 0;
-    return () => { window.removeEventListener(EVENTO_USAR_MAQUINA, usar); window.clearTimeout(t); };
+    return () => { window.removeEventListener(EVENTO_USAR_MAQUINA, aoPedir); window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maquinas]);
+  }, [anteriores]);
 
   // A escolha não passa por um clique num campo: avisa quem lê a máquina da tela
   // (histórico, condição física, biblioteca, estimativa) depois que ela já mudou.
   const bloco = useRef<HTMLElement>(null);
-  const escolhaAvisada = useRef(escolha);
+  const atual = daOs?.maquina.id ?? escolha;
+  const escolhaAvisada = useRef(atual);
   useEffect(() => {
-    if (escolhaAvisada.current === escolha) return;
-    escolhaAvisada.current = escolha;
+    if (escolhaAvisada.current === atual) return;
+    escolhaAvisada.current = atual;
     bloco.current?.dispatchEvent(new Event("change", { bubbles: true }));
-  }, [escolha]);
+  }, [atual]);
 
   const usada = maquinas.find((m) => m.id === escolha);
   // Só um botão, fechado por padrão, como se fosse máquina nova (gestor, 24/12).
   const [aberta, setAberta] = useState(false);
-  const anteriores = useMemo(() => unidadesTrazidas(maquinas, entradas, concluidas, hojeManaus()), [maquinas, entradas, concluidas]);
   const relacao = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!aberta) return;
@@ -125,11 +148,11 @@ export default function EscolhaMaquina({
   }, [aberta]);
 
   /** Mostra a máquina no histórico da esquerda; sem histórico na tela, já usa ela no atendimento. */
-  function ver({ maquina: m, entradas: vezes, serie }: Unidade<MaquinaDoCliente>) {
+  function ver({ maquina: m, entradas: vezes, serie }: Unidade<MaquinaDoCliente | MaquinaDaOs>) {
     setAberta(false);
-    const detail: VerMaquina = { id: m.id, nome: [`${m.marca} ${m.modelo}`, tensaoVisivel(m), serieVisivel(m)].filter(Boolean).join(" · "), osBling: vezes.map((e) => e.blingId).filter(Boolean), serie };
+    const detail: VerMaquina = { id: m.id, nome: [nomeDe(m), tensaoVisivel(m), serieVisivel(m)].filter(Boolean).join(" · "), osBling: vezes.map((e) => e.blingId).filter(Boolean), serie };
     const ninguemMostrou = window.dispatchEvent(new CustomEvent(EVENTO_VER_MAQUINA, { detail, cancelable: true }));
-    if (ninguemMostrou) escolher(m.id, m.servico_bling_id);
+    if (ninguemMostrou) usar(m.id);
   }
 
   return (
@@ -145,7 +168,7 @@ export default function EscolhaMaquina({
                   <li key={u.ids[0]}>
                     <button type="button" onClick={() => ver(u)}>
                       <span>
-                        <strong>{u.maquina.modelo}</strong>
+                        <strong>{u.maquina.modelo || nomeDe(u.maquina)}</strong>
                         {tensaoVisivel(u.maquina) && ` · ${tensaoVisivel(u.maquina)}`}
                         {serieVisivel(u.maquina) && ` · ${serieVisivel(u.maquina)}`}
                       </span>
@@ -175,9 +198,16 @@ export default function EscolhaMaquina({
           <button type="button" className="link" data-teste="outra-maquina" onClick={() => escolher("nova", null)}>✕ É outra máquina</button>
         </div>
       ) : <input type="hidden" name="maquina_id" value="nova" />}
+      {/* Com serviço do Bling reconhecido, o cartão da máquina já traz o "Trocar máquina". */}
+      {daOs && !daOs.maquina.servico_bling_id && (
+        <p className="maquina-usada pequeno" data-teste="dados-da-os">
+          <span>Dados da OS {daOs.maquina.os} do Bling, confira.</span>
+          <button type="button" className="link" onClick={() => escolher("nova", null)}>✕ É outra máquina</button>
+        </p>
+      )}
       {!usada && (
-        <FormMaquina modo="nova" clienteId={clienteId} clienteNome={clienteNome} catalogo={catalogo}
-          avisoCatalogo={avisoCatalogo} soCampos estadoExterno={estado} aoLadoDoModelo={campoNf} />
+        <FormMaquina key={daOs?.maquina.id ?? "nova"} modo="nova" inicial={daOs ? dadosDaOs(daOs.maquina) : undefined} clienteId={clienteId} clienteNome={clienteNome} catalogo={catalogo}
+          avisoCatalogo={avisoCatalogo} soCampos estadoExterno={daOs && daOs.estado === estado ? undefined : estado} aoLadoDoModelo={campoNf} />
       )}
       {usada && <div className="linha-modelo so-nf">{campoNf}</div>}
       {/* Estimativa de gasto do modelo (gestor, 16/12): uma linha, detalhe ao tocar. */}

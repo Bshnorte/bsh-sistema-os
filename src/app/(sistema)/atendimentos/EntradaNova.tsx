@@ -9,7 +9,7 @@ import FormCliente from "../clientes/FormCliente";
 import type { DadosCliente } from "../clientes/acoes";
 import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import type { OsAnterior, ServicoBling } from "./OsAnteriores";
-import type { EntradaDaMaquina, OsConcluida } from "@/lib/maquinas-ja-trouxe";
+import type { EntradaDaMaquina, OsDoCliente } from "@/lib/maquinas-ja-trouxe";
 import { OS_EM_BRANCO } from "./os-em-branco";
 import { useGeracaoEntrada } from "./SairDoAtendimento";
 
@@ -31,7 +31,7 @@ export default function EntradaNova({
   agenda,
   maquinaInicial,
   entradas,
-  concluidas,
+  osDoBling,
 }: {
   cliente: { id: string; nome: string } | null;
   inicialCliente: Partial<DadosCliente>;
@@ -47,9 +47,9 @@ export default function EntradaNova({
   agenda?: React.ReactNode;
   /** Máquina marcada ao chegar pela ficha da máquina ("Abrir atendimento desta máquina"). */
   maquinaInicial?: string;
-  /** Para o botão "Máquinas anteriores": OS do sistema e concluídas no Bling há até 90 dias. */
+  /** Para o botão "Máquinas anteriores": OS do sistema e do Bling. */
   entradas?: EntradaDaMaquina[];
-  concluidas?: OsConcluida[];
+  osDoBling?: OsDoCliente[];
 }) {
   // Gestor, 15/12: cada atendimento novo (outro cliente ou "Novo atendimento")
   // monta a tela do zero; nada do atendimento anterior fica nos campos nem nas fotos.
@@ -94,7 +94,7 @@ export default function EntradaNova({
               <p className="mensagem ok pequeno">Cliente {gravado.nome} já foi cadastrado. Confira a máquina e salve de novo.</p>
             )}
             <EscolhaMaquina maquinas={maquinas} clienteId={gravado?.id ?? ""} clienteNome={gravado?.nome ?? "o cliente novo"}
-              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina} inicial={maquinaInicial} entradas={entradas} concluidas={concluidas}>
+              catalogo={catalogo} avisoCatalogo={avisoCatalogo} estado={estado.maquina} inicial={maquinaInicial} entradas={entradas} osDoBling={osDoBling}>
               {acessorios}
             </EscolhaMaquina>
           </>

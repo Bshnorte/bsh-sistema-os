@@ -14,8 +14,11 @@ const osB = (id, numero, d, equipamento, serie = null) => ({ bling_id: id, numer
 const historico = [osB(90, '90090', 10, 'GBH 2-24 D 220V'), osB(91, '90091', 12, 'SERRA GKS 190'), osB(92, '90092', 15, 'GSR 120'), osB(93, '90093', 18, 'GSS 140'), osB(94, '90094', 20, 'GWS 1'), osB(95, '90095', 25, 'GSB 13 RE'),
   osB(1, '90001', 40, 'GWS 850 220V'), osB(2, '90002', 100, 'GBH 2-24 D 220V'), osB(7, '90007', 120, 'MARTELETE HR2470', 'teste-8988'), osB(3, '90003', 150, 'GWS 850 220V')];
 const antigas = [osB(50, '80050', 190, 'GBH 2-24 D 220V')];
-const concluidas = [historico[6]];
-const A = { maquinas, entradas, concluidas, historico, antigas };
+// O cliente A só tem no Bling as OS já ligadas ao sistema; o E é só do Bling (quase todos os de antes do sistema).
+const osDoBling = [...historico.slice(6), ...antigas];
+const A = { maquinas, entradas, osDoBling, historico, antigas };
+const catalogo = [{ servicoId: 77, nomeServico: 'SERVICO DE MANUTENCAO SERRA GKS 190', preco: 60, marca: 'Bosch', tipo: 'Serra circular', modelo: 'GKS 190' }];
+const E = { maquinas: [], historico, antigas, osDoBling: [...historico, ...antigas], catalogo };
 (async () => {
   let falhas = 0; const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falhas++; };
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: PRINTS ? 2 : 1 });
@@ -74,6 +77,22 @@ const A = { maquinas, entradas, concluidas, historico, antigas };
   await abrir(0); ok(await valor() === 'm1', 'cliente sem histórico na tela: o clique já usa a máquina');
   await escolher('D', { maquinas: [] }); await p.waitForTimeout(300);
   ok(await botao.count() === 0, 'cliente sem máquinas: sem botão');
+
+  // Cliente que só tem OS no Bling (caso do teste de Marcus, 24/12): o botão tem de aparecer.
+  await escolher('E', E); await p.waitForTimeout(300);
+  await botao.click();
+  ok(await lista.locator('li').count() === 11 && await valor() === 'nova', 'cliente só do Bling: o botão aparece, com uma linha por OS');
+  if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-5-so-bling.png' });
+  await lista.locator('button', { hasText: 'GWS 850' }).first().click(); await p.waitForTimeout(100);
+  ok(JSON.stringify(await vistas()) === '["OS 90001"]', 'destaca a OS clicada');
+  await usar.click(); await p.waitForTimeout(100);
+  const campos = () => p.evaluate(() => { const f = new FormData(document.querySelector('#form-entrada')); return ['maquina_id', 'marca', 'modelo', 'tensao', 'maquina_servico_bling_id'].map((k) => f.get(k)).join('|'); });
+  ok(await campos() === 'nova|Bosch|GWS 850|220V|' && /OS 90001 do Bling/.test(await p.textContent('[data-teste=dados-da-os]')), '"Usar" preenche a máquina nova com os dados da OS: ' + await campos());
+  if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-6-so-bling-usada.png' });
+  await p.click('[data-teste=outra-maquina], [data-teste=dados-da-os] button');
+  ok(await campos() === 'nova|||null|' || await campos() === 'nova||||', '"É outra máquina" limpa tudo: ' + await campos());
+  await abrir(1); await usar.click(); await p.waitForTimeout(100);
+  ok(await campos() === 'nova|Bosch|GKS 190||77' || await campos() === 'nova|Bosch|GKS 190|null|77' , 'modelo com serviço no Bling já vem com o serviço: ' + await campos());
 
   await p.setViewportSize({ width: 400, height: 800 }); await escolher('A', A); await p.waitForTimeout(300);
   await botao.click(); const c = await lista.boundingBox();

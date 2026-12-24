@@ -5,11 +5,12 @@ import EntradaNova from "@/app/(sistema)/atendimentos/EntradaNova";
 import SairDoAtendimento from "@/app/(sistema)/atendimentos/SairDoAtendimento";
 import HistoricoBling from "@/app/(sistema)/atendimentos/HistoricoBling";
 import type { MaquinaDoCliente } from "@/app/(sistema)/atendimentos/EscolhaMaquina";
+import type { MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import type { OsHistorico } from "@/lib/historico-cliente";
-import type { EntradaDaMaquina, OsConcluida } from "@/lib/maquinas-ja-trouxe";
+import type { EntradaDaMaquina, OsDoCliente } from "@/lib/maquinas-ja-trouxe";
 import { guardarClienteAtual } from "@/componentes/ClienteAtual";
 
-type Trazidas = { maquinas: MaquinaDoCliente[]; entradas?: EntradaDaMaquina[]; concluidas?: OsConcluida[]; historico?: OsHistorico[]; antigas?: OsHistorico[] };
+type Trazidas = { maquinas: MaquinaDoCliente[]; entradas?: EntradaDaMaquina[]; osDoBling?: OsDoCliente[]; historico?: OsHistorico[]; antigas?: OsHistorico[]; catalogo?: MaquinaDoCatalogo[] };
 const SEM_MAQUINAS: Trazidas = { maquinas: [] };
 
 function Tela() {
@@ -27,7 +28,7 @@ function Tela() {
       <div className="coluna-principal">
       <SairDoAtendimento teste="novo-atendimento">+ Novo atendimento</SairDoAtendimento>
       <p data-teste="cliente">{cliente?.nome ?? "(cliente novo)"}</p>
-      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={trazidas.maquinas} entradas={trazidas.entradas} concluidas={trazidas.concluidas} catalogo={[]} servicos={[]} osAnteriores={[]}
+      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={trazidas.maquinas} entradas={trazidas.entradas} osDoBling={trazidas.osDoBling} catalogo={trazidas.catalogo ?? []} servicos={[]} osAnteriores={[]}
         clienteNoBling={false} avisosBling={[]} contatos={[]} />
       </div>
     </div>
