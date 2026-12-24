@@ -145,11 +145,26 @@ export default function EscolhaMaquina({
   // Só um botão, fechado por padrão, como se fosse máquina nova (gestor, 24/12).
   const [aberta, setAberta] = useState(false);
   const [filtro, setFiltro] = useState("");
+  // Modelo que está no cadastro agora: o botão avisa quantas dele o cliente já trouxe (gestor, 24/12:
+  // escolhia o modelo e nada na tela dizia que já houve outras).
+  const [modeloNaTela, setModeloNaTela] = useState("");
+  useEffect(() => {
+    // No quadro seguinte: o modelo escolhido na tabela do Bling já está no campo.
+    const ler = () => requestAnimationFrame(() => setModeloNaTela(modeloSemTensao(bloco.current?.querySelector<HTMLInputElement>('input[name="modelo"]')?.value ?? "")));
+    // "✕ Trocar máquina" no cartão da máquina: os dados não são mais os da OS do Bling.
+    const aoServico = (e: Event) => { if ((e as CustomEvent<number | null>).detail === null) setDaOs(null); ler(); };
+    const el = bloco.current;
+    el?.addEventListener("input", ler);
+    el?.addEventListener("change", ler);
+    window.addEventListener(EVENTO_SERVICO, aoServico);
+    return () => { el?.removeEventListener("input", ler); el?.removeEventListener("change", ler); window.removeEventListener(EVENTO_SERVICO, aoServico); };
+  }, []);
+  const doModelo = modeloNaTela.length > 2 ? filtrarMaquinas(anteriores, textoDaBusca, modeloNaTela).length : 0;
+  const avisar = doModelo > 0 && !usada && !daOs;
   const mostradas = filtro.trim() ? filtrarMaquinas(anteriores, textoDaBusca, filtro) : anteriores;
   /** Com um modelo já digitado no cadastro, a relação abre só com as máquinas dele. */
   function abrir() {
-    const digitado = modeloSemTensao(bloco.current?.querySelector<HTMLInputElement>('input[name="modelo"]')?.value ?? "");
-    setFiltro(digitado.length > 1 && filtrarMaquinas(anteriores, textoDaBusca, digitado).length > 0 ? digitado : "");
+    setFiltro(doModelo > 0 ? modeloNaTela : "");
     setAberta(true);
   }
   const relacao = useRef<HTMLDivElement>(null);
@@ -176,7 +191,9 @@ export default function EscolhaMaquina({
         <h2 className="sec-maquina"><span className="n">2</span>Máquina</h2>
         {anteriores.length > 0 && (
           <div className="maquinas-anteriores" ref={relacao}>
-            <button type="button" className="secundario" data-teste="maquinas-anteriores" aria-expanded={aberta} onClick={() => (aberta ? setAberta(false) : abrir())}>Máquinas anteriores</button>
+            <button type="button" className={avisar ? "secundario tem-do-modelo" : "secundario"} data-teste="maquinas-anteriores" aria-expanded={aberta} onClick={() => (aberta ? setAberta(false) : abrir())}>
+              Máquinas anteriores{avisar && `: ${doModelo} deste modelo`}
+            </button>
             {aberta && (
               <div className="relacao">
               {(anteriores.length > LINHAS_SEM_BUSCA || filtro) && (
@@ -220,11 +237,11 @@ export default function EscolhaMaquina({
           <button type="button" className="link" data-teste="outra-maquina" onClick={() => escolher("nova", null)}>✕ É outra máquina</button>
         </div>
       ) : <input type="hidden" name="maquina_id" value="nova" />}
-      {/* Com serviço do Bling reconhecido, o cartão da máquina já traz o "Trocar máquina". */}
-      {daOs && !daOs.maquina.servico_bling_id && (
+      {daOs && (
         <p className="maquina-usada pequeno" data-teste="dados-da-os">
           <span>Dados da OS {daOs.maquina.os} do Bling, confira.</span>
-          <button type="button" className="link" onClick={() => escolher("nova", null)}>✕ É outra máquina</button>
+          {/* Com serviço do Bling reconhecido, o cartão da máquina já traz o "Trocar máquina". */}
+          {!daOs.maquina.servico_bling_id && <button type="button" className="link" onClick={() => escolher("nova", null)}>✕ É outra máquina</button>}
         </p>
       )}
       {!usada && (

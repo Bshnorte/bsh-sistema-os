@@ -128,7 +128,9 @@ export function maquinasDasOs(os: OsDoCliente[], entradas: EntradaDaMaquina[], c
     // Serviço do Bling só quando não há dúvida: mesma marca e modelo, e um só com a tensão da máquina.
     const servicos = modelo ? catalogo.filter((c) => c.marca && c.marca === marca && familiaModelo(c.modelo) === familiaModelo(modelo)
       && (!tensao || !tensaoDoTexto(c.modelo) || tensaoDoTexto(c.modelo) === tensao.toLowerCase())) : [];
-    const servico = servicos.length === 1 ? servicos[0] : null;
+    // "GBH 2-24" e "GBH 2-24 D" são da mesma família: havendo mais de um, vale o de nome idêntico.
+    const identicos = servicos.filter((c) => chaveBusca(modeloSemTensao(c.modelo)) === chaveBusca(modelo));
+    const servico = servicos.length === 1 ? servicos[0] : identicos.length === 1 ? identicos[0] : null;
     const serie = serieDaOs(o, modelo) || null;
     return {
       id: `bling:${o.bling_id}`, marca, modelo: servico?.modelo ?? modelo, tipo: servico?.tipo || (lido?.tipo ?? ""), tensao,

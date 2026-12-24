@@ -60,6 +60,9 @@ const lida = (equipamento: string, numero_serie: string | null = null) => {
 igual("lê marca, modelo e tensão da OS e acha o serviço", lida("MARTELETE GBH 2-24 D 127V BOSCH\n1 PUNHO"), ["Bosch", "GBH 2-24 D", "127V", null, 1]);
 igual("serviço da tensão certa", lida("FURADEIRA GSB 13 RE 220V BOSCH", "ABC123"), ["Bosch", "GSB 13 RE 220V", "220V", "ABC123", 3]);
 igual("serviço em dúvida: não escolhe", lida("MARTELETE HR2470 MAKITA"), ["Makita", "HR2470", "", null, null]);
+igual("mais de um serviço da família: vale o de nome idêntico",
+  [["MARTELETE GBH 2-24 D 220V BOSCH", 41], ["GBH 2-24 220V BOSCH", 40], ["GBH 2-24 DFR 220V BOSCH", null]].map(([e]) => maquinasDasOs([os({ equipamento: String(e) })], [], [
+    { servicoId: 40, nomeServico: "", preco: 80, marca: "Bosch", tipo: "Martelo", modelo: "GBH 2-24" }, { servicoId: 41, nomeServico: "", preco: 80, marca: "Bosch", tipo: "Martelo", modelo: "GBH 2-24 D" }])[0].servico_bling_id), [41, 40, null]);
 igual("bateria e outra marca", [lida("PARAFUSADEIRA GSR 1000 SMART BATERIA BOSCH"), lida("FURADEIRA DE IMPACTO DWD502-B2 220V DEWALT")], [["Bosch", "GSR 1000 SMART", "bateria", null, null], ["DeWalt", "DWD502-B2", "220V", null, null]]);
 igual("sem modelo na OS: fica o nome dela", [lida("furadeira - 110v")[1], maquinasDasOs([os({ equipamento: "furadeira - 110v" })], [], [])[0].descricao], ["", "furadeira - 110v"]);
 igual("remessa, nota ou nome repetido no campo não é série", [lida("GWS 850 127V", "REMESSA 4567")[3], lida("GWS 850 127V", "SN12345   REMESSA 4567")[3], lida("GWS 850 127V", "GWS 850")[3]], [null, "SN12345", null]);

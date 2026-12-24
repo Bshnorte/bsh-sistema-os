@@ -88,7 +88,10 @@ const E = { maquinas: [], historico, antigas, osDoBling: [...historico, ...antig
   await busca.press('Enter'); ok(await lista.count() === 1 && await p.locator('.mensagem.erro').count() === 0, 'Enter na busca não envia o atendimento');
   await busca.fill('80050'); ok(await lista.locator('li').count() === 1, 'a busca acha pelo nº da OS');
   await busca.fill('zzz'); ok(/Nenhuma máquina/.test(await lista.textContent()), 'busca sem resultado avisa'); await p.keyboard.press('Escape');
-  await p.fill('#modelo', 'gbh 2-24'); await botao.click();
+  await p.fill('#modelo', 'gbh 2-24'); await p.waitForTimeout(100);
+  ok((await botao.textContent()).trim() === 'Máquinas anteriores: 3 deste modelo' && await lista.count() === 0, 'com o modelo no cadastro o botão avisa quantas, sem abrir: ' + await botao.textContent());
+  if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-8-botao-avisa.png' });
+  await botao.click();
   ok(await busca.inputValue() === 'gbh 2-24' && await lista.locator('li').count() === 3, 'com o modelo digitado, a relação abre só com as dele');
   if (PRINTS) await p.screenshot({ path: PRINTS + '/2026-12-24_maquinas-anteriores-7-modelo-digitado.png' });
   await p.keyboard.press('Escape'); await p.fill('#modelo', ''); await botao.click();
@@ -102,6 +105,11 @@ const E = { maquinas: [], historico, antigas, osDoBling: [...historico, ...antig
   ok(await campos() === 'nova|||null|' || await campos() === 'nova||||', '"É outra máquina" limpa tudo: ' + await campos());
   await abrir(1); await usar.click(); await p.waitForTimeout(100);
   ok(await campos() === 'nova|Bosch|GKS 190||77' || await campos() === 'nova|Bosch|GKS 190|null|77' , 'modelo com serviço no Bling já vem com o serviço: ' + await campos());
+  ok(/OS 90091 do Bling/.test(await p.textContent('[data-teste=dados-da-os]')) && (await botao.textContent()).trim() === 'Máquinas anteriores', 'e a tela diz de qual OS veio');
+  await p.click('[data-teste=trocar-maquina]'); await p.waitForTimeout(100);
+  ok(await p.locator('[data-teste=dados-da-os]').count() === 0 && await p.inputValue('#modelo') === '', '"Trocar máquina" limpa os dados da OS');
+  await p.fill('#modelo', 'GKS 190'); await p.click('[data-teste=achados-catalogo] button'); await p.waitForTimeout(100);
+  ok(/: 1 deste modelo/.test(await botao.textContent()), 'escolhido na tabela do Bling, o botão também avisa');
 
   await p.setViewportSize({ width: 400, height: 800 }); await escolher('A', A); await p.waitForTimeout(300);
   await botao.click(); const c = await lista.boundingBox();

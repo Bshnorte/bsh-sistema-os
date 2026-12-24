@@ -1690,6 +1690,7 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .topo-maquina h2.sec-maquina { margin: 0; }
 .maquinas-anteriores { position: relative; }
 .maquinas-anteriores > button { margin: 0; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.maquinas-anteriores > button.tem-do-modelo { border-color: #0b5cad; background: #0b5cad; color: #fff; }
 .maquinas-anteriores .relacao { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); width: min(460px, calc(100vw - 64px)); padding: 4px; background: #fff; border: 1px solid #d0d7e2; border-radius: 10px; box-shadow: 0 8px 24px #10182826; }
 .maquinas-anteriores ul { max-height: 300px; overflow: auto; margin: 0; padding: 0; list-style: none; }
 .maquinas-anteriores li.suave { padding: 8px 10px; }
