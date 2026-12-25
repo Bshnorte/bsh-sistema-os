@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { apelido, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
+import { apelido, doCliente, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -43,6 +43,22 @@ ok(ped("mude a 95064 para consertar equipamento") === "ainda_nao:95064", "comand
 ok(ped("passe a 95101 na frente") === "ainda_nao:95101", "passar na frente: ainda não");
 ok(ped("mande ao cliente o link da 95058") === "ainda_nao:95058", "mandar ao cliente: ainda não");
 ok(ped("bom dia") === "sem_numero", "sem número");
+const cli = (t: string) => { const p = entenderPedido(t); return p.tipo === "cliente" ? p.nome.toLowerCase() : p.tipo; };
+ok(cli("consegue me dizer as maquinas o jonathan?") === "jonathan", "caso real: 'as maquinas o jonathan?'");
+ok(cli("quais as máquinas do João da Silva") === "joão silva", "nome e sobrenome");
+ok(cli("todas as OS não finalizadas da Bertolini") === "bertolini", "não finalizadas de uma empresa");
+ok(cli("o que a Amazon Aço tem aqui?") === "amazon aço", "o que a empresa tem aqui");
+ok(cli("me mande as maquinas do jonathan") === "jonathan", "'me mande' é para mostrar, não para enviar");
+ok(cli("Jonathan Souza") === "jonathan souza", "só o nome também vale");
+ok(cli("quanto o jonathan deve") === "jonathan", "quanto o cliente deve");
+ok(["bom dia", "obrigado", "quais as máquinas paradas?", "vou almoçar e volto mais tarde", "tudo bem?"].every((t) => cli(t) === "sem_numero"), "conversa solta não vira nome de cliente");
+ok(cli("mande as máquinas do jonathan para o cliente") === "ainda_nao" && cli("me mande um aviso quando a 95078 ficar pronta") === "ainda_nao", "enviar e avisar continuam 'ainda não'");
+const base = ["Jhonatan Lima", "JONATHAN SOUZA", "Bertolini da Amazônia LTDA", "Ana Paula", "Anastácia"].map((cliente) => ({ cliente }));
+const acha = (n: string) => doCliente(n, base).map((x) => x.cliente).join("|");
+ok(acha("jonathan") === "Jhonatan Lima|JONATHAN SOUZA", "Jonathan e Jhonatan: acha os dois");
+ok(acha("jonathan souza") === "JONATHAN SOUZA", "sobrenome separa");
+ok(acha("ana") === "Ana Paula" && acha("berto") === "Bertolini da Amazônia LTDA", "palavra inteira antes; começo do nome só se não houver");
+ok(acha("jonathan pereira") === "" && acha("li") === "", "todas as palavras precisam bater");
 const quatro = entenderPedido("95001 95002 95003 95004"); ok(quatro.tipo === "os" && quatro.numeros.length === 3 && quatro.sobraram === 1, "no máximo 3 por vez, e diz que sobrou");
 ok(apelido("jose oliveira neto") === "Neto" && apelido("PATRICIA POLICARPO") === "Patricia" && apelido("vendas") === "Vendas" && apelido("Neto") === "Neto", "nome como a loja chama");
 ok(pessoaNoComeco("Neto, tem a peça?", [{ id: "9", nome: "jose oliveira neto" }])?.id === "9", "'Neto,' acha jose oliveira neto");

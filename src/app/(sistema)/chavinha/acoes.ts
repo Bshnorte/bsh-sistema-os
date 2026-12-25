@@ -3,7 +3,9 @@
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { atualizarResumoAoAbrir } from "../resumo/acoes";
-import { MAX_OS_POR_PERGUNTA, type RespostaOs } from "@/lib/chavinha";
+import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { carregarPainel } from "../painel/dados";
+import { doCliente, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
 
 // Chavinha responde sobre uma OS pelo número (gestor, 24/12/2026). Sem IA e só leitura:
 // usa o mesmo Resumo da OS, relido do Bling se a cópia tem mais de 1 minuto. Nada é gravado
@@ -57,4 +59,70 @@ export async function consultarOs(numeros: string[]): Promise<RespostaChavinha> 
   }));
   saida.os.sort((a, b) => pedidos.indexOf(a.numero) - pedidos.indexOf(b.numero));
   return saida;
+}
+
+// ---------- OS não finalizadas de um cliente (gestor, 25/12/2026) ----------
+
+const MAX_CLIENTES = 8;
+
+export type RespostaCliente =
+  | { tipo: "lista"; cliente: string; os: OsDoCliente[] }
+  | { tipo: "escolher"; clientes: ClienteParecido[]; total: number }
+  | { tipo: "nada" };
+
+type Aberta = { bling_id: number; numero: string; data: string | null; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null; contato: string | null };
+
+/** Todas as não finalizadas da cópia do Bling, com o nome do contato (vale para OS sem cliente ligado). */
+async function lerAbertas(): Promise<Aberta[]> {
+  const todas: Aberta[] = [];
+  for (let de = 0; ; de += 1000) {
+    const { data, error } = await clienteAdmin()
+      .from("os_bling")
+      .select("bling_id, numero, data, situacao_nome, equipamento, cliente_id, contato:bruto->contato->>nome")
+      .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+      .order("bling_id")
+      .range(de, de + 999);
+    if (error) throw new Error(error.message);
+    todas.push(...((data ?? []) as unknown as Aberta[]));
+    if (!data || data.length < 1000) return todas;
+  }
+}
+
+/**
+ * Lista as OS não finalizadas do cliente, com o mesmo cálculo do Painel. Só leitura.
+ * Nome que serve para mais de um cliente nunca mistura: devolve os nomes para escolher (chave).
+ */
+export async function consultarCliente(nome: string, chave?: string): Promise<RespostaCliente> {
+  const usuario = await usuarioAtual();
+  const verValores = usuario.perfil !== "pcp";
+  const [painel, abertas] = await Promise.all([carregarPainel(), lerAbertas()]);
+  const noPainel = new Map(painel.lista.map((o) => [Number(o.bling_id), o]));
+  const itens = abertas.map((o) => {
+    const p = noPainel.get(Number(o.bling_id));
+    const cliente = (p?.cliente_id && p.cliente !== "Cliente não ligado" ? p.cliente : o.contato)?.trim() || "";
+    return { o, p, cliente, chave: o.cliente_id ?? `contato:${cliente.toLowerCase()}` };
+  });
+  const achadas = doCliente(String(nome ?? "").slice(0, 120), itens);
+  const porCliente = new Map<string, typeof achadas>();
+  for (const i of achadas) porCliente.set(i.chave, [...(porCliente.get(i.chave) ?? []), i]);
+  if (!porCliente.size) return { tipo: "nada" };
+
+  const escolhido = chave ? porCliente.get(chave) : porCliente.size === 1 ? achadas : undefined;
+  if (chave && !escolhido) return { tipo: "nada" };
+  if (!escolhido) {
+    const clientes = [...porCliente].map(([c, l]) => ({ chave: c, nome: l[0].cliente, quantas: l.length, numeros: l.slice(-3).reverse().map((i) => i.o.numero) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    return { tipo: "escolher", clientes: clientes.slice(0, MAX_CLIENTES), total: clientes.length };
+  }
+
+  const os = escolhido
+    .sort((a, b) => (a.o.data ?? "9").localeCompare(b.o.data ?? "9") || Number(a.o.bling_id) - Number(b.o.bling_id))
+    .map(({ o, p }): OsDoCliente => {
+      const entrada = o.data ? `entrou em ${o.data.slice(0, 10).split("-").reverse().join("/")}` : "";
+      // Sem registro da mudança de situação, não afirma há quanto tempo: mostra a data de entrada.
+      const tempo = p && !p.estimado && p.dias ? `há ${p.dias} ${p.dias === 1 ? "dia" : "dias"}${p.uteis ? (p.dias === 1 ? " útil" : " úteis") : ""}` : entrada;
+      const falta = !verValores || !p ? null : p.conferirPagamento ? "Conferir pagamento" : p.falta == null ? "Sem valor na OS" : p.falta > 0 ? `Falta receber ${reais(p.falta)}` : p.valor ? "Pago" : "Sem valor na OS";
+      return { numero: o.numero, blingId: Number(o.bling_id), maquina: p?.maquina ?? curto(o.equipamento ?? "", 80), situacao: p?.situacao ?? o.situacao_nome ?? "Sem situação", tempo, falta };
+    });
+  return { tipo: "lista", cliente: escolhido[0].cliente, os };
 }

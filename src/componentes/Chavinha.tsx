@@ -12,12 +12,12 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
-import { consultarOs } from "@/app/(sistema)/chavinha/acoes";
+import { consultarCliente, consultarOs } from "@/app/(sistema)/chavinha/acoes";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
   apelido, contextoDaTela, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
   respostasRapidas, saudacao, separarAbertas,
-  type Caixa, type Contatos, type Conversa, type FalaChavinha, type FalaEquipe, type Filtro, type Nivel, type Pendente, type RespostaOs,
+  type Caixa, type Contatos, type Conversa, type ClienteParecido, type FalaChavinha, type FalaEquipe, type Filtro, type Nivel, type Pendente, type RespostaOs,
 } from "@/lib/chavinha";
 
 const CONFERIR_A_CADA_MS = 20000;
@@ -292,16 +292,39 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   }), [eu.id]);
 
   /** Sem IA: responde sobre OS pelo número; o que ainda não sabe, diz. */
+  const procurarCliente = useCallback(async (nome: string, chave?: string) => {
+    setPensando(true);
+    try {
+      const r = await consultarCliente(nome, chave);
+      if (r.tipo === "nada") {
+        falar(novaFala({ de: "chavinha", texto: `Não achei nenhuma OS não finalizada de um cliente com o nome "${nome}". Confira como o nome está no cadastro, ou pergunte pelo número da OS.` }));
+      } else if (r.tipo === "escolher") {
+        falar(novaFala({
+          de: "chavinha",
+          texto: `Achei ${r.total} clientes com esse nome e OS não finalizada. Qual deles?${r.total > r.clientes.length ? ` Mostro ${r.clientes.length}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
+          escolher: { nome, clientes: r.clientes },
+        }));
+      } else {
+        falar(novaFala({ de: "chavinha", texto: `${r.cliente} tem ${r.os.length} OS não ${r.os.length === 1 ? "finalizada" : "finalizadas"}:`, lista: r.os }));
+      }
+    } catch {
+      falar(novaFala({ de: "chavinha", texto: "Não consegui procurar o cliente agora. Tente de novo." }));
+    } finally {
+      setPensando(false);
+    }
+  }, [falar]);
+
   const perguntar = useCallback(async (texto: string) => {
     irPara("conversa");
     falar(novaFala({ de: "eu", texto }));
     const pedido = entenderPedido(texto);
     if (pedido.tipo === "sem_numero") {
-      falar(novaFala({ de: "chavinha", texto: "Por enquanto eu respondo sobre uma OS pelo número. Escreva, por exemplo: como está a 95078. Para falar com alguém da equipe, toque no nome embaixo." }));
+      falar(novaFala({ de: "chavinha", texto: "Por enquanto eu respondo sobre uma OS pelo número ou pelo nome do cliente. Escreva, por exemplo: como está a 95078, ou: quais as máquinas do Jonathan. Para falar com alguém da equipe, toque no nome embaixo." }));
       return;
     }
+    if (pedido.tipo === "cliente") { await procurarCliente(pedido.nome); return; }
     const antes = pedido.tipo === "ainda_nao" ? `Ainda não sei ${pedido.oQue}.` : "";
-    if (!pedido.numeros.length) { falar(novaFala({ de: "chavinha", texto: `${antes} Por enquanto eu respondo sobre uma OS pelo número.` })); return; }
+    if (!pedido.numeros.length) { falar(novaFala({ de: "chavinha", texto: `${antes} Por enquanto eu respondo sobre uma OS pelo número ou pelo nome do cliente.` })); return; }
     setPensando(true);
     try {
       const r = await consultarOs(pedido.numeros);
@@ -315,7 +338,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     } finally {
       setPensando(false);
     }
-  }, [falar, irPara]);
+  }, [falar, irPara, procurarCliente]);
 
   // Na Conversa entra também o que foi resolvido hoje, para a linha do tempo não perder pedaços.
   useEffect(() => {
@@ -424,7 +447,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                   </div>
                 )}
                 {linhaDoTempo.map((l) => l.chavinha
-                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} />
+                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} pensando={pensando} escolherCliente={(nome, c) => { falar(novaFala({ de: "eu", texto: c.nome })); void procurarCliente(nome, c.chave); }} />
                   : <FalaDaEquipe key={l.chave} f={l.equipe!} responder={comecarResposta} abrirOs={setResumo} supabase={supabase} />)}
                 {pensando && <div className="chv-fala dela suave" role="status" data-teste="chavinha-pensando">Procurando…</div>}
                 <div ref={fimDaLista} />
@@ -484,7 +507,12 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 }
 
 // ---------- falas da aba Conversa ----------
-function FalaDaChavinha({ f, abrirOs }: { f: FalaChavinha; abrirOs: (blingId: number) => void }) {
+const OS_NA_LISTA = 10;
+
+function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente }: {
+  f: FalaChavinha; abrirOs: (blingId: number) => void; pensando: boolean; escolherCliente: (nome: string, c: ClienteParecido) => void;
+}) {
+  const [todas, setTodas] = useState(false);
   if (f.de === "eu") return <div className="chv-fala minha" data-teste="chavinha-fala-minha">{f.texto}</div>;
   return (
     <div className="chv-fala dela" data-teste="chavinha-fala-dela">
@@ -497,6 +525,29 @@ function FalaDaChavinha({ f, abrirOs }: { f: FalaChavinha; abrirOs: (blingId: nu
           <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => abrirOs(o.blingId)} data-teste="chavinha-fala-abrir-os">Abrir a OS {o.numero}</button></div>
         </div>
       ))}
+      {f.lista && (
+        <div className="chv-lista-os" data-teste="chavinha-lista-cliente">
+          {(todas ? f.lista : f.lista.slice(0, OS_NA_LISTA)).map((o) => (
+            <button key={o.blingId} type="button" onClick={() => abrirOs(o.blingId)} data-teste="chavinha-lista-os">
+              <span><strong className="link-os">OS {o.numero}</strong> {o.maquina}</span>
+              <small>{[`${o.situacao}${o.tempo.startsWith("há") ? ` ${o.tempo}` : ""}`, o.tempo.startsWith("há") ? "" : o.tempo, o.falta].filter(Boolean).join(" · ")}</small>
+            </button>
+          ))}
+          {!todas && f.lista.length > OS_NA_LISTA && (
+            <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => setTodas(true)} data-teste="chavinha-lista-mais">Mostrar mais {f.lista.length - OS_NA_LISTA}</button></div>
+          )}
+        </div>
+      )}
+      {f.escolher && (
+        <div className="chv-lista-os" data-teste="chavinha-escolher-cliente">
+          {f.escolher.clientes.map((c) => (
+            <button key={c.chave} type="button" disabled={pensando} onClick={() => escolherCliente(f.escolher!.nome, c)}>
+              <strong>{c.nome}</strong>
+              <small>{c.quantas === 1 ? "OS" : `${c.quantas} OS:`} {c.numeros.join(", ")}{c.quantas > c.numeros.length ? "…" : ""}</small>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

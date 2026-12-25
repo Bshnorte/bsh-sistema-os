@@ -1307,6 +1307,10 @@ main:has(.tela-makita) { max-width: 1320px; }
 .chv-os dt { color: var(--suave); font-weight: 600; }
 .chv-os dd { margin: 0; }
 .chv-os p { margin: 6px 0 0; }
+.chv-lista-os { display: grid; gap: 6px; margin-top: 8px; }
+.chv-lista-os > button { display: block; width: 100%; text-align: left; background: #fff; color: inherit; border: 1px solid #c5d6ea; border-radius: 10px; padding: 8px 11px; font-size: 14px; font-weight: 400; line-height: 1.4; }
+.chv-lista-os > button:hover { border-color: var(--topo); background: #f6faff; }
+.chv-lista-os > button small { color: var(--suave); opacity: 1; }
 .chv-respondendo { display: flex; align-items: center; gap: 8px; background: #e4eefa; border-radius: 8px; padding: 5px 6px 5px 10px; }
 .chv-respondendo span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chv-painel .chv-respondendo button { background: transparent; border: none; color: inherit; font-weight: 700; }
