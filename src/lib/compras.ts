@@ -2,7 +2,7 @@
 // preço, texto do pedido, leitura da resposta, melhor preço e o que passa para o próximo lote.
 // Só contas: sem banco e sem tela. Uso nos testes: node --experimental-strip-types testes/compras.mts
 
-import { diaDe, limite, quando, type Calendario, type Os } from "./oficina.ts";
+import { diaDe, limite, quando, tempoMontar, type Calendario, type Os, type RegrasOficina } from "./oficina.ts";
 
 /** Ordem de consulta por marca, em níveis: o próximo nível só entra se o anterior não tiver. */
 export const ORDEM_FORNECEDORES: Record<string, string[][]> = {
@@ -42,7 +42,7 @@ export function montarLinhas(itens: ItemCompra[], cotacoes: ReadonlyMap<string, 
   return [...m.values()].sort((a, b) => Number(a.estoque) - Number(b.estoque));
 }
 
-export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida">>; cal: Calendario; agora: number; montagem: number };
+export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida" | "porte">>; cal: Calendario; agora: number; regras: RegrasOficina };
 
 /** Minutos até chegar. Sem prazo escrito = não se sabe. */
 export function minutosDoPrazo(prazo: string | null | undefined): number | null {
@@ -56,7 +56,7 @@ export function chegaTarde(l: Pick<Linha, "itens">, prazo: string | null, r: Reg
   return l.itens.flatMap((i) => {
     const o = i.os == null ? null : r.os.get(i.os);
     const lim = o ? limite(o, r.cal) : null;
-    return o && lim != null && r.agora + min + r.montagem > lim ? [o.n] : [];
+    return o && lim != null && r.agora + min + tempoMontar(o.porte, r.regras) > lim ? [o.n] : [];
   });
 }
 

@@ -3,7 +3,7 @@ import {
   atende, chegaTarde, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, pronta,
   proximoNivel, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
 } from "../src/lib/compras.ts";
-import { minutoManaus } from "../src/lib/oficina.ts";
+import { minutoManaus, REGRAS_INICIAIS } from "../src/lib/oficina.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -14,8 +14,8 @@ const item = (id: number, os: number | null, codigo: string, m: Partial<ItemComp
 const cot = (fornecedor: string, m: Partial<Cotacao> = {}): Cotacao => ({ fornecedor, marcado: true, escolhido: false, qtdPedida: null, enviado: true, respondido: false, naoTem: false, preco: null, qtdTem: null, prazo: null, ...m });
 const resp = (f: string, preco: number, prazo = "2 horas", m: Partial<Cotacao> = {}) => cot(f, { respondido: true, preco, prazo, ...m });
 const r: Regra = {
-  agora: minutoManaus("2027-01-13T10:20:00-04:00"), montagem: 90, cal: { feriados: new Set(), ausencias: new Map() },
-  os: new Map([[1, { n: "95104", saida: "2027-01-14" }], [2, { n: "95110", saida: "2027-01-20" }]]),
+  agora: minutoManaus("2027-01-13T10:20:00-04:00"), regras: REGRAS_INICIAIS, cal: { feriados: new Set(), ausencias: new Map() },
+  os: new Map([[1, { n: "95104", saida: "2027-01-14", porte: "maior" }], [2, { n: "95110", saida: "2027-01-20", porte: "pequena" }]]),
 };
 
 ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita" && niveis("Skil")[0].join() === "Gama", "ordem por marca");

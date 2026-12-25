@@ -12,7 +12,7 @@ export type Fornecedor = { nome: string; contato: string | null; canal: string }
 const ATIVAS = ["cotando", "marcus", "comprada", "chegou"];
 
 export function regraDeCompra(of: Oficina): Regra {
-  return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, montagem: of.entrada.regras.montagem_min };
+  return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, regras: of.entrada.regras };
 }
 
 /** Lotes abertos e os que terminaram nos últimos 3 dias (ou só o lote pedido). */
