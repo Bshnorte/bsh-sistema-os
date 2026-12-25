@@ -448,7 +448,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                       </span>
                     ) : null}
                   </td>
-                  <td className={`acao faixa-${o.faixa}`}>{o.acao}</td>
+                  <td className={`acao faixa-${o.faixa}`}>{o.acao}{gestor && o.chave === "aprovada" && <Link href={`/pcp?picking=${o.bling_id}`} prefetch={false} className="botao secundario pequeno bloco" data-teste="picking">Picking</Link>}</td>
                   <td className="nowrap">
                     <Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} />
                   </td>

@@ -6,6 +6,7 @@ import { importarOsDoBling } from "@/lib/bling-importacao";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { clienteAdmin } from "@/lib/bling";
 import { atualizarAgora } from "@/lib/bling-situacoes";
+import { avisarAprovadasSemData } from "@/lib/oficina-servidor";
 import { recalcularEstimativas } from "@/lib/estimativa-servidor";
 
 /** Teste de importação (gestor, 08/12): 10 OS do Bling, só leitura, com medição. */
@@ -114,6 +115,7 @@ export async function atualizarSituacoesAgora() {
   let destino = "/diagnostico?atualizacao=feita#atualizacao";
   try {
     const r = await atualizarAgora();
+    if (r) await avisarAprovadasSemData();
     if (!r) destino = "/diagnostico?atualizacao=andamento#atualizacao";
   } catch (e) {
     destino = `/diagnostico?erro_atualizacao=${encodeURIComponent(mensagemErroBling(e))}#atualizacao`;

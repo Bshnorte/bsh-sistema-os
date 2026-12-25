@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { GRUPOS, type Grupo, type OsVista } from "@/lib/oficina-visao";
+import { GRUPOS, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
 import type { Sugestao } from "@/lib/oficina";
 import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
@@ -10,19 +10,22 @@ import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; atrasa: string[]; dia: string };
-type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
+export type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
-export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor }: {
-  linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; avisadas: number[]; gestor: boolean;
+export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir }: {
+  linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; avisadas: number[]; gestor: boolean; abrir: Aberta;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [filtro, setFiltro] = useState<Grupo>("todas");
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
-  const [aberta, setAberta] = useState<Aberta>(null);
+  const [aberta, setAberta] = useState<Aberta>(abrir);
+  // Veio pelo botão Picking do Painel: tira o número do endereço, para atualizar a página não abrir a sacola de novo.
+  useEffect(() => { if (window.location.search.includes("picking=")) window.history.replaceState(null, "", "/pcp"); }, []);
 
   const lista = linhas.filter((l) => l.grupos.includes(filtro));
+  const semData = linhas.filter((l) => l.semData);
   const sel = linhas.filter((l) => marcadas.has(l.id));
-  const doCorte = linhas.filter((l) => l.grupos.includes("separar") && l.corte);
+  const doCorte = linhas.filter((l) => l.acao === "separar" && l.corte);
   const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
   const comprar = sel.filter((l) => l.temCompra);
   const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
@@ -83,6 +86,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
         </div>
       )}
       {filtro === "criticas" && lista.length > 0 && <p className="of-s">Fugiram do prazo. O comercial combina a nova data com o cliente e muda no Bling; aí a OS sai daqui sozinha.</p>}
+      {filtro === "separar" && semData.length > 0 && <p className="of-r" data-teste="sem-data">{semData.length === 1 ? "1 aprovada sem data prevista" : `${semData.length} aprovadas sem data prevista`}: {semData.map((l) => l.n).join(", ")}. Sem a data a OS vai para o fim da fila: o comercial combina com o cliente e põe no Bling.</p>}
       {!lista.length && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
       {grupos.map((g) => (
         <section key={g.titulo}>
@@ -92,13 +96,14 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
               <div key={l.id} className={`of-po${l.critica ? " cr" : ""}`} data-teste={`os-${l.n}`}>
                 <span>{(l.aSeparar || l.temCompra || (l.st === "separar" && !l.esperaLavar && !l.completa)) && <input type="checkbox" aria-label={`Marcar a OS ${l.n}`} checked={marcadas.has(l.id)}
                   onChange={(e) => setMarcadas((m) => { const n = new Set(m); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n; })} />}</span>
-                <span className="of-hh"><button type="button" onClick={() => setAberta({ tipo: "os", id: l.id })}>{l.n}</button><small>{l.saida}</small></span>
+                <span className="of-hh"><button type="button" onClick={() => setAberta({ tipo: "os", id: l.id })}>{l.n}</button>{l.semData ? <small className="of-tg r">sem data prevista</small> : <small>{l.saida}</small>}</span>
                 <Maquina maq={l.maq} marca={l.marca} />
                 <span className="of-mc">{l.maq}<small>{l.cli}</small></span>
                 <span className="of-hrs"><span><small>Lavagem</small>{l.lavagem}</span><span className={l.trabalho.prevista ? "prev" : ""}><small>{l.trabalho.rotulo}</small>{l.trabalho.texto}</span></span>
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
                 <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
+                  {filtro === "criticas" && l.sacola == null && temPicking(l) && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })} data-teste="critica-separar">{l.acao === "conferir" ? "Conferir peças" : "Separar"}</button>}
                   {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
                     : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)
                     : l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
@@ -111,7 +116,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
           </div>
         </section>
       ))}
-      {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
+      {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} separar={() => setAberta({ tipo: "separar", ids: [osAberta.id] })} />}
       {osAberta && aberta?.tipo === "obs" && <JanelaObs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
       {aberta?.tipo === "separar" && <JanelaSeparar ids={aberta.ids} acao={acao} fechar={() => { const ids = aberta.ids; setAberta(null); setMarcadas(new Set()); router.refresh(); acao.rodar(() => fecharSeparacao(ids)); }} />}
       {acao.balao}

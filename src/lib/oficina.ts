@@ -554,6 +554,8 @@ export function fugiuDoPrazo(o: Os, q: Quadro): boolean {
   // Pausada só entra aqui se o prazo dela já passou; antes disso fica no botão próprio.
   return o.st === "parada" ? lim != null && lim <= q.x.agora : critica(o, q) !== "";
 }
+/** O Bling manda vazio ou 0000-00-00 quando a OS está sem data prevista. */
+export const semDataPrevista = (v: unknown): boolean => !v || String(v).startsWith("0000");
 /** O pedido de nova data vale para a data atual: mudou a data no Bling, pode pedir outra vez. */
 export const chaveAviso = (id: number, saida: string | null | undefined): string => `avisar:${id}:${saida || "sem"}`;
 

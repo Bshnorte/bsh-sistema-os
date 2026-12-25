@@ -1,11 +1,11 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
-import { verOs } from "../src/lib/oficina-visao.ts";
+import { temPicking, verOs } from "../src/lib/oficina-visao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -123,14 +123,18 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(s.some((y) => y.acao === "separar") && s.every((y) => !/ainda hoje/.test(y.texto)), "atrasada não promete montar hoje", s);
 }
 
-// A separar = aprovada sem sacola (gestor, 25/12)
+// A separar = todas as aprovadas, com ou sem sacola (gestor, 25/12 18:30)
 {
-  const g = (m: Partial<Os>) => { const o = os("separar", "2027-01-15", { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
+  const g = (m: Partial<Os>, saida: string | null = "2027-01-15") => { const o = os("separar", saida, { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
   const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
   ok(tem(g({}), "separar") && g({}).acao === "separar", "aprovada sem sacola = a separar");
-  ok(tem(g({ sacola: 3 }), "peca") && g({ sacola: 3 }).acao === "continuar", "sacola gerada e não completa = esperando peça");
-  ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = esperando peça");
-  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] })), "tudo conferido: falta peça = esperando; completa = nenhum dos dois");
+  ok(tem(g({ sacola: 3 }), "separar", "peca") && g({ sacola: 3 }).acao === "continuar", "aprovada com sacola incompleta = a separar e esperando peça");
+  ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = só esperando peça");
+  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "separar", "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] }), "separar"), "aprovada com tudo conferido continua a separar até ir para a oficina");
+  ok(tem(g({ pecas: [] }), "separar") && !tem(g({ esperaLavar: true }), "separar"), "aprovada sem peça aparece; já mandada, não");
+  ok(!g({}).semData && g({}, null).semData && !g({ bling: "Aguardando componentes" }, null).semData, "sem data prevista: marca só a aprovada");
+  ok(temPicking(g({})) && temPicking(g({ sacola: 3 }, null)) && !temPicking(g({ pecas: [] })) && !temPicking(g({ esperaLavar: true })), "picking: toda aprovada com peça, com ou sem data, até ser mandada");
+  ok(semDataPrevista(null) && semDataPrevista("0000-00-00") && !semDataPrevista("2027-01-15"), "Bling: 0000-00-00 é sem data");
 }
 
 // Arrastar
