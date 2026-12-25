@@ -5,7 +5,16 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { atualizarResumoAoAbrir } from "../resumo/acoes";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { carregarPainel } from "../painel/dados";
-import { doCliente, nomesParecidos, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
+import { doCliente, nomesParecidos, umaLetra, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
+import { entraNaConsulta, fraseDaLista, lerConsulta, situacaoParecida, situacaoPorChave, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
+import { INSTRUCOES_CHAVINHA, INSTRUCOES_SOBRE_OS, lerInterpretacao, LIMITE_CHAVINHA_USD, PADRAO_CHAVINHA, textoDaPergunta, type Interpretacao, type Turno } from "@/lib/chavinha-ia";
+import { travarNumeros } from "@/lib/assistente-gerencia";
+import { perguntarIA } from "@/lib/ia-porta";
+import { inicioDoMesManaus, semDadosPessoais } from "@/lib/ia-precos";
+import { hojeManaus } from "@/lib/atendimento";
+import { quadroDaOficina } from "@/lib/oficina-servidor";
+import { NOME_TIPO, nomeDia, diaDe, diaDoIso, quando } from "@/lib/oficina";
+import { verOs } from "@/lib/oficina-visao";
 
 // Chavinha responde sobre uma OS pelo número (gestor, 24/12/2026). Sem IA e só leitura:
 // usa o mesmo Resumo da OS, relido do Bling se a cópia tem mais de 1 minuto. Nada é gravado
@@ -68,9 +77,11 @@ const MAX_CLIENTES = 8;
 export type RespostaCliente =
   | { tipo: "lista"; cliente: string; os: OsDoCliente[] }
   | { tipo: "escolher"; clientes: ClienteParecido[]; total: number; parecido: boolean }
+  /** O nome é de alguém da oficina: a pergunta segue para consultarLista(). */
+  | { tipo: "oficina"; nome: string }
   | { tipo: "nada" };
 
-type Aberta = { bling_id: number; numero: string; data: string | null; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null; contato: string | null };
+type Aberta = { bling_id: number; numero: string; data: string | null; data_prevista: string | null; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null; contato: string | null };
 
 /** Todas as não finalizadas da cópia do Bling, com o nome do contato (vale para OS sem cliente ligado). */
 async function lerAbertas(): Promise<Aberta[]> {
@@ -78,7 +89,7 @@ async function lerAbertas(): Promise<Aberta[]> {
   for (let de = 0; ; de += 1000) {
     const { data, error } = await clienteAdmin()
       .from("os_bling")
-      .select("bling_id, numero, data, situacao_nome, equipamento, cliente_id, contato:bruto->contato->>nome")
+      .select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, contato:bruto->contato->>nome")
       .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
       .order("bling_id")
       .range(de, de + 999);
@@ -88,6 +99,33 @@ async function lerAbertas(): Promise<Aberta[]> {
   }
 }
 
+/** As não finalizadas da cópia do Bling com o cálculo do Painel e o nome do cliente de cada uma. */
+async function juntarAbertas() {
+  const [painel, abertas] = await Promise.all([carregarPainel(), lerAbertas()]);
+  const noPainel = new Map(painel.lista.map((o) => [Number(o.bling_id), o]));
+  return abertas.map((o) => {
+    const p = noPainel.get(Number(o.bling_id));
+    const cliente = (p?.cliente_id && p.cliente !== "Cliente não ligado" ? p.cliente : o.contato)?.trim() || "";
+    return { o, p, cliente, chave: o.cliente_id ?? `contato:${cliente.toLowerCase()}` };
+  });
+}
+type Item = Awaited<ReturnType<typeof juntarAbertas>>[number];
+
+function linhaDaOs({ o, p }: Item): Omit<OsDoCliente, "falta"> {
+  const entrada = o.data ? `entrou em ${o.data.slice(0, 10).split("-").reverse().join("/")}` : "";
+  // Sem registro da mudança de situação, não afirma há quanto tempo: mostra a data de entrada.
+  const tempo = p && !p.estimado && p.dias ? `há ${p.dias} ${p.dias === 1 ? "dia" : "dias"}${p.uteis ? (p.dias === 1 ? " útil" : " úteis") : ""}` : entrada;
+  return { numero: o.numero, blingId: Number(o.bling_id), maquina: p?.maquina ?? curto(o.equipamento ?? "", 80), situacao: p?.situacao ?? o.situacao_nome ?? "Sem situação", tempo };
+}
+
+/** Nomes da oficina (Janderson, Adayan...), do cadastro da equipe. */
+async function nomesDaOficina(): Promise<string[]> {
+  const { data } = await clienteAdmin().from("oficina_equipe").select("nome").eq("ativo", true);
+  return (data ?? []).map((x) => String(x.nome));
+}
+const limpo = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const mesmaPessoa = (nome: string, pedido: string) => limpo(nome) === limpo(pedido) || limpo(nome).split(/\s+/)[0] === limpo(pedido);
+
 /**
  * Lista as OS não finalizadas do cliente, com o mesmo cálculo do Painel. Só leitura.
  * Nome que serve para mais de um cliente nunca mistura: devolve os nomes para escolher (chave).
@@ -95,14 +133,10 @@ async function lerAbertas(): Promise<Aberta[]> {
 export async function consultarCliente(nome: string, chave?: string): Promise<RespostaCliente> {
   const usuario = await usuarioAtual();
   const verValores = usuario.perfil !== "pcp";
-  const [painel, abertas] = await Promise.all([carregarPainel(), lerAbertas()]);
-  const noPainel = new Map(painel.lista.map((o) => [Number(o.bling_id), o]));
-  const itens = abertas.map((o) => {
-    const p = noPainel.get(Number(o.bling_id));
-    const cliente = (p?.cliente_id && p.cliente !== "Cliente não ligado" ? p.cliente : o.contato)?.trim() || "";
-    return { o, p, cliente, chave: o.cliente_id ?? `contato:${cliente.toLowerCase()}` };
-  });
   const pedido = String(nome ?? "").slice(0, 120);
+  const daOficina = chave ? undefined : (await nomesDaOficina()).find((n) => mesmaPessoa(n, pedido));
+  if (daOficina) return { tipo: "oficina", nome: daOficina };
+  const itens = await juntarAbertas();
   const exatas = doCliente(pedido, itens);
   // Só parecido (letra trocada): nunca responde direto, a pessoa confirma o cliente.
   const parecido = !exatas.length;
@@ -121,12 +155,137 @@ export async function consultarCliente(nome: string, chave?: string): Promise<Re
 
   const os = escolhido
     .sort((a, b) => (a.o.data ?? "9").localeCompare(b.o.data ?? "9") || Number(a.o.bling_id) - Number(b.o.bling_id))
-    .map(({ o, p }): OsDoCliente => {
-      const entrada = o.data ? `entrou em ${o.data.slice(0, 10).split("-").reverse().join("/")}` : "";
-      // Sem registro da mudança de situação, não afirma há quanto tempo: mostra a data de entrada.
-      const tempo = p && !p.estimado && p.dias ? `há ${p.dias} ${p.dias === 1 ? "dia" : "dias"}${p.uteis ? (p.dias === 1 ? " útil" : " úteis") : ""}` : entrada;
+    .map((i): OsDoCliente => {
+      const { p } = i;
       const falta = !verValores || !p ? null : p.conferirPagamento ? "Conferir pagamento" : p.falta == null ? "Sem valor na OS" : p.falta > 0 ? `Falta receber ${reais(p.falta)}` : p.valor ? "Pago" : "Sem valor na OS";
-      return { numero: o.numero, blingId: Number(o.bling_id), maquina: p?.maquina ?? curto(o.equipamento ?? "", 80), situacao: p?.situacao ?? o.situacao_nome ?? "Sem situação", tempo, falta };
+      return { ...linhaDaOs(i), falta };
     });
   return { tipo: "lista", cliente: escolhido[0].cliente, os };
+}
+
+// ---------- Lista de OS por situação, saída, oficina, máquina e cliente (gestor, 25/12/2026) ----------
+
+const MAX_LISTA = 100;
+
+export type RespostaLista =
+  | { tipo: "lista"; texto: string; os: OsDoCliente[] }
+  /** O nome serve a mais de um: a pessoa escolhe. */
+  | { tipo: "escolher"; texto: string; opcoes: Opcao[] }
+  | { tipo: "sem_nome"; texto: string; opcoes: Opcao[] }
+  | { tipo: "erro"; texto: string };
+
+/**
+ * Roda o filtro com as regras que já existem: situação do Bling, botões do Painel de OS do PCP (verOs) e
+ * programação da oficina. Só leitura e sem valores. Todo filtro usado aparece na frase da resposta.
+ */
+export async function consultarLista(pedido: Consulta): Promise<RespostaLista> {
+  await usuarioAtual();
+  const c = lerConsulta(pedido);
+  if (!c) return { tipo: "erro", texto: "Não entendi o que procurar. Escreva de outro jeito." };
+  const hoje = hojeManaus();
+  const [itens, { of, q }] = await Promise.all([juntarAbertas(), quadroDaOficina()]);
+  const porId = new Map(of.entrada.os.map((o) => [o.id, verOs(o, q)]));
+  // Sem os dados da oficina, "nenhuma" seria mentira.
+  if ((of.erro || of.semSql) && (c.quem?.papel === "oficina" || c.situacoes.some((x) => "grupo" in situacaoPorChave(x)!))) {
+    return { tipo: "erro", texto: "Não consegui ler o Painel da oficina agora. Tente de novo." };
+  }
+
+  let daPessoa: Map<number, string> | null = null, base = itens, de: string | null = null;
+  if (c.quem) {
+    const { nome, papel, chave } = c.quem;
+    const pessoa = papel === "cliente" ? undefined : of.entrada.equipe.find((p) => mesmaPessoa(p.nome, nome));
+    const clientes = pessoa && papel === "oficina" ? [] : chave ? itens.filter((i) => i.chave === chave) : doCliente(nome, itens);
+    const porCliente = new Map(clientes.map((i) => [i.chave, i.cliente]));
+    if (pessoa && porCliente.size) {
+      return { tipo: "escolher", texto: `${pessoa.nome} da oficina ou um cliente com esse nome?`, opcoes: [
+        { texto: `${pessoa.nome}, da oficina`, consulta: { ...c, quem: { nome: pessoa.nome, papel: "oficina" } } },
+        { texto: `Cliente ${nome}`, consulta: { ...c, quem: { nome, papel: "cliente" } } },
+      ] };
+    }
+    if (pessoa) {
+      daPessoa = new Map((q.pl.por[pessoa.id] ?? []).map((s) => [s.id, `${NOME_TIPO[s.t]} ${s.fazendo ? "agora" : quando(s.s, of.entrada.agora)}`]));
+      base = itens.filter((i) => daPessoa!.has(Number(i.o.bling_id)));
+      de = `na programação de ${pessoa.nome}`;
+    } else if (porCliente.size > 1) {
+      const l = [...porCliente].sort((a, b) => a[1].localeCompare(b[1], "pt-BR"));
+      return { tipo: "escolher", texto: `Achei ${l.length} clientes com esse nome e OS não finalizada. Qual deles?${l.length > MAX_CLIENTES ? ` Mostro ${MAX_CLIENTES}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
+        opcoes: l.slice(0, MAX_CLIENTES).map(([k, n]) => ({ texto: n, consulta: { ...c, quem: { nome: n, papel: "cliente", chave: k } } })) };
+    } else if (porCliente.size === 1) {
+      base = clientes;
+      de = `de ${clientes[0].cliente}`;
+    } else {
+      const parecida = situacaoParecida(nome, umaLetra);
+      const sem: Consulta = { ...c, quem: null };
+      const resta = lerConsulta(sem);
+      return { tipo: "sem_nome", texto: `Não reconheci "${nome}" como cliente com OS não finalizada nem como alguém da oficina.${parecida ? " Seria isto?" : resta ? " Quer ver a lista sem essa parte?" : ""}`,
+        opcoes: parecida ? [{ texto: parecida }] : resta ? [{ texto: fraseDaLista(2, resta, hoje, null).replace(/^São 2 OS/, "OS").replace(/:$/, ""), consulta: resta }] : [] };
+    }
+  }
+
+  const dataBoa = (d: string | null) => (d && !d.startsWith("0000") ? d.slice(0, 10) : null);
+  const achadas = base.map((i) => ({ i, saida: dataBoa(i.o.data_prevista) })).filter(({ i, saida }) => entraNaConsulta({
+    situacao: i.o.situacao_nome ?? "", grupos: porId.get(Number(i.o.bling_id))?.grupos ?? [], saida,
+    maquina: `${i.p?.maquina ?? ""} ${i.p?.marca ?? ""} ${i.o.equipamento ?? ""}`, dias: i.p?.dias ?? null,
+  }, c, hoje));
+  const ordemPessoa = daPessoa ? [...daPessoa.keys()] : [];
+  achadas.sort((a, b) =>
+    (c.ordem === "tempo" ? (b.i.p?.dias ?? -1) - (a.i.p?.dias ?? -1) : daPessoa ? ordemPessoa.indexOf(Number(a.i.o.bling_id)) - ordemPessoa.indexOf(Number(b.i.o.bling_id)) : 0)
+    || (a.saida ?? "9").localeCompare(b.saida ?? "9") || Number(a.i.o.bling_id) - Number(b.i.o.bling_id));
+  const dia = diaDe(of.entrada.agora);
+  const os = achadas.slice(0, MAX_LISTA).map(({ i, saida }): OsDoCliente => ({
+    ...linhaDaOs(i), falta: null, cliente: i.cliente || "Cliente sem nome",
+    saida: [daPessoa?.get(Number(i.o.bling_id)), saida ? `sai ${nomeDia(diaDoIso(saida), dia)}` : "sem data de saída"].filter(Boolean).join(" · "),
+  }));
+  const estimadas = c.minDias || c.ordem === "tempo" ? achadas.filter(({ i }) => i.p?.estimado).length : 0;
+  const nota = estimadas ? ` Em ${estimadas} delas não há registro de quando mudou de situação: contei da entrada na loja.` : "";
+  return { tipo: "lista", texto: fraseDaLista(achadas.length, c, hoje, de, os.length).replace(/:$/, nota ? `.${nota}` : ":"), os };
+}
+
+// ---------- IA: só quando as regras não entendem a frase ----------
+
+const lerTurnos = (h: unknown): Turno[] => (Array.isArray(h) ? h : []).slice(-6).map((t) => ({
+  quem: t?.quem === "chavinha" ? "chavinha" as const : "pessoa" as const, texto: semDadosPessoais(String(t?.texto ?? "")).slice(0, 300),
+}));
+
+/** Chama a porta de IA dentro do limite próprio da Chavinha. null = sem IA agora; quem chama segue com as regras. */
+async function chamarIA(instrucoes: string, texto: string, usuarioId: string): Promise<string | null> {
+  try {
+    const admin = clienteAdmin();
+    // Soma em páginas: a leitura do banco vem de 1000 em 1000.
+    let gasto = 0;
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await admin.from("ia_chamadas").select("custo_usd").eq("tarefa", "chavinha").eq("origem", "uso").gte("criado_em", inicioDoMesManaus()).order("id").range(de, de + 999);
+      if (error) return null;
+      gasto += (data ?? []).reduce((s, x) => s + (Number(x.custo_usd) || 0), 0);
+      if (!data || data.length < 1000) break;
+    }
+    if (gasto >= LIMITE_CHAVINHA_USD) return null;
+    const r = await perguntarIA({ tarefa: "chavinha", instrucoes, texto, usuarioId, padrao: PADRAO_CHAVINHA, tempoMs: 20_000 });
+    return r.ok ? r.texto : null;
+  } catch (e) {
+    console.error("chavinha ia", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/** A IA lê a frase e escolhe a consulta. Não vê dado nenhum do sistema, só a frase e o fim da conversa. */
+export async function interpretar(pergunta: string, historico: Turno[]): Promise<Interpretacao | null> {
+  const usuario = await usuarioAtual();
+  const texto = semDadosPessoais(String(pergunta ?? "").trim()).slice(0, 600);
+  if (!texto) return null;
+  const turnos = lerTurnos(historico);
+  const bruto = await chamarIA(INSTRUCOES_CHAVINHA, textoDaPergunta(texto, turnos, await nomesDaOficina(), hojeManaus()), usuario.id);
+  return bruto ? lerInterpretacao(bruto, [texto, ...turnos.map((t) => t.texto)].join(" ")) : null;
+}
+
+/** Pergunta específica sobre OS: o cartão de sempre e, se a IA puder, uma frase que responde só com o que está nele. */
+export async function perguntarSobreOs(pergunta: string, numeros: string[]): Promise<RespostaChavinha & { frase: string | null }> {
+  const usuario = await usuarioAtual();
+  const r = await consultarOs(numeros);
+  if (!r.os.length) return { ...r, frase: null };
+  // O nome do cliente não vai para a IA: não é preciso para responder.
+  const dados = r.os.map((o) => [o.frase, ...o.linhas.filter((l) => l.rotulo !== "Cliente").map((l) => `${l.rotulo}: ${semDadosPessoais(l.valor)}`), ...o.avisos].join("\n")).join("\n\n");
+  const texto = semDadosPessoais(String(pergunta ?? "").trim()).slice(0, 600);
+  const bruto = await chamarIA(INSTRUCOES_SOBRE_OS, `Dados do sistema:\n${dados}\n\nPergunta: ${texto}`, usuario.id);
+  return { ...r, frase: bruto ? travarNumeros(bruto.slice(0, 600), `${texto}\n${dados}`).texto.trim() || null : null };
 }

@@ -28,6 +28,8 @@ export type PedidoIA = {
    * (revisão automática das OS orçadas, 17/12/2026). Não desliga a reserva.
    */
   padrao?: { provedor: Provedor; modelo: string };
+  /** Tempo máximo de espera, sem repetir a chamada (conversa ao vivo). Sem isso: 2 minutos. */
+  tempoMs?: number;
 };
 
 export type RespostaIA = {
@@ -95,8 +97,10 @@ async function anotar(p: PedidoIA, provedor: Provedor, modelo: string, r: { entr
 
 const MAX_SAIDA = 8000;
 
-async function chamarAnthropic(modelo: string, instrucoes: string, texto: string) {
-  const cliente = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, timeout: 120_000 });
+const espera = (tempoMs?: number) => (tempoMs ? { timeout: tempoMs, maxRetries: 0 } : { timeout: 120_000 });
+
+async function chamarAnthropic(modelo: string, instrucoes: string, texto: string, tempoMs?: number) {
+  const cliente = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, ...espera(tempoMs) });
   // Opus 5.5 e Sonnet 5.5: se o filtro de segurança recusar, o próprio servidor da
   // Anthropic tenta de novo num modelo reserva (fallbacks "default"). Haiku não tem.
   const comReserva = modelo === "claude-opus-5-5" || modelo === "claude-sonnet-5-5";
@@ -118,8 +122,8 @@ async function chamarAnthropic(modelo: string, instrucoes: string, texto: string
   };
 }
 
-async function chamarOpenAI(modelo: string, instrucoes: string, texto: string) {
-  const cliente = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 120_000 });
+async function chamarOpenAI(modelo: string, instrucoes: string, texto: string, tempoMs?: number) {
+  const cliente = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, ...espera(tempoMs) });
   const r = await cliente.responses.create({ model: modelo, instructions: instrucoes, input: texto, max_output_tokens: MAX_SAIDA });
   const saida = (r.output_text ?? "").trim();
   return {
@@ -154,7 +158,7 @@ export async function perguntarIA(p: PedidoIA): Promise<RespostaIA> {
     if (!chaveDoProvedor(prov)) return vazio(`Chave do provedor ${prov} ausente na Vercel.`, prov, mod);
     const inicio = Date.now();
     try {
-      const r = prov === "openai" ? await chamarOpenAI(mod, p.instrucoes, p.texto) : await chamarAnthropic(mod, p.instrucoes, p.texto);
+      const r = prov === "openai" ? await chamarOpenAI(mod, p.instrucoes, p.texto, p.tempoMs) : await chamarAnthropic(mod, p.instrucoes, p.texto, p.tempoMs);
       const ms = Date.now() - inicio;
       const custo = custoUSD(mod, r.entrada, r.saida);
       await anotar(p, prov, mod, { entrada: r.entrada, saida: r.saida, custo, ms, erro: r.erro });
