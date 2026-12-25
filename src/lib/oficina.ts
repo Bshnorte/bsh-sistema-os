@@ -308,11 +308,12 @@ export function programar(x: Entrada): Plano {
   } else {
     for (const [i, p] of aux.entries()) {
       // Limpeza é prioridade; remontagem encaixa depois e passa na frente se fosse atrasar.
+      // A que já venceu não tem prazo a salvar: não segura a lavagem das aprovadas.
       const meu = <T,>(l: T[]) => l.filter((_, n) => n % aux.length === i);
       let antes = meu(remontar).filter((o) => o.prioridade), depois = meu(remontar).filter((o) => !o.prioridade);
       const seq = () => [...emCursoDe(p.id), ...antes.map((o) => trab("r", o.id)), ...meu(lavar).map((o) => trab("l", o.id)), ...depois.map((o) => trab("r", o.id))];
       for (let volta = 0; volta < remontar.length; volta++) {
-        const tarde = correr(p.id, seq()).find((j) => j.t === "r" && atraso(j, x, mapa) > 0 && depois.some((o) => o.id === j.id));
+        const tarde = correr(p.id, seq()).find((j) => j.t === "r" && atraso(j, x, mapa) > 0 && depois.some((o) => o.id === j.id && (limite(o, x.cal) ?? Infinity) > x.agora));
         if (!tarde) break;
         antes = [...antes, mapa.get(tarde.id)!];
         depois = depois.filter((o) => o.id !== tarde.id);
@@ -525,7 +526,7 @@ export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): S
       if (!avisadas.has(o.id)) { por("avisar", "não fica pronta no prazo. O consultor precisa falar com o cliente.", "Avisar", 60); continue; }
     }
     if (o.st === "oficina" || !amanha) continue;
-    if (semVer(o)) { por("separar", hojeMesmo ? "separar agora, para montar ainda hoje." : "separar hoje, para não apertar amanhã.", "Separar", 40); continue; }
+    if (semVer(o)) { por("separar", lim <= agora ? "está atrasada. Separar as peças primeiro." : hojeMesmo ? "separar agora, para montar ainda hoje." : "separar hoje, para não apertar amanhã.", "Separar", 40); continue; }
     const comprar = f.filter((p) => p.sit === "falta" || p.sit === "cotando");
     if (comprar.length) { por("comprar", `falta ${lista(comprar.map((p) => p.nome.toLowerCase()))}. Pedir preço agora${hojeMesmo ? " em quem entrega hoje" : ""}.`, "Comprar", 25, comprar[0].lote); continue; }
     const marcus = f.find((p) => p.sit === "marcus");

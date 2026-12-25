@@ -103,6 +103,15 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(sugerir(montarQuadro(ent([tarde])))[0]?.acao === "avisar" && !sugerir(montarQuadro(ent([tarde])), new Set([tarde.id])).length, "avisar uma vez só");
 }
 
+// Remontagem já vencida (dados reais têm dezenas) não segura a lavagem das aprovadas
+{
+  const velhas = Array.from({ length: 12 }, () => os("remontar", "2026-10-05")), nova = os("separar", "2027-01-14");
+  const p = programar(ent([...velhas, nova])).por.gabriel;
+  ok(p[0].k === `l${nova.id}`, "lavagem antes da remontagem vencida", p[0]);
+  const s = sugerir(montarQuadro(ent([os("separar", "2026-10-05")])));
+  ok(s.some((y) => y.acao === "separar") && s.every((y) => !/ainda hoje/.test(y.texto)), "atrasada não promete montar hoje", s);
+}
+
 // Arrastar
 {
   const a = os("oficina", "2027-01-14"), b = os("oficina", "2027-01-20"), c = os("oficina", "2027-01-20"), sep = os("separar", "2027-01-20");
