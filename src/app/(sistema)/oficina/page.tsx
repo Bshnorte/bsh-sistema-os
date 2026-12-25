@@ -43,7 +43,7 @@ export default async function PaginaOficina() {
       <Sugere frases={frases} />
       <div className="of-duo">
         <section className={`of-cx${criticas.length ? " r" : ""}`} data-teste="criticas"><h2>Críticas agora ({criticas.length})</h2>
-          {criticas.map((o) => <div key={o.id} className="of-entre of-li"><span><b>OS {o.n}</b> {o.maq}<br /><span className="of-r">{critica(o, q)}</span>, {textoSaida(o, x.agora)}</span><AbrirOs os={verOs(o, q)} /></div>)}
+          {criticas.map((o) => <div key={o.id} className="of-entre of-li reta"><span><b>OS {o.n}</b> {o.maq}<br /><span className="of-r">{critica(o, q)}</span>, {textoSaida(o, x.agora)}</span><AbrirOs os={verOs(o, q)} /></div>)}
           {!criticas.length && <p>Nenhuma.</p>}
         </section>
         <section className="of-cx"><h2>O setor hoje</h2><div className="of-nm">{numeros.map(([t, n, c]) => <div key={t} className={c}><b>{n}</b>{t}</div>)}</div></section>
