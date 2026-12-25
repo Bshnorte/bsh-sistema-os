@@ -244,12 +244,13 @@ export const MAX_OS_POR_PERGUNTA = 3;
 
 export type Pedido =
   | { tipo: "os"; numeros: string[]; sobraram: number }
+  | { tipo: "cliente"; nome: string }
   | { tipo: "ainda_nao"; oQue: string; numeros: string[] }
   | { tipo: "sem_numero" };
 
 // Pedidos que a Chavinha ainda não faz: diz com clareza em vez de responder outra coisa.
 const AINDA_NAO: [RegExp, string][] = [
-  [/\b(avis(a|ar|e|em)|me avis\w*|lembr(a|ar|e|ete)|agend\w+|vigi\w+)\b/, "guardar avisos e lembretes"],
+  [/\b(avis\w+|lembr(a|ar|e|ete)|agend\w+|vigi\w+)\b/, "guardar avisos e lembretes"],
   [/\b(cobr(ar|e))\b/, "cobrar alguém por você"],
   [/\b(reimprim\w+|imprim(a|ir|e))\b/, "imprimir por aqui"],
   [/\bmud(a|ar|e)\b|\b(troc(a|ar|que)|pass(a|ar|e)|coloc(a|ar|que))\b.*\b(situacao|status|na frente)\b/, "mudar a OS por aqui"],
@@ -257,13 +258,59 @@ const AINDA_NAO: [RegExp, string][] = [
   [/\b(cancel(a|ar|e)|exclu(a|ir)|apag(a|ar|ue)|fatur(a|ar|e))\b/, "mudar a OS por aqui"],
 ];
 
-/** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, ou "ainda não sei". */
+// Assunto que faz de um nome solto uma pergunta sobre cliente ("as maquinas o jonathan").
+const FALA_DE_CLIENTE = /\b(maquinas?|os|ordens?|equipamentos?|ferramentas?|servicos?|orcamentos?|clientes?|abert[ao]s?|finalizad[ao]s?|tem|deve|devendo|falta|pagar)\b/;
+const LIGACAO = new Set("de da do das dos e".split(" "));
+// Palavras da pergunta que não são nome de cliente. O que sobra é o nome.
+const NAO_E_NOME = new Set((
+  "a o as os um uma uns umas ao aos na no nas nos em com por para pra pro que qual quais quanto quanta quantos quantas quando como onde quem cade porque " +
+  "eu me mim voce vc ele ela eles elas dele dela deles delas meu minha seu sua este esta esse essa isso isto aquele aquela aqui ai la ja ainda so nao sim tambem mais todo toda todos todas tudo " +
+  "consegue conseguir pode poderia posso quero queria gostaria preciso sabe saber dizer diga diz fale fala falar mostre mostra mostrar mostar liste lista listar relacao ver veja traga traz trazer passe passa procure procura busque busca informe informa " +
+  "tem ter temos estao esta estar ser e sao foi ficou ficaram deixou deixaram trouxe trouxeram entrou entraram ha existe existem deve devendo falta faltam pagar receber " +
+  "maquina maquinas ordem ordens servico servicos equipamento equipamentos ferramenta ferramentas orcamento orcamentos cliente clientes empresa nome chamado chamada situacao status andamento historico loja oficina " +
+  "finalizada finalizadas finalizado finalizados aberta abertas aberto abertos pendente pendentes parada paradas atrasada atrasadas pronta prontas concluida concluidas " +
+  "bom boa dia tarde noite oi ola opa obrigado obrigada valeu ok certo beleza blz tudo bem chavinha favor gentileza agora hoje ontem amanha urgente"
+).split(" "));
+
+/** Nome de cliente citado na pergunta, ou null. Sem assunto de cliente, só vale a mensagem que é apenas um nome curto. */
+export function clienteNoTexto(texto: string): string | null {
+  const palavras = texto.normalize("NFC").split(/[^\p{L}\p{N}&'/.-]+/u).map((p) => p.replace(/^[.'/-]+|[.'/-]+$/g, "")).filter(Boolean);
+  const ehNome = (p: string) => !NAO_E_NOME.has(semAcento(p)) && !LIGACAO.has(semAcento(p));
+  const nome = palavras.filter(ehNome);
+  if (!nome.length || nome.length > 6 || nome.join("").replace(/[^\p{L}]/gu, "").length < 3) return null;
+  const soNome = palavras.length <= 5 && palavras.every((p) => ehNome(p) || LIGACAO.has(semAcento(p)));
+  return soNome || FALA_DE_CLIENTE.test(semAcento(texto)) ? nome.join(" ") : null;
+}
+
+/** Som parecido: "Jonathan", "Jhonatan" e "Jonatan" viram a mesma palavra. */
+const comoSoa = (s: string) =>
+  semAcento(s).replace(/ph/g, "f").replace(/h/g, "").replace(/y/g, "i").replace(/w/g, "v").replace(/k/g, "c").replace(/z/g, "s").replace(/(.)\1+/g, "$1");
+const partesDoNome = (s: string) => s.split(/[^\p{L}\p{N}]+/u).map(comoSoa).filter(Boolean);
+
+/**
+ * Itens cujo cliente tem todas as palavras pedidas. Palavra inteira primeiro; se nenhuma
+ * bater, vale o começo da palavra ("berto" acha Bertolini).
+ */
+export function doCliente<T extends { cliente: string }>(nome: string, itens: T[]): T[] {
+  const pedido = partesDoNome(nome);
+  if (!pedido.length) return [];
+  const com = itens.map((i) => ({ i, partes: partesDoNome(i.cliente) }));
+  const inteiras = com.filter(({ partes }) => pedido.every((p) => partes.includes(p)));
+  const achados = inteiras.length ? inteiras : com.filter(({ partes }) => pedido.every((p) => p.length >= 3 && partes.some((x) => x.startsWith(p))));
+  return achados.map(({ i }) => i);
+}
+
+/** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, OS de um cliente, ou "ainda não sei". */
 export function entenderPedido(texto: string): Pedido {
   const numeros = todasOsNoTexto(texto);
-  const t = semAcento(texto);
+  // "Me mande as máquinas do Jonathan" é para mostrar aqui, não para enviar a alguém.
+  const t = semAcento(texto).replace(/\bme (mand|envi)\w+/g, "me mostre");
   const nao = AINDA_NAO.find(([re]) => re.test(t));
   if (nao) return { tipo: "ainda_nao", oQue: nao[1], numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA) };
-  if (!numeros.length) return { tipo: "sem_numero" };
+  if (!numeros.length) {
+    const nome = clienteNoTexto(t === semAcento(texto) ? texto : t);
+    return nome ? { tipo: "cliente", nome } : { tipo: "sem_numero" };
+  }
   return { tipo: "os", numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA), sobraram: Math.max(0, numeros.length - MAX_OS_POR_PERGUNTA) };
 }
 
@@ -276,7 +323,15 @@ export type RespostaOs = {
   avisos: string[];
 };
 
-export type FalaChavinha = { id: string; em: string; de: "eu" | "chavinha"; texto: string; os?: RespostaOs[] };
+/** Uma linha da lista de OS não finalizadas de um cliente. */
+export type OsDoCliente = { numero: string; blingId: number; maquina: string; situacao: string; tempo: string; falta: string | null };
+/** Cliente com nome parecido, para a pessoa escolher com um toque. */
+export type ClienteParecido = { chave: string; nome: string; quantas: number; numeros: string[] };
+
+export type FalaChavinha = {
+  id: string; em: string; de: "eu" | "chavinha"; texto: string; os?: RespostaOs[];
+  lista?: OsDoCliente[]; escolher?: { nome: string; clientes: ClienteParecido[] };
+};
 
 export function saudacao(nome: string, esperando: number, agora = new Date()): string {
   const h = Number(agora.toLocaleString("en-US", { timeZone: "America/Manaus", hour: "2-digit", hourCycle: "h23" }));
