@@ -9,9 +9,9 @@ type Lista<T> = { data?: T[] };
 const POR_PAGINA = 100, MAX_PAGINAS = 10;
 export class MuitasLinhas extends Error {}
 
-async function todas<T>(caminho: string, params: Record<string, string | number | string[] | undefined>): Promise<T[]> {
+async function todas<T>(caminho: string, params: Record<string, string | number | string[] | undefined>, maxPaginas = MAX_PAGINAS): Promise<T[]> {
   const l: T[] = [];
-  for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
+  for (let pagina = 1; pagina <= maxPaginas; pagina++) {
     const p = (await blingGet<Lista<T>>(caminho, { ...params, pagina, limite: POR_PAGINA })).data ?? [];
     l.push(...p);
     if (p.length < POR_PAGINA) return l;
@@ -35,8 +35,8 @@ async function ateEsvaziar<T>(caminho: string, params: Record<string, string>): 
   throw new MuitasLinhas();
 }
 
-/** Situações do Bling nas contas: 1 em aberto, 2 quitada, 3 quitada em parte. */
-const QUITADA = 2, PARCIAL = 3;
+/** Situações do Bling nas contas: 1 em aberto, 2 quitada, 3 quitada em parte, 4 devolvida, 5 cancelada, 6 devolvida em parte, 7 confirmada. */
+const QUITADA = 2, PARCIAL = 3, NAO_DEVE = [QUITADA, 4, 5], VALOR_CHEIO = [1, 7];
 type ContaApi = { id: number; situacao: number; vencimento: string; valor: number; contato?: { id?: number; nome?: string } };
 type DetalheApi = { saldo?: number; historico?: string; numeroDocumento?: string };
 export type ContaBling = { id: number; vencimento: string; valor: number; parcial: boolean; contatoId: number; nome: string };
@@ -46,15 +46,16 @@ export async function lerContas(tipo: "pagar" | "receber", quitadas: boolean, i:
   let l: ContaApi[];
   if (tipo === "pagar") {
     const datas = quitadas ? { dataPagamentoInicial: i.de, dataPagamentoFinal: i.ate } : { dataVencimentoInicial: i.de, dataVencimentoFinal: i.ate };
-    l = [];
-    for (const situacao of quitadas ? [QUITADA] : [1, PARCIAL]) l.push(...await todas<ContaApi>("/contas/pagar", { ...datas, situacao }));
+    // Em aberto lê sem o filtro de situação e separa aqui: filtrando 1 e 3, as pagas em parte não vinham
+    // (25/12/2026: novembro e dezembro ficaram sem 4 contas cada, todas pagas em parte). Com as pagas junto, são mais páginas.
+    l = await todas<ContaApi>("/contas/pagar", { ...datas, situacao: quitadas ? QUITADA : undefined }, 30);
   } else {
     l = await todas<ContaApi>("/contas/receber", { dataInicial: i.de, dataFinal: i.ate, tipoFiltroData: quitadas ? "R" : "V", "situacoes[]": quitadas ? [String(QUITADA)] : ["1", String(PARCIAL)] });
   }
   // Confere a situação de novo aqui: filtro que o Bling ignorar não vira valor errado.
-  const aceitas = quitadas ? [QUITADA] : [1, PARCIAL];
-  const unicas = [...new Map(l.filter((c) => aceitas.includes(Number(c.situacao))).map((c) => [c.id, c])).values()];
-  return unicas.map((c) => ({ id: c.id, vencimento: String(c.vencimento).slice(0, 10), valor: Number(c.valor) || 0, parcial: Number(c.situacao) === PARCIAL, contatoId: Number(c.contato?.id) || 0, nome: c.contato?.nome?.trim() ?? "" }))
+  const serve = (s: number) => (quitadas ? s === QUITADA : !NAO_DEVE.includes(s));
+  const unicas = [...new Map(l.filter((c) => serve(Number(c.situacao))).map((c) => [c.id, c])).values()];
+  return unicas.map((c) => ({ id: c.id, vencimento: String(c.vencimento).slice(0, 10), valor: Number(c.valor) || 0, parcial: !quitadas && !VALOR_CHEIO.includes(Number(c.situacao)), contatoId: Number(c.contato?.id) || 0, nome: c.contato?.nome?.trim() ?? "" }))
     .filter((c) => quitadas || (c.vencimento >= i.de && c.vencimento <= i.ate));
 }
 

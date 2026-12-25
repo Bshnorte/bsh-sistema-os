@@ -247,7 +247,7 @@ export async function consultarLista(pedido: Consulta): Promise<RespostaLista> {
 
 // ---------- Financeiro: só o gestor e quem ele liberou (gestor, 25/12/2026) ----------
 
-const MAX_LINHAS_FIN = 60, COM_HISTORICO = 10, MAX_DETALHES = 30, MAX_DESCRICAO = 45;
+const MAX_LINHAS_FIN = 60, COM_HISTORICO = 10, MAX_DETALHES = 30, MAX_DESCRICAO = 150;
 const somaReais = (l: number[]) => reais(l.reduce((s, v) => s + Math.round(v * 100), 0) / 100);
 
 export type RespostaFin = { ok: true; texto: string; linhas: LinhaFin[]; resumo: string } | { ok: false; texto: string };
@@ -302,14 +302,14 @@ export async function consultarFinanceiro(pedido: ConsultaFin): Promise<Resposta
     let contas = (await lerContas(c.assunto, quitadas, i)).sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.id - b.id);
     if (contas.length) await darNomes(contas);
     // "aluguel" e "salário" costumam estar na descrição, que só vem no detalhe de cada conta.
-    let porDescricao = new Map<number, { saldo?: number; historico?: string }>(), procurouDescricao = true;
+    let porDescricao = new Map<number, { saldo?: number; historico?: string }>();
     if (c.nome) {
       const peloNome = contas.filter((x) => combinaNome(x.nome, c.nome!));
       if (peloNome.length) contas = peloNome;
       else if (contas.length <= MAX_DESCRICAO) {
         porDescricao = await lerDetalhes(c.assunto, contas.map((x) => x.id));
         contas = contas.filter((x) => combinaNome(porDescricao.get(x.id)?.historico ?? "", c.nome!));
-      } else { contas = []; procurouDescricao = false; }
+      } else return { ok: false, texto: `Não achei "${c.nome}" no nome de quem recebe ou paga. Pode estar só na descrição, mas são ${contas.length} contas nesse período, demais para eu abrir uma a uma. Pergunte por um período menor, como este mês.` };
     }
     // Paga em parte: só o saldo ainda é devido, e ele só vem no detalhe da conta.
     const parciais = contas.filter((x) => x.parcial).map((x) => x.id);
@@ -318,8 +318,7 @@ export async function consultarFinanceiro(pedido: ConsultaFin): Promise<Resposta
     let semSaldo = 0;
     for (const x of contas) if (x.parcial) { const s = det.get(x.id)?.saldo; if (typeof s === "number") x.valor = s; else semSaldo++; }
     const nota = semSaldo ? ` ${semSaldo} já ${semSaldo === 1 ? "teve" : "tiveram"} pagamento em parte e ${semSaldo === 1 ? "entra" : "entram"} aqui pelo valor cheio.` : "";
-    const semNome = procurouDescricao ? "" : " Procurei só pelo nome de quem recebe ou paga. Para eu olhar também a descrição, pergunte por um período menor, como este mês.";
-    return pronta(fraseDasContas(c, contas, hoje) + nota + semNome, contas.map((x) => ({
+    return pronta(fraseDasContas(c, contas, hoje) + nota, contas.map((x) => ({
       titulo: x.nome || "Sem nome no Bling",
       detalhe: [curto(det.get(x.id)?.historico ?? "", 60), `vence ${dataCurta(x.vencimento)}`, x.parcial ? "paga em parte" : ""].filter(Boolean).join(" · "),
       valor: reais(x.valor), atrasada: !quitadas && x.vencimento < hoje,

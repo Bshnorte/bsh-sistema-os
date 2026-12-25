@@ -112,5 +112,22 @@ export async function testeLeituraBling(): Promise<Verificacao[]> {
     return { ok: (r.data?.length ?? 0) > 0, detalhe: `${r.data?.length ?? 0} na 1ª página; tipos: ${tipos.join(", ") || "-"}`, estrutura: estrutura(r.data?.[0] ?? {}) };
   });
 
+  // Só quantidades por situação: valor e nome de conta não aparecem nesta tela.
+  await passo(v, "Contas a pagar: situações (vencimento nos últimos 60 dias)", async () => {
+    const dia = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
+    const lista: string[] = [];
+    for (const situacao of [undefined, 1, 3]) {
+      const conta = new Map<number, number>();
+      for (let pagina = 1; pagina <= 10; pagina++) {
+        const l = (await blingGet<Lista<{ situacao: number }>>("/contas/pagar", { dataVencimentoInicial: dia(60), dataVencimentoFinal: dia(0), situacao, pagina, limite: 100 })).data ?? [];
+        for (const c of l) conta.set(c.situacao, (conta.get(c.situacao) ?? 0) + 1);
+        await pausa();
+        if (l.length < 100) break;
+      }
+      lista.push(`${situacao ? `Filtro ${situacao}` : "Sem filtro"}: ${[...conta].map(([s, n]) => `situação ${s} = ${n}`).join(", ") || "nenhuma"}`);
+    }
+    return { ok: true, detalhe: "Quantidades por situação", lista };
+  });
+
   return v;
 }

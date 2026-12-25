@@ -35,10 +35,11 @@ const CONTAS = [
   { id: 1, situacao: 1, vencimento: iso(-5), valor: 100, contato: { id: 11 } },
   { id: 2, situacao: 3, vencimento: iso(-2), valor: 1000, contato: { id: 12 } },
   { id: 3, situacao: 1, vencimento: iso(3), valor: 50.55, contato: { id: 11 } },
+  { id: 5, situacao: 2, vencimento: iso(-1), valor: 7777, contato: { id: 11 } },
   { id: 4, situacao: 5, vencimento: iso(3), valor: 9999, contato: { id: 11 } },
 ];
 const T = globalThis.T = { eu: G, parametro: { data: null, error: null }, bling: [], responde(c, p) {
-  if (c === "/contas/pagar") return p.situacao === 1 ? CONTAS.filter((x) => x.situacao !== 3) : CONTAS.filter((x) => x.situacao === 3);
+  if (c === "/contas/pagar") return p.situacao ? CONTAS.filter((x) => x.situacao === p.situacao && x.situacao !== 3) : CONTAS; // como o Bling real: o filtro 3 não traz as pagas em parte
   if (c === "/contatos") return [{ id: 11, nome: "BOSCH EXEMPLO" }, { id: 12, nome: "CAIANA EXEMPLO" }];
   if (c.startsWith("/contas/pagar/")) return c.endsWith("/2") ? { saldo: 400, historico: "ALUGUEL LOJA" } : { saldo: 1, historico: "Peças" };
   if (c === "/pedidos/vendas") return [{ id: 1, numero: 7, data: iso(0), total: 10.1, contato: { nome: "A" }, situacao: { id: 9, valor: 1 } }, { id: 2, numero: 8, data: iso(0), total: 500, contato: { nome: "B" }, situacao: { id: 12, valor: 2 } }];
@@ -57,8 +58,9 @@ for (const u of [P, N, H]) for (const assunto of ["pagar", "receber", "vendas", 
   const r = await como(u, { ...pagar, assunto });
   ok(!r.ok && r.leu === 0 && !r.linhas, `sem liberação, ${u.id} não vê ${assunto} e nada é lido`);
 }
+const normal = T.responde;
 let r = await como(G);
-ok(r.ok && r.linhas.length === 3 && r.texto.includes("2 contas atrasadas, R$ 500,00") && r.texto.includes("Total de R$ 550,55"), `gestor vê; paga em parte entra pelo saldo; cancelada fica fora: ${r.texto}`);
+ok(r.ok && r.linhas.length === 3 && r.texto.includes("2 contas atrasadas, R$ 500,00") && r.texto.includes("Total de R$ 550,55"), `gestor vê; paga em parte entra pelo saldo; paga e cancelada ficam fora: ${r.texto}`);
 ok(r.linhas[0].titulo === "BOSCH EXEMPLO" && !/R\$|BOSCH/.test(r.resumo), "nome do fornecedor vem, e o resumo para a IA não leva valor nem nome");
 await liberarFinanceiro("patricia", true, "g");
 ok((await como(P)).ok && !(await como(N)).ok && !(await como(H)).ok, "liberada só a Patricia: ela vê, os outros não");
@@ -71,6 +73,10 @@ T.parametro = antes;
 
 r = await como(G, { ...pagar, nome: "aluguel" });
 ok(r.linhas.length === 1 && r.texto.includes("R$ 400,00"), "acha pela descrição quando o nome não bate");
+T.responde = (c, p) => (c === "/contas/pagar" ? (p.pagina <= 2 ? Array.from({ length: p.pagina === 1 ? 100 : 60 }, (_, i) => ({ id: p.pagina * 1000 + i, situacao: 1, vencimento: iso(1), valor: 1, contato: { id: 11 } })) : []) : c.startsWith("/contas/pagar/") ? 404 : c === "/contatos" ? [{ id: 11, nome: "BOSCH EXEMPLO" }] : 404);
+r = await como(G, { ...pagar, nome: "aluguel" });
+ok(!r.ok && r.texto.includes("160 contas") && !r.texto.includes("Nenhuma"), `contas demais para olhar a descrição: diz isso, não diz que não há conta: ${r.texto}`);
+T.responde = normal;
 r = await como(G, { ...pagar, assunto: "vendas" });
 ok(r.texto.includes("1 pedido de venda") && r.texto.includes("R$ 10,10"), "venda cancelada não soma");
 r = await como(G, { ...pagar, assunto: "caixa" });
@@ -79,7 +85,6 @@ const os = (bling_id, chave, falta) => ({ bling_id, chave, situacao: chave, falt
 T.painel = [os(1, "servico_concluido", 100), os(2, "aprovada", 50), os(3, "orcada", 70), os(4, "montar", 5000), os(5, "remontado", 900), os(6, "aprovada", 0)];
 r = await como(G, { ...pagar, assunto: "os" });
 ok(r.texto.includes("Falta receber R$ 150,00 em 2 OS") && r.texto.includes("Orçamentos ainda sem aprovação (1 OS) somam R$ 70,00") && r.linhas.length === 3, `recusada não entra no que falta receber: ${r.texto}`);
-const normal = T.responde;
 T.responde = () => 403; r = await como(G);
 ok(!r.ok && r.texto.includes("não liberou Contas a Pagar"), "Bling sem permissão: diz o que falta");
 T.responde = (c) => (c === "/contas/pagar" ? Array.from({ length: 100 }, (_, i) => ({ id: Math.random(), situacao: 1, vencimento: iso(1), valor: i, contato: { id: 11 } })) : normal(c, {})); r = await como(G);
