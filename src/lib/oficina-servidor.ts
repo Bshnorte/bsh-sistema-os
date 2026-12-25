@@ -10,7 +10,7 @@ import { blingEscrever } from "@/lib/bling";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -144,10 +144,14 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       if (!o.mudarNoBling && deveAguardar(o)) o.mudarNoBling = AGUARDANDO;
       return o;
     });
-    // A OS saiu da oficina pelo Bling (cancelada, entregue...): a sacola volta a ficar livre.
+    // A OS saiu da fila: sacola vazia fica livre; com peça, espera o PCP desfazer (sacolas-servidor.ts).
     const { data: presas } = await admin.from("oficina_os").select("bling_id").not("sacola", "is", null);
-    const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && (o.st === "separar" || o.st === "oficina" || o.st === "parada")));
-    if (soltas.length) await admin.from("oficina_os").update({ sacola: null }).in("bling_id", soltas);
+    const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && ATIVA_NA_OFICINA.has(o.st)));
+    if (soltas.length) {
+      const cheias = await admin.from("oficina_pecas").select("bling_id").eq("situacao", "ok").in("bling_id", soltas);
+      const vazias = cheias.error ? [] : soltas.filter((i) => !cheias.data.some((c) => Number(c.bling_id) === i));
+      if (vazias.length) await admin.from("oficina_os").update({ sacola: null }).in("bling_id", vazias);
+    }
 
     const p = new Map((params.data ?? []).map((v) => [v.chave as string, v.valor as unknown]));
     const cal: Calendario = {

@@ -14,6 +14,7 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
   AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
@@ -291,7 +292,7 @@ export async function liberarSemPeca(id: number): Promise<R> {
   return agir(async ({ os }) => (await mandarParaOficina(os(id).n, true)));
 }
 
-/** Não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, solta as peças e avisa o comercial. */
+/** Não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, manda a sacola para "Sacolas a desfazer" e avisa o comercial. */
 export async function marcarImpedida(id: number, motivo: string, texto: string): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), m = MOTIVOS_IMPEDIDA.find((x) => x === motivo), t = texto.trim().slice(0, 500);
@@ -299,20 +300,60 @@ export async function marcarImpedida(id: number, motivo: string, texto: string):
     if (!m) throw new Aviso("Escolha o motivo.");
     if (!t) throw new Aviso("Escreva em uma frase o que aconteceu. O comercial vai ler.");
     const agora = new Date().toISOString(), compradas = o.pecas.filter((p) => p.sit === "comprada").map((p) => p.nome);
+    const soltas = (await pecasGuardadas(admin, id)).map((g) => o.pecas.find((p) => p.chave === g)?.nome ?? g);
     const checar = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
     // O que ainda não foi comprado sai do lote; o que já foi comprado chega e vai para o estoque.
     const { data: tirados, error } = await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).in("situacao", ["cotando", "marcus"]).select("lote_id");
     checar(error);
     for (const l of new Set((tirados ?? []).map((x) => Number(x.lote_id)))) await fecharSeAcabou(admin, l);
     checar((await admin.from("oficina_trabalhos").update({ fim: agora, resultado: "parou", motivo: IMPEDIDA, texto: t, resolvido_em: agora, resolvido_por: eu.id }).eq("bling_id", id).is("fim", null)).error);
-    checar((await admin.from("oficina_pecas").delete().eq("bling_id", id)).error);
+    // O que está na sacola fica registrado até o PCP confirmar a volta ao estoque ("Sacolas a desfazer").
+    checar((await admin.from("oficina_pecas").delete().eq("bling_id", id).neq("situacao", "ok")).error);
     checar((await admin.from("oficina_trabalhos").update({ resolvido_em: agora, resolvido_por: eu.id, solucao: `${IMPEDIDA}: ${t}` }).eq("bling_id", id).eq("resultado", "parou").is("resolvido_em", null)).error);
-    await gravarOs(admin, id, { sacola: null, na_oficina_em: null, na_oficina_por: null, liberada_sem_peca_em: null, liberada_sem_peca_por: null, prioridade: false });
-    const soltas = o.pecas.filter((p) => p.sit === "ok").map((p) => p.nome);
-    await registrar(admin, primeiro(eu.nome), `Impedida: ${m}. ${t}${soltas.length ? ` Peças liberadas: ${soltas.join(", ")}.` : ""}`, { id });
+    await gravarOs(admin, id, { ...(soltas.length ? {} : { sacola: null }), na_oficina_em: null, na_oficina_por: null, liberada_sem_peca_em: null, liberada_sem_peca_por: null, prioridade: false });
+    await registrar(admin, primeiro(eu.nome), `Impedida: ${m}. ${t}${soltas.length ? ` A devolver ao estoque: ${soltas.join(", ")}.` : ""}`, { id });
     const bling = await trocarNoBling(of.entrada.regras, o, IMPEDIDA);
     await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: IMPEDIDA, não dá para executar. ${m}: ${t} Fale com o cliente.`, { os: o.n, id });
-    return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " Devolva as peças da sacola ao estoque." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
+    return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " A sacola foi para \"Sacolas a desfazer\": confirme lá a volta das peças." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
+  });
+}
+
+// ───────────── sacolas a desfazer ─────────────
+
+async function pecasGuardadas(admin: Ctx["admin"], id: number): Promise<string[]> {
+  const { data, error } = await admin.from("oficina_pecas").select("chave").eq("bling_id", id).eq("situacao", "ok");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((g) => String(g.chave));
+}
+async function acharSacola(of: Oficina, id: number) {
+  const s = (await carregarSacolas(of)).find((x) => x.id === id);
+  if (!s) throw new Aviso("Esta sacola já foi desfeita ou a OS voltou para a fila. Atualize a tela.");
+  return s;
+}
+/** O PCP conferiu: as marcadas voltaram ao estoque principal. O que não voltou exige explicação e vai para a Patricia. */
+export async function desfazerSacola(id: number, voltaram: string[], nota: string): Promise<R> {
+  return agir(async ({ eu, admin, of }) => {
+    const s = await acharSacola(of, id), t = nota.trim().slice(0, 300), nome = s.sacola != null ? `Sacola S${s.sacola}` : "Peças que estavam na oficina";
+    const ok = s.pecas.filter((p) => voltaram.includes(p.chave)), nao = s.pecas.filter((p) => !voltaram.includes(p.chave));
+    if (nao.length && !t) throw new Aviso(`Marque ${nao.map((p) => p.nome).join(", ")} ou conte o que houve.`);
+    const lista = (l: typeof ok) => l.map((p) => `${p.codigo} ${p.nome}`).join(", ");
+    // Primeiro a peça, depois o número: se algo falhar no meio, a sacola continua na lista ou vazia, nunca some com peça.
+    const { error } = await admin.from("oficina_pecas").delete().eq("bling_id", id).in("chave", s.pecas.map((p) => p.chave));
+    if (error) throw new Error(error.message);
+    await gravarOs(admin, id, { sacola: null });
+    await registrar(admin, primeiro(eu.nome), `${nome}: desfeita.${ok.length ? ` De volta ao estoque: ${lista(ok)}.` : ""}${nao.length ? ` Não voltou: ${lista(nao)}. ${t}` : ""}`, { id });
+    if (nao.length) await avisarEquipe("patricia", `OS ${s.n}: ao desfazer a sacola, não voltou ao estoque: ${lista(nao)}. ${primeiro(eu.nome)} disse: ${t} Confira o saldo.`, { os: s.n, id });
+    return { ok: `OS ${s.n}: ${s.sacola != null ? `sacola S${s.sacola} desfeita e livre.` : "peças de volta ao estoque."}${nao.length ? " A Patricia foi avisada do que faltou." : ""}` };
+  });
+}
+/** A OS andou direto no Bling e as peças foram para a máquina: só o número da sacola fica livre. */
+export async function sacolaUsada(id: number): Promise<R> {
+  return agir(async ({ eu, admin, of }) => {
+    const s = await acharSacola(of, id);
+    if (s.semUso) throw new Aviso(`A OS ${s.n} está em "${s.situacao}": as peças precisam voltar ao estoque.`);
+    await gravarOs(admin, id, { sacola: null });
+    await registrar(admin, primeiro(eu.nome), `Sacola S${s.sacola}: as peças foram usadas no conserto`, { id });
+    return { ok: `Sacola S${s.sacola} livre.` };
   });
 }
 
@@ -426,6 +467,17 @@ const UMA_HORA = 60 * 60_000;
  * Chamada pelo painel aberto, a cada minuto: sugestão urgente sem atendimento há 1 hora vira aviso ao
  * gestor na Chavinha, uma vez só.
  */
+async function cobrarSacolas(admin: Ctx["admin"], of: Oficina): Promise<void> {
+  const velhas = (await carregarSacolas(of)).filter((s) => s.horas >= 24);
+  if (!velhas.length) return;
+  // Uma mensagem por dia, com todas; só quem gravar a chave avisa.
+  const { data } = await admin.from("oficina_sugestoes").upsert({ chave: `sacolas:${new Date(diaDe(of.entrada.agora) * 86400000).toISOString().slice(0, 10)}` }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+  if (!data?.length) return;
+  const texto = (l: typeof velhas) => `Sacola esperando voltar ao estoque:\n${l.slice(0, 15).map((s) => `${s.sacola != null ? `S${s.sacola}, ` : ""}OS ${s.n}: ${s.pecas.length} peça${s.pecas.length > 1 ? "s" : ""}, há ${Math.floor(s.horas / 24)} dia${s.horas < 48 ? "" : "s"}`).join("\n")}`;
+  await avisarEquipe("pcp", texto(velhas), { tela: "/pcp/sacolas" });
+  const esquecidas = velhas.filter((s) => s.horas >= 72);
+  if (esquecidas.length) await avisarEquipe("gestores", texto(esquecidas), { tela: "/pcp/sacolas" });
+}
 export async function vigiarSugestoes(): Promise<void> {
   await exigirOficina();
   try {
@@ -435,6 +487,7 @@ export async function vigiarSugestoes(): Promise<void> {
     const p = of.entrada.equipe.find((x) => x.papel === "tecnico");
     if (!p || !janelas(p, diaDe(of.entrada.agora), of.entrada.cal).some(([a, b]) => of.entrada.agora >= a && of.entrada.agora < b)) return;
     const admin = clienteAdmin();
+    await cobrarSacolas(admin, of).catch((e: unknown) => console.error("oficina sacolas", e instanceof Error ? e.message : e));
     const urg = sugerir(q, new Set(of.avisadas)).filter((s) => s.urgente).slice(0, 10);
     const chaves = urg.map((s) => `${s.acao}#${s.id}`);
     const { data: guardadas } = await admin.from("oficina_sugestoes").select("chave, vista_em, avisada_em").like("chave", "%#%");

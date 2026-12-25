@@ -2,6 +2,7 @@ import "./oficina.css";
 import { exigirOficina } from "@/lib/usuario";
 import { quadroDaOficina } from "@/lib/oficina-servidor";
 import { carregarLotes } from "@/lib/compras-servidor";
+import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { noPainel } from "@/lib/oficina-visao";
 import { ddmm, diaDe, hora, semana, sugerir } from "@/lib/oficina";
@@ -19,8 +20,9 @@ export async function dadosDoSetor() {
 type Dados = Awaited<ReturnType<typeof dadosDoSetor>>;
 
 async function abasDoPcp(d: Dados): Promise<Aba[]> {
-  const [lotes, comp] = await Promise.all([
+  const [lotes, sacolas, comp] = await Promise.all([
     carregarLotes().catch(() => []),
+    carregarSacolas(d.of).catch(() => []),
     clienteAdmin().from("pecas_compativeis").select("id", { count: "exact", head: true }).in("situacao", ["janderson", "marcus"]),
   ]);
   const urgentes = sugerir(d.q, new Set(d.of.avisadas)).filter((s) => s.urgente).length;
@@ -28,6 +30,7 @@ async function abasDoPcp(d: Dados): Promise<Aba[]> {
   return [
     { href: "/pcp", nome: "Painel de OS", n: urgentes }, { href: "/pcp/programacao", nome: "Programação" }, { href: "/pcp/compra", nome: "Lista de compra", n: comprar },
     { href: "/pcp/compativeis", nome: "Peças compatíveis", n: comp.count ?? 0 }, { href: "/pcp/parados", nome: "Consertos parados", n: d.of.entrada.os.filter((o) => o.st === "parada").length },
+    { href: "/pcp/sacolas", nome: "Sacolas a desfazer", n: sacolas.length },
   ];
 }
 
