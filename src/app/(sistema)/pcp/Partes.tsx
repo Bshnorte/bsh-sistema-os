@@ -73,6 +73,8 @@ export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fech
     abrirOs(os.id).then((r) => { if (vivo) { if (r.detalhe) setD(r.detalhe); else setErro(r.erro ?? ""); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
     return () => { vivo = false; };
   }, [os.id]);
+  // Na oficina (mudar = false) o histórico sai sem as linhas de preço.
+  const eventos = (d?.eventos ?? []).filter((e) => mudar || !e.texto.includes("R$"));
   return (
     <Janela titulo={`OS ${os.n}, ${os.maq}`} fechar={fechar}>
       <p>{os.cli}. <b>{os.saida[0].toUpperCase()}{os.saida.slice(1)}</b>{os.critica && <span className="of-r"> · {os.critica}</span>}</p>
@@ -94,7 +96,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fech
       <h3>Peças</h3>
       <PecasDaOs pecas={os.pecas} />
       {d?.relatorio && <><h3>Relatório do orçamento</h3><p className="of-texto">{d.relatorio}</p></>}
-      {d && d.eventos.length > 0 && <><h3>O que já foi feito</h3><ul className="of-hist">{d.eventos.map((e, i) => <li key={i}><b>{emHora(e.em)}</b> {e.texto} <small>{e.autor}</small></li>)}</ul></>}
+      {eventos.length > 0 && <><h3>O que já foi feito</h3><ul className="of-hist">{eventos.map((e, i) => <li key={i}><b>{emHora(e.em)}</b> {e.texto} <small>{e.autor}</small></li>)}</ul></>}
     </Janela>
   );
 }
@@ -144,7 +146,7 @@ function Impressao({ d, o, fim }: { d: Separacao; o: Impresso; fim: () => void }
     return () => { clearTimeout(t); window.removeEventListener("afterprint", fim); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return createPortal(<div className="of of-papel"><Papelada d={d} o={o} /></div>, document.body);
+  return createPortal(<div className="folha-impressao of of-papel"><Papelada d={d} o={o} /></div>, document.body);
 }
 
 export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: () => void; acao: Acao }) {

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { usuarioAtual, NOME_PERFIL, TELAS_PCP } from "@/lib/usuario";
 import { sair } from "@/app/login/acoes";
 import { Suspense } from "react";
+import { GuardaPcp } from "@/componentes/GuardaPcp";
 import { MenuPrincipal } from "@/componentes/MenuPrincipal";
 import { Chavinha } from "@/componentes/Chavinha";
 
@@ -42,7 +43,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           </form>
         </MenuPrincipal>
       </header>
-      <main>{telaLiberada ? children : <InicioPcp nome={usuario.nome} />}</main>
+      <main>{pcp ? <GuardaPcp telas={TELAS_PCP} liberada={telaLiberada} inicio={<InicioPcp nome={usuario.nome} />}>{telaLiberada ? children : null}</GuardaPcp> : children}</main>
       {/* Chavinha: mascote e comunicação interna, em todas as telas (gestor, 16/12/2026). */}
       <Suspense fallback={null}>
         <Chavinha eu={{ id: usuario.id, nome: usuario.nome }} gestor={gestor} />
