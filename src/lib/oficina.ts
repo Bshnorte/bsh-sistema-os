@@ -195,6 +195,8 @@ export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /ag
 /** Sacola gerada e não completa: no Bling a OS sai de Aprovada e passa a Aguardando componentes (gestor, 25/12). */
 export const deveAguardar = (o: Pick<Os, "st" | "sacola" | "pecas" | "bling" | "esperaLavar">) =>
   o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
+/** Cliente recusou e ainda não disse quando busca: não se remonta, só fica à vista (gestor, 25/12). */
+export const remontarSemData = (o: Pick<Os, "st" | "saida">) => o.st === "remontar" && !o.saida;
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;
@@ -318,7 +320,7 @@ export function programar(x: Entrada): Plano {
   const montar = x.os.filter((o) => o.st === "oficina" || (x.prever && o.st === "separar")).filter(livre("m")).sort(pri);
   const lavar = x.os.filter((o) => o.st === "separar" && !o.limpa).filter(livre("l"))
     .sort((a, b) => Number(b.esperaLavar) - Number(a.esperaLavar) || pri(a, b));
-  const remontar = x.os.filter((o) => o.st === "remontar").filter(livre("r")).sort(pri);
+  const remontar = x.os.filter((o) => o.st === "remontar" && !remontarSemData(o)).filter(livre("r")).sort(pri);
 
   const fila: Record<string, Trabalho[]> = {};
   const emCursoDe = (q: string) => { const c = cur.get(q); return c ? [trab(c.t, c.id)] : []; };
@@ -532,6 +534,7 @@ export function nivel(o: Os, q: Quadro): Nivel {
 export type Tom = "" | "o" | "a" | "r";
 export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?: string } {
   const fazendo = q.x.emCurso.some((c) => c.id === o.id && c.t !== "l");
+  if (remontarSemData(o) && !fazendo) return { texto: "Desmontada, sem data", tom: "", detalhe: "espera taxa e data do cliente" };
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };

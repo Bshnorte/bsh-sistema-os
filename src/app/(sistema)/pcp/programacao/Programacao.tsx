@@ -14,8 +14,8 @@ type Solta = { k: string; coluna: string; alvo: Alvo };
 
 const Tique = ({ ok, nome }: { ok: boolean; nome: string }) => <span><i className={`of-tk${ok ? " ok" : ""}`} aria-hidden="true">{ok ? "✓" : ""}</i>{nome}<span className="of-oculto">{ok ? " sim" : " não"}</span></span>;
 
-export function Programacao({ colunas, agora, bandeja, vistas, equipe, faltas, hoje, hojeIso, aMao, gestor }: {
-  colunas: Coluna[]; agora: Agora[]; bandeja: OsVista[]; vistas: Record<number, OsVista>; equipe: { id: string; nome: string }[];
+export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, faltas, hoje, hojeIso, aMao, gestor }: {
+  colunas: Coluna[]; agora: Agora[]; bandeja: OsVista[]; semData: OsVista[]; vistas: Record<number, OsVista>; equipe: { id: string; nome: string }[];
   faltas: { pessoa: string; dia: string; motivo: string; nome: string; quando: string }[]; hoje: number; hojeIso: string; aMao: boolean; gestor: boolean;
 }) {
   const acao = useAcao(), { rodar, ocupado } = acao;
@@ -121,6 +121,14 @@ export function Programacao({ colunas, agora, bandeja, vistas, equipe, faltas, h
               </div>
             ))}
             {c.depois > 0 && <p className="of-s">e mais {c.depois} depois desta semana</p>}
+            {c.chave === "r" && semData.length > 0 && (
+              <div className="of-semdata" data-teste="sem-data">
+                <h4>Sem data: {semData.length} <small>não remontar, espera a taxa e a data do cliente</small></h4>
+                {semData.map((o) => (
+                  <button key={o.id} type="button" className="of-cd" onClick={() => setAberta(o)}><span className="l1"><b>{o.n}</b></span><span className="l2">{o.maq}</span></button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>

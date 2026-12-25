@@ -81,6 +81,11 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(programar(ent([...muitas, r2])).por.gabriel[0].id === r2.id, "remontagem que ia atrasar passa na frente da lavagem");
 }
 
+{
+  const s = os("remontar", null), c = os("remontar", "2027-01-19"), x = ent([s, c]), q = montarQuadro(x);
+  ok(!q.pl.os.get(s.id) && Boolean(q.pl.os.get(c.id)?.r) && !critica(s, q) && situacao(s, q).texto === "Desmontada, sem data", "remontar sem data não ocupa a agenda do Gabriel");
+}
+
 // Situação, crítica e cor
 {
   const a = os("separar", "2027-01-14"), q = montarQuadro(ent([a]));
@@ -166,7 +171,7 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
     maior: ["MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELO GSH 500 220V BOSCH", "MARTELO GSH 5-40", "Martelete 5 kg", "SERRA ESQUADRIA MLS100 220V MAKITA", "SERRA POLICORT GCO 2000 BOSCH", "POLICORTE GCO 14-24 BOSCH", "LAVA-JATO HW101 127V MAKITA", "LAVA JATO GHP 200 110V BOSCH", "LAVADOURA HW101 127V MAKITA", "ASPIRADOR VC3210L 127V MAKITA"],
   };
   for (const [p, l] of Object.entries(casos)) { const ruins = l.filter((m) => porteDaMaquina(m) !== p).map((m) => `${m} = ${porteDaMaquina(m)}`); ok(!ruins.length, `porte ${p}: ${l.length} nomes reais`, ruins); }
-  const tempo = (porte: Os["porte"], st: Os["st"], demolidor = false) => { const o = os(st, null, { porte, demolidor }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
+  const tempo = (porte: Os["porte"], st: Os["st"], demolidor = false) => { const o = os(st, st === "remontar" ? "2027-01-20" : null, { porte, demolidor }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
   ok(tempo("pequena", "oficina") === 30 && tempo("media", "oficina") === 40 && tempo("maior", "oficina") === 60, "montagem: 30, 40 e 60 min");
   ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 30 && tempo("maior", "remontar", true) === 60, "remontagem: 30 min, demolidor grande 1 hora");
   ok(["MARTELO GSH 500 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "Martelo rompedor 11 kg"].every(demolidorGrande)
