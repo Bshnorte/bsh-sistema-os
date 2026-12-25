@@ -24,7 +24,7 @@ export type RegrasOficina = {
   bling_situacao: string[];
   /** Teste controlado: com números aqui, só estas OS mudam no Bling. Vazio = todas. */
   bling_so_os: string[];
-  /** O que o sistema pode escrever nas observações internas da OS: "doadora" e "remontar". Só com OK do gestor, depois do teste controlado. */
+  /** O que o sistema pode escrever nas observações internas da OS: "doadora", "remontar" e "bsh". Só com OK do gestor, depois do teste controlado. */
   bling_obs: string[];
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
@@ -50,7 +50,7 @@ export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) ===
 export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** O sistema pode escrever este assunto nas observações internas desta OS? */
-export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar", n: string): boolean =>
+export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar" | "bsh", n: string): boolean =>
   r.bling_obs.includes(assunto) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
 export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";

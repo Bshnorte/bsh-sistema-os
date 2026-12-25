@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { atualizarResumoAoAbrir, lerResumo, liberarRemontagem, relerResumo, type Resumo } from "./acoes";
+import { PassagemBsh } from "./PassagemBsh";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao, ehPdf } from "@/lib/atendimento";
 import { avisarOsAberta } from "@/lib/chavinha";
@@ -189,6 +190,7 @@ function Conteudo({ r, abrirFoto, reler, relendo, erroReler, trocar }: {
       )}
 
       {r.liberarRemontagem && <LiberarRemontagem blingId={r.blingId} trocar={trocar} />}
+      <PassagemBsh blingId={r.blingId} abrirFoto={abrirFoto} />
 
       <section className="resumo-bloco">
         <h3>Dados da OS</h3>

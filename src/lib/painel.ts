@@ -280,6 +280,10 @@ const RE_FALA_PAGAMENTO = /\b(?:PG|PAGO|PAGOU|PAGAMENTO|SINAL|ENTRADA|ADIANTAMEN
 const RE_LIBERADO = /\bLIBERAD[OA] SEM PAGAMENTO\b/i;
 export const linhaLiberado = (quem: string, quando: string, naRetirada: boolean): string =>
   `LIBERADO SEM PAGAMENTO POR ${quem.trim().split(/\s+/)[0].toUpperCase()} em ${quando}${naRetirada ? ", VAI PAGAR NA RETIRADA" : ""}`;
+/** Máquina que passou para a BSH. A justificativa fica só no sistema: valor ou nº de OS nela confundiria a conta de pagamentos. */
+export const MARCA_PASSAGEM = "MAQUINA PASSOU PARA A PP OLYMPIO";
+export const linhaPassagem = (quem: string, quando: string): string =>
+  `${MARCA_PASSAGEM} em ${quando} por ${quem.trim().split(/\s+/)[0].toUpperCase()}, justificativa e foto da conversa no BSH Flow`;
 const RE_OS_CITADA = /\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi;
 
 /** "1.505,99" → 1505.99 · "500,00" → 500 · "500" → 500 · "500.50" → 500.5 · "1.500" → 1500 */

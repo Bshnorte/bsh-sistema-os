@@ -13,7 +13,7 @@ type Supa = ReturnType<typeof clienteNavegador>;
 const BALDE = "chavinha-anexos";
 
 /** Reduz print grande (ou formato não aceito) para JPEG até 1920 px. */
-async function reduzir(f: File): Promise<Blob> {
+export async function reduzir(f: File): Promise<Blob> {
   if (!precisaReduzir(f)) return f;
   const img = await createImageBitmap(f);
   const escala = Math.min(1, 1920 / Math.max(img.width, img.height));

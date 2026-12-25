@@ -3,7 +3,7 @@
 import {
   desdeQuando, diasCorridos, diasNaSituacao, diasUteis, faixaDe, LIMITES_INICIAIS, ESTADIA_INICIAL, lerLimites,
   ordenar, proximaAcao, situacaoDoPainel, totais, valorDaOs, valorEstadia, type LinhaPainel, type Mudanca,
-  lerPagamento, linhaLiberado, taxaNoBling, lerReais, alocarPagamentos, decisaoDaOs, montarBaseChance, chanceDeFechar, metricaDoMes, lojaAberta, cartoesValidos,
+  lerPagamento, linhaLiberado, linhaPassagem, taxaNoBling, lerReais, alocarPagamentos, decisaoDaOs, montarBaseChance, chanceDeFechar, metricaDoMes, lojaAberta, cartoesValidos,
 } from "../src/lib/painel.ts";
 
 let falhas = 0;
@@ -105,6 +105,8 @@ ok(pg.pago === 150, "PAGO R$ colado");
 ok(["PG R$ 105,00 PIX", "Taxa de análise paga em dinheiro", "taxa de análise dispensada"].every(taxaNoBling), "taxa no Bling: valor pago, taxa paga ou dispensada");
 const lib = linhaLiberado("Caio Silva", "25/12/2026", true);
 ok(lib === "LIBERADO SEM PAGAMENTO POR CAIO em 25/12/2026, VAI PAGAR NA RETIRADA" && taxaNoBling(`Caixa azul\n${lib}`) && lerPagamento(lib).pago === 0 && !lerPagamento(lib).conferir, "liberado sem pagamento: pode remontar e não conta como pago");
+const pas = linhaPassagem("Marcus Cesar", "25/12/2026");
+ok(!taxaNoBling(pas) && !lerPagamento(pas).conferir && lerPagamento(pas).osCitadas.length === 0, "passagem para a PP Olympio não mexe na conta de pagamentos");
 ok(![null, "taxa de análise informada R$ 105,00", "TAXA NÃO PAGA", "taxa a ser paga na retirada", "PECA DOADA 123 em 25/12/2026"].some(taxaNoBling), "sem a taxa: só informada, não paga ou por pagar");
 pg = lerPagamento("cliente disse que vai pagar sexta; pagou sinal");
 ok(pg.pago === 0 && pg.conferir, "fala em pagamento sem valor: conferir, não abate");
