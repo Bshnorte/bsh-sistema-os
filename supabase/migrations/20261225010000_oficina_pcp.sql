@@ -222,6 +222,14 @@ create table if not exists public.pecas_compativeis (
   unique (original_chave, compativel_chave)
 );
 
+-- Cada separação de várias OS juntas (supermercado): o número vai impresso na folha e nos pickings.
+create table if not exists public.oficina_separacoes (
+  id bigint generated always as identity primary key,
+  os bigint[] not null,
+  em timestamptz not null default now(),
+  por uuid references public.usuarios (id)
+);
+
 -- Tudo o que foi feito em cada OS e lote (nunca apagado).
 create table if not exists public.oficina_eventos (
   id bigint generated always as identity primary key,
@@ -245,7 +253,7 @@ declare t text;
 begin
   foreach t in array array['oficina_equipe','oficina_os','oficina_pecas','oficina_trabalhos','oficina_ausencias','oficina_plano',
     'oficina_obs_pcp','oficina_sugestoes','oficina_anotacoes','fornecedores','compras_lotes','compras_itens','compras_cotacoes',
-    'pecas_compativeis','oficina_eventos'] loop
+    'pecas_compativeis','oficina_eventos','oficina_separacoes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select, insert, update, delete on public.%I to service_role', t);

@@ -1,0 +1,214 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import type { OsVista } from "@/lib/oficina-visao";
+import {
+  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
+  type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
+} from "./acoes";
+import { Janela, PecasDaOs, useAcao } from "./ui";
+
+type Acao = ReturnType<typeof useAcao>;
+const emHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Henrique digita o número da OS com a sacola pronta; o sistema confere peças e lavagem. */
+export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: { n: string; sacola: number | null }[]; inicial?: string }) {
+  const [n, setN] = useState(inicial ?? "");
+  const [falta, setFalta] = useState<{ n: string; l: NonNullable<RMandar["faltando"]> } | null>(null);
+  const mandar = (num: string, liberar = false) => acao.rodar(() => mandarParaOficina(num, liberar), (r: RMandar) => {
+    if (r.faltando) setFalta({ n: num, l: r.faltando });
+    else { setN(""); setFalta(null); }
+  });
+  return (
+    <section className="of-mandar">
+      <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
+        <label htmlFor="of-num">OS pronta para a oficina</label>
+        <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
+        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Mandar para a oficina</button>
+      </form>
+      {prontas && prontas.length > 0 && (
+        <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
+      )}
+      {falta && (
+        <Janela titulo={`OS ${falta.n}: ainda falta peça`} fechar={() => setFalta(null)}>
+          <ul className="of-lista">{falta.l.map((p) => <li key={p.nome}><b>{p.nome}</b><span>{p.texto}</span></li>)}</ul>
+          <p className="of-s">Liberar sem a peça é decisão sua: o técnico vê o que falta e só termina quando ela chegar.</p>
+          <div className="of-acoes">
+            <button type="button" className="of-b" onClick={() => setFalta(null)}>Esperar a peça</button>
+            <button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => mandar(falta.n, true)} data-teste="liberar">Liberar assim mesmo</button>
+          </div>
+        </Janela>
+      )}
+    </section>
+  );
+}
+
+/** Observação do PCP: só o PCP e o gestor veem. */
+export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string }; fechar: () => void; acao: Acao }) {
+  const [l, setL] = useState<Obs[] | null>(null);
+  const [t, setT] = useState("");
+  const ler = () => lerObs(os.id).then(setL).catch(() => setL([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { ler(); }, [os.id]);
+  return (
+    <Janela titulo={`Observações da OS ${os.n}`} fechar={fechar}>
+      <p className="of-s">Só o PCP vê. O técnico e o consultor não veem.</p>
+      <textarea aria-label={`Observação da OS ${os.n}`} placeholder="Escreva o que precisa lembrar" value={t} maxLength={1000} onChange={(e) => setT(e.target.value)} data-teste="obs-texto" />
+      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || !t.trim()} onClick={() => acao.rodar(() => salvarObs(os.id, t), () => { setT(""); ler(); })}>Salvar</button></div>
+      <ul className="of-lista">
+        {l?.map((o) => <li key={o.id}><span>{o.texto}<small>{o.autor}, {emHora(o.em)}</small></span><button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => apagarObs(o.id), ler)}>Apagar</button></li>)}
+      </ul>
+    </Janela>
+  );
+}
+
+/** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
+export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean }) {
+  const [d, setD] = useState<Detalhe | null>(null);
+  const [erro, setErro] = useState("");
+  const [hora, setHora] = useState(os.hora);
+  useEffect(() => {
+    let vivo = true;
+    abrirOs(os.id).then((r) => { if (vivo) { if (r.detalhe) setD(r.detalhe); else setErro(r.erro ?? ""); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
+    return () => { vivo = false; };
+  }, [os.id]);
+  return (
+    <Janela titulo={`OS ${os.n}, ${os.maq}`} fechar={fechar}>
+      <p>{os.cli}. <b>{os.saida[0].toUpperCase()}{os.saida.slice(1)}</b>{os.critica && <span className="of-r"> · {os.critica}</span>}</p>
+      <p className="of-s">{os.sit.texto}. Lavagem: {os.lavagem}. {os.trabalho.rotulo}: {os.trabalho.texto}.</p>
+      {mudar && (
+        <div className="of-acoes">
+          <form className="of-hora" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => salvarHoraSaida(os.id, hora)); }}>
+            <label htmlFor="of-hora">Hora de saída</label><input id="of-hora" placeholder="10:30" value={hora} onChange={(e) => setHora(e.target.value)} />
+            <button className="of-b" disabled={acao.ocupado}>Salvar</button>
+          </form>
+          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => passarNaFrente(os.id, !os.prioridade))}>{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
+          {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
+        </div>
+      )}
+      {erro && <p className="of-r">{erro}</p>}
+      {!d && !erro && <p className="of-s">Abrindo…</p>}
+      {d?.aviso && <p className="of-s">{d.aviso}</p>}
+      {d?.combinado && <div className="of-comb"><b>Combinado com o cliente (comercial)</b><p>{d.combinado}</p></div>}
+      <h3>Peças</h3>
+      <PecasDaOs pecas={os.pecas} />
+      {d?.relatorio && <><h3>Relatório do orçamento</h3><p className="of-texto">{d.relatorio}</p></>}
+      {d && d.eventos.length > 0 && <><h3>O que já foi feito</h3><ul className="of-hist">{d.eventos.map((e, i) => <li key={i}><b>{emHora(e.em)}</b> {e.texto} <small>{e.autor}</small></li>)}</ul></>}
+    </Janela>
+  );
+}
+
+// ───────────── separar e imprimir ─────────────
+
+type Impresso = "tudo" | "coleta" | "pickings";
+const un = (q: number) => `${String(q).replace(".", ",")} un.`;
+
+function FolhaColeta({ d }: { d: Separacao }) {
+  // A mesma peça de várias OS é pega de uma vez só.
+  const m = new Map<string, { local: string; nome: string; codigo: string; qtd: number; saldo: number | null }>();
+  for (const f of d.folhas) for (const p of f.pecas) {
+    if (p.sit === "ok" || p.sit === "marcus" || p.sit === "comprada") continue;
+    const x = m.get(p.chave) ?? { local: p.local, nome: p.nome, codigo: p.codigo, qtd: 0, saldo: p.saldo };
+    x.qtd += p.qtd;
+    m.set(p.chave, x);
+  }
+  const l = [...m.values()].sort((a, b) => Number(!a.local) - Number(!b.local) || a.local.localeCompare(b.local, "pt-BR", { numeric: true }));
+  return (
+    <div className="of-a4">
+      <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
+      <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Bling</th></tr></thead>
+        <tbody>{l.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}</td></tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+function Picking({ f, ordem, lote }: { f: FolhaOs; ordem: number; lote: number | null }) {
+  return (
+    <div className="of-pick">
+      <div className="of-pick-s">S{f.sacola}</div><div className="of-pick-os">OS {f.n}</div>
+      {lote && <div className="of-pick-lote">{ordem}º / LOTE {lote}</div>}
+      <p>{f.maq}<br />{f.saida[0].toUpperCase()}{f.saida.slice(1)}</p>
+      {f.pecas.map((p) => <div key={p.chave} className="of-pick-p"><b>{p.local || "–"}</b><span>{p.nome}<br />{p.codigo}, <b>{un(p.qtd)}</b></span></div>)}
+    </div>
+  );
+}
+function Papelada({ d, o }: { d: Separacao; o: Impresso }) {
+  return <>{o !== "pickings" && <FolhaColeta d={d} />}{o !== "coleta" && <div className="of-picks">{d.folhas.map((f, i) => <Picking key={f.id} f={f} ordem={i + 1} lote={d.lote} />)}</div>}</>;
+}
+/** Imprime só o que foi pedido: a tela some no papel. */
+function Impressao({ d, o, fim }: { d: Separacao; o: Impresso; fim: () => void }) {
+  useEffect(() => {
+    const t = setTimeout(() => window.print(), 50);
+    window.addEventListener("afterprint", fim);
+    return () => { clearTimeout(t); window.removeEventListener("afterprint", fim); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return createPortal(<div className="of of-papel"><Papelada d={d} o={o} /></div>, document.body);
+}
+
+export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: () => void; acao: Acao }) {
+  const [d, setD] = useState<Separacao | null>(null);
+  const [erro, setErro] = useState("");
+  const [imprimir, setImprimir] = useState<Impresso | null>(null);
+  const chave = ids.join(",");
+  useEffect(() => {
+    let vivo = true;
+    abrirSeparacao(chave.split(",").map(Number)).then((r) => { if (vivo) { if (r.dados) setD(r.dados); else setErro(r.erro ?? "Não consegui abrir."); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
+    return () => { vivo = false; };
+  }, [chave]);
+  const responder = (f: FolhaOs, p: FolhaOs["pecas"][number], r: "tem" | "nao" | "desfazer" | { de: number; n: string }) =>
+    acao.rodar(() => (typeof r === "string" ? marcarPeca(f.id, p.chave, r) : usarDeOutra(f.id, p.chave, r.de)), (res) => {
+      const sit = r === "nao" ? "falta" : r === "desfazer" ? "" : "ok";
+      const texto = r === "nao" ? (res.ok ?? "falta, a comprar") : r === "desfazer" ? "a separar" : r === "tem" ? "Estoque, na sacola" : `Veio da OS ${r.n}, na sacola`;
+      // Muda na hora, sem ler o Bling de novo.
+      setD((x) => x && { ...x, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, outra: sit === "ok" ? null : z.outra } : z)) })) });
+    });
+  const varias = (d?.folhas.length ?? ids.length) > 1, f0 = d?.folhas[0];
+  return (
+    <Janela titulo={varias ? `Supermercado${d?.lote ? ` do lote ${d.lote}` : ""}` : f0 ? `Sacola S${f0.sacola}, OS ${f0.n}` : "Separar"} fechar={fechar} larga>
+      {erro && <p className="of-r">{erro}</p>}
+      {!d && !erro && <p className="of-s">Lendo o saldo e o local no Bling…</p>}
+      {d && (
+        <>
+          <div className="of-acoes">
+            <button type="button" className="of-b p" onClick={() => setImprimir(varias ? "tudo" : "pickings")} data-teste="imprimir-tudo">{varias ? "Imprimir tudo" : "Imprimir o picking"}</button>
+            <button type="button" className="of-b" onClick={() => setImprimir("coleta")}>Só a folha de coleta</button>
+            {varias && <button type="button" className="of-b" onClick={() => setImprimir("pickings")}>Só os pickings</button>}
+          </div>
+          {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
+          {d.semBling && <p className="of-r">O Bling não respondeu: o papel sai sem o local e sem o saldo. Feche e abra de novo para tentar.</p>}
+          <h3>{varias ? "Depois de coletar, marque as peças de cada OS" : "Marque cada peça"}</h3>
+          {d.folhas.map((f) => (
+            <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
+              <p><b>S{f.sacola} · OS {f.n}</b> {f.maq} <span className="of-s">{f.saida}</span></p>
+              {!f.pecas.length && <p className="of-s">Sem peça para trocar.</p>}
+              {f.pecas.map((p) => (
+                <div key={p.chave} className="of-sep-p">
+                  <b className="of-local">{p.local || "–"}</b>
+                  <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{p.saldo != null ? `, Bling: ${p.saldo}` : ""}</small></span>
+                  {p.sit === "" ? (
+                    <span className="of-acoes">
+                      <button type="button" className="of-b ok" disabled={acao.ocupado} onClick={() => responder(f, p, "tem")} data-teste="tem">Na sacola</button>
+                      <button type="button" className="of-b v" disabled={acao.ocupado} onClick={() => responder(f, p, "nao")} data-teste="nao-tem">Não tem</button>
+                    </span>
+                  ) : (
+                    <span className="of-acoes"><span className={p.sit === "ok" ? "of-o" : "of-am"}>{p.texto}</span>
+                      {p.sit !== "marcus" && p.sit !== "comprada" && <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => responder(f, p, "desfazer")}>Desfazer</button>}</span>
+                  )}
+                  {p.outra && p.sit !== "ok" && p.sit !== "marcus" && p.sit !== "comprada" && (
+                    <button type="button" className="of-b of-outra" disabled={acao.ocupado} onClick={() => responder(f, p, { de: p.outra!.id, n: p.outra!.n })}>
+                      Usar a da {p.outra.sacola ? `sacola S${p.outra.sacola}, ` : ""}OS {p.outra.n}, que {p.outra.saida}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+          <details><summary>Ver o papel antes de imprimir</summary><Papelada d={d} o="tudo" /></details>
+        </>
+      )}
+      {d && imprimir && <Impressao key={imprimir} d={d} o={imprimir} fim={() => setImprimir(null)} />}
+    </Janela>
+  );
+}

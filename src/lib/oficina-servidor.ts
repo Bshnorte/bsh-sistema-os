@@ -234,7 +234,7 @@ export async function avisarEquipe(para: Destino, texto: string, m: { os?: strin
     if (!quem.length) return [];
     const robo = await roboId(admin);
     const r = await Promise.all(quem.map(async (u) => {
-      const { error } = await admin.rpc("chavinha_aviso_sistema", { p_robo: robo, p_para: u.id, p_texto: texto.slice(0, 1000), p_nivel: m.nivel ?? "normal", p_os: m.os ?? null, p_tela: m.tela ?? "/pcp" });
+      const { error } = await admin.rpc("chavinha_aviso_sistema", { p_robo: robo, p_para: u.id, p_texto: texto.slice(0, 1000), p_nivel: m.nivel ?? "normal", p_os: m.os ?? null, p_tela: m.tela ?? (para === "gestores" || para === "pcp" ? "/pcp" : null) });
       return error ? null : u.nome;
     }));
     return r.filter((n): n is string => Boolean(n));

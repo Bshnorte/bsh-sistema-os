@@ -1,0 +1,47 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { critica, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo } from "@/lib/oficina";
+import { verOs } from "@/lib/oficina-visao";
+import { dadosDoSetor, Tela } from "../../pcp/comum";
+import { Sugere, Vivo } from "../../pcp/ui";
+import { Trabalho, type Bloco, type Item } from "./Trabalho";
+
+export const metadata: Metadata = { title: "Oficina" };
+const BLOCO: Record<Tipo, string> = { o: "Orçamentos", m: "Montagens", l: "Lavagem", r: "Remontagem" };
+
+export default async function PaginaPessoa({ params }: { params: Promise<{ pessoa: string }> }) {
+  const { pessoa } = await params, d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
+  const p = x.equipe.find((y) => y.id === pessoa);
+  if (!p) {
+    if (d.of.semSql || d.of.erro) return <Tela setor="oficina" titulo="Oficina" dados={d}>{null}</Tela>;
+    notFound();
+  }
+  const fila = q.pl.por[p.id] ?? [], blocos: Bloco[] = [];
+  const itens = fila.flatMap((j): Item[] => {
+    const o = x.os.find((y) => y.id === j.id);
+    if (!o) return [];
+    const chegou = o.entrada ? hoje - diaDe(Math.floor(Date.parse(`${o.entrada.slice(0, 10)}T12:00:00Z`) / 60000)) : null;
+    return [{
+      k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo,
+      sub: j.t === "o" ? (chegou == null ? "" : chegou <= 0 ? "chegou hoje" : chegou === 1 ? "chegou ontem" : `chegou há ${chegou} dias`) : textoSaida(o, x.agora),
+      critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
+    }];
+  });
+  for (const [i, it] of itens.entries()) {
+    const j = fila.find((y) => y.k === it.k)!, dia = diaDe(j.s), ult = blocos.at(-1);
+    if (ult && ult.t === it.t && ult.dia === dia) { ult.itens.push(it); ult.fim = hora(j.e); } else blocos.push({ chave: `${i}`, t: it.t, dia, titulo: `${tituloDia(dia, hoje)}: ${BLOCO[it.t]}`, ini: hora(j.s), fim: hora(j.e), itens: [it] });
+  }
+  const orcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
+  const atrasada = monta && prim?.k === monta.k && (limite(x.os.find((o) => o.id === monta.id)!, x.cal) ?? Infinity) <= x.agora;
+  const frases = p.papel === "auxiliar"
+    ? espera ? [`Lave primeiro a OS ${espera.os.n}. As peças já estão na oficina, só falta a máquina limpa.`] : prim ? [`Comece pela OS ${prim.os.n}.${prim.t === "l" ? " É a de saída mais próxima." : ""}`] : []
+    : orcs > 1 ? [`Faça os ${orcs} orçamentos em sequência, sem trocar para montagem no meio.${atrasada ? " Antes deles, só a máquina que já está atrasada." : ""}`]
+      : monta && !orcs ? ["Hoje você fica só na montagem, na ordem de saída."] : [];
+  return (
+    <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência" : "O trabalho de hoje, em sequência"} dados={d}>
+      <Vivo />
+      <Sugere frases={frases} />
+      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`) ?? null} />
+    </Tela>
+  );
+}

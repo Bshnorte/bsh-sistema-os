@@ -9,7 +9,7 @@ import { makitaPorCodigo } from "@/lib/revisao-ia-servidor";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, fecharSeAcabou, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
   atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, sugerirEstoque, valorDaLinha, type Giro, type Linha, type Regra,
@@ -73,6 +73,15 @@ export async function osNoLote(id: number, osId: number, sim: boolean): Promise<
     const n = await porNoLote(admin, l.id, paraItem(o), r);
     if (!n) throw new Aviso("Esta OS não tem peça livre para comprar. Ela pode estar em outro lote.");
     return { ok: `OS ${o.n} no lote ${id}.` };
+  });
+}
+/** Pelo painel: põe as peças que faltam das OS marcadas no lote aberto. */
+export async function comprarDasOs(ids: number[]): Promise<R & { lote?: number }> {
+  return agir<R & { lote?: number }>(async ({ eu, admin, of, r }) => {
+    const itens = of.entrada.os.filter((o) => ids.includes(o.id)).sort(porSaida).flatMap(paraItem);
+    if (!itens.length) throw new Aviso("Nenhuma peça a comprar nestas OS. Separe primeiro e marque o que não tem.");
+    const lote = await loteQueRecebe(admin, eu.id), n = await porNoLote(admin, lote, itens, r);
+    return { lote, ok: `${n} peça${n === 1 ? "" : "s"} no lote ${lote}.` };
   });
 }
 export async function osDosProximosDias(id: number): Promise<R> {

@@ -9,9 +9,10 @@ import { ACESSORIOS } from "@/lib/atendimento";
 import { chaveCodigo } from "@/lib/makita";
 import { locaisPorId, produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { reais } from "@/lib/compras";
+import { casarVista } from "@/lib/vista-revisao";
 import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
-  carregarOficina, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
+  carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
 import { criarLote, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
@@ -56,6 +57,8 @@ const primeiro = (nome: string) => nome.trim().split(" ")[0];
 export type Detalhe = {
   relatorio: string; problema: string; combinado: string; acessorios: string[]; eventos: { em: string; texto: string; autor: string }[];
   versoes: { id: string; nome: string; etiqueta: string | null }[]; certeza: boolean;
+  /** Número no desenho de cada peça da OS, pela chave da peça. */
+  posicoes: Record<string, string>;
   anotacoes: { id: number; posicao: string; texto: string; autor: string; em: string }[]; aviso: string | null;
 };
 export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: string }> {
@@ -74,6 +77,17 @@ export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: s
   const v = await versoesDaMaquina(sessao, { modelo, tensao: (pad.data?.tensao as string) ?? null });
   const versoes = (v.certas.length ? v.certas : v.parecidas).map((x) => ({ id: x.id, nome: `${x.modelo} ${x.tensao ?? ""}`.trim(), etiqueta: x.etiqueta ?? null }));
   const { data: notas } = await admin.from("oficina_anotacoes").select("id, posicao, texto, autor, em").eq("modelo", chaveCodigo(modelo).slice(0, 60)).is("apagada_em", null).order("em");
+  const posicoes: Record<string, string> = {};
+  if (v.certas.length) {
+    const [{ data: doDesenho }, { data: itens }] = await Promise.all([
+      sessao.from("biblioteca_pecas").select("posicao, codigo, substituto_formatado").eq("versao_id", versoes[0].id).order("pagina").order("ordem").limit(1000),
+      admin.from("os_bling_itens").select("codigo, nome").eq("os_bling_id", id).eq("tipo", "peca"),
+    ]);
+    const vista = (doDesenho ?? []).map((p, ordem) => ({ pagina: 1, ordem, posicao: String(p.posicao ?? ""), codigo: String(p.codigo ?? ""), substitutoFormatado: (p.substituto_formatado as string) ?? null, caixa: [0, 0, 0, 0] as [number, number, number, number] }));
+    for (const p of casarVista(vista, (itens ?? []).map((i) => ({ codigo: String(i.codigo ?? ""), nome: String(i.nome ?? "") })), []).pecas) {
+      if (p.posicoes.length) posicoes[chaveDaPeca(p.codigo, p.nome)] = p.posicoes.map((x) => x.posicao).join(" e ");
+    }
+  }
   const o = ordem.data as { acessorios?: { item: string; quantidade?: number; qtd?: number }[] | null; acessorios_nenhum?: boolean; acessorios_obs?: string | null; pedidos_cliente?: string | null; prazo_cliente?: string | null } | null;
   return {
     detalhe: {
@@ -86,7 +100,7 @@ export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: s
         }),
         ...(o?.acessorios_obs ? [o.acessorios_obs] : []),
       ],
-      eventos: (ev.data ?? []) as Detalhe["eventos"], versoes, certeza: v.certas.length > 0,
+      eventos: (ev.data ?? []) as Detalhe["eventos"], versoes, posicoes, certeza: v.certas.length > 0,
       anotacoes: (notas ?? []) as Detalhe["anotacoes"], aviso: relida.erro,
     },
   };
@@ -115,12 +129,12 @@ export type LinhaSeparar = {
   /** A mesma peça está na sacola de uma OS que sai depois. */
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
 };
-type FolhaOs = { id: number; n: string; maq: string; cli: string; sacola: number; saida: string; pecas: LinhaSeparar[] };
-export type Separacao = { folhas: FolhaOs[]; semBling: boolean };
+export type FolhaOs = { id: number; n: string; maq: string; cli: string; sacola: number; saida: string; pecas: LinhaSeparar[] };
+export type Separacao = { folhas: FolhaOs[]; semBling: boolean; lote: number | null };
 
 /** Abre a separação de uma ou mais OS: reserva a sacola, lê saldo e local no Bling. */
 export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao; erro?: string }> {
-  return agir<R & { dados?: Separacao }>(async ({ admin, of }) => {
+  return agir<R & { dados?: Separacao }>(async ({ eu, admin, of }) => {
     const alvo = of.entrada.os.filter((o) => ids.includes(o.id) && o.st === "separar").sort(porSaida).slice(0, 30);
     if (!alvo.length) throw new Aviso("Estas OS não estão mais esperando separação. Atualize a tela.");
     const codigos = [...new Set(alvo.flatMap((o) => o.pecas.map((p) => p.codigo)).filter(Boolean))];
@@ -145,7 +159,13 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
         }),
       });
     }
-    return { dados: { folhas, semBling } };
+    let lote: number | null = null;
+    if (folhas.length > 1) {
+      const { data, error } = await admin.from("oficina_separacoes").insert({ os: folhas.map((f) => f.id), por: eu.id }).select("id").single();
+      if (error) throw new Error(error.message);
+      lote = Number(data.id);
+    }
+    return { dados: { folhas, semBling, lote } };
   });
 }
 

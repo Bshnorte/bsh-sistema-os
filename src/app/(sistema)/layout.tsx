@@ -24,7 +24,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           <span>Sistema de OS</span>
         </Link>
         <MenuPrincipal
-          itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/conta", rotulo: "Minha conta" }] : [
+          itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/conta", rotulo: "Minha conta" }] : [
             { href: "/", rotulo: "Atendimento" },
             { href: "/painel", rotulo: "Painel" },
             { href: "/consultor", rotulo: "Consultor" },
@@ -32,7 +32,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
             { href: "/clientes", rotulo: "Clientes" },
             { href: "/cotacao", rotulo: "Cotação rápida" },
             { href: "/makita", rotulo: "Makita / Bling" },
-            ...(gestor ? [{ href: "/gerencia", rotulo: "Gerência" }, { href: "/mapa-vivo", rotulo: "Mapa vivo" }, { href: "/assistente", rotulo: "Assistente" }, { href: "/hunter", rotulo: "Hunter" }, { href: "/biblioteca", rotulo: "Biblioteca" }, { href: "/ia", rotulo: "IA" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
+            ...(gestor ? [{ href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/gerencia", rotulo: "Gerência" }, { href: "/mapa-vivo", rotulo: "Mapa vivo" }, { href: "/assistente", rotulo: "Assistente" }, { href: "/hunter", rotulo: "Hunter" }, { href: "/biblioteca", rotulo: "Biblioteca" }, { href: "/ia", rotulo: "IA" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
             { href: "/conta", rotulo: "Minha conta" },
           ]}
         >
@@ -51,17 +51,18 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   );
 }
 
-// Perfil PCP (16/12/2026): por enquanto só a Chavinha. As outras telas não abrem.
+// Perfil PCP (16/12/2026): Chavinha e, desde 25/12/2026, o PCP e a Oficina. As outras telas não abrem.
 function InicioPcp({ nome }: { nome: string }) {
   return (
     <div className="cartao" data-teste="inicio-pcp">
       <h1>Olá, {nome.split(" ")[0]}</h1>
-      <p>Aqui você conversa com a loja pela <strong>Chavinha</strong>: toque no mascote no canto de baixo, à direita.</p>
+      <p><Link href="/pcp" className="botao">Abrir o PCP</Link> <Link href="/oficina" className="botao secundario">Abrir a Oficina</Link></p>
+      <p>Aqui você também conversa com a loja pela <strong>Chavinha</strong>: toque no mascote no canto de baixo, à direita.</p>
       <ul>
         <li>Mande mensagem para uma pessoa ou um setor (Oficina, Vendas, Gestor…), cole prints com Ctrl+V.</li>
         <li>Mensagem <strong>crítica</strong> trava a tela até você responder; as outras ficam lembrando até a resposta.</li>
       </ul>
-      <p className="suave pequeno">Deixe esta aba aberta para receber os avisos. Outras telas do sistema ainda não estão liberadas para o perfil PCP.</p>
+      <p className="suave pequeno">Deixe esta aba aberta para receber os avisos. As telas com valores de venda não abrem para o perfil PCP.</p>
     </div>
   );
 }
