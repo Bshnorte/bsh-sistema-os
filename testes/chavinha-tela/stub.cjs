@@ -85,6 +85,7 @@ const consultarOs = async (numeros) => {
     linhas: [{ rotulo: "Máquina", valor: "GA7020 220V MAKITA" }, { rotulo: "Cliente", valor: "Cliente Exemplo" }, { rotulo: "Técnico", valor: "Induzido queimado e rolamento com folga" }, { rotulo: "Peças", valor: "Rotor, 2 Rolamento, Escova de carvão" }, { rotulo: "Falta receber", valor: "R$ 412,00" }] })) };
 };
 const consultarCliente = async (nome, chave) => {
+  if (nome === "jonatham" && !chave) return { tipo: "escolher", parecido: true, total: 1, clientes: [{ chave: "a", nome: "Jonathan Teste Souza", quantas: 2, numeros: ["95079", "95078"] }] };
   await new Promise((ok) => setTimeout(ok, 250));
   const n = nome.toLowerCase();
   const os = (q) => Array.from({ length: q }, (_, i) => ({ numero: String(95078 + i), blingId: 7 + i, maquina: i ? "FURADEIRA GSB 13 RE 220V BOSCH" : "GA7020 220V MAKITA", situacao: "Aguardando aprovação", tempo: i ? "entrou em 02/12/2026" : "há 3 dias", falta: "Falta receber R$ 412,00" }));

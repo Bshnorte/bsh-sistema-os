@@ -302,7 +302,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
       } else if (r.tipo === "escolher") {
         falar(novaFala({
           de: "chavinha",
-          texto: `Achei ${r.total} clientes com esse nome e OS não finalizada. Qual deles?${r.total > r.clientes.length ? ` Mostro ${r.clientes.length}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
+          texto: `${r.parecido ? `Não achei "${nome}" com OS não finalizada. ${r.total === 1 ? "Seria este?" : "Seria um destes?"}` : `Achei ${r.total} clientes com esse nome e OS não finalizada. Qual deles?`}${r.total > r.clientes.length ? ` Mostro ${r.clientes.length}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
           escolher: { nome, clientes: r.clientes },
         }));
       } else {
