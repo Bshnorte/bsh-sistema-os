@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { apelido, doCliente, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
+import { apelido, doCliente, nomesParecidos, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -56,6 +56,12 @@ ok(cli("mande as máquinas do jonathan para o cliente") === "ainda_nao" && cli("
 const base = ["Jhonatan Lima", "JONATHAN SOUZA", "Bertolini da Amazônia LTDA", "Ana Paula", "Anastácia"].map((cliente) => ({ cliente }));
 const acha = (n: string) => doCliente(n, base).map((x) => x.cliente).join("|");
 ok(acha("jonathan") === "Jhonatan Lima|JONATHAN SOUZA", "Jonathan e Jhonatan: acha os dois");
+const parec = (n: string) => nomesParecidos(n, [{ cliente: "JONATHAN LUCAS MENDONCA DA SILVA" }, ...base]).map((x) => x.cliente).join("|");
+ok(doCliente("jonathan", [{ cliente: "JONATHAN LUCAS MENDONCA DA SILVA" }]).length === 1, "caso real (25/12): primeiro nome acha o nome completo");
+ok(["jonatham", "jonatas", "jonathas", "joanthan"].every((n) => acha(n) === "" && parec(n).startsWith("JONATHAN LUCAS")), "letra trocada: não afirma, só sugere");
+ok(parec("ana") === "" && parec("pedro") === "" && parec("jonatham pereira") === "", "nome curto ou diferente não é sugerido");
+ok(["procura o jonathan", "procure jonathan", "ache o jonathan", "consegue achar o jonathan?", "busque por jonathan", "tem alguma coisa do jonathan?"].every((t) => cli(t) === "jonathan"), "procurar, achar e buscar também são pergunta de cliente");
+ok(["acho que vou almoçar", "achei!"].every((t) => cli(t) === "sem_numero"), "'acho que' é conversa solta");
 ok(acha("jonathan souza") === "JONATHAN SOUZA", "sobrenome separa");
 ok(acha("ana") === "Ana Paula" && acha("berto") === "Bertolini da Amazônia LTDA", "palavra inteira antes; começo do nome só se não houver");
 ok(acha("jonathan pereira") === "" && acha("li") === "", "todas as palavras precisam bater");

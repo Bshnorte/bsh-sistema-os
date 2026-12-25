@@ -259,13 +259,13 @@ const AINDA_NAO: [RegExp, string][] = [
 ];
 
 // Assunto que faz de um nome solto uma pergunta sobre cliente ("as maquinas o jonathan").
-const FALA_DE_CLIENTE = /\b(maquinas?|os|ordens?|equipamentos?|ferramentas?|servicos?|orcamentos?|clientes?|abert[ao]s?|finalizad[ao]s?|tem|deve|devendo|falta|pagar)\b/;
+const FALA_DE_CLIENTE = /\b(maquinas?|os|ordens?|equipamentos?|ferramentas?|servicos?|orcamentos?|clientes?|abert[ao]s?|finalizad[ao]s?|tem|deve|devendo|falta|pagar|procur\w+|busc\w+|busqu\w+|ach(a|ar|e|ou|ei)|encontr\w+|localiz\w+)\b/;
 const LIGACAO = new Set("de da do das dos e".split(" "));
 // Palavras da pergunta que não são nome de cliente. O que sobra é o nome.
 const NAO_E_NOME = new Set((
   "a o as os um uma uns umas ao aos na no nas nos em com por para pra pro que qual quais quanto quanta quantos quantas quando como onde quem cade porque " +
   "eu me mim voce vc ele ela eles elas dele dela deles delas meu minha seu sua este esta esse essa isso isto aquele aquela aqui ai la ja ainda so nao sim tambem mais todo toda todos todas tudo " +
-  "consegue conseguir pode poderia posso quero queria gostaria preciso sabe saber dizer diga diz fale fala falar mostre mostra mostrar mostar liste lista listar relacao ver veja traga traz trazer passe passa procure procura busque busca informe informa " +
+  "consegue conseguir pode poderia posso quero queria gostaria preciso sabe saber dizer diga diz fale fala falar mostre mostra mostrar mostar liste lista listar relacao ver veja traga traz trazer passe passa procure procura procurar procurei busque busca buscar busquei acha achar ache achou achei encontra encontrar encontre localiza localizar localize alguma algum coisa coisas informe informa " +
   "tem ter temos estao esta estar ser e sao foi ficou ficaram deixou deixaram trouxe trouxeram entrou entraram ha existe existem deve devendo falta faltam pagar receber " +
   "maquina maquinas ordem ordens servico servicos equipamento equipamentos ferramenta ferramentas orcamento orcamentos cliente clientes empresa nome chamado chamada situacao status andamento historico loja oficina " +
   "finalizada finalizadas finalizado finalizados aberta abertas aberto abertos pendente pendentes parada paradas atrasada atrasadas pronta prontas concluida concluidas " +
@@ -289,7 +289,7 @@ const partesDoNome = (s: string) => s.split(/[^\p{L}\p{N}]+/u).map(comoSoa).filt
 
 /**
  * Itens cujo cliente tem todas as palavras pedidas. Palavra inteira primeiro; se nenhuma
- * bater, vale o começo da palavra ("berto" acha Bertolini).
+ * bater, vale o começo da palavra ("berto" acha Bertolini). Letra trocada fica para nomesParecidos().
  */
 export function doCliente<T extends { cliente: string }>(nome: string, itens: T[]): T[] {
   const pedido = partesDoNome(nome);
@@ -298,6 +298,29 @@ export function doCliente<T extends { cliente: string }>(nome: string, itens: T[
   const inteiras = com.filter(({ partes }) => pedido.every((p) => partes.includes(p)));
   const achados = inteiras.length ? inteiras : com.filter(({ partes }) => pedido.every((p) => p.length >= 3 && partes.some((x) => x.startsWith(p))));
   return achados.map(({ i }) => i);
+}
+
+/** Uma letra a mais, a menos ou trocada, ou duas vizinhas invertidas. */
+function umaLetra(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length !== b.length) return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+  return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+}
+
+/**
+ * Nome digitado com um erro de letra ("jonatham", "jonatas"). Só para sugerir quando doCliente()
+ * não acha nada: a pessoa confirma o cliente, porque pode ser outro. Palavra curta não vale.
+ */
+export function nomesParecidos<T extends { cliente: string }>(nome: string, itens: T[]): T[] {
+  const pedido = partesDoNome(nome);
+  if (!pedido.some((p) => p.length >= 5)) return [];
+  return itens.filter((i) => {
+    const partes = partesDoNome(i.cliente);
+    return pedido.every((p) => partes.some((x) => x === p || (p.length >= 5 && x.length >= 4 && umaLetra(p, x))));
+  });
 }
 
 /** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, OS de um cliente, ou "ainda não sei". */

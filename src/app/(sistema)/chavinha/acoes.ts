@@ -5,7 +5,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { atualizarResumoAoAbrir } from "../resumo/acoes";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { carregarPainel } from "../painel/dados";
-import { doCliente, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
+import { doCliente, nomesParecidos, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
 
 // Chavinha responde sobre uma OS pelo número (gestor, 24/12/2026). Sem IA e só leitura:
 // usa o mesmo Resumo da OS, relido do Bling se a cópia tem mais de 1 minuto. Nada é gravado
@@ -67,7 +67,7 @@ const MAX_CLIENTES = 8;
 
 export type RespostaCliente =
   | { tipo: "lista"; cliente: string; os: OsDoCliente[] }
-  | { tipo: "escolher"; clientes: ClienteParecido[]; total: number }
+  | { tipo: "escolher"; clientes: ClienteParecido[]; total: number; parecido: boolean }
   | { tipo: "nada" };
 
 type Aberta = { bling_id: number; numero: string; data: string | null; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null; contato: string | null };
@@ -102,17 +102,21 @@ export async function consultarCliente(nome: string, chave?: string): Promise<Re
     const cliente = (p?.cliente_id && p.cliente !== "Cliente não ligado" ? p.cliente : o.contato)?.trim() || "";
     return { o, p, cliente, chave: o.cliente_id ?? `contato:${cliente.toLowerCase()}` };
   });
-  const achadas = doCliente(String(nome ?? "").slice(0, 120), itens);
+  const pedido = String(nome ?? "").slice(0, 120);
+  const exatas = doCliente(pedido, itens);
+  // Só parecido (letra trocada): nunca responde direto, a pessoa confirma o cliente.
+  const parecido = !exatas.length;
+  const achadas = parecido ? nomesParecidos(pedido, itens) : exatas;
   const porCliente = new Map<string, typeof achadas>();
   for (const i of achadas) porCliente.set(i.chave, [...(porCliente.get(i.chave) ?? []), i]);
   if (!porCliente.size) return { tipo: "nada" };
 
-  const escolhido = chave ? porCliente.get(chave) : porCliente.size === 1 ? achadas : undefined;
+  const escolhido = chave ? porCliente.get(chave) : porCliente.size === 1 && !parecido ? achadas : undefined;
   if (chave && !escolhido) return { tipo: "nada" };
   if (!escolhido) {
     const clientes = [...porCliente].map(([c, l]) => ({ chave: c, nome: l[0].cliente, quantas: l.length, numeros: l.slice(-3).reverse().map((i) => i.o.numero) }))
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    return { tipo: "escolher", clientes: clientes.slice(0, MAX_CLIENTES), total: clientes.length };
+    return { tipo: "escolher", clientes: clientes.slice(0, MAX_CLIENTES), total: clientes.length, parecido };
   }
 
   const os = escolhido

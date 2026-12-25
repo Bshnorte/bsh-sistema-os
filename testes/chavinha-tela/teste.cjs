@@ -147,6 +147,8 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await pergunta('o que a bertolini tem aqui');
   await p.click('[data-teste=chavinha-lista-mais]');
   ok((await p.locator('[data-teste=chavinha-lista-cliente]').last().locator('[data-teste=chavinha-lista-os]').count()) === 13, 'lista grande: mostra 10 e o botão traz o resto');
+  await pergunta('procura o jonatham');
+  ok((await dela()).includes('Seria este?') && (await p.locator('[data-teste=chavinha-escolher-cliente]').last().locator('button').count()) === 1, 'nome com letra trocada: sugere o parecido e espera a pessoa confirmar');
   await pergunta('maquinas do fulano'); ok((await dela()).includes('Não achei nenhuma OS não finalizada'), 'cliente sem OS aberta: diz que não achou');
   await p.click('[data-teste=chavinha-critico]'); await pergunta('urgente aqui');
   ok((await p.innerText('.chv-erro')).includes('toque no nome') && (await p.inputValue('[data-teste=chavinha-texto]')) === 'urgente aqui', 'Crítico sem pessoa: avisa e não perde o texto');
