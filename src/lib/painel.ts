@@ -280,6 +280,9 @@ const RE_FALA_PAGAMENTO = /\b(?:PG|PAGO|PAGOU|PAGAMENTO|SINAL|ENTRADA|ADIANTAMEN
 const RE_LIBERADO = /\bLIBERAD[OA] SEM PAGAMENTO\b/i;
 export const linhaLiberado = (quem: string, quando: string, naRetirada: boolean): string =>
   `LIBERADO SEM PAGAMENTO POR ${quem.trim().split(/\s+/)[0].toUpperCase()} em ${quando}${naRetirada ? ", VAI PAGAR NA RETIRADA" : ""}`;
+/** Taxa de análise recebida, marcada pelo gestor ou vendedor (gestor, 25/12). Sem valor: o valor pago continua em "PG R$". */
+export const linhaTaxaPaga = (forma: "pix" | "dinheiro", quem: string, quando: string): string =>
+  `TAXA PAGA ${forma === "pix" ? "NO PIX" : "EM DINHEIRO"} em ${quando}, marcada por ${quem.trim().split(/\s+/)[0].toUpperCase()}`;
 /** Máquina que passou para a BSH. A justificativa fica só no sistema: valor ou nº de OS nela confundiria a conta de pagamentos. */
 export const MARCA_PASSAGEM = "MAQUINA PASSOU PARA A PP OLYMPIO";
 export const linhaPassagem = (quem: string, quando: string): string =>

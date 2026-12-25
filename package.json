@@ -10,7 +10,7 @@
     "teste:catalogo": "node --experimental-strip-types testes/catalogo-maquinas.mts",
     "teste:busca-maquina": "node --experimental-strip-types testes/busca-maquina.mts",
     "teste:painel": "node --experimental-strip-types testes/painel.mts",
-    "teste:oficina": "node --experimental-strip-types testes/oficina.mts",
+    "teste:oficina": "node --experimental-strip-types testes/oficina.mts && node --experimental-strip-types testes/oficina-setor.mts",
     "teste:compras": "node --experimental-strip-types testes/compras.mts",
     "teste:etiqueta": "node --experimental-strip-types testes/etiqueta.mts",
     "teste:orcamento": "node --experimental-strip-types testes/orcamento.mts",

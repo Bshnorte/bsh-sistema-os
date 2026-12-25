@@ -34,11 +34,11 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
   const orcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
   const atrasada = monta && prim?.k === monta.k && (limite(x.os.find((o) => o.id === monta.id)!, x.cal) ?? Infinity) <= x.agora;
   const frases = p.papel === "auxiliar"
-    ? espera ? [`Lave primeiro a OS ${espera.os.n}. As peças já estão na oficina, só falta a máquina limpa.`] : prim ? [`Comece pela OS ${prim.os.n}.${prim.t === "l" ? " É a de saída mais próxima." : ""}`] : []
+    ? espera ? [`Lave primeiro a OS ${espera.os.n}. As peças já estão na oficina, só falta a máquina limpa.`] : prim?.t === "m" ? [`Sábado de manhã é montagem. Comece pela OS ${prim.os.n}.`] : prim ? [`Comece pela OS ${prim.os.n}.${prim.t === "l" ? " É a de saída mais próxima." : ""}`] : []
     : orcs > 1 ? [`Faça os ${orcs} orçamentos em sequência, sem trocar para montagem no meio.${atrasada ? " Antes deles, só a máquina que já está atrasada." : ""}`]
       : monta && !orcs ? ["Hoje você fica só na montagem, na ordem de saída."] : [];
   return (
-    <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência" : "O trabalho de hoje, em sequência"} dados={d}>
+    <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : "O trabalho de hoje, em sequência"} dados={d}>
       <Vivo />
       <Sugere frases={frases} />
       <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`) ?? null} />

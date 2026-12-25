@@ -505,14 +505,15 @@ const assinaturaItens = (os: OsBling) => JSON.stringify({
 /**
  * Grava a linha da revisão nas observações internas: relê a OS, troca só a linha
  * "REVISÃO IA" (ou acrescenta), manda a OS inteira e confere depois. Devolve o erro (ou null).
+ * `dataPrevista` (AAAA-MM-DD) muda junto a data de saída: usada só na data da remontagem.
  */
-export async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string): Promise<string | null> {
+export async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string, dataPrevista?: string): Promise<string | null> {
   try {
     const antes = await lerOsBling(blingId);
     const nova = linha(String(antes.observacoesInternas ?? ""));
-    if (nova === String(antes.observacoesInternas ?? "")) return null;
+    if (nova === String(antes.observacoesInternas ?? "") && (!dataPrevista || antes.dataPrevista === dataPrevista)) return null;
     await pausa();
-    await blingEscrever("PUT", `/ordens/servico/${blingId}`, corpoParaPut(antes, nova));
+    await blingEscrever("PUT", `/ordens/servico/${blingId}`, { ...corpoParaPut(antes, nova), ...(dataPrevista ? { dataPrevista } : {}) });
     const depois = await lerOsBling(blingId);
     if (assinaturaItens(depois) !== assinaturaItens(antes)) {
       await avisar(
@@ -522,6 +523,7 @@ export async function gravarObs(blingId: number, linha: (atual: string) => strin
       return "Peças/serviços/total mudaram depois de gravar a observação (aviso crítico enviado).";
     }
     if (!String(depois.observacoesInternas ?? "").includes(conferir)) return "O Bling não guardou a linha nas observações internas.";
+    if (dataPrevista && String(depois.dataPrevista ?? "").slice(0, 10) !== dataPrevista) return "O Bling não guardou a data prevista.";
     return null;
   } catch (e) {
     return e instanceof Error ? e.message : "erro ao gravar a observação";

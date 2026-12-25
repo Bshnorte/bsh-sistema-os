@@ -17,11 +17,12 @@ export default async function PaginaProgramacao() {
     const dias: Coluna["dias"] = [];
     // Uma semana à frente; o que passa disso só se conta, para a coluna não ficar sem fim.
     for (let n = hoje; n <= hoje + 7; n++) {
+      if (p.papel === "auxiliar" && chave === "m" && semana(n) !== 6) continue;
       const l = slots.filter((s) => diaDe(s.s) === n), trabalha = janelas(p, n, x.cal).length > 0;
       const falta = x.cal.ausencias.get(`${p.id}|${new Date(n * 86400000).toISOString().slice(0, 10)}`);
       if (!l.length && !trabalha && !falta && !(p.papel === "auxiliar" && semana(n) === 1)) continue;
       dias.push({
-        dia: n, titulo: `${n === hoje ? "Hoje" : tituloDia(n, hoje)}${p.papel === "auxiliar" && semana(n) === 6 ? ", à tarde" : ""}`,
+        dia: n, titulo: `${n === hoje ? "Hoje" : tituloDia(n, hoje)}${p.papel === "auxiliar" && semana(n) === 6 ? (chave === "m" ? ", de manhã, exceção" : ", à tarde") : ""}`,
         nota: trabalha ? "" : falta ? "não vem" : folga(p, n) ? "folga" : "não trabalha",
         cards: l.map((s) => {
           const o = mapa.get(s.id)!;
@@ -33,7 +34,7 @@ export default async function PaginaProgramacao() {
   };
   const aux = x.equipe.filter((p) => p.papel === "auxiliar"), tec = x.equipe.filter((p) => p.papel === "tecnico");
   const colunas = [
-    ...aux.map((p) => coluna(p, "l", "Lavagem", ["l"])), ...tec.map((p) => coluna(p, "m", "Montagem", ["m", "o"])), ...aux.map((p) => coluna(p, "r", "Remontagem", ["r"])),
+    ...aux.map((p) => coluna(p, "l", "Lavagem", ["l"])), ...tec.map((p) => coluna(p, "m", "Montagem", ["m", "o"])), ...aux.map((p) => coluna(p, "m", "Montagem de sábado", ["m"])), ...aux.map((p) => coluna(p, "r", "Remontagem", ["r"])),
   ];
   const agora: Agora[] = x.equipe.map((p) => {
     const s: Slot | undefined = q.pl.por[p.id]?.[0], o = s && mapa.get(s.id), nao = !janelas(p, hoje, x.cal).length;

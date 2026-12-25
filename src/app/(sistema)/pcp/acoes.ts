@@ -17,7 +17,7 @@ import {
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
   paraIso, podeImpedir, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
@@ -573,6 +573,8 @@ export async function comecar(id: number, t: Tipo, pessoa: string): Promise<R> {
     const o = os(id), p = of.entrada.equipe.find((x) => x.id === pessoa), st = { o: "orcar", m: "oficina", l: "separar", r: "remontar" }[t];
     if (!p || o.st !== st || (t === "l" && o.limpa)) throw new Aviso(`A OS ${o.n} não está liberada para isso agora. Atualize a tela.`);
     if (t === "r" && !o.taxaOk) throw new Aviso(`A OS ${o.n} está sem a taxa de análise no Bling. Não remonte: o consultor registra o pagamento ou libera sem pagamento no Resumo da OS.`);
+    if (t === "r" && esperaRemontar(o, of.entrada.agora)) throw new Aviso(`A OS ${o.n} está sem data para o cliente buscar. Não remonte: o consultor coloca a data primeiro.`);
+    if (t === "m" && p.papel === "auxiliar" && !janelas(p, diaDe(of.entrada.agora), of.entrada.cal, "m").length) throw new Aviso(`${p.nome} só monta no sábado.`);
     const { error } = await admin.from("oficina_trabalhos").insert({ bling_id: id, tipo: t, pessoa, por: eu.id });
     if (error?.code === "23505") throw new Aviso(of.entrada.emCurso.some((c) => c.pessoa === pessoa) ? `${p.nome} já está com outra máquina. Termine ou pare antes.` : `A OS ${o.n} já está com outra pessoa.`);
     if (error) throw new Error(error.message);
@@ -635,6 +637,20 @@ export async function parar(id: number, t: Tipo, pessoa: string, m: { motivo: st
     await registrar(admin, p.nome, `Parou: ${motivo}. ${texto}`, { id, chave: campos.peca_chave ?? null });
     await avisarEquipe("pcp", `OS ${o.n} parou com ${p.nome}: ${motivo.toLowerCase()}. ${texto}`, { os: o.n, tela: "/pcp/parados" });
     return { ok: "Conserto parado. O PCP foi avisado." };
+  });
+}
+
+/** O coordenador viu a pausa e é falta de peça: sai da oficina e vai para o PCP. */
+export async function pausaFaltaPeca(id: number, chave: string): Promise<R> {
+  return agir(async ({ eu, admin, os }) => {
+    const o = os(id), p = o.pecas.find((x) => x.chave === chave);
+    if (!o.parou) throw new Aviso("Este conserto não está mais parado.");
+    if (!p) throw new Aviso("Escolha a peça que falta.");
+    const { error } = await admin.from("oficina_trabalhos").update({ motivo: "Falta peça", peca_chave: p.chave }).eq("id", o.parou.trabalho);
+    if (error) throw new Error(error.message);
+    await registrar(admin, primeiro(eu.nome), `Pausa é falta de peça: ${p.nome}`, { id, chave: p.chave });
+    await avisarEquipe("pcp", `OS ${o.n}: a pausa é por falta de peça, ${p.nome}. ${o.parou.texto}`.trim(), { os: o.n, tela: "/pcp/parados" });
+    return { ok: `OS ${o.n} saiu do setor e foi para o PCP.` };
   });
 }
 

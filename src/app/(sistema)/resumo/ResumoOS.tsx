@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { atualizarResumoAoAbrir, lerResumo, liberarRemontagem, relerResumo, type Resumo } from "./acoes";
+import { ColocarData } from "../agenda-oficina/ColocarData";
+import { atualizarResumoAoAbrir, lerResumo, relerResumo, type Resumo } from "./acoes";
 import { PassagemBsh } from "./PassagemBsh";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { classeSituacao, ehPdf } from "@/lib/atendimento";
@@ -103,7 +104,7 @@ export function JanelaResumo({ blingId, onFechar, voltar }: { blingId: number; o
         ) : r.tipo === "erro" ? (
           <p className="mensagem aviso">{r.mensagem}</p>
         ) : (
-          <Conteudo r={r} abrirFoto={setFoto} reler={reler} relendo={relendo} erroReler={erroReler} trocar={setR} />
+          <Conteudo r={r} abrirFoto={setFoto} reler={reler} relendo={relendo} erroReler={erroReler} />
         )}
       </div>
       {foto && (
@@ -127,37 +128,20 @@ function LidoEm({ lido }: { lido: Extract<Resumo, { tipo: "ok" }>["lido"] }) {
   );
 }
 
-/** Recusada sem a taxa paga: o vendedor pode liberar a remontagem, com o nome dele na OS do Bling. */
-function LiberarRemontagem({ blingId, trocar }: { blingId: number; trocar: (r: Resumo) => void }) {
-  const [naRetirada, setNaRetirada] = useState(true);
-  const [copiar, setCopiar] = useState("");
-  const [erro, setErro] = useState("");
-  const [enviando, iniciar] = useTransition();
+/** Recusada: o vendedor confirma com o cliente, marca a taxa (ou libera sem pagamento) e põe a data. Sem data não libera. */
+function DataDaRemontagem({ blingId, falta, reler }: { blingId: number; falta: string; reler: () => void }) {
+  const [aberto, setAberto] = useState(false);
   return (
-    <section className="resumo-bloco" data-teste="liberar-remontagem">
-      <h3>Remontagem sem a taxa paga</h3>
-      <p className="pequeno">A taxa de análise não está nas observações internas do Bling, então a oficina não remonta esta máquina.</p>
-      {copiar ? (
-        <p className="mensagem aviso pequeno" role="status">Escreva nas observações internas desta OS, no Bling, e depois toque em Reler do Bling: <strong>{copiar}</strong></p>
-      ) : (
-        <p className="resumo-botoes">
-          <label className="pequeno"><input type="checkbox" checked={naRetirada} onChange={(e) => setNaRetirada(e.target.checked)} /> Vai pagar na retirada</label>
-          <button type="button" className="pequeno" disabled={enviando} onClick={() => iniciar(async () => {
-            setErro("");
-            const x = await liberarRemontagem(blingId, naRetirada).catch(() => ({ erro: "Não consegui liberar agora. Tente de novo." }) as Awaited<ReturnType<typeof liberarRemontagem>>);
-            if (x.erro) setErro(x.erro);
-            else if (x.copiar) setCopiar(x.copiar);
-            else if (x.resumo) trocar(x.resumo);
-          })}>{enviando ? "Liberando…" : "Liberar sem pagamento"}</button>
-        </p>
-      )}
-      {erro && <p className="mensagem erro pequeno" role="alert">{erro}</p>}
+    <section className="resumo-bloco" data-teste="data-remontagem">
+      <h3>Remontagem {falta}</h3>
+      <p className="pequeno">A oficina só remonta esta máquina com a taxa resolvida e a data em que o cliente busca.</p>
+      {aberto ? <div className="of"><ColocarData id={blingId} pronto={reler} /></div> : <button type="button" className="pequeno" onClick={() => setAberto(true)}>Colocar data ou liberar sem pagamento</button>}
     </section>
   );
 }
 
-function Conteudo({ r, abrirFoto, reler, relendo, erroReler, trocar }: {
-  r: Extract<Resumo, { tipo: "ok" }>; abrirFoto: (u: string) => void; reler: () => void; relendo: boolean; erroReler: string | null; trocar: (r: Resumo) => void;
+function Conteudo({ r, abrirFoto, reler, relendo, erroReler }: {
+  r: Extract<Resumo, { tipo: "ok" }>; abrirFoto: (u: string) => void; reler: () => void; relendo: boolean; erroReler: string | null;
 }) {
   const d = r.dados;
   const pecas = r.itens.filter((i) => i.tipo === "peca");
@@ -189,7 +173,7 @@ function Conteudo({ r, abrirFoto, reler, relendo, erroReler, trocar }: {
         </p>
       )}
 
-      {r.liberarRemontagem && <LiberarRemontagem blingId={r.blingId} trocar={trocar} />}
+      {r.faltaRemontar && <DataDaRemontagem blingId={r.blingId} falta={r.faltaRemontar} reler={reler} />}
       <PassagemBsh blingId={r.blingId} abrirFoto={abrirFoto} />
 
       <section className="resumo-bloco">

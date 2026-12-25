@@ -31,6 +31,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
             { href: "/consultor", rotulo: "Consultor" },
             { href: "/bling-gravar", rotulo: "Gravar no Bling" },
             { href: "/clientes", rotulo: "Clientes" },
+            ...(gestor ? [] : [{ href: "/agenda-oficina", rotulo: "Agenda da oficina" }]),
             { href: "/cotacao", rotulo: "Cotação rápida" },
             { href: "/makita", rotulo: "Makita / Bling" },
             ...(gestor ? [{ href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/gerencia", rotulo: "Gerência" }, { href: "/mapa-vivo", rotulo: "Mapa vivo" }, { href: "/assistente", rotulo: "Assistente" }, { href: "/hunter", rotulo: "Hunter" }, { href: "/biblioteca", rotulo: "Biblioteca" }, { href: "/ia", rotulo: "IA" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
