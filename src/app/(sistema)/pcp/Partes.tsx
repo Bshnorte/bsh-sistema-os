@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
 import {
-  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
+  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
   type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { Janela, PecasDaOs, useAcao } from "./ui";
@@ -64,10 +65,11 @@ export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string };
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean }) {
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean }) {
   const [d, setD] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState("");
   const [hora, setHora] = useState(os.hora);
+  const [motivo, setMotivo] = useState(""), [conta, setConta] = useState("");
   useEffect(() => {
     let vivo = true;
     abrirOs(os.id).then((r) => { if (vivo) { if (r.detalhe) setD(r.detalhe); else setErro(r.erro ?? ""); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
@@ -88,6 +90,16 @@ export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fech
           <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => passarNaFrente(os.id, !os.prioridade))}>{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>
+      )}
+      {(mudar || impedir) && podeImpedir(os.st) && (
+        <details data-teste="impedida"><summary>Não dá para executar este conserto</summary>
+          <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => marcarImpedida(os.id, motivo, conta), fechar); }}>
+            <select aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)}><option value="">Escolha o motivo</option>{MOTIVOS_IMPEDIDA.map((m) => <option key={m}>{m}</option>)}</select>
+            <input aria-label="O que aconteceu" placeholder="Conte em uma frase para o comercial" maxLength={500} value={conta} onChange={(e) => setConta(e.target.value)} />
+            <button className="of-b v" disabled={acao.ocupado || !motivo || !conta.trim()}>Marcar como Impedida</button>
+          </form>
+          <p className="of-s">As peças da sacola ficam livres para outra OS e o comercial é avisado na Chavinha.</p>
+        </details>
       )}
       {erro && <p className="of-r">{erro}</p>}
       {!d && !erro && <p className="of-s">Abrindo…</p>}

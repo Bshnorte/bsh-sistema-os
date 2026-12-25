@@ -14,14 +14,14 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
-import { criarLote, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
+import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  conferirPrazo, dentroDoCorte, diaDe, diaDoIso, faltam, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_PARADA, mover, NOME_SIT, nomeDia,
-  paraIso, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
+  paraIso, podeImpedir, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
-// Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. Nada aqui escreve no Bling enquanto
-// parametros_loja.oficina.bling_situacao estiver desligado, e nenhuma mensagem vai a cliente ou fornecedor.
+// Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
+// liberadas em parametros_loja.oficina.bling_situacao (começa sem nenhuma), e nenhuma mensagem vai a cliente ou fornecedor.
 
 export type R = { ok?: string; erro?: string };
 type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Oficina; os: (id: number) => Os };
@@ -215,6 +215,21 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
   });
 }
 
+/** O PCP fechou a separação: sacola que ficou incompleta passa a Aguardando componentes no Bling. */
+export async function fecharSeparacao(ids: number[]): Promise<R> {
+  return agir(async ({ of }) => {
+    const recados: string[] = [], mudou: string[] = [];
+    for (const o of of.entrada.os.filter((x) => ids.includes(x.id) && deveAguardar(x)).slice(0, 30)) {
+      // Desligado para esta OS: o quadro "Falta mudar no Bling" do painel já lembra.
+      if (!mudaNoBling(of.entrada.regras, o.n, AGUARDANDO)) continue;
+      const r = await trocarNoBling(of.entrada.regras, o, AGUARDANDO);
+      if (r) recados.push(`OS ${o.n}: ${r}`); else mudou.push(o.n);
+    }
+    if (recados.length) return { erro: recados.join(" ") };
+    return mudou.length ? { ok: `No Bling, ${mudou.length > 1 ? "as OS" : "a OS"} ${mudou.join(", ")} ${mudou.length > 1 ? "passaram" : "passou"} para "${AGUARDANDO}".` } : {};
+  });
+}
+
 // ───────────── mandar para a oficina ─────────────
 
 /** Resumo para a Patricia: tudo o que foi na sacola, valor e onde comprou; o que não tem saldo em destaque. */
@@ -264,8 +279,9 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     });
     await registrar(admin, primeiro(eu.nome), f.length ? `Mandada para a oficina sem ${f.map((p) => p.nome).join(", ")}` : "Sacola entregue na oficina", { id: o.id });
     await resumoParaPatricia(o);
-    const bling = await trocarNoBling(of.entrada.regras, o.id, "Consertar equipamento");
-    const lembrete = of.entrada.regras.bling_situacao ? (bling ? ` ${bling}` : "") : ' No Bling, mude para "Consertar equipamento".';
+    // Na mesma hora do envio, mesmo que ainda falte lavar (gestor, 25/12).
+    const bling = filaDaSituacao(o.bling) === "aprovada" ? await trocarNoBling(of.entrada.regras, o, CONSERTAR) : "";
+    const lembrete = bling ? ` ${bling}` : "";
     return { ok: `${o.limpa ? `OS ${n} na oficina.` : `OS ${n} anotada. Só falta lavar, e o Gabriel já vê na tela dele.`}${lembrete}` };
   });
 }
@@ -273,6 +289,31 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
 /** Libera a montagem com peça a caminho (gestor ou PCP). A lavagem continua obrigatória. */
 export async function liberarSemPeca(id: number): Promise<R> {
   return agir(async ({ os }) => (await mandarParaOficina(os(id).n, true)));
+}
+
+/** Não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, solta as peças e avisa o comercial. */
+export async function marcarImpedida(id: number, motivo: string, texto: string): Promise<R> {
+  return agir(async ({ eu, admin, of, os }) => {
+    const o = os(id), m = MOTIVOS_IMPEDIDA.find((x) => x === motivo), t = texto.trim().slice(0, 500);
+    if (!podeImpedir(o.st)) throw new Aviso(`A OS ${o.n} já foi concluída, é de remontagem ou já está impedida.`);
+    if (!m) throw new Aviso("Escolha o motivo.");
+    if (!t) throw new Aviso("Escreva em uma frase o que aconteceu. O comercial vai ler.");
+    const agora = new Date().toISOString(), compradas = o.pecas.filter((p) => p.sit === "comprada").map((p) => p.nome);
+    const checar = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
+    // O que ainda não foi comprado sai do lote; o que já foi comprado chega e vai para o estoque.
+    const { data: tirados, error } = await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).in("situacao", ["cotando", "marcus"]).select("lote_id");
+    checar(error);
+    for (const l of new Set((tirados ?? []).map((x) => Number(x.lote_id)))) await fecharSeAcabou(admin, l);
+    checar((await admin.from("oficina_trabalhos").update({ fim: agora, resultado: "parou", motivo: IMPEDIDA, texto: t, resolvido_em: agora, resolvido_por: eu.id }).eq("bling_id", id).is("fim", null)).error);
+    checar((await admin.from("oficina_pecas").delete().eq("bling_id", id)).error);
+    checar((await admin.from("oficina_trabalhos").update({ resolvido_em: agora, resolvido_por: eu.id, solucao: `${IMPEDIDA}: ${t}` }).eq("bling_id", id).eq("resultado", "parou").is("resolvido_em", null)).error);
+    await gravarOs(admin, id, { sacola: null, na_oficina_em: null, na_oficina_por: null, liberada_sem_peca_em: null, liberada_sem_peca_por: null, prioridade: false });
+    const soltas = o.pecas.filter((p) => p.sit === "ok").map((p) => p.nome);
+    await registrar(admin, primeiro(eu.nome), `Impedida: ${m}. ${t}${soltas.length ? ` Peças liberadas: ${soltas.join(", ")}.` : ""}`, { id });
+    const bling = await trocarNoBling(of.entrada.regras, o, IMPEDIDA);
+    await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: IMPEDIDA, não dá para executar. ${m}: ${t} Fale com o cliente.`, { os: o.n, id });
+    return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " Devolva as peças da sacola ao estoque." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
+  });
 }
 
 // ───────────── dados da OS que são só nossos ─────────────
@@ -330,7 +371,7 @@ export async function avisarConsultor(id: number): Promise<R> {
       : `OS ${o.n}, ${o.maq}, ${o.cli}: está aprovada sem data de saída. Combine com o cliente e ponha a Data prevista no Bling.`;
     const quem = await avisarEquipe("consultor", texto, { os: o.n, id });
     if (!quem.length) throw new Aviso("Não consegui avisar pela Chavinha. Tente de novo.");
-    await admin.from("oficina_sugestoes").upsert({ chave: `avisar:${id}`, avisada_em: new Date().toISOString() }, { onConflict: "chave" });
+    await admin.from("oficina_sugestoes").upsert({ chave: chaveAviso(id, o.saida), avisada_em: new Date().toISOString() }, { onConflict: "chave" });
     await registrar(admin, "BSH Flow", `Avisado sobre o prazo: ${quem.join(", ")}`, { id });
     return { ok: `${quem.join(" e ")} recebeu o aviso na Chavinha.` };
   });
@@ -477,6 +518,7 @@ export async function comecar(id: number, t: Tipo, pessoa: string): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), p = of.entrada.equipe.find((x) => x.id === pessoa), st = { o: "orcar", m: "oficina", l: "separar", r: "remontar" }[t];
     if (!p || o.st !== st || (t === "l" && o.limpa)) throw new Aviso(`A OS ${o.n} não está liberada para isso agora. Atualize a tela.`);
+    if (t === "r" && !o.taxaOk) throw new Aviso(`A OS ${o.n} está sem a taxa de análise no Bling. Não remonte: o consultor registra o pagamento ou libera sem pagamento no Resumo da OS.`);
     const { error } = await admin.from("oficina_trabalhos").insert({ bling_id: id, tipo: t, pessoa, por: eu.id });
     if (error?.code === "23505") throw new Aviso(of.entrada.emCurso.some((c) => c.pessoa === pessoa) ? `${p.nome} já está com outra máquina. Termine ou pare antes.` : `A OS ${o.n} já está com outra pessoa.`);
     if (error) throw new Error(error.message);
@@ -515,8 +557,8 @@ export async function terminar(id: number, t: Tipo, pessoa: string, m: { testou?
     await gravarOs(admin, id, { terminada_em: agora, terminada_por: p.nome, sacola: null, ...(t === "r" ? { local } : {}) });
     await registrar(admin, p.nome, t === "r" ? `Remontada, guardada em ${local}` : "Conserto pronto e testado", { id });
     const nome = t === "r" ? "Remontado sem conserto" : "Serviço concluído";
-    const bling = await trocarNoBling(of.entrada.regras, id, nome);
-    if (t === "m") await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: está pronta e testada.${of.entrada.regras.bling_situacao ? "" : ` No Bling, mude para "${nome}".`} O cliente ainda não foi avisado.`, { os: o.n, id });
+    const bling = await trocarNoBling(of.entrada.regras, o, nome);
+    if (t === "m") await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: está pronta e testada.${bling ? ` ${bling}` : ""} O cliente ainda não foi avisado.`, { os: o.n, id });
     if (faltaram.length) {
       const texto = `OS ${o.n}: faltou devolver ${faltaram.join(", ")}. Veja antes de o cliente chegar.`;
       await avisarEquipe("consultor", texto, { os: o.n, id });

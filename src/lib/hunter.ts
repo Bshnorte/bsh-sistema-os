@@ -358,3 +358,23 @@ export function lerCopiaDeLocais(texto: string): Map<string, string> {
   }
   return saida;
 }
+
+// ───────── peça doada nas observações internas da OS doadora (gestor, 25/12/2026) ─────────
+// O número do conserto vai sem a sigla "OS": com ela, a conta de pagamentos juntaria as duas OS.
+const inicioDoacao = (codigo: string) => `PECA DOADA ${codigo.trim().toUpperCase()} `;
+
+export function linhaDoacao(d: { codigo: string; nome: string; destino: string | null; quando: string; quem: string }): string {
+  const nome = d.nome.replace(/\s+/g, " ").trim().slice(0, 60);
+  return `${inicioDoacao(d.codigo)}${nome ? `(${nome}) ` : ""}em ${d.quando}${d.destino ? `, usada no conserto ${d.destino}` : ""}, por ${d.quem.trim().split(" ")[0]}`;
+}
+const semLinha = (atual: string, codigo: string) => atual.split(/\r?\n/).filter((l) => !l.trim().toUpperCase().startsWith(inicioDoacao(codigo)));
+/** Tira a linha da peça (desfazer). O resto do texto não muda. */
+export const obsSemDoacao = (atual: string, codigo: string): string => {
+  const l = semLinha(atual, codigo);
+  return l.length === atual.split(/\r?\n/).length ? atual : l.join("\n");
+};
+/** Acrescenta a linha da peça; se a mesma peça já estava escrita, troca. */
+export const obsComDoacao = (atual: string, codigo: string, linha: string): string => {
+  const base = semLinha(atual, codigo).join("\n").replace(/\s+$/, "");
+  return base ? `${base}\n${linha}` : linha;
+};

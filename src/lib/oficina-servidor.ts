@@ -4,12 +4,13 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { primeiraLinha, lerMarca } from "@/lib/padronizacao";
 import { chaveCodigo } from "@/lib/makita";
-import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
+import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  AGUARDANDO, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -56,9 +57,9 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const hojeMin = minutoManaus(new Date());
     const desde = new Date((Math.floor(hojeMin / 1440) - 7) * 86400000).toISOString().slice(0, 10);
     const [osR, params, plano, faltas, abertos] = await Promise.all([
-      admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id")
+      admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, observacoes_internas")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
-        .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%")
+        .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%,situacao_nome.ilike.impedid%")
         .order("bling_id", { ascending: false }).limit(1000),
       admin.from("parametros_loja").select("chave, valor").in("chave", ["oficina", "feriados"]),
       admin.from("oficina_plano").select("ordem, minimos").eq("id", 1).maybeSingle(),
@@ -68,6 +69,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     if (osR.error) throw new Error(osR.error.message);
     const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila);
     const ids = linhas.map((o) => Number(o.bling_id));
+    const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
+    const saidaDe = new Map(linhas.map((o) => [Number(o.bling_id), dataBoa(o.data_prevista)]));
     const clientes = [...new Set(linhas.map((o) => o.cliente_id as string | null).filter((x): x is string => Boolean(x)))];
     const sessao = await clienteDaSessao();
     const partesCli: string[][] = [];
@@ -82,7 +85,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_obs_pcp").select("bling_id").is("apagada_em", null).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_trabalhos").select("id, bling_id, pessoa, motivo, texto, peca_chave, fim").eq("resultado", "parou").is("resolvido_em", null).in("bling_id", l).order("fim", { ascending: false })),
-      emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => `avisar:${i}`))),
+      emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => chaveAviso(i, saidaDe.get(i))))),
       ...partesCli.map(async (l) => (await sessao.from("clientes").select("id, nome").in("id", l)).data ?? []),
     ]);
     const nomeCli = new Map((nomes as { id: string; nome: string }[][]).flat().map((c) => [c.id, c.nome]));
@@ -114,29 +117,32 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const equipe = (eq.data ?? []) as Pessoa[];
     const nomePessoa = new Map(equipe.map((p) => [p.id, p.nome]));
 
-    const os: Os[] = linhas.map((l): Os => {
+    const os: Os[] = linhas.map((l) => {
       const id = Number(l.bling_id), h = ultima.get(id);
       let x = mNosso.get(id);
       // Voltou para Aprovada no Bling depois de terminada: é um conserto novo, começa do zero.
       if (x?.terminada_em && l.fila === "aprovada" && h && h.origem === "mudanca" && String(h.visto_em) > String(x.terminada_em)) x = { ...x, terminada_em: null, na_oficina_em: null, lavada_em: null };
       const par = mParada.get(id);
-      const limpa = Boolean(x?.lavada_em) || l.fila === "oficina" || l.fila === "remontar";
       const mandada = Boolean(x?.na_oficina_em);
-      const st: Os["st"] = l.fila === "orcar" ? "orcar" : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
-        : l.fila === "remontar" ? "remontar" : l.fila === "oficina" || (mandada && limpa) ? "oficina" : "separar";
+      // Mandada por aqui sem lavar: o Bling já diz Consertar equipamento, mas ela ainda espera o Gabriel.
+      const limpa = Boolean(x?.lavada_em) || (l.fila === "oficina" && !mandada) || l.fila === "remontar";
+      const st: Os["st"] = l.fila === "orcar" || l.fila === "impedida" ? l.fila : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
+        : l.fila === "remontar" ? "remontar" : limpa && (l.fila === "oficina" || mandada) ? "oficina" : "separar";
       const pad = mPadrao.get(id), equip = primeiraLinha(l.equipamento as string);
-      const iso = l.data_prevista as string | null;
-      return {
+      const o: Os = {
         id, n: String(l.numero), maq: equip || "Máquina sem nome", cli: nomeCli.get(l.cliente_id as string) ?? "Cliente sem cadastro",
         marca: (pad?.marca as string) || lerMarca(equip) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
-        entrada: (l.data as string) ?? null, saida: iso && !iso.startsWith("0000") ? iso : null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
+        entrada: (l.data as string) ?? null, saida: saidaDe.get(id) ?? null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
         proposta: (x?.prazo_proposto as string) ?? null, limpa, prioridade: Boolean(x?.prioridade), sacola: x?.sacola == null ? null : Number(x.sacola),
         pecas: [...(pecasDe.get(id)?.values() ?? [])], esperaLavar: st === "separar" && mandada && !limpa, semPecaOk: Boolean(x?.liberada_sem_peca_em), porte: porteDaMaquina(`${equip} ${(pad?.modelo as string) || ""}`), demolidor: demolidorGrande(`${equip} ${(pad?.modelo as string) || ""}`),
         obs: qtdObs.get(id) ?? 0,
         parou: par ? { trabalho: Number(par.id), quem: nomePessoa.get(par.pessoa as string) ?? "", motivo: String(par.motivo ?? ""), texto: String(par.texto ?? ""), peca: (par.peca_chave as string) ?? null } : null,
+        taxaOk: l.fila !== "remontar" || taxaNoBling(l.observacoes_internas as string | null),
         prazoDecidido: Boolean(x?.prazo_decidido_em), novaEm: l.fila === "aprovada" && h?.origem !== "inicio_registro" ? ((h?.visto_em as string) ?? null) : null,
-        mudarNoBling: st === "pronta" ? (l.fila === "remontar" ? "Remontado sem conserto" : "Serviço concluído") : mandada && l.fila === "aprovada" ? "Consertar equipamento" : null,
+        mudarNoBling: st === "pronta" ? (l.fila === "remontar" ? "Remontado sem conserto" : "Serviço concluído") : mandada && l.fila === "aprovada" ? CONSERTAR : null,
       };
+      if (!o.mudarNoBling && deveAguardar(o)) o.mudarNoBling = AGUARDANDO;
+      return o;
     });
     // A OS saiu da oficina pelo Bling (cancelada, entregue...): a sacola volta a ficar livre.
     const { data: presas } = await admin.from("oficina_os").select("bling_id").not("sacola", "is", null);
@@ -194,20 +200,23 @@ export async function registrar(admin: Admin, autor: string, texto: string, m: {
 }
 
 /**
- * Troca a situação no Bling pelo nome. DESLIGADA até o teste controlado com OK do gestor
- * (parametros_loja.oficina.bling_situacao): enquanto isso, a tela lembra de mudar à mão.
+ * Troca a situação no Bling pelo nome. Só as situações liberadas pelo gestor, uma a uma, em
+ * parametros_loja.oficina.bling_situacao (nenhuma até o teste controlado). Devolve o recado para a tela:
+ * vazio quando mudou, ou o pedido de mudar à mão.
  */
-export async function trocarNoBling(regras: RegrasOficina, id: number, nome: string): Promise<string | null> {
-  if (!regras.bling_situacao) return null;
-  const igual = (a: string) => a.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n">, nome: string): Promise<string> {
+  if (!mudaNoBling(regras, o.n, nome)) return `No Bling, mude para "${nome}".`;
   try {
-    const s = (await situacoesOs()).find((x) => igual(x.nome) === igual(nome));
+    const s = (await situacoesOs()).find((x) => mesmaSituacao(x.nome, nome));
     if (!s) return `Não achei a situação "${nome}" no Bling. Mude à mão.`;
-    await blingEscrever("PATCH", `/ordens/servico/${id}/situacoes/${s.id}`);
-    return null;
-  } catch {
-    return `Não consegui mudar para "${nome}" no Bling. Mude à mão.`;
+    await blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`);
+  } catch (e) {
+    console.error("oficina situacao", o.id, e instanceof Error ? e.message : e);
+    return `Não tive a confirmação de "${nome}" no Bling. Confira lá e, se precisar, mude à mão.`;
   }
+  // Traz a situação nova para o nosso banco na hora; se falhar, a releitura de sempre traz.
+  await relerUmaOs(o.id).catch(() => false);
+  return "";
 }
 
 // ───────────── Chavinha ─────────────

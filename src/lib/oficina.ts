@@ -20,11 +20,15 @@ export type RegrasOficina = {
   /** Orçamento: pequena, as demais e demolidor grande. */
   orcar_pequena_min: number; orcar_media_min: number; orcar_demolidor_min: number;
   lavagem_min: number; lavagem_grande_min: number;
-  /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
-  bling_situacao: boolean;
+  /** Situações que o sistema pode pôr na OS do Bling sozinho. Só com OK do gestor, uma a uma, depois do teste controlado. */
+  bling_situacao: string[];
+  /** Teste controlado: com números aqui, só estas OS mudam no Bling. Vazio = todas. */
+  bling_so_os: string[];
+  /** O que o sistema pode escrever nas observações internas da OS: "doadora", "remontar" e "bsh". Só com OK do gestor, depois do teste controlado. */
+  bling_obs: string[];
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_obs: [],
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -32,13 +36,31 @@ export function lerRegras(v: unknown): RegrasOficina {
     const x = Number(o[k]);
     return Number.isFinite(x) && x >= 5 && x <= 480 ? Math.round(x) : (REGRAS_INICIAIS[k] as number);
   };
+  const lista = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()).filter(Boolean) : []);
   return {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
-    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
+    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os), bling_obs: lista(o.bling_obs),
   };
 }
+const semAcento = (a: string) => a.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) === semAcento(b);
+/** O sistema pode mudar esta OS para esta situação no Bling? */
+export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
+  r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/** O sistema pode escrever este assunto nas observações internas desta OS? */
+export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar" | "bsh", n: string): boolean =>
+  r.bling_obs.includes(assunto) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/** Situações do Bling que a separação e o envio para a oficina trocam. */
+export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
+/**
+ * Não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. Recebe OS de qualquer situação,
+ * menos concluída, finalizada, a remontar e remontada sem conserto.
+ */
+export const podeImpedir = (st: Estado) => st === "orcar" || st === "separar" || st === "oficina" || st === "parada";
+export const IMPEDIDA = "Impedida";
+export const MOTIVOS_IMPEDIDA = ["Peça não existe mais", "Fornecedor não entrega", "Preço da peça inviável", "Outro motivo"] as const;
 
 export const tempoMontar = (porte: Porte, r: RegrasOficina): number =>
   porte === "pequena" ? r.montar_pequena_min : porte === "maior" ? r.montar_maior_min : r.montar_media_min;
@@ -138,13 +160,14 @@ function encaixa(p: Pessoa, t: number, dur: number, cal: Calendario): { s: numbe
 // ───────────── OS ─────────────
 
 /** Situação do Bling → fila da oficina. null = não é trabalho da oficina. */
-export type Fila = "orcar" | "aprovada" | "oficina" | "remontar" | null;
+export type Fila = "orcar" | "aprovada" | "oficina" | "remontar" | "impedida" | null;
 export function filaDaSituacao(nome: string | null | undefined): Fila {
   const s = String(nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   if (/^em aberto$/.test(s)) return "orcar";
   if (/^aprovad[ao]s?$|picking|aguardando (componente|peca|fabricante)/.test(s)) return "aprovada";
   if (/consertar (o )?equipamento|em andamento/.test(s)) return "oficina";
   if (/montar (o )?equipamento/.test(s)) return "remontar";
+  if (/^impedid[ao]s?$/.test(s)) return "impedida";
   return null;
 }
 
@@ -157,7 +180,7 @@ export type Peca = {
   lote: number | null;
   chega: string | null;
 };
-export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta";
+export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida";
 export type Os = {
   id: number; n: string; maq: string; cli: string; marca: string; modelo: string; tensao: string; bling: string;
   st: Estado;
@@ -168,6 +191,8 @@ export type Os = {
   semPecaOk: boolean; porte: Porte; demolidor: boolean; obs: number;
   parou: { trabalho: number; quem: string; motivo: string; texto: string; peca: string | null } | null;
   prazoDecidido: boolean; novaEm: string | null;
+  /** A remontar: a taxa de análise já está nas observações internas do Bling (ou foi dispensada). */
+  taxaOk: boolean;
   /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
   mudarNoBling: string | null;
 };
@@ -176,6 +201,20 @@ export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
 export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
 export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
+/** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
+export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
+/** Sacola gerada e não completa: no Bling a OS sai de Aprovada e passa a Aguardando componentes (gestor, 25/12). */
+export const deveAguardar = (o: Pick<Os, "st" | "sacola" | "pecas" | "bling" | "esperaLavar">) =>
+  o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
+/**
+ * Cliente recusou e ainda não é para remontar, só fica à vista (gestor, 25/12): falta a taxa de análise
+ * no Bling ou não há data valendo (vencida há mais de 30 dias conta como sem data). "" = pode remontar.
+ */
+export const esperaRemontar = (o: Pick<Os, "st" | "saida" | "taxaOk">, agora: number): "" | "sem a taxa" | "sem data" | "sem taxa e sem data" => {
+  if (o.st !== "remontar") return "";
+  const semData = !o.saida || diaDe(agora) - diaDoIso(o.saida) > 30;
+  return o.taxaOk ? (semData ? "sem data" : "") : semData ? "sem taxa e sem data" : "sem a taxa";
+};
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;
@@ -299,7 +338,7 @@ export function programar(x: Entrada): Plano {
   const montar = x.os.filter((o) => o.st === "oficina" || (x.prever && o.st === "separar")).filter(livre("m")).sort(pri);
   const lavar = x.os.filter((o) => o.st === "separar" && !o.limpa).filter(livre("l"))
     .sort((a, b) => Number(b.esperaLavar) - Number(a.esperaLavar) || pri(a, b));
-  const remontar = x.os.filter((o) => o.st === "remontar").filter(livre("r")).sort(pri);
+  const remontar = x.os.filter((o) => o.st === "remontar" && !esperaRemontar(o, x.agora)).filter(livre("r")).sort(pri);
 
   const fila: Record<string, Trabalho[]> = {};
   const emCursoDe = (q: string) => { const c = cur.get(q); return c ? [trab(c.t, c.id)] : []; };
@@ -476,7 +515,7 @@ export function montarQuadro(x: Entrada): Quadro {
 
 /** Por que a OS está crítica; "" = não está. */
 export function critica(o: Os, q: Quadro): string {
-  if (o.st === "pronta" || o.st === "orcar") return "";
+  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || esperaRemontar(o, q.x.agora)) return "";
   if (o.st === "parada") return "conserto parado";
   const lim = limite(o, q.x.cal);
   if (lim == null) return "";
@@ -488,6 +527,15 @@ export function critica(o: Os, q: Quadro): string {
   if (faltam(o).length && !o.semPecaOk && diaDe(lim) === diaDe(q.x.agora)) return "falta peça e precisa ficar pronta hoje";
   return (q.pj.os.get(o.id)?.m?.e ?? 0) > lim ? "não fica pronta a tempo" : "";
 }
+
+/** Fugiu do prazo: precisa de nova data, combinada pelo comercial com o cliente (gestor, 25/12). */
+export function fugiuDoPrazo(o: Os, q: Quadro): boolean {
+  const lim = limite(o, q.x.cal);
+  // Pausada só entra aqui se o prazo dela já passou; antes disso fica no botão próprio.
+  return o.st === "parada" ? lim != null && lim <= q.x.agora : critica(o, q) !== "";
+}
+/** O pedido de nova data vale para a data atual: mudou a data no Bling, pode pedir outra vez. */
+export const chaveAviso = (id: number, saida: string | null | undefined): string => `avisar:${id}:${saida || "sem"}`;
 
 /** Cor do card em Aprovado/Cliente: tempo de trabalho até o limite. */
 export type Nivel = "" | "n1" | "n2" | "cr";
@@ -504,15 +552,19 @@ export function nivel(o: Os, q: Quadro): Nivel {
 export type Tom = "" | "o" | "a" | "r";
 export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?: string } {
   const fazendo = q.x.emCurso.some((c) => c.id === o.id && c.t !== "l");
+  const espera = esperaRemontar(o, q.x.agora);
+  if (espera && !fazendo) return { texto: `Desmontada, ${espera}`, tom: "", detalhe: "não remontar" };
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };
+  if (o.st === "impedida") return { texto: "Impedida", tom: "r", detalhe: "não dá para executar" };
   if (o.st === "parada") return { texto: "Conserto parado", tom: "r" };
   if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };
   if (o.esperaLavar) return { texto: "Só falta lavar", tom: "a", detalhe: "Gabriel avisado" };
   if (prontaParaOficina(o)) return { texto: "Pronta para a oficina", tom: "o" };
-  if (semVer(o) === o.pecas.length && o.pecas.length) return { texto: "Aprovada, a separar", tom: "a" };
-  if (semVer(o)) return { texto: "Separando", tom: "a" };
+  if (aguardaNoBling(o)) return { texto: "Esperando peça", tom: "a", detalhe: "pelo Bling" };
+  if (semVer(o) === o.pecas.length && o.pecas.length && o.sacola == null) return { texto: "Aprovada, a separar", tom: "a" };
+  if (semVer(o)) return { texto: "Esperando peça", tom: "a", detalhe: `${semVer(o)} por conferir` };
   if (completa(o)) return { texto: o.pecas.length ? "Peças separadas" : "Sem peça para trocar", tom: "o", detalhe: o.limpa ? undefined : "falta lavar" };
   const lotes = [...new Set(faltam(o).map((p) => p.lote).filter(Boolean))];
   return { texto: "Esperando peça", tom: "a", detalhe: lotes.length ? `lote ${lotes.join(", ")}` : undefined };
@@ -525,7 +577,8 @@ export const NOME_SIT: Record<SitPeca, string> = {
 /** O que ainda segura a OS fora da montagem. */
 export function travas(o: Os, q: Quadro): string[] {
   const l: string[] = [], f = faltam(o);
-  if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
+  if (aguardaNoBling(o)) l.push("Esperando peça, pelo Bling");
+  else if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
   else if (f.length && !o.semPecaOk) l.push(`Falta${f.length > 1 ? "m" : ""} ${f.length} peça${f.length > 1 ? "s" : ""}: ${NOME_SIT[f[0].sit]}`);
   const lav = q.pl.os.get(o.id)?.l;
   if (!o.limpa) l.push(`Falta lavar${lav ? `: programada ${quando(lav.s, q.x.agora)}` : ""}`);
@@ -562,6 +615,7 @@ export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): S
       if (!avisadas.has(o.id)) { por("avisar", "não fica pronta no prazo. O consultor precisa falar com o cliente.", "Avisar", 60); continue; }
     }
     if (o.st === "oficina" || !amanha) continue;
+    if (aguardaNoBling(o)) { por("separar", "espera peça, pelo Bling. Conferir o que já chegou.", "Conferir", 40); continue; }
     if (semVer(o)) { por("separar", lim <= agora ? "está atrasada. Separar as peças primeiro." : hojeMesmo ? "separar agora, para montar ainda hoje." : "separar hoje, para não apertar amanhã.", "Separar", 40); continue; }
     const comprar = f.filter((p) => p.sit === "falta" || p.sit === "cotando");
     if (comprar.length) { por("comprar", `falta ${lista(comprar.map((p) => p.nome.toLowerCase()))}. Pedir preço agora${hojeMesmo ? " em quem entrega hoje" : ""}.`, "Comprar", 25, comprar[0].lote); continue; }

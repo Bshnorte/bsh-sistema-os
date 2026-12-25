@@ -2,8 +2,9 @@
 // Uso: node --experimental-strip-types testes/hunter.mts
 import {
   basesPorValor, chaveUsada, classificar, diasDesde, familiaModelo, escreverLocal, familiaNoTexto, funcaoDaMaquina, grafiasDoCodigo, lerCopiaDeLocais, maquinaUsaPeca,
-  menorCombinacao, pecaServe, planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
+  linhaDoacao, menorCombinacao, obsComDoacao, obsSemDoacao, pecaServe, planoMaquina, separarPorPeca, tensaoDaPeca, type MaquinaNaLoja, type UsoNoModelo,
 } from "../src/lib/hunter.ts";
+import { lerPagamento } from "../src/lib/painel.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -103,6 +104,13 @@ const cl = classificar([
 ]);
 ok(cl.slice(0, 3).every((m) => m.tipo.chave === "parafusadeira"), "o mesmo modelo fica numa função só (a mais comum)");
 ok(cl.slice(3).every((m) => m.nomeModelo === "GBH 2-24 D" && m.familia === "GBH224D"), "nome mostrado = a grafia mais comum");
+
+// Peça doada nas observações internas
+const ld = linhaDoacao({ codigo: "1619P07549", nome: "ROLAMENTO", destino: "95123", quando: "25/12/2026", quem: "Marcus Cesar" });
+const comD = obsComDoacao("PG R$ 100,00\nCaixa azul", "1619P07549", ld);
+ok(ld === "PECA DOADA 1619P07549 (ROLAMENTO) em 25/12/2026, usada no conserto 95123, por Marcus" && comD === `PG R$ 100,00\nCaixa azul\n${ld}`, "peça doada entra no fim das observações");
+ok(obsComDoacao(comD, "1619P07549", ld) === comD && obsSemDoacao(comD, "1619P07549") === "PG R$ 100,00\nCaixa azul" && obsSemDoacao(comD, "1619P0754") === comD, "não repete a linha; desfazer tira só a peça certa");
+ok(lerPagamento(comD).osCitadas.length === 0, "a linha da doação não junta os pagamentos das duas OS");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

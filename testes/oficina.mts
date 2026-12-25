@@ -1,9 +1,11 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
+
+import { verOs } from "../src/lib/oficina-visao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -18,7 +20,7 @@ let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira 9557HN", cli: "Cliente", marca: "Makita", modelo: "9557HN", tensao: "127V", bling: "", st, entrada: "2027-01-10",
   saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false,
-  obs: 0, parou: null, prazoDecidido: false, novaEm: null, mudarNoBling: null, ...m,
+  obs: 0, parou: null, prazoDecidido: false, novaEm: null, taxaOk: true, mudarNoBling: null, ...m,
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
@@ -79,6 +81,15 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(programar(ent([...muitas, r2])).por.gabriel[0].id === r2.id, "remontagem que ia atrasar passa na frente da lavagem");
 }
 
+{
+  const s = os("remontar", null), c = os("remontar", "2027-01-19"), x = ent([s, c]), q = montarQuadro(x);
+  ok(!q.pl.os.get(s.id) && Boolean(q.pl.os.get(c.id)?.r) && !critica(s, q) && situacao(s, q).texto === "Desmontada, sem data", "remontar sem data não ocupa a agenda do Gabriel");
+  const v31 = os("remontar", "2026-12-13"), v30 = os("remontar", "2026-12-14"), w = montarQuadro(ent([v31, v30]));
+  ok(!w.pl.os.get(v31.id) && !fugiuDoPrazo(v31, w) && Boolean(w.pl.os.get(v30.id)?.r) && fugiuDoPrazo(v30, w), "remontar com data vencida há mais de 30 dias = sem data");
+  const t = os("remontar", "2027-01-19", { taxaOk: false }), tq = montarQuadro(ent([t]));
+  ok(!tq.pl.os.get(t.id) && !critica(t, tq) && situacao(t, tq).texto === "Desmontada, sem a taxa", "remontar sem a taxa no Bling não entra na programação");
+}
+
 // Situação, crítica e cor
 {
   const a = os("separar", "2027-01-14"), q = montarQuadro(ent([a]));
@@ -110,6 +121,16 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(p[0].k === `l${nova.id}`, "lavagem antes da remontagem vencida", p[0]);
   const s = sugerir(montarQuadro(ent([os("separar", "2026-10-05")])));
   ok(s.some((y) => y.acao === "separar") && s.every((y) => !/ainda hoje/.test(y.texto)), "atrasada não promete montar hoje", s);
+}
+
+// A separar = aprovada sem sacola (gestor, 25/12)
+{
+  const g = (m: Partial<Os>) => { const o = os("separar", "2027-01-15", { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
+  const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
+  ok(tem(g({}), "separar") && g({}).acao === "separar", "aprovada sem sacola = a separar");
+  ok(tem(g({ sacola: 3 }), "peca") && g({ sacola: 3 }).acao === "continuar", "sacola gerada e não completa = esperando peça");
+  ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = esperando peça");
+  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] })), "tudo conferido: falta peça = esperando; completa = nenhum dos dois");
 }
 
 // Arrastar
@@ -154,7 +175,7 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
     maior: ["MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELO GSH 500 220V BOSCH", "MARTELO GSH 5-40", "Martelete 5 kg", "SERRA ESQUADRIA MLS100 220V MAKITA", "SERRA POLICORT GCO 2000 BOSCH", "POLICORTE GCO 14-24 BOSCH", "LAVA-JATO HW101 127V MAKITA", "LAVA JATO GHP 200 110V BOSCH", "LAVADOURA HW101 127V MAKITA", "ASPIRADOR VC3210L 127V MAKITA"],
   };
   for (const [p, l] of Object.entries(casos)) { const ruins = l.filter((m) => porteDaMaquina(m) !== p).map((m) => `${m} = ${porteDaMaquina(m)}`); ok(!ruins.length, `porte ${p}: ${l.length} nomes reais`, ruins); }
-  const tempo = (porte: Os["porte"], st: Os["st"], demolidor = false) => { const o = os(st, null, { porte, demolidor }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
+  const tempo = (porte: Os["porte"], st: Os["st"], demolidor = false) => { const o = os(st, st === "remontar" ? "2027-01-20" : null, { porte, demolidor }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
   ok(tempo("pequena", "oficina") === 30 && tempo("media", "oficina") === 40 && tempo("maior", "oficina") === 60, "montagem: 30, 40 e 60 min");
   ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 30 && tempo("maior", "remontar", true) === 60, "remontagem: 30 min, demolidor grande 1 hora");
   ok(["MARTELO GSH 500 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "Martelo rompedor 11 kg"].every(demolidorGrande)
@@ -162,7 +183,26 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
   ok(tempo("pequena", "orcar") === 30 && tempo("media", "orcar") === 45 && tempo("maior", "orcar") === 45 && tempo("maior", "orcar", true) === 90, "orçamento: 30, 45 e demolidor 1h30");
   ok(tempo("pequena", "separar") === 30 && tempo("media", "separar") === 30 && tempo("maior", "separar") === 50, "lavagem: 30 min, maiores 50");
 }
-ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: "true" }).bling_situacao, "parâmetros com defesa");
+{
+  const v = os("oficina", "2027-01-08"), p1 = os("parada", "2027-01-08"), p2 = os("parada", "2027-01-29"), b = os("oficina", "2027-01-29"), q = montarQuadro(ent([v, p1, p2, b]));
+  ok(fugiuDoPrazo(v, q) && fugiuDoPrazo(p1, q) && !fugiuDoPrazo(p2, q) && !fugiuDoPrazo(b, q), "críticas: só quem fugiu do prazo; pausada dentro do prazo não entra");
+  ok(chaveAviso(1, "2027-01-08") !== chaveAviso(1, "2027-01-29") && chaveAviso(1, null) === "avisar:1:sem", "nova data no Bling permite pedir outra vez");
+}
+{
+  const i = os("impedida", "2027-01-08"), q = montarQuadro(ent([i]));
+  ok((["orcar", "separar", "oficina", "parada"] as const).every(podeImpedir) && !(["remontar", "pronta", "impedida"] as const).some(podeImpedir), "impedida recebe de qualquer fase, menos remontar e concluída");
+  ok(filaDaSituacao("Impedida") === "impedida" && !q.pl.os.get(i.id) && !q.pj.os.get(i.id) && !fugiuDoPrazo(i, q), "impedida: fora da lavagem, da montagem e das críticas");
+}
+ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: true }).bling_situacao.length, "parâmetros com defesa");
+{
+  const r = lerRegras({ bling_situacao: ["Consertar equipamento"] }), so = lerRegras({ bling_situacao: ["Consertar equipamento"], bling_so_os: [95100] });
+  ok(!mudaNoBling(REGRAS_INICIAIS, "95100", "Consertar equipamento"), "Bling: começa sem mudar nada sozinho");
+  ok(mudaNoBling(r, "1", "Consertar Equipamento") && !mudaNoBling(r, "1", "Serviço concluído"), "Bling: só a situação liberada");
+  ok(mudaNoBling(so, "95100", "Consertar equipamento") && !mudaNoBling(so, "95101", "Consertar equipamento"), "Bling: no teste, só a OS escolhida");
+  const o = (m: Partial<Os>) => os("separar", null, { bling: "Aprovada", sacola: 3, pecas: [peca("ok"), peca("falta")], ...m });
+  ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("")] })), "sacola incompleta: Aguardando componentes");
+  ok(![o({ sacola: null }), o({ pecas: [peca("ok")] }), o({ bling: "Aguardando componentes" }), o({ esperaLavar: true })].some(deveAguardar), "sem sacola, completa, já aguardando ou já mandada: não muda");
+}
 {
   const muitos = [...Array.from({ length: 60 }, () => os("orcar", null)), ...Array.from({ length: 40 }, (_, i) => os("oficina", `2027-01-${14 + (i % 14)}`)), ...Array.from({ length: 40 }, (_, i) => os("separar", `2027-01-${14 + (i % 14)}`))];
   const t = Date.now(); montarQuadro(ent(muitos)); const ms = Date.now() - t;

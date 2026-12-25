@@ -1,5 +1,6 @@
 "use server";
 
+import { anotarDoacao } from "@/lib/doadora-servidor";
 import { revalidatePath } from "next/cache";
 import { exigirOficina, type UsuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
@@ -327,14 +328,16 @@ export async function chegouCompra(id: number, fornecedor: string, chegaram: num
   return agir(async ({ eu, admin, of, r, lote }) => {
     const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor);
     if (!dele.length) throw new Aviso("Nada a receber deste fornecedor. Atualize a tela.");
-    const sim = dele.filter((i) => chegaram.includes(i.id)), nao = dele.filter((i) => !chegaram.includes(i.id)), agora = new Date().toISOString();
+    const sim = dele.filter((i) => chegaram.includes(i.id)), nao = dele.filter((i) => !chegaram.includes(i.id)), agora = new Date().toISOString(), notas: string[] = [];
     for (const i of sim) {
       if (i.os != null) {
         const origem = i.hunterOs ? `Hunter OS ${i.hunterN ?? ""}`.trim() : `Compra ${fornecedor}`;
-        checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
+        const o = of.entrada.os.find((x) => x.id === i.os), impedida = o?.st === "impedida";
+        if (!impedida) checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
         if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
-        const o = of.entrada.os.find((x) => x.id === i.os);
-        if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
+        if (i.hunterOs) { const nota = await anotarDoacao({ doadora: i.hunterOs, codigo: i.usado || i.codigo, destino: i.os, quem: eu.nome }); if (nota) notas.push(nota); }
+        if (impedida) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o!.n}, que está impedida. Guarde no estoque.`, { os: o!.n });
+        else if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
         else if (o) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o.n}, que já está na oficina. Leve para a bancada.`, { os: o.n });
         await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
       }
@@ -343,7 +346,7 @@ export async function chegouCompra(id: number, fornecedor: string, chegaram: num
     const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r, { sem: fornecedor }) : null;
     if (nao.length && fornecedor === "Hunter") await admin.from("compras_itens").update({ hunter_os: null }).in("id", nao.map((i) => i.id));
     await fecharSeAcabou(admin, id);
-    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}` };
+    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
   });
 }
 

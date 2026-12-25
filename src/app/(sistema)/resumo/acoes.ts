@@ -10,12 +10,15 @@ import { primeiraLinhaTexto } from "@/lib/mensagens-cliente";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
   alocarPagamentos, desdeQuando, diasNaSituacao, faixaDe, lerLimites, LIMITES_INICIAIS, situacaoDoPainel,
-  valorDaOs, type Chance, type Faixa, type Mudanca,
+  linhaLiberado, taxaNoBling, valorDaOs, type Chance, type Faixa, type Mudanca,
 } from "@/lib/painel";
+import { filaDaSituacao, escreveObs, lerRegras } from "@/lib/oficina";
+import { gravarObs } from "@/lib/revisao-ia-servidor";
 import { chanceDaOs } from "../painel/dados";
 
 // Resumo da OS (gestor, 13/12/2026): tudo da OS numa tela só, por cima da página, em
-// qualquer situação. Ênfase na OS (cliente só nome e celular). Só leitura: nada vai ao Bling.
+// qualquer situação. Ênfase na OS (cliente só nome e celular). Só leitura, menos a
+// liberação da remontagem sem pagamento (25/12/2026), que escreve nas observações internas.
 
 export type LinhaEntrada = { rotulo: string; valor: string; fonte: "Bling" | "Sistema" };
 export type ItemResumo = { tipo: "peca" | "servico"; codigo: string | null; nome: string | null; quantidade: number; valor_unitario: number; desconto: number };
@@ -36,6 +39,8 @@ export type Resumo =
         conclusao: string | null; vendedor: string | null; total: number | null; pago: number; falta: number | null;
         conferir: boolean; grupo: string[]; chance: Chance | null;
       };
+      /** Recusada, em Montar equipamento, sem a taxa no Bling: o vendedor pode liberar a remontagem. */
+      liberarRemontagem: boolean;
       sistema: { codigo: string } | null;
       entrada: LinhaEntrada[];
       itens: ItemResumo[];
@@ -81,7 +86,7 @@ type LinhaOs = {
 };
 
 export async function lerResumo(blingId: number): Promise<Resumo> {
-  await usuarioAtual();
+  const eu = await usuarioAtual();
   if (!Number.isSafeInteger(blingId)) return { tipo: "erro", mensagem: "OS inválida." };
   const admin = clienteAdmin();
   const sessao = await clienteDaSessao();
@@ -250,6 +255,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
     blingId: os.bling_id,
     numero: os.numero,
     situacao: os.situacao_nome ?? "—",
+    liberarRemontagem: eu.perfil !== "pcp" && filaDaSituacao(os.situacao_nome ?? "") === "remontar" && !taxaNoBling(os.observacoes_internas),
     aberta,
     lido: textoLido(os.lido_em),
     maquina: String(os.equipamento ?? "").split(/\r?\n/)[0] || "—",
@@ -306,4 +312,28 @@ export async function atualizarResumoAoAbrir(blingId: number): Promise<{ resumo:
   if (!Number.isSafeInteger(blingId)) return { resumo: { tipo: "erro", mensagem: "OS inválida." }, aviso: null };
   const r = await relerSeAntiga(blingId);
   return { resumo: await lerResumo(blingId), aviso: r.erro ? `Não consegui atualizar do Bling agora: ${r.erro} Mostrando a última cópia.` : null };
+}
+
+/**
+ * O vendedor (ou o gestor) libera a remontagem mesmo sem o pagamento da taxa (gestor, 25/12/2026): escreve
+ * "LIBERADO SEM PAGAMENTO POR nome" nas observações internas da OS no Bling. Só escreve sozinho com
+ * parametros_loja.oficina.bling_obs = ["remontar"], depois do teste controlado; até lá devolve o texto para copiar.
+ */
+export async function liberarRemontagem(blingId: number, naRetirada: boolean): Promise<{ erro?: string; copiar?: string; resumo?: Resumo }> {
+  const eu = await usuarioAtual();
+  if (eu.perfil === "pcp") return { erro: "Só o vendedor ou o gestor libera sem pagamento." };
+  if (!Number.isSafeInteger(blingId)) return { erro: "OS inválida." };
+  const admin = clienteAdmin();
+  const [{ data: os }, { data: par }] = await Promise.all([
+    admin.from("os_bling").select("numero, situacao_nome, observacoes_internas").eq("bling_id", blingId).maybeSingle(),
+    admin.from("parametros_loja").select("valor").eq("chave", "oficina").maybeSingle(),
+  ]);
+  if (!os || filaDaSituacao(String(os.situacao_nome ?? "")) !== "remontar") return { erro: "Esta OS não está mais em Montar equipamento. Releia do Bling." };
+  if (taxaNoBling(os.observacoes_internas)) return { resumo: await lerResumo(blingId) };
+  const linha = linhaLiberado(eu.nome, new Date().toLocaleDateString("pt-BR", { timeZone: "America/Manaus" }), Boolean(naRetirada));
+  if (!escreveObs(lerRegras(par?.valor), "remontar", String(os.numero))) return { copiar: linha };
+  const erro = await gravarObs(blingId, (a) => (a.includes("LIBERADO SEM PAGAMENTO") ? a : a.trim() ? `${a.replace(/\s+$/, "")}\n${linha}` : linha), "LIBERADO SEM PAGAMENTO");
+  if (erro) return { erro: `Não tive a confirmação do Bling (${erro}). Confira as observações internas da OS.` };
+  await relerUmaOs(blingId).catch(() => false);
+  return { resumo: await lerResumo(blingId) };
 }
