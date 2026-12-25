@@ -12,14 +12,15 @@ import { casarVista, marcadasPorPagina, type PecaDaOs } from "@/lib/vista-revisa
 
 type Versao = { id: string; nome: string; etiqueta: string | null };
 
-export function VistaColorida({ versoes, pecas, hunter }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[] }) {
+/** `soDesenho`: tela do técnico, sem a vista completa (que mostra preços). */
+export function VistaColorida({ versoes, pecas, hunter, soDesenho = false }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[]; soDesenho?: boolean }) {
   const [escolhida, setEscolhida] = useState(versoes[0]?.id ?? "");
   // Escolher peças (gestor, 22/12/2026, OS 95084): a vista colorida só marca as peças da OS; para tocar em
   // qualquer peça do desenho (procurar, ver código, lista rápida com preço) abre a vista completa da Biblioteca.
   const [completa, setCompleta] = useState(false);
   return (
     <>
-      {escolhida && (
+      {escolhida && !soDesenho && (
         <p className="pequeno">
           <button type="button" className={completa ? "" : "secundario"} onClick={() => setCompleta(!completa)} data-teste="vista-completa">
             {completa ? "↩ Voltar à vista colorida (peças da OS)" : "🔎 Escolher peças no desenho (vista completa)"}

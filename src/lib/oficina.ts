@@ -1,0 +1,563 @@
+// Regras da Oficina e do PCP (gestor, 24 e 25/12/2026, protótipo V7): prazo, programação, sacola e
+// sugestões. Só contas: sem banco e sem tela, para testar.
+// Uso nos testes: node --experimental-strip-types testes/oficina.mts
+//
+// Hora aqui é sempre "minuto de Manaus" (minutos desde 1970 no relógio de Manaus, UTC-4 fixo).
+
+export type Tipo = "o" | "m" | "l" | "r";
+export const NOME_TIPO: Record<Tipo, string> = { o: "orçamento", m: "montagem", l: "lavagem", r: "remontagem" };
+
+export type Pessoa = { id: string; nome: string; papel: "tecnico" | "auxiliar"; coordenador: boolean };
+
+export type RegrasOficina = {
+  montagem_min: number; orcamento_min: number; remontagem_min: number; lavagem_min: number; lavagem_grande_min: number;
+  /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
+  bling_situacao: boolean;
+};
+export const REGRAS_INICIAIS: RegrasOficina = {
+  montagem_min: 90, orcamento_min: 40, remontagem_min: 60, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+};
+export function lerRegras(v: unknown): RegrasOficina {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const n = (k: keyof RegrasOficina) => {
+    const x = Number(o[k]);
+    return Number.isFinite(x) && x >= 5 && x <= 480 ? Math.round(x) : (REGRAS_INICIAIS[k] as number);
+  };
+  return {
+    montagem_min: n("montagem_min"), orcamento_min: n("orcamento_min"), remontagem_min: n("remontagem_min"),
+    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
+  };
+}
+
+// ───────────── relógio ─────────────
+
+const DIA = 1440;
+/** Oficina das 7h40 às 17h, com parada das 12h às 13h. */
+const INICIO = 460, ALMOCO = 720, VOLTA = 780, FIM = 1020;
+
+export const minutoManaus = (d: Date | string): number => Math.floor(new Date(d).getTime() / 60000) - 240;
+export const paraIso = (t: number): string => new Date((t + 240) * 60000).toISOString();
+export const diaDe = (t: number): number => Math.floor(t / DIA);
+export const diaIso = (d: number): string => new Date(d * 86400000).toISOString().slice(0, 10);
+export const diaDoIso = (iso: string): number => Math.floor(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / 86400000);
+/** 0 = domingo ... 6 = sábado (01/01/1970 foi quinta). */
+export const semana = (d: number): number => (((d + 4) % 7) + 7) % 7;
+const SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+export const ddmm = (d: number): string => { const x = diaIso(d); return `${x.slice(8, 10)}/${x.slice(5, 7)}`; };
+export function hora(t: number): string {
+  const m = ((t % DIA) + DIA) % DIA;
+  return `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`;
+}
+/** "hoje", "qui" (até 6 dias) ou "qui 08/01". */
+export function nomeDia(d: number, hoje: number): string {
+  if (d === hoje) return "hoje";
+  return d > hoje && d - hoje <= 6 ? SEM[semana(d)] : `${SEM[semana(d)]} ${ddmm(d)}`;
+}
+export const quando = (t: number, agora: number): string => `${nomeDia(diaDe(t), diaDe(agora))} ${hora(t)}`;
+export const tituloDia = (d: number, hoje: number): string => {
+  const s = SEM[semana(d)];
+  return d === hoje ? `Hoje, ${s} ${ddmm(d)}` : `${s[0].toUpperCase()}${s.slice(1)} ${ddmm(d)}`;
+};
+export const duracao = (m: number): string => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`);
+
+export type Calendario = {
+  feriados: ReadonlySet<string>;
+  /** "pessoa|2026-12-26" → motivo. A pessoa "loja" fecha o dia para todos. */
+  ausencias: ReadonlyMap<string, string>;
+};
+
+const util = (d: number, cal: Calendario) => {
+  const s = semana(d);
+  return s >= 1 && s <= 5 && !cal.feriados.has(diaIso(d)) && !cal.ausencias.has(`loja|${diaIso(d)}`);
+};
+/** A loja entrega de segunda a sábado, menos feriado. */
+export const lojaAbre = (d: number, cal: Calendario) =>
+  semana(d) !== 0 && !cal.feriados.has(diaIso(d)) && !cal.ausencias.has(`loja|${diaIso(d)}`);
+
+/**
+ * Horários em que a pessoa trabalha no dia. Técnico: segunda a sexta. Auxiliar (Gabriel): terça a
+ * sexta, e sábado à tarde prepara a semana seguinte; domingo e segunda é folga.
+ */
+export function janelas(p: Pessoa, d: number, cal: Calendario): [number, number][] {
+  const iso = diaIso(d), s = semana(d);
+  if (cal.feriados.has(iso) || cal.ausencias.has(`loja|${iso}`) || cal.ausencias.has(`${p.id}|${iso}`)) return [];
+  if (p.papel === "auxiliar") {
+    if (s === 0 || s === 1) return [];
+    if (s === 6) return [[d * DIA + VOLTA, d * DIA + FIM]];
+  } else if (s === 0 || s === 6) return [];
+  return [[d * DIA + INICIO, d * DIA + ALMOCO], [d * DIA + VOLTA, d * DIA + FIM]];
+}
+export const folga = (p: Pessoa, d: number): boolean =>
+  p.papel === "auxiliar" ? semana(d) <= 1 : semana(d) === 0 || semana(d) === 6;
+/** Minutos de trabalho no dia, a partir de `desde`. */
+export function capacidade(p: Pessoa, d: number, cal: Calendario, desde = 0): number {
+  return janelas(p, d, cal).reduce((s, [a, b]) => s + Math.max(0, b - Math.max(a, desde)), 0);
+}
+/** Acaba um trabalho de `dur` minutos começado em `ini`, pulando almoço, noite e folga. */
+function terminaEm(p: Pessoa, ini: number, dur: number, cal: Calendario): number {
+  let falta = dur;
+  for (let d = diaDe(ini); d < diaDe(ini) + 60; d++) {
+    for (const [a, b] of janelas(p, d, cal)) {
+      const de = Math.max(a, ini);
+      if (de >= b) continue;
+      if (b - de >= falta) return de + falta;
+      falta -= b - de;
+    }
+  }
+  return ini + dur;
+}
+/** Primeiro horário a partir de `t` em que o trabalho cabe no mesmo dia. */
+function encaixa(p: Pessoa, t: number, dur: number, cal: Calendario): { s: number; e: number } {
+  for (let d = diaDe(t); d < diaDe(t) + 90; d++) {
+    const js = janelas(p, d, cal);
+    const livre = js.reduce((s, [a, b]) => s + Math.max(0, b - Math.max(a, t)), 0);
+    const cheio = js.reduce((s, [a, b]) => s + b - a, 0);
+    // Trabalho maior que o dia inteiro começa no começo do dia e continua no outro.
+    if (!livre || (livre < dur && cheio >= dur)) continue;
+    const j = js.find(([, b]) => Math.max(t, 0) < b)!;
+    const s = Math.max(j[0], t);
+    return { s, e: terminaEm(p, s, dur, cal) };
+  }
+  return { s: t, e: t + dur };
+}
+
+// ───────────── OS ─────────────
+
+/** Situação do Bling → fila da oficina. null = não é trabalho da oficina. */
+export type Fila = "orcar" | "aprovada" | "oficina" | "remontar" | null;
+export function filaDaSituacao(nome: string | null | undefined): Fila {
+  const s = String(nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (/^em aberto$/.test(s)) return "orcar";
+  if (/^aprovad[ao]s?$|picking|aguardando (componente|peca|fabricante)/.test(s)) return "aprovada";
+  if (/consertar (o )?equipamento|em andamento/.test(s)) return "oficina";
+  if (/montar (o )?equipamento/.test(s)) return "remontar";
+  return null;
+}
+
+export type SitPeca = "" | "ok" | "falta" | "cotando" | "marcus" | "comprada";
+export type Peca = {
+  chave: string; codigo: string; nome: string; qtd: number; sit: SitPeca;
+  /** De onde veio a peça que está na sacola. */
+  origem: string | null;
+  usado: string | null;
+  lote: number | null;
+  chega: string | null;
+};
+export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta";
+export type Os = {
+  id: number; n: string; maq: string; cli: string; marca: string; modelo: string; tensao: string; bling: string;
+  st: Estado;
+  entrada: string | null; saida: string | null; minuto: number | null; proposta: string | null;
+  limpa: boolean; prioridade: boolean; sacola: number | null; pecas: Peca[];
+  /** Mandada para a oficina sem estar lavada: só falta o Gabriel. */
+  esperaLavar: boolean;
+  semPecaOk: boolean; grande: boolean; obs: number;
+  parou: { trabalho: number; quem: string; motivo: string; texto: string; peca: string | null } | null;
+  prazoDecidido: boolean; novaEm: string | null;
+  /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
+  mudarNoBling: string | null;
+};
+
+export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
+export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
+export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
+export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
+/** Sacola completa e máquina limpa: só falta mandar para a oficina. */
+export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
+/** Martelo acima de 4 kg leva mais tempo para lavar. */
+export const maquinaGrande = (texto: string) =>
+  /rompedor|demolidor|\b(gsh\s?\d|hm\s?1\d{3}|hm\s?0\d{3}|d259\d\d|gbh\s?(5|8|11|12)-)/i.test(texto) || /martel\D*\b([5-9]|[1-3]\d)([.,]\d)?\s*kg/i.test(texto);
+
+/**
+ * Limite para ficar pronta: 17h do dia de trabalho anterior à saída (sábado e segunda = sexta 17h).
+ * Sem data de saída no Bling não há limite.
+ */
+export function limite(o: Pick<Os, "saida">, cal: Calendario): number | null {
+  if (!o.saida) return null;
+  let d = diaDoIso(o.saida) - 1;
+  for (let i = 0; i < 30 && !util(d, cal); i++) d--;
+  return d * DIA + FIM;
+}
+/** Primeiro dia em que uma máquina pronta em `t` pode sair. */
+export function primeiraSaida(t: number, cal: Calendario): number {
+  let d = diaDe(t) + 1;
+  for (let i = 0; i < 60; i++, d++) if (lojaAbre(d, cal) && (limite({ saida: diaIso(d) }, cal) ?? 0) >= t) return d;
+  return d;
+}
+/** Corte da compra: OS que precisam ficar prontas nos próximos 3 dias de trabalho entram sozinhas no lote. */
+export function dentroDoCorte(o: Pick<Os, "saida">, x: Pick<Entrada, "cal" | "agora">): boolean {
+  const lim = limite(o, x.cal);
+  if (lim == null) return false;
+  let d = diaDe(x.agora);
+  for (let n = 0; n < 3 && d < diaDe(lim); ) if (util(++d, x.cal)) n++;
+  return d >= diaDe(lim);
+}
+const chaveSaida = (o: Os) => (o.saida ? diaDoIso(o.saida) * DIA + (o.minuto ?? FIM) : Number.MAX_SAFE_INTEGER);
+/** Sequência do painel: data e hora de saída; sem data, no fim. */
+export const porSaida = (a: Os, b: Os) => chaveSaida(a) - chaveSaida(b) || Number(a.n) - Number(b.n);
+export function textoSaida(o: Pick<Os, "saida" | "minuto">, agora: number): string {
+  if (!o.saida) return "sem data de saída";
+  const d = diaDoIso(o.saida);
+  return `sai ${nomeDia(d, diaDe(agora))}${o.minuto != null ? ` ${hora(o.minuto)}` : ""}`;
+}
+
+// ───────────── programação ─────────────
+
+export type Trabalho = { k: string; t: Tipo; id: number };
+export type Slot = Trabalho & { q: string; s: number; e: number; fazendo: boolean };
+export type EmCurso = { id: number; t: Tipo; pessoa: string; inicio: number };
+export type Plano = { por: Record<string, Slot[]>; os: Map<number, Partial<Record<Tipo, Slot>>> };
+export type Manual = { ordem: Record<string, string[]> | null; minimos: Record<string, number> };
+export type Entrada = {
+  os: Os[]; emCurso: EmCurso[]; equipe: Pessoa[]; cal: Calendario; regras: RegrasOficina; agora: number; manual: Manual;
+  /** true = supõe que as OS ainda sem peça ou sem lavagem também serão montadas (previsão). */
+  prever?: boolean;
+};
+export const chaveTrab = (t: Tipo, id: number) => `${t}${id}`;
+const trab = (t: Tipo, id: number): Trabalho => ({ k: chaveTrab(t, id), t, id });
+export const COLUNA_TIPOS: Record<string, Tipo[]> = { l: ["l"], m: ["m", "o"], r: ["r"] };
+
+/** Quanto o trabalho atrasa a saída, em minutos. Lavagem conta a montagem que vem depois. */
+function atraso(j: Slot, x: Entrada, mapa: Map<number, Os>): number {
+  const o = mapa.get(j.id);
+  const lim = o && j.t !== "o" ? limite(o, x.cal) : null;
+  if (lim == null) return 0;
+  return Math.max(0, j.e + (j.t === "l" ? x.regras.montagem_min : 0) - lim);
+}
+
+export function programar(x: Entrada): Plano {
+  const mapa = new Map(x.os.map((o) => [o.id, o]));
+  const tec = x.equipe.filter((p) => p.papel === "tecnico"), aux = x.equipe.filter((p) => p.papel === "auxiliar");
+  const dono = new Map(x.equipe.map((p) => [p.id, p]));
+  const R = x.regras;
+  const dur = (j: Trabalho) => j.t === "o" ? R.orcamento_min : j.t === "m" ? R.montagem_min : j.t === "r" ? R.remontagem_min
+    : mapa.get(j.id)?.grande ? R.lavagem_grande_min : R.lavagem_min;
+  const cur = new Map(x.emCurso.map((c) => [c.pessoa, c]));
+  const ocupadas = new Set(x.emCurso.map((c) => chaveTrab(c.t, c.id)));
+  const libera = new Map<number, number>(); // previsão: a montagem só começa depois da lavagem
+
+  const correr = (q: string, lista: Trabalho[]): Slot[] => {
+    const p = dono.get(q)!;
+    let t = x.agora;
+    return lista.map((j) => {
+      const c = cur.get(q);
+      if (c && chaveTrab(c.t, c.id) === j.k) {
+        const e = Math.max(terminaEm(p, c.inicio, dur(j), x.cal), x.agora);
+        t = e;
+        return { ...j, q, s: c.inicio, e, fazendo: true };
+      }
+      const r = encaixa(p, Math.max(t, x.manual.minimos[j.k] ?? 0, j.t === "m" ? libera.get(j.id) ?? 0 : 0), dur(j), x.cal);
+      t = r.e;
+      return { ...j, q, ...r, fazendo: false };
+    });
+  };
+  const urgencia = (a: Os, b: Os) => Number(b.prioridade) - Number(a.prioridade)
+    || (limite(a, x.cal) ?? Infinity) - (limite(b, x.cal) ?? Infinity) || porSaida(a, b) || 0;
+  // Infinity - Infinity = NaN: cai no desempate pela saída.
+  const pri = (a: Os, b: Os) => { const u = urgencia(a, b); return Number.isNaN(u) ? porSaida(a, b) : u; };
+  const livre = (t: Tipo) => (o: Os) => !ocupadas.has(chaveTrab(t, o.id));
+
+  const orcs = x.os.filter((o) => o.st === "orcar").filter(livre("o"))
+    .sort((a, b) => Number(b.prioridade) - Number(a.prioridade) || (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id)
+    .map((o) => trab("o", o.id));
+  const montar = x.os.filter((o) => o.st === "oficina" || (x.prever && o.st === "separar")).filter(livre("m")).sort(pri);
+  const lavar = x.os.filter((o) => o.st === "separar" && !o.limpa).filter(livre("l"))
+    .sort((a, b) => Number(b.esperaLavar) - Number(a.esperaLavar) || pri(a, b));
+  const remontar = x.os.filter((o) => o.st === "remontar").filter(livre("r")).sort(pri);
+
+  const fila: Record<string, Trabalho[]> = {};
+  const emCursoDe = (q: string) => { const c = cur.get(q); return c ? [trab(c.t, c.id)] : []; };
+  const hoje = diaDe(x.agora);
+  // Orçamentos num bloco só, com um técnico: quem já começou a orçar continua.
+  const donoOrc = tec.find((p) => cur.get(p.id)?.t === "o") ?? tec.find((p) => janelas(p, hoje, x.cal).length) ?? tec[0];
+
+  const somaAtraso = (l: Slot[]) => l.reduce((s, j) => s + atraso(j, x, mapa), 0);
+
+  if (x.manual.ordem) {
+    // Alguém arrastou: vale a ordem da tela. Trabalho novo entra onde atrasa menos.
+    const todos: [Trabalho, string[]][] = [
+      ...lavar.map((o): [Trabalho, string[]] => [trab("l", o.id), aux.map((p) => p.id)]),
+      ...orcs.map((j): [Trabalho, string[]] => [j, [donoOrc.id]]),
+      ...remontar.map((o): [Trabalho, string[]] => [trab("r", o.id), aux.map((p) => p.id)]),
+      ...montar.map((o): [Trabalho, string[]] => [trab("m", o.id), tec.map((p) => p.id)]),
+    ];
+    const porChave = new Map(todos.map(([j]) => [j.k, j]));
+    for (const p of x.equipe) {
+      const guardada = (x.manual.ordem[p.id] ?? []).map((k) => porChave.get(k)).filter((j): j is Trabalho => Boolean(j));
+      guardada.forEach((j) => porChave.delete(j.k));
+      fila[p.id] = [...emCursoDe(p.id), ...guardada];
+    }
+    const encaixarNovos = (lista: [Trabalho, string[]][]) => {
+      for (const [j, quem] of lista) {
+        if (!porChave.has(j.k)) continue;
+        let m: { custo: number; q: string; i: number } | null = null;
+        for (const q of quem) {
+          for (let i = cur.has(q) ? 1 : 0; i <= fila[q].length; i++) {
+            const teste = [...fila[q].slice(0, i), j, ...fila[q].slice(i)];
+            const l = correr(q, teste);
+            const custo = somaAtraso(l) * 1e6 + (l[i].e - x.agora) + (fila[q].length - i);
+            if (!m || custo < m.custo) m = { custo, q, i };
+          }
+        }
+        if (m) fila[m.q].splice(m.i, 0, j);
+      }
+    };
+    encaixarNovos(todos.filter(([j]) => j.t !== "m"));
+    if (x.prever) for (const p of aux) for (const s of correr(p.id, fila[p.id])) if (s.t === "l") libera.set(s.id, s.e);
+    encaixarNovos(todos.filter(([j]) => j.t === "m"));
+  } else {
+    for (const [i, p] of aux.entries()) {
+      // Limpeza é prioridade; remontagem encaixa depois e passa na frente se fosse atrasar.
+      const meu = <T,>(l: T[]) => l.filter((_, n) => n % aux.length === i);
+      let antes = meu(remontar).filter((o) => o.prioridade), depois = meu(remontar).filter((o) => !o.prioridade);
+      const seq = () => [...emCursoDe(p.id), ...antes.map((o) => trab("r", o.id)), ...meu(lavar).map((o) => trab("l", o.id)), ...depois.map((o) => trab("r", o.id))];
+      for (let volta = 0; volta < remontar.length; volta++) {
+        const tarde = correr(p.id, seq()).find((j) => j.t === "r" && atraso(j, x, mapa) > 0 && depois.some((o) => o.id === j.id));
+        if (!tarde) break;
+        antes = [...antes, mapa.get(tarde.id)!];
+        depois = depois.filter((o) => o.id !== tarde.id);
+      }
+      fila[p.id] = seq();
+      if (x.prever) for (const s of correr(p.id, fila[p.id])) if (s.t === "l") libera.set(s.id, s.e);
+    }
+    const f = new Map(tec.map((p) => [p.id, { a: [] as Trabalho[], d: [] as Trabalho[] }]));
+    const seq = (q: string) => [...emCursoDe(q), ...f.get(q)!.a, ...(q === donoOrc?.id ? orcs : []), ...f.get(q)!.d];
+    const custoDe = new Map(tec.map((p) => [p.id, somaAtraso(correr(p.id, seq(p.id)))]));
+    for (const o of montar) {
+      const j = trab("m", o.id), lim = limite(o, x.cal);
+      const apertada = o.prioridade || (lim != null && lim <= x.agora);
+      let m: { k: number; q: string; b: "a" | "d"; custo: number } | null = null;
+      for (const p of tec) {
+        for (const b of ["a", "d"] as const) {
+          const lado = f.get(p.id)!;
+          lado[b].push(j);
+          const l = correr(p.id, seq(p.id));
+          lado[b].pop();
+          const custo = somaAtraso(l);
+          const temOrc = p.id === donoOrc?.id && orcs.length > 0;
+          const k = (custo - custoDe.get(p.id)! + (b === "d" && temOrc && apertada ? 1e5 : 0)) * 1e6
+            // Não quebrar a sequência dos orçamentos à toa.
+            + (b === "a" && temOrc && !apertada ? 2000 : 0) + (l.find((s) => s.k === j.k)!.e - x.agora);
+          if (!m || k < m.k) m = { k, q: p.id, b, custo };
+        }
+      }
+      if (m) { f.get(m.q)![m.b].push(j); custoDe.set(m.q, m.custo); }
+    }
+    for (const p of tec) fila[p.id] = seq(p.id);
+  }
+
+  const por: Record<string, Slot[]> = {}, porOs: Plano["os"] = new Map();
+  for (const p of x.equipe) {
+    por[p.id] = correr(p.id, fila[p.id] ?? []);
+    for (const s of por[p.id]) porOs.set(s.id, { ...porOs.get(s.id), [s.t]: s });
+  }
+  return { por, os: porOs };
+}
+
+// ───────────── arrastar um card ─────────────
+
+export type Alvo = { pessoa: string; dia: number; antesDe: string | null };
+type Proposta = { ordem: Record<string, string[]>; minimos: Record<string, number>; slot: Slot };
+export type Movimento =
+  | { tipo: "recusa"; texto: string }
+  | { tipo: "pode"; texto: string; ordem: Record<string, string[]>; minimos: Record<string, number> }
+  | { tipo: "atrasa"; os: { id: number; n: string; maq: string; texto: string }[]; pedido: Proposta; melhor: Proposta | null };
+
+const fixar = (p: Plano) => Object.fromEntries(Object.entries(p.por).map(([q, l]) => [q, l.filter((j) => !j.fazendo).map((j) => j.k)]));
+
+/** Confere as regras antes de aceitar a mudança de lugar. `coluna`: l, m ou r. */
+export function mover(x: Entrada, k: string, coluna: string, alvo: Alvo): Movimento {
+  const t = k[0] as Tipo, id = Number(k.slice(1));
+  const o = x.os.find((y) => y.id === id), p = x.equipe.find((y) => y.id === alvo.pessoa);
+  const nao = (texto: string): Movimento => ({ tipo: "recusa", texto });
+  if (!o || !p) return nao("Não achei esta OS na programação. Atualize a tela.");
+  if (!COLUNA_TIPOS[coluna]?.includes(t)) return nao(`Não dá. A OS ${o.n} é ${NOME_TIPO[t]}. Solte na coluna certa.`);
+  if ((t === "l" || t === "r") !== (p.papel === "auxiliar")) return nao(`Não dá. ${p.nome} não faz ${NOME_TIPO[t]}.`);
+  const hoje = diaDe(x.agora), dia = Math.max(alvo.dia, hoje);
+  if (!janelas(p, dia, x.cal).length) return nao(`Não dá. ${p.nome} não trabalha ${nomeDia(dia, hoje)}.`);
+  if (t === "m" && o.st !== "oficina") {
+    if (!o.limpa) return nao(`Não dá. A OS ${o.n} ainda não foi lavada.`);
+    return nao(`Não dá ainda. A OS ${o.n} só entra na montagem depois que você mandar ela para a oficina.`);
+  }
+  const base = programar(x);
+  if (base.por[alvo.pessoa]?.some((j) => j.k === k && j.fazendo) || x.emCurso.some((c) => chaveTrab(c.t, c.id) === k)) return nao("Este trabalho já começou.");
+
+  const mapa = new Map(x.os.map((y) => [y.id, y]));
+  const antes = new Map(Object.values(base.por).flat().map((j) => [j.k, atraso(j, x, mapa)]));
+  const simular = (a: Alvo): Proposta & { ruins: Slot[] } => {
+    const ordem = fixar(base), minimos = { ...x.manual.minimos };
+    for (const q of Object.keys(ordem)) ordem[q] = ordem[q].filter((y) => y !== k);
+    delete minimos[k];
+    const l = ordem[a.pessoa];
+    let i = a.antesDe ? l.indexOf(a.antesDe) : -1;
+    if (i < 0) {
+      i = l.findIndex((y) => { const s = base.por[a.pessoa].find((z) => z.k === y); return s != null && diaDe(s.s) > a.dia; });
+      if (i < 0) i = l.length;
+    }
+    l.splice(i, 0, k);
+    if (a.dia > hoje) minimos[k] = a.dia * DIA;
+    const novo = programar({ ...x, manual: { ordem, minimos } });
+    const todos = Object.values(novo.por).flat();
+    return { ordem, minimos, slot: todos.find((j) => j.k === k)!, ruins: todos.filter((j) => atraso(j, x, mapa) > (antes.get(j.k) ?? 0)) };
+  };
+  const r = simular({ ...alvo, dia });
+  if (!r.ruins.length) {
+    const q = x.equipe.find((y) => y.id === r.slot.q)!.nome;
+    return { tipo: "pode", ordem: r.ordem, minimos: r.minimos, texto: `Pode. OS ${o.n}, ${NOME_TIPO[t]}: ${quando(r.slot.s, x.agora)}, ${q}. Nenhuma OS atrasa.` };
+  }
+  // O horário mais perto do que ele quis e que não atrasa ninguém.
+  let melhor: (Proposta & { longe: number }) | null = null;
+  for (const outra of x.equipe.filter((y) => y.papel === p.papel)) {
+    const lista = base.por[outra.id].filter((j) => !j.fazendo && j.k !== k);
+    for (const ref of [...lista.map((j) => j.k), null]) {
+      const s = simular({ pessoa: outra.id, dia: ref ? hoje : 1e6, antesDe: ref });
+      delete s.minimos[k];
+      if (s.ruins.length || !s.slot || diaDe(s.slot.s) > hoje + 60) continue;
+      const longe = Math.abs(s.slot.s - r.slot.s) + (outra.id === p.id ? 0 : 30);
+      if (!melhor || longe < melhor.longe) melhor = { ordem: s.ordem, minimos: s.minimos, slot: s.slot, longe };
+    }
+  }
+  return {
+    tipo: "atrasa", pedido: { ordem: r.ordem, minimos: r.minimos, slot: r.slot },
+    melhor: melhor && { ordem: melhor.ordem, minimos: melhor.minimos, slot: melhor.slot },
+    os: r.ruins.map((j) => {
+      const y = mapa.get(j.id)!;
+      return {
+        id: y.id, n: y.n, maq: y.maq,
+        texto: `${j.t === "l" ? `a lavagem terminaria ${quando(j.e, x.agora)} e não sobra tempo para montar` : `ficaria pronta ${quando(j.e, x.agora)}`}. Precisa estar pronta até ${quando(limite(y, x.cal)!, x.agora)}, porque ${textoSaida(y, x.agora)}.`,
+      };
+    }),
+  };
+}
+
+// ───────────── situação de cada OS ─────────────
+
+export type Quadro = { x: Entrada; pl: Plano; pj: Plano };
+export function montarQuadro(x: Entrada): Quadro {
+  return { x, pl: programar({ ...x, prever: false }), pj: programar({ ...x, prever: true }) };
+}
+
+/** Por que a OS está crítica; "" = não está. */
+export function critica(o: Os, q: Quadro): string {
+  if (o.st === "pronta" || o.st === "orcar") return "";
+  if (o.st === "parada") return "conserto parado";
+  const lim = limite(o, q.x.cal);
+  if (lim == null) return "";
+  if (lim <= q.x.agora) return "já devia estar pronta";
+  const pl = q.pl.os.get(o.id);
+  const fim = o.st === "remontar" ? pl?.r?.e : o.st === "oficina" ? pl?.m?.e : null;
+  if (fim != null) return fim > lim ? "não fica pronta a tempo" : "";
+  if (o.st !== "separar") return "";
+  if (faltam(o).length && !o.semPecaOk && diaDe(lim) === diaDe(q.x.agora)) return "falta peça e precisa ficar pronta hoje";
+  return (q.pj.os.get(o.id)?.m?.e ?? 0) > lim ? "não fica pronta a tempo" : "";
+}
+
+/** Cor do card em Aprovado/Cliente: tempo de trabalho até o limite. */
+export type Nivel = "" | "n1" | "n2" | "cr";
+export function nivel(o: Os, q: Quadro): Nivel {
+  const lim = limite(o, q.x.cal);
+  if (lim == null) return "";
+  if (critica(o, q)) return "cr";
+  const p: Pessoa = { id: "", nome: "", papel: "tecnico", coordenador: false };
+  let m = 0;
+  for (let d = diaDe(q.x.agora); d <= diaDe(lim) && m <= 1100; d++) m += capacidade(p, d, q.x.cal, q.x.agora);
+  return m <= 500 ? "n2" : m <= 1000 ? "n1" : "";
+}
+
+export type Tom = "" | "o" | "a" | "r";
+export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?: string } {
+  const fazendo = q.x.emCurso.some((c) => c.id === o.id && c.t !== "l");
+  if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
+  if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
+  if (o.st === "pronta") return { texto: "Pronta", tom: "o" };
+  if (o.st === "parada") return { texto: "Conserto parado", tom: "r" };
+  if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };
+  if (o.esperaLavar) return { texto: "Só falta lavar", tom: "a", detalhe: "Gabriel avisado" };
+  if (prontaParaOficina(o)) return { texto: "Pronta para a oficina", tom: "o" };
+  if (semVer(o) === o.pecas.length && o.pecas.length) return { texto: "Aprovada, a separar", tom: "a" };
+  if (semVer(o)) return { texto: "Separando", tom: "a" };
+  if (completa(o)) return { texto: o.pecas.length ? "Peças separadas" : "Sem peça para trocar", tom: "o", detalhe: o.limpa ? undefined : "falta lavar" };
+  const lotes = [...new Set(faltam(o).map((p) => p.lote).filter(Boolean))];
+  return { texto: "Esperando peça", tom: "a", detalhe: lotes.length ? `lote ${lotes.join(", ")}` : undefined };
+}
+
+export const NOME_SIT: Record<SitPeca, string> = {
+  "": "a separar", ok: "na sacola", falta: "falta, a comprar", cotando: "em processo de compra", marcus: "esperando o Marcus", comprada: "comprada, a caminho",
+};
+
+/** O que ainda segura a OS fora da montagem. */
+export function travas(o: Os, q: Quadro): string[] {
+  const l: string[] = [], f = faltam(o);
+  if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
+  else if (f.length && !o.semPecaOk) l.push(`Falta${f.length > 1 ? "m" : ""} ${f.length} peça${f.length > 1 ? "s" : ""}: ${NOME_SIT[f[0].sit]}`);
+  const lav = q.pl.os.get(o.id)?.l;
+  if (!o.limpa) l.push(`Falta lavar${lav ? `: programada ${quando(lav.s, q.x.agora)}` : ""}`);
+  return l;
+}
+
+// ───────────── sugestões ─────────────
+
+export type AcaoSugerida = "mandar" | "resolver" | "avisar" | "separar" | "comprar" | "lembrar" | "liberar" | "data";
+export type Sugestao = { id: number; n: string; acao: AcaoSugerida; texto: string; botao: string; urgente: boolean; lote: number | null };
+const lista = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l[l.length - 1]}` : l[0] ?? "");
+
+/**
+ * O que fazer agora, a mais apertada primeiro. Regras fixas (sem custo de IA). `avisadas` = OS em que
+ * o consultor já foi avisado do prazo.
+ */
+export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): Sugestao[] {
+  const { agora, cal } = q.x, hoje = diaDe(agora);
+  const l: (Sugestao & { ordem: number; o: Os })[] = [];
+  for (const o of q.x.os) {
+    if (!["separar", "oficina", "parada"].includes(o.st)) continue;
+    const lim = limite(o, cal);
+    if (lim == null) {
+      if (o.st === "separar") l.push({ id: o.id, n: o.n, o, ordem: Number.MAX_SAFE_INTEGER, acao: "data", texto: "está aprovada sem data de saída no Bling.", botao: "Avisar", urgente: false, lote: null });
+      continue;
+    }
+    const hojeMesmo = lim <= hoje * DIA + FIM, amanha = lim <= primeiroUtilDepois(hoje, cal) * DIA + FIM;
+    const por = (acao: AcaoSugerida, texto: string, botao: string, folgaMin: number, lote: number | null = null) =>
+      l.push({ id: o.id, n: o.n, o, ordem: lim - folgaMin, acao, texto, botao, urgente: hojeMesmo || Boolean(critica(o, q)), lote });
+    const f = faltam(o);
+    if (prontaParaOficina(o)) { por("mandar", "já está pronta. Falta mandar para a oficina.", "Mandar", 30); continue; }
+    if (o.st === "parada") { if (amanha) por("resolver", "está com o conserto parado.", "Resolver", 20); continue; }
+    if (critica(o, q) === "não fica pronta a tempo" || (critica(o, q) === "já devia estar pronta" && o.st === "oficina")) {
+      if (!avisadas.has(o.id)) { por("avisar", "não fica pronta no prazo. O consultor precisa falar com o cliente.", "Avisar", 60); continue; }
+    }
+    if (o.st === "oficina" || !amanha) continue;
+    if (semVer(o)) { por("separar", hojeMesmo ? "separar agora, para montar ainda hoje." : "separar hoje, para não apertar amanhã.", "Separar", 40); continue; }
+    const comprar = f.filter((p) => p.sit === "falta" || p.sit === "cotando");
+    if (comprar.length) { por("comprar", `falta ${lista(comprar.map((p) => p.nome.toLowerCase()))}. Pedir preço agora${hojeMesmo ? " em quem entrega hoje" : ""}.`, "Comprar", 25, comprar[0].lote); continue; }
+    const marcus = f.find((p) => p.sit === "marcus");
+    if (marcus) { por("lembrar", "a compra espera a aprovação do Marcus.", "Lembrar", 15, marcus.lote); continue; }
+    if (f.length && o.limpa && !o.semPecaOk && hojeMesmo) por("liberar", `falta chegar ${lista(f.map((p) => p.nome.toLowerCase()))}. Dá para começar a montar antes.`, "Liberar", 0);
+  }
+  return l.sort((a, b) => a.ordem - b.ordem || porSaida(a.o, b.o)).map((s) => ({ id: s.id, n: s.n, acao: s.acao, texto: s.texto, botao: s.botao, urgente: s.urgente, lote: s.lote }));
+}
+function primeiroUtilDepois(d: number, cal: Calendario): number {
+  for (let i = 0; i < 30; i++) if (util(++d, cal)) return d;
+  return d;
+}
+
+/** OS recém-aprovada cuja data não dá: quem atrasa se ela passar na frente e a primeira data possível. */
+export function conferirPrazo(o: Os, q: Quadro): { possivel: boolean; dia: number; atrasadas: { id: number; n: string }[] } | null {
+  const lim = limite(o, q.x.cal), m = q.pj.os.get(o.id)?.m;
+  if (lim == null || !m) return null;
+  if (m.e <= lim) return { possivel: true, dia: diaDoIso(o.saida!), atrasadas: [] };
+  const mapa = new Map(q.x.os.map((y) => [y.id, y]));
+  const antes = new Map(Object.values(q.pj.por).flat().map((j) => [j.k, atraso(j, q.x, mapa)]));
+  const depois = programar({ ...q.x, prever: true, manual: { ordem: null, minimos: {} }, os: q.x.os.map((y) => (y.id === o.id ? { ...y, prioridade: true } : y)) });
+  const ids = new Set(Object.values(depois.por).flat().filter((j) => j.id !== o.id && atraso(j, q.x, mapa) > (antes.get(j.k) ?? 0)).map((j) => j.id));
+  return { possivel: false, dia: primeiraSaida(m.e, q.x.cal), atrasadas: [...ids].map((id) => ({ id, n: mapa.get(id)!.n })) };
+}
+
+/** Menor número de sacola livre (S1, S2...). */
+export function sacolaLivre(usadas: Iterable<number>): number {
+  const u = new Set(usadas);
+  let n = 1;
+  while (u.has(n)) n++;
+  return n;
+}
+
+export const MOTIVOS_PARADA = ["Peça errada", "Falta peça", "Peça de má qualidade", "Orçamento com erro", "Outro"] as const;
+export const MOTIVO_COM_PECA = new Set<string>(["Peça errada", "Falta peça", "Peça de má qualidade"]);

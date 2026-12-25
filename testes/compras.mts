@@ -1,0 +1,58 @@
+// Regras da Lista de compra. Uso: npm run teste:compras
+import {
+  atende, chegaTarde, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, pronta,
+  proximoNivel, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
+} from "../src/lib/compras.ts";
+import { minutoManaus } from "../src/lib/oficina.ts";
+
+let falhas = 0;
+const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
+const item = (id: number, os: number | null, codigo: string, m: Partial<ItemCompra> = {}): ItemCompra => ({
+  id, os, n: os == null ? null : String(os), chave: codigo.replace(/\W/g, ""), codigo, nome: "Induzido", marca: "Makita", qtd: 1, usado: null, situacao: "cotando", fornecedor: null, preco: null, prazo: null,
+  hunterOs: null, hunterN: null, clienteAceitou: false, origem: "pcp", ...m,
+});
+const cot = (fornecedor: string, m: Partial<Cotacao> = {}): Cotacao => ({ fornecedor, marcado: true, escolhido: false, qtdPedida: null, enviado: true, respondido: false, naoTem: false, preco: null, qtdTem: null, prazo: null, ...m });
+const resp = (f: string, preco: number, prazo = "2 horas", m: Partial<Cotacao> = {}) => cot(f, { respondido: true, preco, prazo, ...m });
+const r: Regra = {
+  agora: minutoManaus("2027-01-13T10:20:00-04:00"), montagem: 90, cal: { feriados: new Set(), ausencias: new Map() },
+  os: new Map([[1, { n: "95104", saida: "2027-01-14" }], [2, { n: "95110", saida: "2027-01-20" }]]),
+};
+
+ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita" && niveis("Skil")[0].join() === "Gama", "ordem por marca");
+const [l] = montarLinhas([item(1, 1, "515611-3"), item(2, 2, "515611.3")], new Map());
+ok(l.qtd === 2 && l.itens.length === 2, "a mesma peça de duas OS vira uma linha");
+ok(montarLinhas([item(1, 1, "A1"), item(2, null, "A1")], new Map()).length === 2 && grupoDoItem(item(1, null, "A-1")) === "E:A1", "estoque separado da OS");
+ok(marcarInicial(l, r).join() === "Makita,Gama", "Makita com OS para hoje: pede na Gama junto");
+ok(marcarInicial({ marca: "Makita", itens: [item(2, 2, "X")] }, r).join() === "Makita", "com folga: só a Makita");
+ok(marcarInicial({ marca: "Bosch", itens: [] }, r).join() === "TV Lar,Xavier", "Bosch: TV Lar e Xavier juntos");
+
+ok(minutosDoPrazo("2 horas") === 120 && minutosDoPrazo("3 dias") === 4320 && minutosDoPrazo("") === null, "prazos");
+ok(chegaTarde(l, "24 horas", r).join() === "95104" && !chegaTarde(l, "2 horas", r).length, "24 horas não serve para a de amanhã");
+const com = (c: Cotacao[]) => ({ ...l, cotacoes: c });
+ok(melhor(com([resp("Makita", 90, "24 horas"), resp("Gama", 110)]), r)!.fornecedor === "Gama", "menor preço que chega a tempo");
+ok(melhor(com([resp("Makita", 90), resp("Gama", 110)]), r)!.fornecedor === "Makita", "os dois a tempo: menor preço");
+ok(melhor(com([resp("Makita", 90), resp("Gama", 110, "2 horas", { escolhido: true })]), r)!.fornecedor === "Gama", "a escolha do Henrique vale");
+ok(melhor(com([resp("Makita", 90, "2 horas", { qtdTem: 1 }), resp("Gama", 110)]), r)!.fornecedor === "Gama" && soTem(l, resp("X", 1, "2 horas", { qtdTem: 1 })) === 1, "quem tem tudo antes de quem tem parte");
+ok(melhor(com([cot("Makita")]), r) === null && !pronta(com([cot("Makita")]), r), "sem resposta não vai para aprovação");
+ok(!pronta(com([resp("Internet", 50, "12 dias")]), r) && pronta({ ...com([resp("Internet", 50, "12 dias")]), itens: l.itens.map((i) => ({ ...i, clienteAceitou: true })) }, r), "internet só depois que o cliente aceita");
+ok(valorDaLinha(com([resp("Makita", 90)]), r) === 180, "valor da linha");
+const nao = (f: string) => cot(f, { respondido: true, naoTem: true });
+ok(proximoNivel(com([nao("Makita")])).join() === "Gama" && !proximoNivel(com([nao("Makita"), cot("Gama")])).length, "não tem: passa para o próximo fornecedor");
+ok(ninguemTem(com(["Makita", "Gama", "ATD", "Santos"].map(nao))) && !ninguemTem(com([nao("Makita")])), "ninguém tem");
+
+const t = lerRetorno("Bom dia! 515611-3 tenho 2, R$ 1.189,90 cada, chega em 2 horas. 2607200ex1 não tenho. N 398 EX R$48 amanhã", ["515611-3", "2607200EX1", "N398EX", "999"]);
+ok(t.get("515611-3")!.preco === 1189.9 && t.get("515611-3")!.qtd === 2 && t.get("515611-3")!.prazo === "2 horas", "lê preço, quantidade e prazo", t.get("515611-3"));
+ok(t.get("2607200EX1")!.naoTem && t.get("N398EX")!.preco === 48 && !t.has("999"), "lê não tem, código espaçado e ignora o que não veio", [...t]);
+ok(lerRetorno("CB-3250 R$ 10,00", ["CB-325"]).size === 0, "não confunde código parecido");
+ok(textoPedido("Makita", [{ codigo: "515611-3", nome: "Induzido", qtd: 2 }]) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", nome: "B", qtd: 1 }]).includes("A, B, 1 un."), "texto do pedido");
+const s = sugerirEstoque([
+  { codigo: "CB-325", nome: "Escova", marca: "Makita", saiu: 14, saldo: 3, custo: 7 }, { codigo: "CARO", nome: "Induzido", marca: "Makita", saiu: 14, saldo: 0, custo: 300 },
+  { codigo: "CHEIO", nome: "Rolamento", marca: "Bosch", saiu: 5, saldo: 20, custo: 5 }, { codigo: "SEM", nome: "?", marca: "", saiu: 9, saldo: null, custo: 5 },
+]);
+ok(s.length === 1 && s[0].codigo === "CB-325" && s[0].qtd === 4, "repor só a barata, que gira e está acabando", s);
+ok(passaDoLimite(100, 11) && !passaDoLimite(100, 10), "limite de 10%");
+const p = (chave: string, sit: "ok" | "falta" | "comprada") => ({ chave, codigo: chave, nome: "", qtd: 1, sit, origem: null, usado: null, lote: null, chega: null });
+ok(atende({ pecas: [p("A", "ok"), p("B", "falta")] }, new Set(["B"])).tudo && atende({ pecas: [p("B", "falta"), p("C", "falta")] }, new Set(["B"])).falta.join() === "C", "atende tudo ou diz o que falta");
+
+console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
+process.exit(falhas ? 1 : 0);

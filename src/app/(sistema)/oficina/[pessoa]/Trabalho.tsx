@@ -1,0 +1,164 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { MOTIVO_COM_PECA, MOTIVOS_PARADA, type Tipo } from "@/lib/oficina";
+import type { OsVista } from "@/lib/oficina-visao";
+import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorida";
+import { Janela, Maquina, useAcao } from "../../pcp/ui";
+import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalta, parar, terminar, type Detalhe } from "../../pcp/acoes";
+
+export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
+export type Bloco = { chave: string; t: Tipo; dia: number; titulo: string; ini: string; fim: string; itens: Item[] };
+type Acao = ReturnType<typeof useAcao>;
+type Pessoa = { id: string; nome: string; auxiliar: boolean };
+const NOME: Record<Tipo, string> = { o: "Orçamento", m: "Montagem", l: "Lavagem", r: "Remontagem" };
+
+/** Tela de quem trabalha na oficina: a máquina de agora e a sequência. Sem valores. */
+export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pessoa; blocos: Bloco[]; atual: Item | null; hojeIso: string; falta: string | null }) {
+  const acao = useAcao(), { rodar, ocupado } = acao;
+  const [janela, setJanela] = useState<{ tipo: "vista" | "terminar" | "parar" | "guardar"; item: Item } | null>(null);
+  const [indisponivel, setIndisponivel] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const itens = blocos.flatMap((b) => b.itens), proxima = atual ? null : itens[0] ?? null, tec = !pessoa.auxiliar;
+  const fechar = () => setJanela(null);
+  return (
+    <>
+      {falta != null ? (
+        <section className="of-cx"><h2>{pessoa.nome} não está disponível hoje</h2><p>{falta || "Sem motivo anotado."}</p><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => desfazerFalta(pessoa.id, hojeIso))}>Voltei</button></section>
+      ) : tec && atual ? (
+        atual.t === "m" ? <Servico key={atual.k} item={atual} acao={acao} abrir={(tipo) => setJanela({ tipo, item: atual })} /> : (
+          <section className="of-cx k" data-teste="maquina-atual"><p className="of-s">{NOME[atual.t]} em andamento</p><h2 className="of-g">OS {atual.os.n}, {atual.os.maq}</h2><p>{atual.os.cli}</p>
+            <p>Faça o orçamento como hoje, no Bling. Quando acabar, toque em Terminei.</p>
+            <div className="of-acoes"><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(atual.id, atual.t, pessoa.id))} data-teste="terminei">Terminei o orçamento</button></div></section>
+        )
+      ) : tec && proxima && (
+        <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p>
+          <PecaACaminho item={proxima} />
+          <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => comecar(proxima.id, proxima.t, pessoa.id))} data-teste="comecar">Começar</button>
+            {proxima.t === "m" && <button type="button" className="of-b" onClick={() => setJanela({ tipo: "vista", item: proxima })}>Abrir vista explodida</button>}
+            <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button></div>
+        </section>
+      )}
+      <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
+        {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar.</p>}
+        {!blocos.length && <p>Nada programado. Quando o PCP mandar, aparece aqui.</p>}
+        {blocos.map((b) => (
+          <div key={b.chave}><div className={`of-bl t-${b.t}`}>{b.titulo}, {b.ini} às {b.fim}</div>
+            {b.itens.map((i) => (
+              <div key={i.k} className={`of-seq${i.t === "l" && i.os.esperaLavar ? " pisca" : ""}`} data-teste={`seq-${i.os.n}`}>
+                <b>OS {i.os.n}</b><Maquina maq={i.os.maq} marca={i.os.marca} />
+                <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
+                {tec ? <span>{i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
+                  : i.t === "l" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(i.id, "l", pessoa.id))} data-teste={`limpa-${i.os.n}`}>Está limpa</button>
+                    : <button type="button" className="of-b ok" onClick={() => setJanela({ tipo: "guardar", item: i })}>Terminei</button>}
+              </div>
+            ))}
+          </div>
+        ))}
+      </section>
+      {janela?.tipo === "vista" && <Janela titulo={`OS ${janela.item.os.n}, vista explodida`} fechar={fechar} larga><VistaDaOs item={janela.item} acao={acao} /></Janela>}
+      {janela?.tipo === "terminar" && <JanelaTerminar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}
+      {janela?.tipo === "parar" && <JanelaParar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}
+      {janela?.tipo === "guardar" && <JanelaGuardar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}
+      {indisponivel && (
+        <Janela titulo="Estou indisponível hoje" fechar={() => setIndisponivel(false)}>
+          <form onSubmit={(e) => { e.preventDefault(); rodar(() => marcarFalta(pessoa.id, hojeIso, motivo), () => setIndisponivel(false)); }}>
+            <label htmlFor="of-motivo">Por quê?</label><textarea id="of-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} /><p className="of-s">O sistema refaz a programação do dia sem você.</p>
+            <button className="of-b p" disabled={ocupado || !motivo.trim()}>Confirmar</button>
+          </form>
+        </Janela>
+      )}
+      {acao.balao}
+    </>
+  );
+}
+
+function PecaACaminho({ item, posicoes }: { item: Item; posicoes?: Record<string, string> }) {
+  if (!item.falta.length) return null;
+  return <div className="of-comb">{item.falta.map((f) => <p key={f.chave}><b>Falta {f.nome}{posicoes?.[f.chave] && `, posição ${posicoes[f.chave]}`}.</b> {f.chega ? `Está a caminho, chega em ${f.chega}.` : "Ainda sem hora para chegar."} Pode ir montando o resto.</p>)}</div>;
+}
+
+function useDetalhe(id: number) {
+  const [d, setD] = useState<Detalhe | null>(null), [erro, setErro] = useState("");
+  const ler = useCallback(() => abrirOs(id).then((r) => { if (r.detalhe) setD(r.detalhe); else setErro(r.erro ?? ""); }).catch(() => setErro("Não consegui abrir agora.")), [id]);
+  useEffect(() => { void ler(); }, [ler]);
+  return { d, erro, ler };
+}
+
+function Vista({ item, d, acao, ler }: { item: Item; d: Detalhe; acao: Acao; ler: () => void }) {
+  const [pos, setPos] = useState(""), [texto, setTexto] = useState("");
+  const { pecas } = item.os, daOs = useMemo(() => pecas.map((p) => ({ codigo: p.codigo, nome: p.nome })), [pecas]), hunter = useMemo<string[]>(() => [], []);
+  return (
+    <div>
+      {d.versoes.length ? <><VistaColorida versoes={d.versoes} pecas={daOs} hunter={hunter} soDesenho />{!d.certeza && <p className="of-am">Modelo parecido. Confira se o desenho é desta máquina.</p>}</> : <p className="of-s">Ainda não temos o desenho desta máquina na Biblioteca.</p>}
+      {d.anotacoes.map((a) => <div key={a.id} className="of-nota"><b>Peça {a.posicao}</b><p>{a.texto}</p><div className="of-entre"><small>{a.autor}, {a.em.slice(8, 10)}/{a.em.slice(5, 7)}</small><button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => acao.rodar(() => apagarAnotacao(a.id), ler)}>Apagar</button></div></div>)}
+      <form className="of-form" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => anotarPeca(item.id, pos, texto), () => { setPos(""); setTexto(""); ler(); }); }}>
+        <input className="q" aria-label="Número da peça no desenho" placeholder="Nº" value={pos} onChange={(e) => setPos(e.target.value)} data-teste="nota-pos" /><input aria-label="Anotação da peça" placeholder="Anotar nesta peça" value={texto} onChange={(e) => setTexto(e.target.value)} data-teste="nota-texto" />
+        <button className="of-b" disabled={acao.ocupado || !pos.trim() || !texto.trim()}>Anotar</button>
+      </form>
+    </div>
+  );
+}
+function VistaDaOs({ item, acao }: { item: Item; acao: Acao }) {
+  const { d, erro, ler } = useDetalhe(item.id);
+  return d ? <><PecaACaminho item={item} posicoes={d.posicoes} /><Vista item={item} d={d} acao={acao} ler={ler} /></> : <p className={erro ? "of-r" : "of-s"}>{erro || "Abrindo…"}</p>;
+}
+
+function Servico({ item, acao, abrir }: { item: Item; acao: Acao; abrir: (t: "terminar" | "parar") => void }) {
+  const { d, erro, ler } = useDetalhe(item.id), { os } = item;
+  return (
+    <section className={`of-cx k${item.critica ? " r" : ""}`} data-teste="maquina-atual"><h2 className="of-g">OS {os.n}, {os.maq}</h2><p>{os.cli}. <b>{item.sub}</b></p>
+      <PecaACaminho item={item} posicoes={d?.posicoes} />
+      {d?.combinado && <div className="of-comb"><b>Combinado com o cliente (comercial)</b><p>{d.combinado}</p></div>}
+      <div className="of-duo">
+        <div><h3>Peças a trocar</h3>
+          {os.pecas.map((p) => <div key={p.chave} className="of-li"><b className="of-pos">{d?.posicoes[p.chave] ? `Posição ${d.posicoes[p.chave]}` : p.codigo || "Sem posição"}</b>, {p.nome}, {p.qtd} un.{p.tom && <><br /><span className={`of-tg${p.tom === "ok" ? "" : " a"}`}>{p.tom === "ok" && p.texto.startsWith("Hunter") ? "Seminova, do Hunter" : p.tom === "ok" && p.texto.startsWith("Compra") ? "Comprada" : p.texto}</span></>}</div>)}
+          {!os.pecas.length && <p className="of-s">Esta OS não tem peça para trocar.</p>}
+          {d?.problema && <><h3>Defeito contado pelo cliente</h3><p className="of-texto">{d.problema}</p></>}
+          {d?.relatorio && <><h3>Relatório do orçamento</h3><p className="of-texto">{d.relatorio}</p></>}
+        </div>
+        {d ? <Vista item={item} d={d} acao={acao} ler={ler} /> : <p className={erro ? "of-r" : "of-s"}>{erro || "Abrindo o desenho…"}</p>}
+      </div>
+      <div className="of-acoes"><button type="button" className="of-b ok gd" onClick={() => abrir("terminar")} data-teste="terminei">Terminei</button><button type="button" className="of-b v gd" onClick={() => abrir("parar")} data-teste="parar">Parar</button></div>
+    </section>
+  );
+}
+
+function JanelaTerminar({ item, pessoa, acao, fechar }: { item: Item; pessoa: string; acao: Acao; fechar: () => void }) {
+  const { d, erro } = useDetalhe(item.id), [testou, setTestou] = useState(false), [resp, setResp] = useState<Record<string, "tem" | "falta">>({});
+  const ac = d?.acessorios ?? [], tudo = Boolean(d || erro) && testou && ac.every((a) => resp[a]);
+  return (
+    <Janela titulo={`Terminar a OS ${item.os.n}`} fechar={fechar}>
+      <label className="of-ch lg"><input type="checkbox" checked={testou} onChange={(e) => setTestou(e.target.checked)} data-teste="testou" />Liguei e testei a máquina</label>
+      <h3>Acessórios que o cliente deixou</h3>
+      {!d && !erro && <p className="of-s">Abrindo…</p>}{erro && <p className="of-am">Não consegui ler os acessórios. Confira na etiqueta da entrada.</p>}
+      {d && !ac.length && <p className="of-s">Nenhum acessório anotado na entrada.</p>}
+      {ac.map((a) => <div key={a} className="of-entre of-li"><b>{a}</b><span className="of-acoes">{(["tem", "falta"] as const).map((r) => <label key={r} className="of-ch"><input type="radio" name={`ac-${a}`} checked={resp[a] === r} onChange={() => setResp({ ...resp, [a]: r })} />{r === "tem" ? "Está com a máquina" : "Faltando"}</label>)}</span></div>)}
+      <div className="of-acoes"><button type="button" className="of-b ok" disabled={!tudo || acao.ocupado} data-teste="confirmar-fim" onClick={() => acao.rodar(() => terminar(item.id, "m", pessoa, { testou, faltaram: ac.filter((a) => resp[a] === "falta") }), fechar)}>Terminei</button></div>
+    </Janela>
+  );
+}
+
+function JanelaParar({ item, pessoa, acao, fechar }: { item: Item; pessoa: string; acao: Acao; fechar: () => void }) {
+  const [motivo, setMotivo] = useState(""), [peca, setPeca] = useState(""), [texto, setTexto] = useState("");
+  const comPeca = MOTIVO_COM_PECA.has(motivo);
+  return (
+    <Janela titulo={`Parar a OS ${item.os.n}`} fechar={fechar}>
+      <h3>Por quê?</h3><div className="of-acoes">{MOTIVOS_PARADA.map((m) => <label key={m} className="of-ch"><input type="radio" name="motivo" checked={motivo === m} onChange={() => setMotivo(m)} />{m}</label>)}</div>
+      {comPeca && <><h3>Qual peça?</h3><div className="of-acoes">{item.os.pecas.map((p) => <label key={p.chave} className="of-ch"><input type="radio" name="peca" checked={peca === p.chave} onChange={() => setPeca(p.chave)} />{p.nome}</label>)}</div></>}
+      <label htmlFor="of-conte">Conte em uma frase o que aconteceu</label><textarea id="of-conte" value={texto} onChange={(e) => setTexto(e.target.value)} data-teste="parar-texto" />
+      <div className="of-acoes"><button type="button" className="of-b v" disabled={acao.ocupado || !motivo || !texto.trim() || (comPeca && !peca)} data-teste="confirmar-parar" onClick={() => acao.rodar(() => parar(item.id, "m", pessoa, { motivo, texto, peca: comPeca ? peca : null }), fechar)}>Parar e avisar o PCP</button></div>
+    </Janela>
+  );
+}
+
+function JanelaGuardar({ item, pessoa, acao, fechar }: { item: Item; pessoa: string; acao: Acao; fechar: () => void }) {
+  const [local, setLocal] = useState("");
+  return (
+    <Janela titulo={`OS ${item.os.n} remontada`} fechar={fechar}>
+      <form onSubmit={(e) => { e.preventDefault(); acao.rodar(() => terminar(item.id, "r", pessoa, { local }), fechar); }}>
+        <label htmlFor="of-local">Onde a máquina foi guardada?</label><div className="of-acoes"><input id="of-local" placeholder="Ex.: A3" value={local} onChange={(e) => setLocal(e.target.value)} /><button className="of-b ok" disabled={acao.ocupado || !local.trim()}>Terminei</button></div>
+      </form>
+    </Janela>
+  );
+}

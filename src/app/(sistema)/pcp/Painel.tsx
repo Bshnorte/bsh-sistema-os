@@ -1,0 +1,117 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { GRUPOS, type Grupo, type OsVista } from "@/lib/oficina-visao";
+import type { Sugestao } from "@/lib/oficina";
+import { avisarConsultor, compraUrgente, decidirPrazo, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { comprarDasOs } from "./compra/acoes";
+import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
+import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
+
+export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; atrasa: string[]; dia: string };
+type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
+
+export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, gestor }: {
+  linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; gestor: boolean;
+}) {
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
+  const [filtro, setFiltro] = useState<Grupo>("todas");
+  const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
+  const [aberta, setAberta] = useState<Aberta>(null);
+
+  const lista = linhas.filter((l) => l.grupos.includes(filtro));
+  const sel = linhas.filter((l) => marcadas.has(l.id));
+  const doCorte = linhas.filter((l) => l.aSeparar && l.corte);
+  const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
+  const comprar = sel.filter((l) => l.temCompra);
+  const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
+  const atender = (s: Sugestao) => {
+    if (s.acao === "separar") setAberta({ tipo: "separar", ids: [s.id] });
+    else if (s.acao === "resolver") router.push("/pcp/parados");
+    else if (s.acao === "mandar") rodar(() => mandarParaOficina(s.n));
+    else if (s.acao === "comprar") rodar(() => compraUrgente(s.id), irCompra);
+    else if (s.acao === "lembrar") rodar(() => lembrarMarcus(s.lote!));
+    else if (s.acao === "liberar") rodar(() => liberarSemPeca(s.id));
+    else rodar(() => avisarConsultor(s.id));
+  };
+  const grupos: { titulo: string; l: OsVista[] }[] = [];
+  for (const l of lista) {
+    const t = l.dia == null ? "Sem data de saída" : dias[l.dia];
+    if (grupos.at(-1)?.titulo !== t) grupos.push({ titulo: t, l: [] });
+    grupos.at(-1)!.l.push(l);
+  }
+  const osAberta = aberta && aberta.tipo !== "separar" ? linhas.find((l) => l.id === aberta.id) : undefined;
+
+  return (
+    <>
+      <Vivo aoAtualizar={vigiarSugestoes} />
+      {sugestoes.length > 0 && (
+        <section className="of-fx" data-teste="ia-sugere">
+          <h2><Chave />A IA sugere agora{maisSugestoes > 0 && <small>mais {maisSugestoes} depois destas</small>}</h2>
+          {sugestoes.map((s) => (
+            <div key={`${s.acao}${s.id}`} className={`of-fl${s.urgente ? " ur" : ""}`}>
+              <button type="button" className="of-num" onClick={() => setAberta({ tipo: "os", id: s.id })}>{s.n}</button><span className="of-s">{s.saida}</span><span>{s.texto}</span>
+              <button type="button" className="of-b p" disabled={ocupado} onClick={() => atender(s)}>{s.botao}</button>
+            </div>
+          ))}
+        </section>
+      )}
+      <CampoMandar acao={acao} />
+      {mudar.length > 0 && (
+        <section className="of-bling" data-teste="mudar-bling"><b>Falta mudar no Bling</b> {mudar.slice(0, 20).map((m) => <span key={m.id}>OS {m.n} para <b>{m.para}</b></span>)}{mudar.length > 20 && <span>e mais {mudar.length - 20}</span>}</section>
+      )}
+      {prazos.map((p) => (
+        <section key={p.id} className="of-prazo" data-teste="prazo">
+          <Maquina maq={p.maq} marca={p.marca} />
+          <p><b>OS {p.n}</b> {p.maq}<br />quer {p.quer} <span className="of-tg r">não dá</span></p>
+          <button type="button" className="of-b" disabled={ocupado} title={p.atrasa.length ? `Atrasa a OS ${p.atrasa.join(", ")}` : undefined} onClick={() => rodar(() => decidirPrazo(p.id, "seguir"))}>
+            {p.atrasa.length ? `Seguir: atrasa ${p.atrasa.length} OS${gestor ? "" : " (pede ao Marcus)"}` : "Seguir assim mesmo"}
+          </button>
+          <button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => decidirPrazo(p.id, "alterar"))}>Alterar para {p.dia}, 9h</button>
+        </section>
+      ))}
+      <div className="of-kp" role="group" aria-label="Filtrar as OS">
+        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g} onClick={() => setFiltro(g)} data-teste={`filtro-${g}`}><b>{linhas.filter((l) => l.grupos.includes(g)).length}</b>{nome}</button>)}
+      </div>
+      {(separar.length > 0 || sel.length > 0) && (
+        <div className="of-acoes">
+          {separar.length > 0 && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: separar.slice(0, 30).map((l) => l.id) })} data-teste="separar-lote">Separar {separar.length > 1 ? `em lote: ${Math.min(30, separar.length)} OS` : `a OS ${separar[0].n}`}</button>}
+          {comprar.length > 0 && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => comprarDasOs(comprar.map((l) => l.id)), irCompra)}>Pôr no lote de compra: {comprar.length} OS</button>}
+          {sel.length > 0 && <button type="button" className="of-ln" onClick={() => setMarcadas(new Set())}>Desmarcar as {sel.length}</button>}
+          {!sel.length && doCorte.length > 0 && <span className="of-s">as que ficam prontas nos próximos 3 dias</span>}
+        </div>
+      )}
+      {!lista.length && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
+      {grupos.map((g) => (
+        <section key={g.titulo}>
+          <h2 className="of-dia">{g.titulo} <small>{g.l.length} OS</small></h2>
+          <div className="of-tab">
+            {g.l.map((l) => (
+              <div key={l.id} className={`of-po${l.critica ? " cr" : ""}`} data-teste={`os-${l.n}`}>
+                <span>{(l.aSeparar || l.temCompra || (l.st === "separar" && !l.esperaLavar && !l.completa)) && <input type="checkbox" aria-label={`Marcar a OS ${l.n}`} checked={marcadas.has(l.id)}
+                  onChange={(e) => setMarcadas((m) => { const n = new Set(m); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n; })} />}</span>
+                <span className="of-hh"><button type="button" onClick={() => setAberta({ tipo: "os", id: l.id })}>{l.n}</button><small>{l.saida}</small></span>
+                <Maquina maq={l.maq} marca={l.marca} />
+                <span className="of-mc">{l.maq}<small>{l.cli}</small></span>
+                <span className="of-hrs"><span><small>Lavagem</small>{l.lavagem}</span><span className={l.trabalho.prevista ? "prev" : ""}><small>{l.trabalho.rotulo}</small>{l.trabalho.texto}</span></span>
+                <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
+                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
+                  {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
+                  {l.acao === "separar" || l.acao === "continuar" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : "Continuar a separar"}</button>
+                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
+                    : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
+                    : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
+      {osAberta && aberta?.tipo === "obs" && <JanelaObs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
+      {aberta?.tipo === "separar" && <JanelaSeparar ids={aberta.ids} acao={acao} fechar={() => { setAberta(null); setMarcadas(new Set()); router.refresh(); }} />}
+      {acao.balao}
+    </>
+  );
+}

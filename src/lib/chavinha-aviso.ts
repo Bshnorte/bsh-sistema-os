@@ -12,7 +12,7 @@ type Admin = ReturnType<typeof clienteAdmin>;
 const ROBO_EMAIL = "robo-bsh-flow@sistema-os.invalid";
 
 /** Remetente do sistema (sem login). Criado na 1ª vez; o cadastro nasce pelo gatilho do banco. */
-async function roboId(admin: Admin): Promise<string> {
+export async function roboId(admin: Admin): Promise<string> {
   const { data, error } = await admin.from("usuarios").select("id").eq("email", ROBO_EMAIL).maybeSingle();
   if (error) throw new Error(`usuarios: ${error.message}`);
   if (data?.id) return String(data.id);

@@ -1,0 +1,119 @@
+import "server-only";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { marcarInicial, montarLinhas, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import type { Admin, Oficina } from "@/lib/oficina-servidor";
+
+// Lotes de compra do PCP no banco. Quem chama já conferiu o perfil (gestor ou PCP; aprovar, só gestor).
+
+export type SitLote = "cotando" | "marcus" | "comprado" | "fim";
+export type Lote = { id: number; situacao: SitLote; urgente: boolean; linhas: Linha[]; itens: ItemCompra[] };
+export type Fornecedor = { nome: string; contato: string | null; canal: string };
+
+const ATIVAS = ["cotando", "marcus", "comprada", "chegou"];
+
+export function regraDeCompra(of: Oficina): Regra {
+  return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, montagem: of.entrada.regras.montagem_min };
+}
+
+/** Lotes abertos e os que terminaram nos últimos 3 dias (ou só o lote pedido). */
+export async function carregarLotes(so?: number): Promise<Lote[]> {
+  const admin = clienteAdmin();
+  const base = admin.from("compras_lotes").select("id, situacao, urgente");
+  const { data: lotes, error } = await (so ? base.eq("id", so) : base.or(`situacao.neq.fim,decidido_em.gte.${new Date(Date.now() - 3 * 86400000).toISOString()}`).order("id").limit(60));
+  if (error) throw new Error(error.message);
+  const ids = (lotes ?? []).map((l) => Number(l.id));
+  if (!ids.length) return [];
+  const [it, co] = await Promise.all([
+    admin.from("compras_itens").select("*, os_bling(numero)").in("lote_id", ids).in("situacao", ATIVAS).order("id").limit(2000),
+    admin.from("compras_cotacoes").select("*").in("lote_id", ids).limit(5000),
+  ]);
+  if (it.error || co.error) throw new Error((it.error ?? co.error)!.message);
+  const doadoras = [...new Set((it.data ?? []).map((i) => i.hunter_os).filter(Boolean))].map(Number);
+  const { data: nums } = doadoras.length ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", doadoras) : { data: [] };
+  const numero = new Map((nums ?? []).map((n) => [Number(n.bling_id), String(n.numero)]));
+  return (lotes ?? []).map((l) => {
+    const id = Number(l.id);
+    const itens = (it.data ?? []).filter((i) => Number(i.lote_id) === id).map((i): ItemCompra => ({
+      id: Number(i.id), os: i.bling_id == null ? null : Number(i.bling_id), n: (i.os_bling as { numero?: string } | null)?.numero ?? null, chave: i.chave, codigo: i.codigo,
+      nome: i.nome, marca: i.marca, qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
+      prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem,
+    }));
+    const m = new Map<string, Cotacao[]>();
+    for (const c of (co.data ?? []).filter((x) => Number(x.lote_id) === id)) {
+      m.set(c.grupo, [...(m.get(c.grupo) ?? []), {
+        fornecedor: c.fornecedor, marcado: c.marcado, escolhido: c.escolhido, qtdPedida: c.qtd_pedida == null ? null : Number(c.qtd_pedida), enviado: Boolean(c.enviado_em),
+        respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo,
+      }]);
+    }
+    return { id, situacao: l.situacao as SitLote, urgente: l.urgente, itens, linhas: montarLinhas(itens, m) };
+  });
+}
+
+export async function criarLote(admin: Admin, por: string | null, urgente = false): Promise<number> {
+  const { data, error } = await admin.from("compras_lotes").insert({ urgente, criado_por: por }).select("id").single();
+  if (error) throw new Error(error.message);
+  return Number(data.id);
+}
+/** O lote normal que ainda recebe peça (o mais novo depois de `depoisDe`), ou um novo. */
+export async function loteQueRecebe(admin: Admin, por: string | null, depoisDe = 0): Promise<number> {
+  const { data } = await admin.from("compras_lotes").select("id").eq("situacao", "cotando").eq("urgente", false).gt("id", depoisDe).order("id").limit(1).maybeSingle();
+  return data ? Number(data.id) : criarLote(admin, por);
+}
+
+export type NovoItem = { bling_id: number | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; origem?: "pcp" | "ia" };
+/** Põe peças no lote e já marca os fornecedores da regra. Peça que está em outro lote é pulada. */
+export async function porNoLote(admin: Admin, lote: number, novos: NovoItem[], r: Regra): Promise<number> {
+  let n = 0;
+  for (const i of novos) {
+    const { error } = await admin.from("compras_itens").insert({ lote_id: lote, ...i, codigo: i.codigo || i.nome });
+    if (!error) n++;
+    else if (error.code !== "23505") throw new Error(error.message);
+  }
+  if (n) await marcarFaltantes(admin, lote, r);
+  return n;
+}
+/** Linhas do lote que ainda não têm nenhum fornecedor marcado recebem a marcação da regra. */
+export async function marcarFaltantes(admin: Admin, lote: number, r: Regra): Promise<void> {
+  const [l] = await carregarLotes(lote);
+  const linhas = (l?.linhas ?? []).filter((x) => !x.cotacoes.length)
+    .flatMap((x) => marcarInicial(x, r).map((f) => ({ lote_id: lote, grupo: x.grupo, fornecedor: f, marcado: true })));
+  if (linhas.length) {
+    const { error } = await admin.from("compras_cotacoes").upsert(linhas, { onConflict: "lote_id,grupo,fornecedor", ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  }
+}
+
+/**
+ * Passa peças para o próximo lote aberto, levando o que os fornecedores já responderam. `sem` = quem
+ * não deve ser consultado de novo (não entregou); `internet` = ninguém tem na praça.
+ */
+export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], por: string | null, r: Regra, m: { sem?: string; internet?: boolean } = {}): Promise<number | null> {
+  const itens = de.itens.filter((i) => ids.includes(i.id));
+  if (!itens.length) return null;
+  const para = await loteQueRecebe(admin, por, de.id);
+  const { error } = await admin.from("compras_itens")
+    .update({ situacao: "cotando", lote_id: para, fornecedor: null, preco: null, prazo: null, decidido_em: null, chegou_em: null }).in("id", itens.map((i) => i.id));
+  if (error) throw new Error(error.message);
+  const linhas = de.linhas.filter((l) => l.itens.some((i) => ids.includes(i.id)));
+  const levar = linhas.flatMap((l) => l.cotacoes.filter((c) => c.respondido || c.marcado).map((c) => ({
+    lote_id: para, grupo: l.grupo, fornecedor: c.fornecedor,
+    marcado: c.marcado && c.fornecedor !== m.sem && !(m.internet && c.naoTem), escolhido: false,
+    enviado_em: c.enviado ? new Date().toISOString() : null, respondido_em: c.respondido || c.fornecedor === m.sem ? new Date().toISOString() : null,
+    nao_tem: c.naoTem || c.fornecedor === m.sem, preco: c.fornecedor === m.sem ? null : c.preco, qtd_tem: c.qtdTem, prazo: c.prazo,
+  })));
+  if (m.internet) levar.push(...linhas.filter((l) => !levar.some((x) => x.grupo === l.grupo && x.fornecedor === "Internet")).map((l) => ({
+    lote_id: para, grupo: l.grupo, fornecedor: "Internet", marcado: true, escolhido: false, enviado_em: null, respondido_em: null, nao_tem: false, preco: null, qtd_tem: null, prazo: "12 dias",
+  })));
+  if (levar.length) {
+    const { error: e } = await admin.from("compras_cotacoes").upsert(levar, { onConflict: "lote_id,grupo,fornecedor", ignoreDuplicates: true });
+    if (e) throw new Error(e.message);
+  }
+  await marcarFaltantes(admin, para, r);
+  return para;
+}
+
+/** Quando nada mais está a caminho, o lote termina. */
+export async function fecharSeAcabou(admin: Admin, lote: number): Promise<void> {
+  const { count } = await admin.from("compras_itens").select("id", { count: "exact", head: true }).eq("lote_id", lote).in("situacao", ["cotando", "marcus", "comprada"]);
+  if (!count) await admin.from("compras_lotes").update({ situacao: "fim" }).eq("id", lote).neq("situacao", "cotando");
+}
