@@ -34,7 +34,7 @@ export default async function PaginaOficina() {
     const min = l.reduce((s, j) => s + capacidade(p, dia, x.cal, Math.max(j.s, x.agora)) - (diaDe(j.e) === dia ? capacidade(p, dia, x.cal, Math.max(j.e, x.agora)) : 0), 0);
     const tipos = new Map<Tipo, number>();
     for (const j of l) tipos.set(j.t, (tipos.get(j.t) ?? 0) + 1);
-    return <><b>{l.length ? `${duracao(min)} de ${duracao(cap)}` : "livre"}</b><div className="of-bx" aria-hidden="true"><i className={cap && min / cap > 0.9 ? "ch" : ""} style={{ width: `${cap ? Math.min(100, (min / cap) * 100) : 100}%` }} /></div>{[...tipos].map(([t, n]) => <small key={t}>{n} {NOME_TIPO[t]}{n > 1 ? (t === "o" ? "s" : "") : ""}</small>)}</>;
+    return <><b>{l.length ? `${duracao(min)} de ${duracao(cap)}` : "livre"}</b><div className="of-bx" aria-hidden="true"><i className={cap && min / cap > 0.9 ? "ch" : ""} style={{ width: `${cap ? Math.min(100, (min / cap) * 100) : 100}%` }} /></div>{[...tipos].map(([t, n]) => <small key={t}>{n} {n > 1 ? NOME_TIPO[t].replace(/m$/, "n").concat("s") : NOME_TIPO[t]}</small>)}</>;
   };
   const coord = x.equipe.find((p) => p.coordenador);
   return (

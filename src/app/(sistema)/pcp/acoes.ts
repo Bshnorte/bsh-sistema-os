@@ -401,13 +401,16 @@ export async function vigiarSugestoes(): Promise<void> {
     if (velhas.length) await admin.from("oficina_sugestoes").delete().in("chave", velhas);
     const novas = chaves.filter((c) => !(guardadas ?? []).some((g) => g.chave === c));
     if (novas.length) await admin.from("oficina_sugestoes").upsert(novas.map((chave) => ({ chave })), { onConflict: "chave", ignoreDuplicates: true });
+    const paradas: typeof urg = [];
     for (const s of urg) {
       const g = (guardadas ?? []).find((x) => x.chave === `${s.acao}#${s.id}`);
       if (!g || g.avisada_em || Date.now() - Date.parse(g.vista_em as string) < UMA_HORA) continue;
       // Só quem conseguir marcar avisa: duas telas abertas não mandam duas mensagens.
       const { data: meu } = await admin.from("oficina_sugestoes").update({ avisada_em: new Date().toISOString() }).eq("chave", g.chave).is("avisada_em", null).select("chave");
-      if (meu?.length) await avisarEquipe("gestores", `OS ${s.n}: ${s.texto} Está há mais de 1 hora sem atendimento no PCP.`, { os: s.n, tela: "/pcp" });
+      if (meu?.length) paradas.push(s);
     }
+    // Uma mensagem só, mesmo com várias OS: aviso demais ninguém lê.
+    if (paradas.length) await avisarEquipe("gestores", `Há mais de 1 hora sem atendimento no PCP:\n${paradas.map((s) => `OS ${s.n}: ${s.texto}`).join("\n")}`, { os: paradas.length === 1 ? paradas[0].n : null, tela: "/pcp" });
   } catch (e) {
     console.error("oficina vigia", e instanceof Error ? e.message : e);
   }

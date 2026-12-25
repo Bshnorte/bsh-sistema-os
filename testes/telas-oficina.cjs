@@ -48,6 +48,11 @@ const PECAS = [
   let r = await admin.from('os_bling').insert(OS.map((o) => ({ ...o, cliente_id: cli }))); if (r.error) throw r.error;
   r = await admin.from('os_bling_itens').insert(PECAS); if (r.error) throw r.error;
 
+  // Desenho da esmerilhadeira: a escova é a posição 41.
+  await admin.from('biblioteca_versoes').delete().eq('codigo_produto', 'ZT9557');
+  const vs = await admin.from('biblioteca_versoes').insert({ fabricante: 'Makita', modelo: '9557HN', codigo_produto: 'ZT9557', tensao: '220V', apelidos: ['9557HN'] }).select('id').single(); if (vs.error) throw vs.error;
+  r = await admin.from('biblioteca_pecas').insert({ versao_id: vs.data.id, pagina: 1, ordem: 1, posicao: '41', codigo: 'ZT00022', codigo_formatado: 'ZT-0002-2', nome: 'Escova' }); if (r.error) throw r.error;
+
   const browser = await chromium.launch(), erros = [];
   const entrar = async (c, width = 1366) => {
     const p = await (await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 })).newPage();
@@ -123,7 +128,7 @@ const PECAS = [
     ok(forn.length >= 2, `fornecedores marcados sozinhos: ${forn.join(', ')}`);
     await h.click(`${t('fornecedor-' + forn[0])} button:has-text("Enviar")`); await h.waitForSelector('.of-pre'); await foto(h, 'pedido'); await h.click(t('ja-mandei-' + forn[0])); await aviso(h); await h.keyboard.press('Escape');
     await h.click(t('retorno-' + forn[0])); await h.fill(t('colar'), 'ZT-9990-9 tenho 2, R$ 45,50 cada, entrega hoje'); await h.click(t('ler-resposta')); ok(/Li 1 de/.test(await aviso(h)), 'leu a resposta colada');
-    ok(await h.inputValue(t('preco-ZT-9990-9')) === '45,5', 'preço lido'); await foto(h, 'retorno'); await h.click(t('salvar-retorno')); await aviso(h);
+    ok(await h.inputValue(t('preco-ZT-9990-9')) === '45,50', 'preço lido'); await foto(h, 'retorno'); await h.click(t('salvar-retorno')); await aviso(h);
     await h.waitForSelector('.of-op.sim'); await foto(h, 'lista-completa');
     await h.click(t('liberar-lote')); await aviso(h); await h.waitForSelector('text=enviado para o Marcus'); ok(true, 'lote enviado para o Marcus');
 
@@ -144,7 +149,7 @@ const PECAS = [
     await h.goto(B + `/oficina/${para}`); await h.waitForSelector(t('sequencia')); await foto(h, 'tecnico');
     psql("update public.oficina_plano set ordem = null, minimos = '{}'"); await h.goto(B + `/oficina/${para}`);
     const comecou = await admin.from('oficina_trabalhos').insert({ bling_id: 791004, tipo: 'm', pessoa: para }); if (comecou.error) throw comecou.error;
-    await h.reload(); await h.waitForSelector(t('maquina-atual')); await h.waitForSelector(t('nota-pos')); ok(!/R\$/.test(await h.locator('main').innerText()), 'técnico não vê valores');
+    await h.reload(); await h.waitForSelector(t('maquina-atual')); await h.waitForSelector(t('nota-pos')); ok(!/R\$/.test(await h.locator('main').innerText()), 'técnico não vê valores'); ok(await h.locator('.of-pos >> text=Posição 41').count() === 1, 'peça pela posição no desenho');
     await h.fill(t('nota-pos'), '41'); await h.fill(t('nota-texto'), 'Encaixar a mola antes da tampa'); await h.click('.of-form button'); await aviso(h); await h.waitForSelector('.of-nota >> text=Peça 41'); ok(true, 'anotação na peça'); await foto(h, 'servico');
     await h.click(t('parar')); await h.click('text=Peça errada'); await h.click(`${t('of-janela')} label:has-text("ESCOVA")`); await h.fill(t('parar-texto'), 'Veio menor'); await foto(h, 'parar'); await h.click(t('confirmar-parar')); ok(/parado/.test(await aviso(h)), 'conserto parado');
     await h.goto(B + '/pcp/parados'); await h.waitForSelector(t('parada-79004')); await foto(h, 'parados'); await h.click(`${t('parada-79004')} button:has-text("oltar para a montagem")`); await aviso(h);
@@ -159,6 +164,9 @@ const PECAS = [
       await h.setViewportSize({ width: w, height: 800 });
       for (const tela of ['/pcp', '/pcp/programacao', '/pcp/compra', '/pcp/parados', '/oficina', '/oficina/gabriel', `/oficina/${para}`]) { await h.goto(B + tela); await h.waitForSelector('.of'); ok(await lateral(h), `${nome}: ${tela} cabe na largura`); await foto(h, `${nome}${tela.replace(/\//g, '-')}`); }
     }
+    psql('alter table public.oficina_equipe rename to oficina_equipe_x'); psql("notify pgrst, 'reload schema'"); await h.waitForTimeout(1500);
+    try { await h.goto(B + '/pcp'); ok(await h.locator(t('falta-sql')).count() === 1, 'sem o SQL, a tela avisa e não quebra'); }
+    finally { psql('alter table public.oficina_equipe_x rename to oficina_equipe'); psql("notify pgrst, 'reload schema'"); }
     const bons = erros.filter((e) => !/favicon|Failed to load resource|WebSocket/.test(e)); ok(!bons.length, `sem erro no navegador ${bons.slice(0, 3).join(' | ')}`);
   } catch (e) {
     ok(false, `parou: ${e.message.split('\n').slice(0, 4).join(' ')}`);

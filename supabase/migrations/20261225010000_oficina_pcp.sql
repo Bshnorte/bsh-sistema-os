@@ -8,7 +8,7 @@
 --   drop table if exists public.compras_cotacoes, public.compras_itens, public.compras_lotes, public.fornecedores,
 --     public.pecas_compativeis, public.oficina_eventos, public.oficina_anotacoes, public.oficina_sugestoes,
 --     public.oficina_obs_pcp, public.oficina_plano, public.oficina_ausencias, public.oficina_trabalhos,
---     public.oficina_pecas, public.oficina_os, public.oficina_equipe;
+--     public.oficina_pecas, public.oficina_os, public.oficina_equipe, public.oficina_separacoes;
 --   delete from public.parametros_loja where chave = 'oficina';
 
 begin;

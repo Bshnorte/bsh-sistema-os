@@ -79,7 +79,7 @@ main:has(.of) { max-width: 1380px; }
 .of-a4 { border: 1px solid #8795a4; padding: 16px 18px; background: #fff; margin: 10px 0; } .of-a4 h3 { margin-top: 0; } .of table { font-size: 13px; } .of th { font-size: 12.5px; font-weight: 500; } .of th, .of td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--li); } .of .n { text-align: right; font-variant-numeric: tabular-nums; }
 .of-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
 .of-pick { border: 1px dashed #8795a4; padding: 14px; background: #fff; font-size: 15px; } .of-pick-s { font-size: 88px; font-weight: 900; line-height: .95; letter-spacing: -.04em; } .of-pick-os { font-size: 28px; font-weight: 800; } .of-pick-lote { font-size: 20px; font-weight: 800; border-top: 2px solid #000; border-bottom: 2px solid #000; margin: 6px 0; padding: 3px 0; }
-.of-pick-p { border-top: 1px solid #000; padding: 6px 0; display: grid; grid-template-columns: 74px 1fr; gap: 8px; align-items: center; overflow-wrap: anywhere; } .of-pick-p > b { font-size: 21px; font-weight: 900; line-height: 1; }
+.of-pick-p { border-top: 1px solid #000; padding: 6px 0; display: grid; grid-template-columns: fit-content(34mm) minmax(0, 1fr); gap: 8px; align-items: center; overflow-wrap: anywhere; } .of-pick-p > b { font-size: 21px; font-weight: 900; line-height: 1; }
 .of-papel { display: none; }
 @media print {
   body:has(> .of-papel) > *:not(.of-papel) { display: none !important; }

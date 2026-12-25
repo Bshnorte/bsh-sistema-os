@@ -232,12 +232,12 @@ function Pedido({ acao, lote, q }: { acao: Acao; lote: number; q: QuadroF }) {
 type Campo = { naoTem: boolean; preco: string; qtd: string; prazo: string };
 function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: number; f: string; linhas: LinhaVista[]; fechar: () => void }) {
   const br = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
-  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => { const c = l.cotacoes.find((x) => x.fornecedor === f); return [l.grupo, { naoTem: Boolean(c?.naoTem), preco: br(c?.preco), qtd: br(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" }]; })));
+  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => { const c = l.cotacoes.find((x) => x.fornecedor === f); return [l.grupo, { naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: br(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" }]; })));
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
   const ler = () => {
     const r = lerRetorno(colado, linhas.map((l) => l.codigo));
-    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: br(x.preco), qtd: br(x.qtd ?? l.qtd), prazo: x.prazo ?? "" }); }
+    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: br(x.qtd ?? l.qtd), prazo: x.prazo ?? "" }); }
     acao.avisar(r.size ? `Li ${r.size} de ${linhas.length} peças. Confira antes de salvar.` : "Não achei os códigos no texto. Preencha à mão.", !r.size);
   };
   // Só vai o que foi respondido: preço ou "não tem". O resto continua esperando.

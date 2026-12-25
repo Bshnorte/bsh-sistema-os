@@ -112,7 +112,7 @@ function Servico({ item, acao, abrir }: { item: Item; acao: Acao; abrir: (t: "te
       {d?.combinado && <div className="of-comb"><b>Combinado com o cliente (comercial)</b><p>{d.combinado}</p></div>}
       <div className="of-duo">
         <div><h3>Peças a trocar</h3>
-          {os.pecas.map((p) => <div key={p.chave} className="of-li"><b className="of-pos">{d?.posicoes[p.chave] ? `Posição ${d.posicoes[p.chave]}` : p.codigo || "Sem posição"}</b>, {p.nome}, {p.qtd} un.<br /><span className={`of-tg${p.tom === "ok" ? "" : " a"}`}>{p.tom === "ok" && p.texto.startsWith("Hunter") ? "Seminova, do Hunter" : p.tom === "ok" && p.texto.startsWith("Compra") ? "Comprada" : p.texto}</span></div>)}
+          {os.pecas.map((p) => <div key={p.chave} className="of-li"><b className="of-pos">{d?.posicoes[p.chave] ? `Posição ${d.posicoes[p.chave]}` : p.codigo || "Sem posição"}</b>, {p.nome}, {p.qtd} un.{p.tom && <><br /><span className={`of-tg${p.tom === "ok" ? "" : " a"}`}>{p.tom === "ok" && p.texto.startsWith("Hunter") ? "Seminova, do Hunter" : p.tom === "ok" && p.texto.startsWith("Compra") ? "Comprada" : p.texto}</span></>}</div>)}
           {!os.pecas.length && <p className="of-s">Esta OS não tem peça para trocar.</p>}
           {d?.problema && <><h3>Defeito contado pelo cliente</h3><p className="of-texto">{d.problema}</p></>}
           {d?.relatorio && <><h3>Relatório do orçamento</h3><p className="of-texto">{d.relatorio}</p></>}
