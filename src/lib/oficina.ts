@@ -9,13 +9,18 @@ export const NOME_TIPO: Record<Tipo, string> = { o: "orçamento", m: "montagem",
 
 export type Pessoa = { id: string; nome: string; papel: "tecnico" | "auxiliar"; coordenador: boolean };
 
+/** Porte da máquina: decide o tempo de montar, remontar e lavar. */
+export type Porte = "pequena" | "media" | "maior";
+
 export type RegrasOficina = {
-  montagem_min: number; orcamento_min: number; remontagem_min: number; lavagem_min: number; lavagem_grande_min: number;
+  /** Montagem e remontagem, por porte (tempos ditos pelo gestor em 25/12/2026). */
+  montar_pequena_min: number; montar_media_min: number; montar_maior_min: number;
+  orcamento_min: number; lavagem_min: number; lavagem_grande_min: number;
   /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
   bling_situacao: boolean;
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montagem_min: 90, orcamento_min: 40, remontagem_min: 60, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, orcamento_min: 40, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -24,10 +29,14 @@ export function lerRegras(v: unknown): RegrasOficina {
     return Number.isFinite(x) && x >= 5 && x <= 480 ? Math.round(x) : (REGRAS_INICIAIS[k] as number);
   };
   return {
-    montagem_min: n("montagem_min"), orcamento_min: n("orcamento_min"), remontagem_min: n("remontagem_min"),
+    montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
+    orcamento_min: n("orcamento_min"),
     lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
   };
 }
+
+export const tempoMontar = (porte: Porte, r: RegrasOficina): number =>
+  porte === "pequena" ? r.montar_pequena_min : porte === "maior" ? r.montar_maior_min : r.montar_media_min;
 
 // ───────────── relógio ─────────────
 
@@ -151,7 +160,7 @@ export type Os = {
   limpa: boolean; prioridade: boolean; sacola: number | null; pecas: Peca[];
   /** Mandada para a oficina sem estar lavada: só falta o Gabriel. */
   esperaLavar: boolean;
-  semPecaOk: boolean; grande: boolean; obs: number;
+  semPecaOk: boolean; porte: Porte; obs: number;
   parou: { trabalho: number; quem: string; motivo: string; texto: string; peca: string | null } | null;
   prazoDecidido: boolean; novaEm: string | null;
   /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
@@ -164,9 +173,23 @@ export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
-/** Martelo acima de 4 kg leva mais tempo para lavar. */
-export const maquinaGrande = (texto: string) =>
-  /rompedor|demolidor|\b(gsh\s?\d|hm\s?1\d{3}|hm\s?0\d{3}|d259\d\d|gbh\s?(5|8|11|12)-)/i.test(texto) || /martel\D*\b([5-9]|[1-3]\d)([.,]\d)?\s*kg/i.test(texto);
+const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;
+const MAIOR = /poli?corte|\bgco\s?\d|\blw\s?1\d{3}|esquadria|\bmls\s?\d|\bgcm\s?\d|\bls\s?[01]\d{3}|lava.?jato|lavadou?ra|lavadora|alta press|\bghp\b|\bhw\s?\d|aspirador|compressor|gerador|bancada|\bgts\s?\d|motosserra|ro[çc]adeira|cortador de (piso|concreto)|betoneira|inversora|solda/;
+/** Esmerilhadeira de 7 ou 9 polegadas, ou de potência média: não é a pequena. */
+const ESMERIL_MAIOR = /\bgws\s?(1[2-9]|2\d)(?!\d|\s?v)|\bgws\s?(1[3-9]|2\d)\d\d|\b(ga|sa)\s?[79]\d{3}|\b90[67]\d\b|\bd28[4-9]\d\d|\b(180|230)\s?mm|\b[79]\s?(pol|")/;
+/**
+ * Porte pelo nome da máquina na OS. Dito pelo gestor: pequena = furadeira, a bateria e esmerilhadeira
+ * pequena; média = martelete até 3 kg, lixadeira e esmerilhadeira média ou grande; maior = o resto grande.
+ * O que ele não citou e o nome que não diz nada caem na média, menos as máquinas simples da lista.
+ */
+export function porteDaMaquina(texto: string): Porte {
+  const s = texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const kg = /(\d+(?:[.,]\d+)?)\s*kg\b/.exec(s);
+  if (MARTELO_MAIOR.test(s) || MAIOR.test(s) || (/martel/.test(s) && kg && Number(kg[1].replace(",", ".")) > 3)) return "maior";
+  if (/martel|\bgbh\b|\bhr\s?\d{4}|\bd25\d{3}|lixadeira|politri|\bg(ex|br|ss|po)\s?\d|\bbo\s?\d{4}/.test(s) || ESMERIL_MAIOR.test(s)) return "media";
+  if (/esmer|\bgws\b|\bga\s?\d{4}|furadeira|para?r?fa?us|\bgs[brd]\s?\d|\bgdr\b|\bh?p\s?\d{3,4}|chave de impacto|tico|marmore|mamore|\bgdc\s?\d|\bgst\s?\d|retifica|dremel|carregador|bateria|soprador/.test(s)) return "pequena";
+  return "media";
+}
 
 /**
  * Limite para ficar pronta: 17h do dia de trabalho anterior à saída (sábado e segunda = sexta 17h).
@@ -222,7 +245,7 @@ function atraso(j: Slot, x: Entrada, mapa: Map<number, Os>): number {
   const o = mapa.get(j.id);
   const lim = o && j.t !== "o" ? limite(o, x.cal) : null;
   if (lim == null) return 0;
-  return Math.max(0, j.e + (j.t === "l" ? x.regras.montagem_min : 0) - lim);
+  return Math.max(0, j.e + (j.t === "l" ? tempoMontar(o!.porte, x.regras) : 0) - lim);
 }
 
 export function programar(x: Entrada): Plano {
@@ -230,8 +253,11 @@ export function programar(x: Entrada): Plano {
   const tec = x.equipe.filter((p) => p.papel === "tecnico"), aux = x.equipe.filter((p) => p.papel === "auxiliar");
   const dono = new Map(x.equipe.map((p) => [p.id, p]));
   const R = x.regras;
-  const dur = (j: Trabalho) => j.t === "o" ? R.orcamento_min : j.t === "m" ? R.montagem_min : j.t === "r" ? R.remontagem_min
-    : mapa.get(j.id)?.grande ? R.lavagem_grande_min : R.lavagem_min;
+  const dur = (j: Trabalho) => {
+    if (j.t === "o") return R.orcamento_min;
+    const porte = mapa.get(j.id)?.porte ?? "media";
+    return j.t === "l" ? (porte === "maior" ? R.lavagem_grande_min : R.lavagem_min) : tempoMontar(porte, R);
+  };
   const cur = new Map(x.emCurso.map((c) => [c.pessoa, c]));
   const ocupadas = new Set(x.emCurso.map((c) => chaveTrab(c.t, c.id)));
   const libera = new Map<number, number>(); // previsão: a montagem só começa depois da lavagem

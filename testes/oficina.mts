@@ -1,7 +1,7 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, dentroDoCorte, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, maquinaGrande, minutoManaus,
-  montarQuadro, mover, nivel, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
+  capacidade, completa, conferirPrazo, critica, dentroDoCorte, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
@@ -17,12 +17,12 @@ const peca = (sit: Peca["sit"] = "", chave = "X1"): Peca => ({ chave, codigo: ch
 let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira 9557HN", cli: "Cliente", marca: "Makita", modelo: "9557HN", tensao: "127V", bling: "", st, entrada: "2027-01-10",
-  saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, grande: false,
+  saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media",
   obs: 0, parou: null, prazoDecidido: false, novaEm: null, mudarNoBling: null, ...m,
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
-const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: REGRAS_INICIAIS, agora, manual: { ordem: null, minimos: {} }, ...m });
+const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90 }, agora, manual: { ordem: null, minimos: {} }, ...m });
 
 // Situações do Bling
 ok(filaDaSituacao("Aprovada") === "aprovada" && filaDaSituacao("Aguardando peça") === "aprovada", "Aprovada e Aguardando peça = a separar");
@@ -134,7 +134,7 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
 
 // Prazo impossível
 {
-  const nova = os("separar", "2027-01-14", { grande: true });
+  const nova = os("separar", "2027-01-14", { porte: "maior" });
   const q = montarQuadro(ent([nova], { agora: T("2027-01-13T15:50") }));
   const c = conferirPrazo(nova, q)!;
   ok(!c.possivel && c.dia === diaDoIso("2027-01-15"), "aprovada 15h50 para sair amanhã: a primeira data é sexta", c);
@@ -142,8 +142,24 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
 }
 
 ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
-ok(maquinaGrande("Martelo rompedor 11 kg") && maquinaGrande("Bosch GSH 11E") && !maquinaGrande("Martelete GBH 2-24"), "martelo grande leva 50 min");
-ok(lerRegras({ montagem_min: 60, lavagem_min: "x", bling_situacao: "true" }).montagem_min === 60 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: "true" }).bling_situacao, "parâmetros com defesa");
+{
+  // Nomes como estão escritos nas OS reais.
+  const casos: Record<string, string[]> = {
+    pequena: ["PARAFUSADEIRA HP330D 127V MAKITA", "FURADEIRA GSB 13 RE 127V BOSCH", "FURADEIRA GSB 20-2RE 220V BOSCH", "FURADEIRA HP 1640 127V MAKITA", "PARAFAUSADEIRA GO BOSCH", "PARAFUSADEIRA GSB 18V-50 18V BOSCH", "GSB 18V 50 BOSCH PARAFUSADEIRA",
+      "COMBO GSR 120-LI GDR 120-LI", "ESMERILHADEIRA GWS 850 127V BOSCH", "ESMERILHADEIRA GWS 700 220V BOSCH", "ESMERILHADEIRA GWS 9-125 S ???V BOSCH", "ESMERILHADEIRA M9510 127V", "ESMERILHADEIRA MAKITA M9507 - 110V", "ESMERILHADEIRA GWS 180-LI", "ESMERILHADEIRA GWS 18V-10", "ga5090",
+      "SERRA MARMORE GDC 150 127V BOSCH", "SERRA MAMORE GDC 14-40 127V BOSCH", "SERRA TICO TICO GST 85 PBE 110V - BOSCH", "Carregador DC10wb 127/220v MAKITA", "micro retifica dremel 3000 127v", "FURADEIRA PARARFUSADEIRA GSB 13 RE 127V BOSCH"],
+    media: ["MARTELETE GBH 2-24 D 220V BOSCH", "Martelete gbh 2-24d 127v Bosch", "MARTELTE GBH 2 24D 127V BOSCH", "MARTELETE GBH 180-LI", "MARTELETE HR2470 110V MAKITA", "MARTELETE HR 2470 127V MAKITA", "MARTELETE HR2016 127V MAKITA", "MARTELETE D25133-B2 220V DEWALT", "MARTELETE STANLEY 127V MAKITA",
+      "LIXADEIRA GBR 14 CA TENSÃO ??? BOSCH", "ESMERILHADEIRA GBR 15 CA 220V BOSCH", "LIXADEIRA ORBITAL GEX 125-1 127V BOSCH", "LIXADEIRA SA7021 127V MAKITA", "ESMERILHADEIRA GWS 22-180 220V BOSCH", "ESMERLHADEIRA GWS 22-180 127V BOSCH", "ESMERILHADEIRA GWS 22U 127V BOSCH", "ESMERILHADEIRA GWS 20-180 - 110V BOSCH", "ESMERILHADEIRA GWS 2200-180 - 110V", "ESMERILHADEIRA SA7000 110V MAKITA",
+      "POLITRIX GPO 14 E 127V BOSCH", "SERRA CIRCULAR GKS 190 127V BOSCH", "Máquina sem nome"],
+    maior: ["MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELO GSH 500 220V BOSCH", "MARTELO GSH 5-40", "Martelete 5 kg", "SERRA ESQUADRIA MLS100 220V MAKITA", "SERRA POLICORT GCO 2000 BOSCH", "POLICORTE GCO 14-24 BOSCH", "LAVA-JATO HW101 127V MAKITA", "LAVA JATO GHP 200 110V BOSCH", "LAVADOURA HW101 127V MAKITA", "ASPIRADOR VC3210L 127V MAKITA"],
+  };
+  for (const [p, l] of Object.entries(casos)) { const ruins = l.filter((m) => porteDaMaquina(m) !== p).map((m) => `${m} = ${porteDaMaquina(m)}`); ok(!ruins.length, `porte ${p}: ${l.length} nomes reais`, ruins); }
+  const tempo = (porte: Os["porte"], st: Os["st"]) => { const o = os(st, null, { porte }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
+  ok(tempo("pequena", "oficina") === 30 && tempo("media", "oficina") === 40 && tempo("maior", "oficina") === 60, "montagem: 30, 40 e 60 min");
+  ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 60, "remontagem igual à montagem");
+  ok(tempo("pequena", "separar") === 30 && tempo("media", "separar") === 30 && tempo("maior", "separar") === 50, "lavagem: 30 min, maiores 50");
+}
+ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: "true" }).bling_situacao, "parâmetros com defesa");
 {
   const muitos = [...Array.from({ length: 60 }, () => os("orcar", null)), ...Array.from({ length: 40 }, (_, i) => os("oficina", `2027-01-${14 + (i % 14)}`)), ...Array.from({ length: 40 }, (_, i) => os("separar", `2027-01-${14 + (i % 14)}`))];
   const t = Date.now(); montarQuadro(ent(muitos)); const ms = Date.now() - t;
