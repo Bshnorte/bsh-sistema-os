@@ -84,6 +84,8 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
 {
   const s = os("remontar", null), c = os("remontar", "2027-01-19"), x = ent([s, c]), q = montarQuadro(x);
   ok(!q.pl.os.get(s.id) && Boolean(q.pl.os.get(c.id)?.r) && !critica(s, q) && situacao(s, q).texto === "Desmontada, sem data", "remontar sem data não ocupa a agenda do Gabriel");
+  const v31 = os("remontar", "2026-12-13"), v30 = os("remontar", "2026-12-14"), w = montarQuadro(ent([v31, v30]));
+  ok(!w.pl.os.get(v31.id) && !fugiuDoPrazo(v31, w) && Boolean(w.pl.os.get(v30.id)?.r) && fugiuDoPrazo(v30, w), "remontar com data vencida há mais de 30 dias = sem data");
 }
 
 // Situação, crítica e cor
