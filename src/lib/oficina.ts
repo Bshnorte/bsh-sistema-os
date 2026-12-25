@@ -20,11 +20,13 @@ export type RegrasOficina = {
   /** Orçamento: pequena, as demais e demolidor grande. */
   orcar_pequena_min: number; orcar_media_min: number; orcar_demolidor_min: number;
   lavagem_min: number; lavagem_grande_min: number;
-  /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
-  bling_situacao: boolean;
+  /** Situações que o sistema pode pôr na OS do Bling sozinho. Só com OK do gestor, uma a uma, depois do teste controlado. */
+  bling_situacao: string[];
+  /** Teste controlado: com números aqui, só estas OS mudam no Bling. Vazio = todas. */
+  bling_so_os: string[];
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [],
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -32,13 +34,21 @@ export function lerRegras(v: unknown): RegrasOficina {
     const x = Number(o[k]);
     return Number.isFinite(x) && x >= 5 && x <= 480 ? Math.round(x) : (REGRAS_INICIAIS[k] as number);
   };
+  const lista = (x: unknown) => (Array.isArray(x) ? x.map((y) => String(y).trim()).filter(Boolean) : []);
   return {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
-    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
+    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os),
   };
 }
+const semAcento = (a: string) => a.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) === semAcento(b);
+/** O sistema pode mudar esta OS para esta situação no Bling? */
+export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
+  r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/** Situações do Bling que a separação e o envio para a oficina trocam. */
+export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
 
 export const tempoMontar = (porte: Porte, r: RegrasOficina): number =>
   porte === "pequena" ? r.montar_pequena_min : porte === "maior" ? r.montar_maior_min : r.montar_media_min;
@@ -178,6 +188,9 @@ export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
 /** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
 export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
+/** Sacola gerada e não completa: no Bling a OS sai de Aprovada e passa a Aguardando componentes (gestor, 25/12). */
+export const deveAguardar = (o: Pick<Os, "st" | "sacola" | "pecas" | "bling" | "esperaLavar">) =>
+  o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;

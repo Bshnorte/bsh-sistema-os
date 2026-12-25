@@ -15,7 +15,7 @@ export default async function PaginaOficina() {
   const conta = (st: string) => x.os.filter((o) => o.st === st).length;
   const numeros: [string, number, string?][] = [
     ["Para orçar", conta("orcar"), "orc"], ["Para lavar", fora.filter((o) => !o.limpa).length, "lav"], ["Montagem programada", conta("oficina"), "mon"], ["Ainda não liberadas", fora.length],
-    ["Paradas", conta("parada")], ["Para remontar", conta("remontar"), "rem"], ["Prontas", conta("pronta")],
+    ["Pausada", conta("parada")], ["Para remontar", conta("remontar"), "rem"], ["Prontas", conta("pronta")],
   ];
   // A mais perto de entrar na montagem: menos travas; no empate, a que sai antes.
   const perto = fora.map((o) => ({ o, t: travas(o, q) })).sort((a, b) => a.t.length - b.t.length)[0];

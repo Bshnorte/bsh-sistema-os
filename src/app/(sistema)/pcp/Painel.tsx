@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GRUPOS, type Grupo, type OsVista } from "@/lib/oficina-visao";
 import type { Sugestao } from "@/lib/oficina";
-import { avisarConsultor, compraUrgente, decidirPrazo, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
@@ -110,7 +110,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
       ))}
       {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
       {osAberta && aberta?.tipo === "obs" && <JanelaObs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
-      {aberta?.tipo === "separar" && <JanelaSeparar ids={aberta.ids} acao={acao} fechar={() => { setAberta(null); setMarcadas(new Set()); router.refresh(); }} />}
+      {aberta?.tipo === "separar" && <JanelaSeparar ids={aberta.ids} acao={acao} fechar={() => { const ids = aberta.ids; setAberta(null); setMarcadas(new Set()); router.refresh(); acao.rodar(() => fecharSeparacao(ids)); }} />}
       {acao.balao}
     </>
   );

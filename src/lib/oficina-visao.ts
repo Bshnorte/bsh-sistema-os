@@ -14,7 +14,7 @@ export type OsVista = {
 };
 export const GRUPOS = [
   ["todas", "Todas"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
-  ["montagem", "Montagem programada"], ["paradas", "Paradas"], ["remontar", "Remontar"], ["criticas", "Críticas"],
+  ["montagem", "Montagem programada"], ["paradas", "Pausada"], ["remontar", "Remontar"], ["criticas", "Críticas"],
 ] as const;
 export type Grupo = (typeof GRUPOS)[number][0];
 
