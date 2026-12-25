@@ -506,7 +506,7 @@ const assinaturaItens = (os: OsBling) => JSON.stringify({
  * Grava a linha da revisão nas observações internas: relê a OS, troca só a linha
  * "REVISÃO IA" (ou acrescenta), manda a OS inteira e confere depois. Devolve o erro (ou null).
  */
-async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string): Promise<string | null> {
+export async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string): Promise<string | null> {
   try {
     const antes = await lerOsBling(blingId);
     const nova = linha(String(antes.observacoesInternas ?? ""));

@@ -3,13 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { exigirGestor } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { anotarDoacao } from "@/lib/doadora-servidor";
 import { lerCopiaDeLocais } from "@/lib/hunter";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { buscarOs, buscarPeca, detalharMaquina, type BuscaOs, type BuscaPeca, type DetalheMaquina } from "./dados";
 
-/** "Usei esta peça" (ou desfazer). Só no nosso banco: não dá baixa e nada vai ao Bling. */
-export async function marcarPecaUsada(os: number, codigo: string, usada: boolean, destino: number | null = null): Promise<{ erro?: string }> {
-  await exigirGestor();
+/** "Usei esta peça" (ou desfazer): marca no nosso banco e anota na OS doadora do Bling (ou devolve o texto para anotar à mão). Não dá baixa. */
+export async function marcarPecaUsada(os: number, codigo: string, usada: boolean, destino: number | null = null): Promise<{ erro?: string; anotar?: string }> {
+  const eu = await exigirGestor();
   if (!Number.isSafeInteger(os) || !String(codigo ?? "").trim()) return { erro: "Peça inválida." };
   const supabase = await clienteDaSessao();
   const { error } = await supabase.rpc("marcar_peca_usada", {
@@ -17,8 +18,9 @@ export async function marcarPecaUsada(os: number, codigo: string, usada: boolean
     p_destino: Number.isSafeInteger(destino) ? destino : null,
   });
   if (error) return { erro: `Não consegui marcar: ${error.message}` };
+  const anotar = await anotarDoacao({ doadora: os, codigo: String(codigo).trim().slice(0, 60), destino: Number.isSafeInteger(destino) ? destino : null, quem: eu.nome, desfazer: !usada });
   revalidatePath("/hunter");
-  return {};
+  return anotar ? { anotar } : {};
 }
 
 /** Máquinas da loja que usam a peça (só leitura). */

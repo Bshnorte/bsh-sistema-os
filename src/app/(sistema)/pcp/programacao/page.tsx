@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { diaDe, folga, hora, janelas, porSaida, prontaParaOficina, remontarSemData, semana, tituloDia, textoSaida, critica, duracao, type Pessoa, type Slot, type Tipo } from "@/lib/oficina";
+import { diaDe, folga, hora, janelas, porSaida, prontaParaOficina, esperaRemontar, semana, tituloDia, textoSaida, critica, duracao, type Pessoa, type Slot, type Tipo } from "@/lib/oficina";
 import { verOs } from "@/lib/oficina-visao";
 import { dadosDoSetor, Tela } from "../comum";
 import { Programacao, type Agora, type Coluna } from "./Programacao";
@@ -45,7 +45,7 @@ export default async function PaginaProgramacao() {
   });
   const naTela = new Set(colunas.flatMap((c) => c.dias.flatMap((y) => y.cards.map((k) => k.id))));
   const bandeja = x.os.filter((o) => o.st === "separar").sort((a, b) => Number(prontaParaOficina(b)) - Number(prontaParaOficina(a)) || porSaida(a, b));
-  const semData = x.os.filter((o) => remontarSemData(o, x.agora) && !naTela.has(o.id)).sort((a, b) => (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id);
+  const semData = x.os.filter((o) => esperaRemontar(o, x.agora) && !naTela.has(o.id)).sort((a, b) => (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id);
   return (
     <Tela setor="pcp" titulo="Programação" sub="Lavagem, montagem e remontagem" dados={d}>
       <Programacao colunas={colunas} agora={agora} bandeja={bandeja.map((o) => verOs(o, q))} semData={semData.map((o) => verOs(o, q))} vistas={Object.fromEntries(x.os.filter((o) => naTela.has(o.id)).map((o) => [o.id, verOs(o, q)]))}

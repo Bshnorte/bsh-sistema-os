@@ -24,9 +24,11 @@ export type RegrasOficina = {
   bling_situacao: string[];
   /** Teste controlado: com números aqui, só estas OS mudam no Bling. Vazio = todas. */
   bling_so_os: string[];
+  /** Escrever a peça doada nas observações internas da OS doadora. Só com OK do gestor, depois do teste controlado. */
+  bling_doadora: boolean;
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [],
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_doadora: false,
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -39,7 +41,7 @@ export function lerRegras(v: unknown): RegrasOficina {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
-    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os),
+    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os), bling_doadora: o.bling_doadora === true,
   };
 }
 const semAcento = (a: string) => a.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -47,6 +49,8 @@ export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) ===
 /** O sistema pode mudar esta OS para esta situação no Bling? */
 export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/** O sistema pode escrever a peça doada nesta OS do Bling? */
+export const anotaDoadora = (r: RegrasOficina, n: string): boolean => r.bling_doadora && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
 export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
 /**
@@ -186,6 +190,8 @@ export type Os = {
   semPecaOk: boolean; porte: Porte; demolidor: boolean; obs: number;
   parou: { trabalho: number; quem: string; motivo: string; texto: string; peca: string | null } | null;
   prazoDecidido: boolean; novaEm: string | null;
+  /** A remontar: a taxa de análise já está nas observações internas do Bling (ou foi dispensada). */
+  taxaOk: boolean;
   /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
   mudarNoBling: string | null;
 };
@@ -200,10 +206,14 @@ export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /ag
 export const deveAguardar = (o: Pick<Os, "st" | "sacola" | "pecas" | "bling" | "esperaLavar">) =>
   o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
 /**
- * Cliente recusou e não há data valendo: não se remonta, só fica à vista (gestor, 25/12).
- * Data vencida há mais de 30 dias conta como sem data.
+ * Cliente recusou e ainda não é para remontar, só fica à vista (gestor, 25/12): falta a taxa de análise
+ * no Bling ou não há data valendo (vencida há mais de 30 dias conta como sem data). "" = pode remontar.
  */
-export const remontarSemData = (o: Pick<Os, "st" | "saida">, agora: number) => o.st === "remontar" && (!o.saida || diaDe(agora) - diaDoIso(o.saida) > 30);
+export const esperaRemontar = (o: Pick<Os, "st" | "saida" | "taxaOk">, agora: number): "" | "sem a taxa" | "sem data" | "sem taxa e sem data" => {
+  if (o.st !== "remontar") return "";
+  const semData = !o.saida || diaDe(agora) - diaDoIso(o.saida) > 30;
+  return o.taxaOk ? (semData ? "sem data" : "") : semData ? "sem taxa e sem data" : "sem a taxa";
+};
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;
@@ -327,7 +337,7 @@ export function programar(x: Entrada): Plano {
   const montar = x.os.filter((o) => o.st === "oficina" || (x.prever && o.st === "separar")).filter(livre("m")).sort(pri);
   const lavar = x.os.filter((o) => o.st === "separar" && !o.limpa).filter(livre("l"))
     .sort((a, b) => Number(b.esperaLavar) - Number(a.esperaLavar) || pri(a, b));
-  const remontar = x.os.filter((o) => o.st === "remontar" && !remontarSemData(o, x.agora)).filter(livre("r")).sort(pri);
+  const remontar = x.os.filter((o) => o.st === "remontar" && !esperaRemontar(o, x.agora)).filter(livre("r")).sort(pri);
 
   const fila: Record<string, Trabalho[]> = {};
   const emCursoDe = (q: string) => { const c = cur.get(q); return c ? [trab(c.t, c.id)] : []; };
@@ -504,7 +514,7 @@ export function montarQuadro(x: Entrada): Quadro {
 
 /** Por que a OS está crítica; "" = não está. */
 export function critica(o: Os, q: Quadro): string {
-  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || remontarSemData(o, q.x.agora)) return "";
+  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || esperaRemontar(o, q.x.agora)) return "";
   if (o.st === "parada") return "conserto parado";
   const lim = limite(o, q.x.cal);
   if (lim == null) return "";
@@ -541,7 +551,8 @@ export function nivel(o: Os, q: Quadro): Nivel {
 export type Tom = "" | "o" | "a" | "r";
 export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?: string } {
   const fazendo = q.x.emCurso.some((c) => c.id === o.id && c.t !== "l");
-  if (remontarSemData(o, q.x.agora) && !fazendo) return { texto: "Desmontada, sem data", tom: "", detalhe: "espera taxa e data do cliente" };
+  const espera = esperaRemontar(o, q.x.agora);
+  if (espera && !fazendo) return { texto: `Desmontada, ${espera}`, tom: "", detalhe: "não remontar" };
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };

@@ -20,7 +20,7 @@ let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira 9557HN", cli: "Cliente", marca: "Makita", modelo: "9557HN", tensao: "127V", bling: "", st, entrada: "2027-01-10",
   saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false,
-  obs: 0, parou: null, prazoDecidido: false, novaEm: null, mudarNoBling: null, ...m,
+  obs: 0, parou: null, prazoDecidido: false, novaEm: null, taxaOk: true, mudarNoBling: null, ...m,
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
@@ -86,6 +86,8 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(!q.pl.os.get(s.id) && Boolean(q.pl.os.get(c.id)?.r) && !critica(s, q) && situacao(s, q).texto === "Desmontada, sem data", "remontar sem data não ocupa a agenda do Gabriel");
   const v31 = os("remontar", "2026-12-13"), v30 = os("remontar", "2026-12-14"), w = montarQuadro(ent([v31, v30]));
   ok(!w.pl.os.get(v31.id) && !fugiuDoPrazo(v31, w) && Boolean(w.pl.os.get(v30.id)?.r) && fugiuDoPrazo(v30, w), "remontar com data vencida há mais de 30 dias = sem data");
+  const t = os("remontar", "2027-01-19", { taxaOk: false }), tq = montarQuadro(ent([t]));
+  ok(!tq.pl.os.get(t.id) && !critica(t, tq) && situacao(t, tq).texto === "Desmontada, sem a taxa", "remontar sem a taxa no Bling não entra na programação");
 }
 
 // Situação, crítica e cor

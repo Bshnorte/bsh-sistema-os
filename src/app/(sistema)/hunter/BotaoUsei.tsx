@@ -9,6 +9,20 @@ export default function BotaoUsei({ os, codigo, usada, destino = null, aoMarcar 
   const router = useRouter();
   const [enviando, iniciar] = useTransition();
   const [erro, setErro] = useState("");
+  const [anotar, setAnotar] = useState("");
+  const concluir = () => {
+    setAnotar("");
+    router.refresh();
+    aoMarcar?.();
+  };
+  // Enquanto o Bling não é escrito sozinho, a tela espera a pessoa anotar na OS doadora.
+  if (anotar)
+    return (
+      <span className="botao-usei">
+        <span className="mensagem aviso pequeno" role="status">{anotar}</span>
+        <button type="button" className="secundario pequeno" onClick={concluir}>Já anotei</button>
+      </span>
+    );
   return (
     <span className="botao-usei">
       <button
@@ -21,10 +35,8 @@ export default function BotaoUsei({ os, codigo, usada, destino = null, aoMarcar 
             setErro("");
             const r = await marcarPecaUsada(os, codigo, !usada, destino);
             if (r.erro) setErro(r.erro);
-            else {
-              router.refresh();
-              aoMarcar?.();
-            }
+            else if (r.anotar) setAnotar(r.anotar);
+            else concluir();
           })
         }
       >

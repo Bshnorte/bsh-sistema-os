@@ -302,6 +302,15 @@ export function lerPagamento(texto: string | null | undefined): PagamentoLido {
   return { pago: Math.round(pago * 100) / 100, conferir: !achou && RE_FALA_PAGAMENTO.test(t), osCitadas };
 }
 
+/**
+ * A taxa de análise da recusada já está no Bling (gestor, 25/12/2026): valor pago nas Observações internas
+ * ("PG R$ 105"), "taxa paga" ou taxa dispensada. Sem isso a máquina não é remontada.
+ */
+export function taxaNoBling(texto: string | null | undefined): boolean {
+  if (lerPagamento(texto).pago > 0) return true;
+  return semAcento(String(texto ?? "")).split(/[\n;.]/).some((l) => /\btaxa\b.*\b(paga|pago|pg|dispensada)\b/i.test(l) && !/\b(nao|sem|falta|faltou|se|ser|sera|quando|pendente)\b/i.test(l));
+}
+
 export type SituacaoPagamento = { pago: number; falta: number | null; conferir: boolean; grupo: string[] };
 
 /**

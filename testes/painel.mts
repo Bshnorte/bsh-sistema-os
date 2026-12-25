@@ -3,7 +3,7 @@
 import {
   desdeQuando, diasCorridos, diasNaSituacao, diasUteis, faixaDe, LIMITES_INICIAIS, ESTADIA_INICIAL, lerLimites,
   ordenar, proximaAcao, situacaoDoPainel, totais, valorDaOs, valorEstadia, type LinhaPainel, type Mudanca,
-  lerPagamento, lerReais, alocarPagamentos, decisaoDaOs, montarBaseChance, chanceDeFechar, metricaDoMes, lojaAberta, cartoesValidos,
+  lerPagamento, taxaNoBling, lerReais, alocarPagamentos, decisaoDaOs, montarBaseChance, chanceDeFechar, metricaDoMes, lojaAberta, cartoesValidos,
 } from "../src/lib/painel.ts";
 
 let falhas = 0;
@@ -102,6 +102,8 @@ pg = lerPagamento("pg r$300 dinheiro 01/12 | Pagou RS 1.200,50 pix");
 ok(pg.pago === 1500.5, "soma PG e PAGOU, minúsculas, RS sem cifrão: " + pg.pago);
 pg = lerPagamento("PAGO R$150");
 ok(pg.pago === 150, "PAGO R$ colado");
+ok(["PG R$ 105,00 PIX", "Taxa de análise paga em dinheiro", "taxa de análise dispensada"].every(taxaNoBling), "taxa no Bling: valor pago, taxa paga ou dispensada");
+ok(![null, "taxa de análise informada R$ 105,00", "TAXA NÃO PAGA", "taxa a ser paga na retirada", "PECA DOADA 123 em 25/12/2026"].some(taxaNoBling), "sem a taxa: só informada, não paga ou por pagar");
 pg = lerPagamento("cliente disse que vai pagar sexta; pagou sinal");
 ok(pg.pago === 0 && pg.conferir, "fala em pagamento sem valor: conferir, não abate");
 pg = lerPagamento("orçamento enviado, aguardando");

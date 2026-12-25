@@ -123,9 +123,9 @@ export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, 
             {c.depois > 0 && <p className="of-s">e mais {c.depois} depois desta semana</p>}
             {c.chave === "r" && semData.length > 0 && (
               <div className="of-semdata" data-teste="sem-data">
-                <h4>Sem data: {semData.length} <small>não remontar, espera a taxa e a data do cliente</small></h4>
+                <h4>Não remontar: {semData.length} <small>espera a taxa no Bling e a data do cliente</small></h4>
                 {semData.map((o) => (
-                  <button key={o.id} type="button" className="of-cd" onClick={() => setAberta(o)}><span className="l1"><b>{o.n}</b></span><span className="l2">{o.maq}</span></button>
+                  <button key={o.id} type="button" className="of-cd" onClick={() => setAberta(o)}><span className="l1"><b>{o.n}</b></span><span className="l2">{o.maq}</span><span className="l2">{o.sit.texto.replace("Desmontada, ", "")}</span></button>
                 ))}
               </div>
             )}
