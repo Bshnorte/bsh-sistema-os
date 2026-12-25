@@ -1,0 +1,37 @@
+import type { Metadata } from "next";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { carregarLotes, regraDeCompra, type Fornecedor, type Lote } from "@/lib/compras-servidor";
+import { atende, chegaTarde, LIMITE_ESTOQUE, melhor, ninguemTem, niveis, pronta, soTem, valorDaLinha } from "@/lib/compras";
+import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
+import { dadosDoSetor, Tela } from "../comum";
+import { Compra, type LinhaVista } from "./Compra";
+
+export const metadata: Metadata = { title: "PCP · Lista de compra" };
+
+export default async function PaginaCompra({ searchParams }: { searchParams: Promise<{ lote?: string }> }) {
+  const pedido = Number((await searchParams).lote);
+  const d = await dadosDoSetor(), { of } = d, x = of.entrada;
+  const [lotes, forn] = of.semSql || of.erro ? [[] as Lote[], { data: [] }] : await Promise.all([
+    carregarLotes(), clienteAdmin().from("fornecedores").select("nome, contato, canal").eq("ativo", true).order("nome"),
+  ]);
+  const lote = lotes.find((l) => l.id === pedido) ?? lotes.findLast((l) => l.situacao === "cotando") ?? lotes.at(-1) ?? null;
+  const r = regraDeCompra(of), linhas = lote?.linhas ?? [];
+  const vista: LinhaVista[] = linhas.map((l) => ({
+    ...l, ordem: niveis(l.marca).flat().slice(0, 4), melhor: melhor(l, r)?.fornecedor ?? null, pronta: pronta(l, r), ninguemTem: ninguemTem(l), valor: valorDaLinha(l, r),
+    avisos: Object.fromEntries(l.cotacoes.map((c) => [c.fornecedor, { tarde: c.preco == null ? [] : chegaTarde(l, c.prazo, r), soTem: soTem(l, c) }])),
+  }));
+  const noLote = new Set((lote?.itens ?? []).map((i) => i.os));
+  const os = x.os.filter((o) => noLote.has(o.id) || (["separar", "oficina", "parada"].includes(o.st) && o.pecas.some((p) => p.sit === "falta"))).sort(porSaida);
+  const compradas = new Map<number, Set<string>>();
+  for (const l of linhas) if (pronta(l, r)) for (const i of l.itens) if (i.os) compradas.set(i.os, (compradas.get(i.os) ?? new Set()).add(i.chave));
+  const soma = (e: boolean) => vista.filter((l) => l.estoque === e && l.pronta).reduce((s, l) => s + l.valor, 0);
+  return (
+    <Tela setor="pcp" titulo="Lista de compra" dados={d}>
+      <Compra key={lote?.id ?? 0} lotes={lotes.map((l) => ({ id: l.id, situacao: l.situacao, urgente: l.urgente, os: [...new Set(l.itens.map((i) => i.n).filter((n): n is string => Boolean(n)))] }))}
+        lote={lote ? { id: lote.id, situacao: lote.situacao, urgente: lote.urgente, itens: lote.itens } : null} linhas={vista} fornecedores={(forn.data ?? []) as Fornecedor[]}
+        os={os.map((o) => ({ id: o.id, n: o.n, saida: textoSaida(o, x.agora).replace(/^sai /, ""), marcada: noLote.has(o.id), corte: dentroDoCorte(o, x) }))}
+        atende={x.os.filter((o) => noLote.has(o.id)).sort(porSaida).map((o) => ({ n: o.n, ...atende(o, compradas.get(o.id) ?? new Set()) }))}
+        valorOs={soma(false)} valorEstoque={soma(true)} limite={LIMITE_ESTOQUE} gestor={d.eu.perfil === "gestor"} />
+    </Tela>
+  );
+}

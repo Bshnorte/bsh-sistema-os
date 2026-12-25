@@ -94,6 +94,6 @@ const consultarCliente = async (nome, chave) => {
   return { tipo: "escolher", total: 2, clientes: [{ chave: "b", nome: "Jhonatan Teste Lima", quantas: 1, numeros: ["95078"] }, { chave: "a", nome: "Jonathan Teste Souza", quantas: 2, numeros: ["95079", "95078"] }] };
 };
 module.exports = {
-  __esModule: true, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
+  __esModule: true, AprovarCompra: () => null, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
 };

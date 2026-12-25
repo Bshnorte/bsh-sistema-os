@@ -13,6 +13,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
 import { consultarCliente, consultarOs } from "@/app/(sistema)/chavinha/acoes";
+import { AprovarCompra } from "@/app/(sistema)/pcp/compra/AprovarCompra";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
   apelido, contextoDaTela, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
@@ -552,6 +553,14 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente }: {
   );
 }
 
+/** Mensagem do PCP: aprovar a compra aqui mesmo, com todos os dados, ou abrir a tela do assunto. */
+function AcaoDoPcp({ c }: { c: Conversa }) {
+  if (!c.para_mim || !c.tela?.startsWith("/pcp")) return null;
+  const lote = c.tela.match(/^\/pcp\/compra\?lote=(\d+)&aprovar/);
+  if (lote) return <AprovarCompra lote={Number(lote[1])} />;
+  return c.resolvido_em ? null : <Link href={c.tela} data-teste="chavinha-abrir-pcp">Abrir no PCP</Link>;
+}
+
 function FalaDaEquipe({ f, responder, abrirOs, supabase }: {
   f: FalaEquipe; responder: (c: Conversa) => void; abrirOs: (blingId: number) => void; supabase: ReturnType<typeof clienteNavegador>;
 }) {
@@ -562,6 +571,7 @@ function FalaDaEquipe({ f, responder, abrirOs, supabase }: {
       {f.sobre && <small className="chv-sobre">Sobre: {f.sobre}</small>}
       <p className="chv-txt">{!f.minha && <strong>{apelido(f.autor)}{f.sobre ? " respondeu" : ""}: </strong>}{f.texto}</p>
       <Imagens caminhos={f.anexos} supabase={supabase} />
+      {!f.minha && f.ultima && <AcaoDoPcp c={c} />}
       {!f.minha && f.ultima && (
         <div className="chv-fala-botoes">
           {c.resolvido_em ? <small>Resolvido</small> : <button type="button" className="secundario" onClick={() => responder(c)}>Responder</button>}
@@ -731,6 +741,7 @@ function Cartao({ c, eu, gestor, respondendo, responder, resolver, reabrir, abri
       <span className="suave pequeno" title={`De ${c.autor}`}>{meu ? "Você" : apelido(c.autor)} para {c.para_usuario_id === eu.id ? "você" : c.para_usuario ? apelido(c.para_usuario) : destino(c)}</span>
       <p className="chv-txt"><strong>{c.texto}</strong></p>
       <Imagens caminhos={c.anexos} supabase={supabase} />
+      <AcaoDoPcp c={c} />
       {c.respostas.map((r) => (
         <div key={r.id} className={`chv-resp${r.lida ? "" : " nao-lida"}`}>
           <strong>{r.autor_id === eu.id ? "Você" : apelido(r.autor)}:</strong> {r.texto} <span className="chv-hora">{quando(r.criado_em)}</span>

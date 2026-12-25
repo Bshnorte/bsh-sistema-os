@@ -14,7 +14,7 @@ await esbuild.build({
   entryPoints: [path.join(aqui, "tela.tsx")], bundle: true, outfile: path.join(saida, "app.js"), format: "iife", jsx: "automatic",
   define: { "process.env.NODE_ENV": '"development"' }, nodePaths: [R + "/node_modules"], logLevel: "warning",
   plugins: [{ name: "stubs", setup(b) {
-    b.onResolve({ filter: /^next\/(navigation|link)$|supabase\/navegador$|resumo\/ResumoOS$|chavinha\/acoes$/ }, () => ({ path: stub }));
+    b.onResolve({ filter: /^next\/(navigation|link)$|supabase\/navegador$|resumo\/ResumoOS$|chavinha\/acoes$|compra\/AprovarCompra$/ }, () => ({ path: stub }));
     b.onResolve({ filter: /^@\// }, (a) => b.resolve("./" + a.path.slice(2), { resolveDir: R + "/src", kind: a.kind }));
   } }],
 });
