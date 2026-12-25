@@ -1,6 +1,6 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
-import { caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
+import { apelido, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -31,6 +31,32 @@ ok(respostasRapidas({ pergunta: false, opcoes: null, nivel: "critico" })[0].star
 ok(contextoDaTela("/atendimentos/0b8f1c2e-1111-4a2b-9c3d-123456789abc", "").atendimentoId === "0b8f1c2e-1111-4a2b-9c3d-123456789abc", "atendimento aberto");
 ok(contextoDaTela("/painel", "?c_os=98767").os === "98767", "OS no filtro do Painel");
 ok(contextoDaTela("/painel", "?q=fulano").os === null, "busca por nome não é OS");
+
+// Conversa: o que ela entende (24/12/2026)
+const ped = (t: string) => { const p = entenderPedido(t); return p.tipo + ("numeros" in p ? ":" + p.numeros.join(",") : ""); };
+ok(ped("comom esta a 95078") === "os:95078", "caso real: 'comom esta a 95078'");
+ok(ped("fale tudo sobre a OS 95078 e a 95037") === "os:95078,95037", "duas OS na mesma pergunta");
+ok(ped("a peça da 95078 já foi trocada?") === "os:95078", "'trocada' é pergunta, não comando");
+ok(ped("a 95078 tem desconto?") === "os:95078", "pergunta sobre desconto");
+ok(ped("avisar quando a os 89544 ficar pronta") === "ainda_nao:89544", "aviso: ainda não");
+ok(ped("mude a 95064 para consertar equipamento") === "ainda_nao:95064", "comando: ainda não");
+ok(ped("passe a 95101 na frente") === "ainda_nao:95101", "passar na frente: ainda não");
+ok(ped("mande ao cliente o link da 95058") === "ainda_nao:95058", "mandar ao cliente: ainda não");
+ok(ped("bom dia") === "sem_numero", "sem número");
+const quatro = entenderPedido("95001 95002 95003 95004"); ok(quatro.tipo === "os" && quatro.numeros.length === 3 && quatro.sobraram === 1, "no máximo 3 por vez, e diz que sobrou");
+ok(apelido("jose oliveira neto") === "Neto" && apelido("PATRICIA POLICARPO") === "Patricia" && apelido("vendas") === "Vendas" && apelido("Neto") === "Neto", "nome como a loja chama");
+ok(pessoaNoComeco("Neto, tem a peça?", [{ id: "9", nome: "jose oliveira neto" }])?.id === "9", "'Neto,' acha jose oliveira neto");
+ok(ehRobo({ nome: "robo-revisao-ia" }) && !ehRobo({ nome: "Roberto" }), "robô fora do Para");
+ok(saudacao("vendas", 2, new Date("2026-12-24T18:00:00Z")) === "Boa tarde, Vendas. Você tem 2 assuntos esperando você.", "saudação em Manaus");
+ok(haQuanto("2026-12-19T13:28:00Z", new Date("2026-12-24T18:00:00Z").getTime()) === "5 dias", "há 5 dias");
+const fe = (id: string, em: string, x: object) => ({ id, autor_id: "eu", autor: "Eu", para_usuario: "Neto", para_setor: null, para_mim: false, texto: id, criado_em: em, lida: true, respostas: [], ...x }) as unknown as Conversa;
+const agoraF = new Date("2026-12-24T18:00:00Z");
+const listaF = falasDaEquipe([
+  fe("hoje", "2026-12-24T12:00:00Z", { respostas: [{ id: "r1", autor_id: "n", autor: "Neto", texto: "sim", criado_em: "2026-12-24T13:00:00Z", lida: true }] }),
+  fe("velha", "2026-12-19T12:00:00Z", { respostas: [{ id: "r2", autor_id: "n", autor: "Neto", texto: "ok", criado_em: "2026-12-20T13:00:00Z", lida: false }] }),
+  fe("dos-outros", "2026-12-24T12:00:00Z", { autor_id: "p" }),
+], "eu", new Set(), agoraF).map((f) => f.id).join(",");
+ok(listaF === "r2,hoje,r1", "Conversa: hoje + não lidas, por hora, só do que participo: " + listaF);
 
 // Lembretes
 const agora = Date.now();

@@ -1,8 +1,9 @@
 "use client";
 
 // Chavinha: o mascote da BSH Norte, porta de comunicação interna da loja (gestor, 16/12/2026).
-// Fica no canto de todas as telas. Abas (gestor, 24/12/2026): Em aberto (o que falta resolver,
-// só sai com "Resolvido") e Histórico (resolvidos, com busca e Reabrir). Mensagens ligadas a OS. Toda mensagem precisa de resposta: crítico TRAVA a tela do destinatário até
+// Fica no canto de todas as telas. Abas (gestor, 24/12/2026): Conversa (pergunta e ela responde
+// sobre a OS; recados da equipe na mesma linha do tempo), Em aberto (só sai com "Resolvido") e
+// Histórico (resolvidos, com busca e Reabrir). REGRA do gestor: um campo de digitar SÓ, embaixo. Toda mensagem precisa de resposta: crítico TRAVA a tela do destinatário até
 // responder; normal e urgente ficam pendentes e lembram a cada X minutos. Sem IA, nada vai
 // ao Bling, nenhuma mensagem a cliente.
 
@@ -11,10 +12,12 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
+import { consultarOs } from "@/app/(sistema)/chavinha/acoes";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
-  contextoDaTela, destino, EVENTO_OS, horaDeLembrar, NOME_NIVEL, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas,
-  type Caixa, type Contatos, type Conversa, type Filtro, type Nivel, type Pendente,
+  apelido, contextoDaTela, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
+  respostasRapidas, saudacao, separarAbertas,
+  type Caixa, type Contatos, type Conversa, type FalaChavinha, type FalaEquipe, type Filtro, type Nivel, type Pendente, type RespostaOs,
 } from "@/lib/chavinha";
 
 const CONFERIR_A_CADA_MS = 20000;
@@ -56,9 +59,18 @@ function avisoDoComputador(titulo: string, corpo: string, tag: string) {
   }
 }
 
-const primeiroNome = (n: string | null) => (n ?? "").split(/\s+/)[0] || "—";
 
-type Destino = { tipo: "setor"; id: number } | { tipo: "pessoa"; id: string } | null;
+const chaveBusca = (termo: string, pessoa: string | null) => `${termo.trim()}|${pessoa ?? ""}`;
+
+type Aba = "conversa" | Filtro;
+/** Conversa que está sendo respondida no campo de baixo. */
+type Respondendo = { id: string; nome: string; texto: string };
+
+// A conversa com a Chavinha fica nesta aba do navegador (some ao fechar a aba). Só da própria pessoa.
+const MAX_FALAS = 100;
+const chaveFalas = (id: string) => `chavinha_conversa_${id}`;
+let seqFala = 0;
+const novaFala = (f: Omit<FalaChavinha, "id" | "em">): FalaChavinha => ({ ...f, id: `f${Date.now()}-${seqFala++}`, em: new Date().toISOString() });
 
 export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; gestor: boolean }) {
   const caminho = usePathname();
@@ -66,7 +78,13 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const [aberto, setAberto] = useState(false);
   const [caixa, setCaixa] = useState<Caixa | null>(null);
   const [contatos, setContatos] = useState<Contatos | null>(null);
-  const [filtro, setFiltro] = useState<Filtro>("abertas");
+  const [aba, setAba] = useState<Aba>("conversa");
+  const filtro: Filtro = aba === "conversa" ? "abertas" : aba;
+  const [falas, setFalas] = useState<FalaChavinha[]>([]);
+  const [pensando, setPensando] = useState(false);
+  const [resolvidasHoje, setResolvidasHoje] = useState<Conversa[]>([]);
+  const [respondendo, setRespondendo] = useState<Respondendo | null>(null);
+  const fimDaLista = useRef<HTMLDivElement | null>(null);
   const [termo, setTermo] = useState("");
   const [pessoa, setPessoa] = useState<string | null>(null);
   const [recemLidas, setRecemLidas] = useState<ReadonlySet<string>>(new Set());
@@ -81,6 +99,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const pedido = useRef({ filtro, termo, pessoa, limite });
   useEffect(() => { pedido.current = { filtro, termo, pessoa, limite }; }, [filtro, termo, pessoa, limite]);
   const [listaDe, setListaDe] = useState<Filtro>("abertas"); // de qual aba é a lista que está na tela
+  const [buscaDe, setBuscaDe] = useState(chaveBusca("", null)); // de qual busca é a lista que está na tela
   const carregando = useRef(false);
   const denovo = useRef(false);
 
@@ -100,6 +119,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
         if (denovo.current) continue; // a aba ou a busca mudou: esta lista já não vale
         setCaixa(data as Caixa);
         setListaDe(q.filtro);
+        setBuscaDe(chaveBusca(q.termo, q.pessoa));
         setErro(null);
       } while (denovo.current);
     } catch {
@@ -174,7 +194,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     if (!travas.length) return;
     const p = travas[0];
     tocar("critico");
-    avisoDoComputador("🔴 CRÍTICO na Chavinha", `${primeiroNome(p.autor)}: ${p.texto}`, p.id);
+    avisoDoComputador("🔴 CRÍTICO na Chavinha", `${apelido(p.autor)}: ${p.texto}`, p.id);
     const original = document.title;
     let pisca = false;
     const t = setInterval(() => {
@@ -202,7 +222,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
       if (novos.length) {
         try { sessionStorage.setItem("chavinha_avisos", JSON.stringify(avisados.current)); } catch { /* */ }
         tocar(novos.some((p) => p.nivel !== "normal") ? "urgente" : "normal");
-        avisoDoComputador("Chavinha: mensagem sem resposta", `${primeiroNome(novos[0].autor)}: ${novos[0].texto}`, novos[0].id);
+        avisoDoComputador("Chavinha: mensagem sem resposta", `${apelido(novos[0].autor)}: ${novos[0].texto}`, novos[0].id);
         setLembretes((atuais) => [...novos, ...atuais.filter((a) => !novos.some((n) => n.id === a.id))].slice(0, 3));
       }
       // Some da lista o que já foi respondido.
@@ -224,11 +244,12 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     return true;
   }, [supabase, caminho, carregar]);
 
-  const irPara = useCallback((f: Filtro) => { setFiltro(f); setTermo(""); setPessoa(null); setLimite(POR_PAGINA); }, []);
+  const irPara = useCallback((f: Aba) => { setAba(f); setTermo(""); setPessoa(null); setLimite(POR_PAGINA); }, []);
 
   const resolver = useCallback(async (id: string) => {
     const { error } = await supabase.rpc("chavinha_resolvido", { p_id: id });
     if (error) setErro(error.message);
+    setRespondendo((r) => (r?.id === id ? null : r));
     await carregar();
   }, [supabase, carregar]);
 
@@ -241,17 +262,70 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 
   // Abrindo o painel: o que está na lista conta como lido.
   useEffect(() => {
-    if (!aberto || !caixa) return;
-    const ids = caixa.conversas.flatMap((c) => [...(c.lida ? [] : [c.id]), ...c.respostas.filter((r) => !r.lida).map((r) => r.id)]);
+    if (!aberto || !caixa || resumo != null) return;
+    const ids = caixa.conversas.flatMap((c) => {
+      // Na Conversa só aparecem os assuntos de que a pessoa participa.
+      if (aba === "conversa" && !(c.para_mim || c.autor_id === eu.id || c.respostas.some((r) => r.autor_id === eu.id))) return [];
+      return [...(c.lida ? [] : [c.id]), ...c.respostas.filter((r) => !r.lida).map((r) => r.id)];
+    });
     if (!ids.length) return;
-    const lidasAgora = caixa.conversas.filter((c) => !c.lida || c.respostas.some((r) => !r.lida)).map((c) => c.id);
+    const lidasAgora = [...caixa.conversas.filter((c) => ids.includes(c.id) || c.respostas.some((r) => ids.includes(r.id))).map((c) => c.id), ...ids];
     const t = setTimeout(async () => {
       setRecemLidas((s) => new Set([...s, ...lidasAgora]));
       await supabase.rpc("chavinha_marcar_lidas", { p_ids: ids });
       void carregar();
     }, 1500);
     return () => clearTimeout(t);
-  }, [aberto, caixa, supabase, carregar]);
+  }, [aberto, aba, caixa, resumo, eu.id, supabase, carregar]);
+
+  // ---------- conversa com a Chavinha ----------
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { setFalas(JSON.parse(sessionStorage.getItem(chaveFalas(eu.id)) ?? "[]")); } catch { /* */ }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [eu.id]);
+  const falar = useCallback((...novas: FalaChavinha[]) => setFalas((atuais) => {
+    const todas = [...atuais, ...novas].slice(-MAX_FALAS);
+    try { sessionStorage.setItem(chaveFalas(eu.id), JSON.stringify(todas)); } catch { /* */ }
+    return todas;
+  }), [eu.id]);
+
+  /** Sem IA: responde sobre OS pelo número; o que ainda não sabe, diz. */
+  const perguntar = useCallback(async (texto: string) => {
+    irPara("conversa");
+    falar(novaFala({ de: "eu", texto }));
+    const pedido = entenderPedido(texto);
+    if (pedido.tipo === "sem_numero") {
+      falar(novaFala({ de: "chavinha", texto: "Por enquanto eu respondo sobre uma OS pelo número. Escreva, por exemplo: como está a 95078. Para falar com alguém da equipe, toque no nome embaixo." }));
+      return;
+    }
+    const antes = pedido.tipo === "ainda_nao" ? `Ainda não sei ${pedido.oQue}.` : "";
+    if (!pedido.numeros.length) { falar(novaFala({ de: "chavinha", texto: `${antes} Por enquanto eu respondo sobre uma OS pelo número.` })); return; }
+    setPensando(true);
+    try {
+      const r = await consultarOs(pedido.numeros);
+      const partes = [antes && `${antes} O que eu posso é mostrar como ${r.os.length === 1 ? "a OS está" : "as OS estão"}:`];
+      if (r.naoAchei.length) partes.push(`Não achei a OS ${r.naoAchei.join(", ")}. Confira o número. OS nova aparece aqui em até 20 minutos.`);
+      if (r.falhou.length) partes.push(`Não consegui ler a OS ${r.falhou.join(", ")} agora. Tente de novo.`);
+      if (pedido.tipo === "os" && pedido.sobraram) partes.push("Mostro até 3 OS por vez. Pergunte as outras em seguida.");
+      falar(novaFala({ de: "chavinha", texto: (r.os.length ? partes : partes.map((x, i) => (i === 0 && antes ? antes : x))).filter(Boolean).join(" "), os: r.os }));
+    } catch {
+      falar(novaFala({ de: "chavinha", texto: "Não consegui ler a OS agora. Tente de novo." }));
+    } finally {
+      setPensando(false);
+    }
+  }, [falar, irPara]);
+
+  // Na Conversa entra também o que foi resolvido hoje, para a linha do tempo não perder pedaços.
+  useEffect(() => {
+    if (!aberto || aba !== "conversa" || !caixa) return;
+    let vivo = true;
+    void supabase.rpc("chavinha_caixa", { p_filtro: "historico", p_busca: null, p_limite: 30 }).then(({ data }) => {
+      if (vivo && data) setResolvidasHoje((data as Caixa).conversas);
+    });
+    return () => { vivo = false; };
+  }, [aberto, aba, caixa, supabase]);
 
   const abrir = () => {
     setAberto(true);
@@ -265,10 +339,24 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 
   const conversas = caixa?.conversas ?? [];
   const pronta = Boolean(caixa) && listaDe === filtro;
+  const buscando = pronta && buscaDe !== chaveBusca(termo, pessoa); // a lista na tela ainda é da busca anterior
   const grupos = separarAbertas(filtro === "abertas" && pronta ? conversas : [], eu.id, undefined, recemLidas);
   const totalAbertas = caixa?.total_abertas ?? 0;
+  const daEquipe = aba === "conversa" && pronta ? falasDaEquipe([...conversas, ...resolvidasHoje.filter((r) => !conversas.some((c) => c.id === r.id))], eu.id, recemLidas) : [];
+  const linhaDoTempo = [
+    ...daEquipe.map((f) => ({ em: f.em, chave: f.id, equipe: f, chavinha: null as FalaChavinha | null })),
+    ...falas.map((f) => ({ em: f.em, chave: f.id, equipe: null as FalaEquipe | null, chavinha: f })),
+  ].sort((a, b) => a.em.localeCompare(b.em));
+  const ultimaFala = linhaDoTempo.at(-1)?.chave ?? "";
+  useEffect(() => {
+    if (aberto && aba === "conversa") fimDaLista.current?.scrollIntoView({ block: "end" });
+  }, [aberto, aba, ultimaFala, pensando]);
+  const comecarResposta = (c: Conversa) => setRespondendo({
+    id: c.id, texto: c.texto,
+    nome: apelido(c.autor_id !== eu.id ? c.autor : c.para_usuario ?? c.para_setor),
+  });
   const cartao = (c: Conversa) => (
-    <Cartao key={c.id} c={c} eu={eu} gestor={gestor} responder={responder} resolver={resolver} reabrir={reabrir} abrirOs={setResumo} supabase={supabase} setErro={setErro} />
+    <Cartao key={c.id} c={c} eu={eu} gestor={gestor} respondendo={respondendo?.id === c.id} responder={comecarResposta} resolver={resolver} reabrir={reabrir} abrirOs={setResumo} supabase={supabase} />
   );
   const grupo = (titulo: string, itens: Conversa[], teste: string) => itens.length > 0 && (
     <div className="chv-grupo" data-teste={`chavinha-grupo-${teste}`}>
@@ -293,11 +381,14 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
           {lembretes.map((p) => (
             <div key={p.id} className={`chv-lembrete n-${p.nivel}`}>
               <div>
-                <strong>{p.para_mim ? "Sem resposta" : "Sem resposta há tempo"}</strong> · {primeiroNome(p.autor)} → {destino(p)}
+                <strong>{p.para_mim ? "Sem resposta" : "Sem resposta há tempo"}</strong> · {apelido(p.autor)} → {destino(p)}
                 <div className="chv-txt">{p.texto}</div>
               </div>
               <div className="chv-acoes">
-                <button type="button" onClick={() => { irPara("abertas"); abrir(); setLembretes((l) => l.filter((x) => x.id !== p.id)); }}>Responder</button>
+                <button type="button" onClick={() => {
+                  irPara("abertas"); abrir(); setLembretes((l) => l.filter((x) => x.id !== p.id));
+                  setRespondendo({ id: p.id, nome: apelido(p.autor), texto: p.texto });
+                }}>Responder</button>
                 <button type="button" className="secundario" onClick={() => setLembretes((l) => l.filter((x) => x.id !== p.id))} title="Esconder (volta a lembrar depois)">✕</button>
               </div>
             </div>
@@ -306,38 +397,57 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
       )}
 
       {aberto && (
-        <section className="chv-painel" aria-label="Chavinha" data-teste="chavinha-painel">
+        <section className={`chv-painel${resumo != null ? " atras" : ""}`} aria-label="Chavinha" data-teste="chavinha-painel">
           <header className="chv-topo">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/chavinha.png" alt="" width={44} height={34} />
-            <div><strong>Chavinha</strong><span>{primeiroNome(eu.nome)}, comunicação interna da loja</span></div>
+            <div><strong>Chavinha</strong><span>{apelido(eu.nome)}, comunicação interna da loja</span></div>
             <button type="button" onClick={() => { setAberto(false); setRecemLidas(new Set()); }} aria-label="Fechar" data-teste="chavinha-fechar">✕</button>
             <nav className="chv-abas" aria-label="Assuntos">
               {([
+                ["conversa", "Conversa"],
                 ["abertas", `Em aberto${totalAbertas ? ` (${totalAbertas})` : ""}`],
                 ["historico", "Histórico"],
-                // Só até existir a Supervisão: o gestor não perde o acesso às conversas da equipe.
-                ...(gestor ? [["todas", "Todas"]] : []),
-              ] as [Filtro, string][]).map(([f, r]) => (
-                <button key={f} type="button" className={filtro === f ? "ativo" : ""} aria-pressed={filtro === f} onClick={() => irPara(f)} data-teste={`chavinha-aba-${f}`}>{r}</button>
+              ] as [Aba, string][]).map(([f, r]) => (
+                <button key={f} type="button" className={aba === f || (f === "historico" && aba === "todas") ? "ativo" : ""} aria-pressed={aba === f} onClick={() => irPara(f)} data-teste={`chavinha-aba-${f}`}>{r}</button>
               ))}
             </nav>
           </header>
           {erro && <p className="chv-erro" role="alert">{erro}</p>}
           <div className="chv-lista" data-teste="chavinha-lista">
-            <input type="search" className="chv-busca" placeholder="Buscar: palavra, pessoa, OS, máquina" value={termo}
-              onChange={(e) => { setTermo(e.target.value); setLimite(POR_PAGINA); }} aria-label="Buscar assuntos" data-teste="chavinha-busca" />
+            {aba === "conversa" && (
+              <div className="chv-conversa" data-teste="chavinha-conversa">
+                {pronta && (
+                  <div className="chv-fala dela" data-teste="chavinha-saudacao">
+                    {saudacao(eu.nome, grupos.comVoce.length)}
+                    {grupos.comVoce.length > 0 && <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => irPara("abertas")}>Ver em aberto</button></div>}
+                  </div>
+                )}
+                {linhaDoTempo.map((l) => l.chavinha
+                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} />
+                  : <FalaDaEquipe key={l.chave} f={l.equipe!} responder={comecarResposta} abrirOs={setResumo} supabase={supabase} />)}
+                {pensando && <div className="chv-fala dela suave" role="status" data-teste="chavinha-pensando">Procurando…</div>}
+                <div ref={fimDaLista} />
+              </div>
+            )}
+            {aba !== "conversa" && (
+              <input type="search" className="chv-busca" placeholder="Buscar: palavra, pessoa, OS, máquina" value={termo}
+                onChange={(e) => { setTermo(e.target.value); setLimite(POR_PAGINA); }} aria-label="Buscar assuntos" data-teste="chavinha-busca" />
+            )}
+            {gestor && aba === "historico" && <button type="button" className="chv-equipe" onClick={() => irPara("todas")} data-teste="chavinha-ver-equipe">Ver as conversas da equipe</button>}
+            {aba === "todas" && <button type="button" className="chv-equipe" onClick={() => irPara("historico")} data-teste="chavinha-ver-minhas">← Voltar ao meu histórico</button>}
             {filtro !== "abertas" && (
               <div className="chv-chips chv-pessoas" data-teste="chavinha-pessoas">
                 <button type="button" className={pessoa ? "" : "ativo"} onClick={() => setPessoa(null)}>Todos</button>
                 {(contatos?.pessoas ?? []).map((p) => (
                   <button key={p.id} type="button" className={pessoa === p.id ? "ativo" : ""} title={p.nome}
-                    onClick={() => { setPessoa(pessoa === p.id ? null : p.id); setLimite(POR_PAGINA); }}>{primeiroNome(p.nome)}</button>
+                    onClick={() => { setPessoa(pessoa === p.id ? null : p.id); setLimite(POR_PAGINA); }}>{apelido(p.nome)}</button>
                 ))}
               </div>
             )}
             {(!caixa || listaDe !== filtro) && !erro && <p className="suave pequeno">Carregando…</p>}
-            {pronta && filtro === "abertas" && (
+            {buscando && aba !== "conversa" && !erro && <p className="suave pequeno" role="status" data-teste="chavinha-buscando">Buscando…</p>}
+            {pronta && aba === "abertas" && (
               <>
                 {grupo("Com você", grupos.comVoce, "comvoce")}
                 {grupo("Esperando os outros", grupos.esperando, "esperando")}
@@ -352,7 +462,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               </>
             )}
             {pronta && filtro !== "abertas" && conversas.map(cartao)}
-            {pronta && conversas.length === 0 && (
+            {pronta && aba !== "conversa" && !buscando && conversas.length === 0 && (
               <p className="suave" data-teste="chavinha-vazio">
                 {termo.trim() || pessoa ? "Nada encontrado com essa busca." : filtro === "abertas" ? "Nada em aberto. Tudo resolvido." : filtro === "historico" ? "Nenhum assunto resolvido ainda." : "Nenhuma conversa ainda."}
               </p>
@@ -362,63 +472,126 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
             )}
           </div>
           <Escrever eu={eu} contatos={contatos} osContexto={osContexto} atendimentoId={contexto.atendimentoId} caminho={caminho}
-            aoEnviar={async () => { irPara("abertas"); await carregar(); }} setErro={setErro} supabase={supabase} />
+            perguntar={perguntar} pensando={pensando} respondendo={respondendo} pararResposta={() => setRespondendo(null)} responder={responder}
+            aoEnviar={async () => { irPara("conversa"); await carregar(); }} setErro={setErro} supabase={supabase} />
         </section>
       )}
 
       {travas.length > 0 && <Trava p={travas[0]} total={travas.length} responder={responder} supabase={supabase} eu={eu} setErro={setErro} />}
-      {resumo != null && <JanelaResumo blingId={resumo} onFechar={() => setResumo(null)} />}
+      {resumo != null && <JanelaResumo blingId={resumo} onFechar={() => setResumo(null)} voltar={aberto ? "Voltar à Chavinha" : undefined} />}
     </>
   );
 }
 
-// ---------- escrever ----------
-function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, setErro, supabase }: {
+// ---------- falas da aba Conversa ----------
+function FalaDaChavinha({ f, abrirOs }: { f: FalaChavinha; abrirOs: (blingId: number) => void }) {
+  if (f.de === "eu") return <div className="chv-fala minha" data-teste="chavinha-fala-minha">{f.texto}</div>;
+  return (
+    <div className="chv-fala dela" data-teste="chavinha-fala-dela">
+      {f.texto && <p className="chv-txt">{f.texto}</p>}
+      {(f.os ?? []).map((o: RespostaOs) => (
+        <div key={o.numero} className="chv-os">
+          <strong>{o.frase}</strong>
+          <dl>{o.linhas.map((l) => <div key={l.rotulo}><dt>{l.rotulo}</dt><dd>{l.valor}</dd></div>)}</dl>
+          {o.avisos.map((a) => <p key={a} className="pequeno suave">{a}</p>)}
+          <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => abrirOs(o.blingId)} data-teste="chavinha-fala-abrir-os">Abrir a OS {o.numero}</button></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FalaDaEquipe({ f, responder, abrirOs, supabase }: {
+  f: FalaEquipe; responder: (c: Conversa) => void; abrirOs: (blingId: number) => void; supabase: ReturnType<typeof clienteNavegador>;
+}) {
+  const c = f.conversa;
+  return (
+    <div className={`chv-fala ${f.minha ? "minha" : "equipe"}`} data-teste={f.minha ? "chavinha-fala-minha" : "chavinha-fala-equipe"}>
+      {f.minha ? <small>Para {apelido(f.para)}</small> : null}
+      {f.sobre && <small className="chv-sobre">Sobre: {f.sobre}</small>}
+      <p className="chv-txt">{!f.minha && <strong>{apelido(f.autor)}{f.sobre ? " respondeu" : ""}: </strong>}{f.texto}</p>
+      <Imagens caminhos={f.anexos} supabase={supabase} />
+      {!f.minha && f.ultima && (
+        <div className="chv-fala-botoes">
+          {c.resolvido_em ? <small>Resolvido</small> : <button type="button" className="secundario" onClick={() => responder(c)}>Responder</button>}
+          {c.os_numero && c.os_bling_id && <button type="button" className="secundario" onClick={() => abrirOs(c.os_bling_id!)}>Abrir a OS {c.os_numero}</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- escrever: o único campo da Chavinha ----------
+function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, perguntar, pensando, respondendo, pararResposta, responder, aoEnviar, setErro, supabase }: {
   eu: { id: string; nome: string };
   contatos: Contatos | null;
   osContexto: string | null;
   atendimentoId: string | null;
   caminho: string;
+  perguntar: (texto: string) => Promise<void>;
+  pensando: boolean;
+  respondendo: Respondendo | null;
+  pararResposta: () => void;
+  responder: (id: string, texto: string, anexos?: string[]) => Promise<boolean>;
   aoEnviar: () => Promise<void>;
   setErro: (e: string | null) => void;
   supabase: ReturnType<typeof clienteNavegador>;
 }) {
-  const [para, setPara] = useState<Destino>(null);
+  const [para, setPara] = useState<string | null>(null); // null = Chavinha
   const [paraAuto, setParaAuto] = useState(false);
   const [nivel, setNivel] = useState<Nivel>("normal");
   const [texto, setTexto] = useState("");
-  const [os, setOs] = useState<string | null>(null);
   const [osTirada, setOsTirada] = useState(false);
   const [ligarAtd, setLigarAtd] = useState(true);
   const [enviando, setEnviando] = useState(false);
-  const [ok, setOk] = useState<string | null>(null);
   const imgs = useAnexos(supabase, eu.id, setErro);
+  const campo = useRef<HTMLTextAreaElement | null>(null);
 
-  const osSugerida = osTirada ? null : os ?? osNoTexto(texto) ?? osContexto;
-  const pessoas = contatos?.pessoas ?? [];
+  const osSugerida = osTirada ? null : osNoTexto(texto) ?? osContexto;
+  const pessoas = (contatos?.pessoas ?? []).filter((p) => !ehRobo(p));
+  const paraPessoa = !respondendo && para !== null;
+  const temImagem = imgs.caminhos.length > 0;
+
+  useEffect(() => { if (respondendo) campo.current?.focus(); }, [respondendo]);
 
   const mudarTexto = (t: string) => {
     setTexto(t);
-    setOk(null);
-    // "Janderson, ..." escolhe a pessoa sozinho (se ninguém foi escolhido à mão).
-    if (!para || paraAuto) {
-      const p = pessoaNoComeco(t, pessoas);
-      if (p) { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(true); }
-      else if (paraAuto) { setPara(null); setParaAuto(false); }
-    }
+    setErro(null);
+    // "Neto, ..." escolhe a pessoa sozinho (se ninguém foi escolhido à mão).
+    if (respondendo || (para && !paraAuto)) return;
+    const p = pessoaNoComeco(t, pessoas);
+    if (p) { setPara(p.id); setParaAuto(true); }
+    else if (paraAuto) { setPara(null); setParaAuto(false); }
   };
+  const escolher = (id: string | null) => { pararResposta(); setPara(id); setParaAuto(false); setErro(null); if (!id) setNivel("normal"); campo.current?.focus(); };
+  const limpar = () => { imgs.limpar(); setTexto(""); setNivel("normal"); setOsTirada(false); setPara(null); setParaAuto(false); };
 
   const enviar = async () => {
-    if (!para) { setErro("Toque no nome de quem vai receber (Para)."); return; }
-    if (!texto.trim() && !imgs.caminhos.length) { setErro("Escreva a mensagem ou cole um print."); return; }
+    if (enviando) return;
     if (imgs.enviando) { setErro("Espere a imagem terminar de subir."); return; }
-    setEnviando(true);
+    if (!texto.trim() && !temImagem) { setErro("Escreva a mensagem primeiro."); return; }
     setErro(null);
+    if (respondendo) {
+      setEnviando(true);
+      const foi = await responder(respondendo.id, texto, imgs.caminhos);
+      setEnviando(false);
+      if (foi) { limpar(); pararResposta(); }
+      return;
+    }
+    if (!para) {
+      if (temImagem) { setErro("Imagem vai para uma pessoa: toque no nome de quem vai receber."); return; }
+      if (nivel === "critico") { setErro("Crítico vai para uma pessoa: toque no nome de quem vai receber."); return; }
+      if (pensando) return;
+      const t = texto.trim();
+      limpar();
+      await perguntar(t);
+      return;
+    }
+    setEnviando(true);
     const { error } = await supabase.rpc("chavinha_enviar", {
       p: {
-        para_setor: para.tipo === "setor" ? para.id : null,
-        para_usuario: para.tipo === "pessoa" ? para.id : null,
-        // Termina com "?": vira pergunta (respostas de um toque Sim/Não).
+        para_setor: null, para_usuario: para,
+        // Termina com "?": vira pergunta (respostas de um toque Sim/Não na trava do crítico).
         nivel, pergunta: /\?\s*$/.test(texto), texto: texto.trim(), opcoes: [],
         anexos: imgs.caminhos,
         os_numero: osSugerida, atendimento_id: ligarAtd ? atendimentoId : null, tela: caminho,
@@ -426,128 +599,108 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, aoEnviar, 
     });
     setEnviando(false);
     if (error) { setErro(error.message); return; }
-    const nomeDestino = primeiroNome(pessoas.find((p) => p.id === para.id)?.nome ?? "");
-    setOk(`Enviada para ${nomeDestino}.`);
-    imgs.limpar();
-    setTexto(""); setNivel("normal"); setOs(null); setOsTirada(false); setPara(null); setParaAuto(false);
+    limpar();
     await aoEnviar();
   };
 
+  const nomeEscolhido = apelido(pessoas.find((p) => p.id === para)?.nome);
   return (
     <div className="chv-escrever" data-teste="chavinha-escrever">
+      {respondendo && (
+        <div className="chv-respondendo" data-teste="chavinha-respondendo">
+          <span>Respondendo a <strong>{respondendo.nome}</strong>: {respondendo.texto}</span>
+          <button type="button" onClick={pararResposta} aria-label="Parar de responder">✕</button>
+        </div>
+      )}
       <div className="chv-linha chv-campo">
-        <textarea rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
+        <textarea ref={campo} rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
           onPaste={imgs.aoColar} aria-label="Escrever mensagem"
-          placeholder="Ex.: Neto, a 98767 está pronta? (Ctrl+V cola um print)"
+          placeholder={respondendo ? "Escreva a resposta" : para ? `Mensagem para ${nomeEscolhido}` : "Fale com a Chavinha. Ex.: como está a 95078"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
-        <button type="button" onClick={() => void enviar()} disabled={enviando} data-teste="chavinha-enviar">{enviando ? "Enviando…" : "Enviar"}</button>
+        <button type="button" onClick={() => void enviar()} disabled={enviando || (pensando && !respondendo && !para)} data-teste="chavinha-enviar">{enviando ? "Enviando…" : "Enviar"}</button>
       </div>
       <div className="chv-chips">
-        <span className="chv-rot">Para</span>
-        {pessoas.map((p) => (
-          <button key={p.id} type="button" className={`pessoa${para?.tipo === "pessoa" && para.id === p.id ? " ativo" : ""}`}
-            onClick={() => { setPara({ tipo: "pessoa", id: p.id }); setParaAuto(false); }} title={p.nome}>
-            {primeiroNome(p.nome)}
+        {!respondendo && (
+          <>
+            <span className="chv-rot">Para</span>
+            <button type="button" className={para === null ? "ativo" : ""} aria-pressed={para === null} onClick={() => escolher(null)} data-teste="chavinha-para-ela">Chavinha</button>
+            {pessoas.map((p) => (
+              <button key={p.id} type="button" className={`pessoa${para === p.id ? " ativo" : ""}`} aria-pressed={para === p.id} onClick={() => escolher(p.id)} title={p.nome}>{apelido(p.nome)}</button>
+            ))}
+            {!contatos && <span className="suave pequeno">carregando…</span>}
+          </>
+        )}
+        {!respondendo && (
+          <button type="button" className={`nivel n-critico${nivel === "critico" ? " ativo" : ""}`} data-teste="chavinha-critico" aria-pressed={nivel === "critico"}
+            onClick={() => setNivel(nivel === "critico" ? "normal" : "critico")} title="Trava a tela de quem recebe até responder. Sem marcar, vai normal.">
+            {nivel === "critico" ? "🔴 Crítico (trava a tela)" : "Crítico"}
           </button>
-        ))}
-        {!contatos && <span className="suave pequeno">carregando…</span>}
-        {/* Gestor, 17/12: só "Crítico" para marcar; sem marcar vai normal. */}
-        <button type="button" className={`nivel n-critico${nivel === "critico" ? " ativo" : ""}`} data-teste="chavinha-critico" aria-pressed={nivel === "critico"}
-          onClick={() => setNivel(nivel === "critico" ? "normal" : "critico")} title="Trava a tela de quem recebe até responder. Sem marcar, vai normal.">
-          {nivel === "critico" ? "🔴 Crítico (trava a tela)" : "Crítico"}
-        </button>
-        <BarraAnexos a={imgs} />
-        {osSugerida && (
+        )}
+        {(paraPessoa || respondendo || temImagem || imgs.enviando > 0) && <BarraAnexos a={imgs} />}
+        {paraPessoa && osSugerida && (
           <span className="chv-ctx" data-teste="chavinha-os">OS {osSugerida}
-            <button type="button" onClick={() => { setOs(null); setOsTirada(true); }} aria-label="Tirar a OS">✕</button>
+            <button type="button" onClick={() => setOsTirada(true)} aria-label="Tirar a OS">✕</button>
           </span>
         )}
-        {!osSugerida && osTirada && <button type="button" className="secundario" onClick={() => setOsTirada(false)}>+ OS</button>}
-        {atendimentoId && (
+        {paraPessoa && osTirada && <button type="button" className="secundario" onClick={() => setOsTirada(false)}>+ OS</button>}
+        {paraPessoa && atendimentoId && (
           <span className={`chv-ctx${ligarAtd ? "" : " off"}`}>Atendimento aberto
             <button type="button" onClick={() => setLigarAtd(!ligarAtd)} aria-label={ligarAtd ? "Não ligar ao atendimento" : "Ligar ao atendimento"}>{ligarAtd ? "✕" : "+"}</button>
           </span>
         )}
-        {ok && <span className="chv-ok" role="status">{ok}</span>}
       </div>
-      <span className="chv-eu suave pequeno">Você: {primeiroNome(eu.nome)}</span>
     </div>
   );
 }
 
-// ---------- uma conversa ----------
-function Cartao({ c, eu, gestor, responder, resolver, reabrir, abrirOs, supabase, setErro }: {
+// ---------- um assunto (Em aberto e Histórico): sem campo de digitar ----------
+function Cartao({ c, eu, gestor, respondendo, responder, resolver, reabrir, abrirOs, supabase }: {
   c: Conversa;
   eu: { id: string; nome: string };
   gestor: boolean;
-  responder: (id: string, texto: string, anexos?: string[]) => Promise<boolean>;
+  respondendo: boolean;
+  responder: (c: Conversa) => void;
   resolver: (id: string) => Promise<void>;
   reabrir: (id: string) => Promise<void>;
   abrirOs: (blingId: number) => void;
   supabase: ReturnType<typeof clienteNavegador>;
-  setErro: (e: string | null) => void;
 }) {
-  const [texto, setTexto] = useState("");
-  const imgs = useAnexos(supabase, eu.id, setErro);
-  const mandar = async () => {
-    if (imgs.enviando) return;
-    if (await responder(c.id, texto, imgs.caminhos)) { setTexto(""); imgs.limpar(); }
-  };
-  const temAlgo = Boolean(texto.trim() || imgs.caminhos.length);
   const meu = c.autor_id === eu.id;
   const podeResponder = c.para_mim || meu || gestor;
   const pendente = !c.recebido_em && !c.resolvido_em;
   const naoLida = !c.lida || c.respostas.some((r) => !r.lida);
   return (
-    <article className={`chv-cartao n-${c.nivel}${naoLida ? " nao-lida" : ""}${c.resolvido_em ? " resolvida" : ""}`} data-teste="chavinha-cartao">
+    <article className={`chv-cartao n-${c.nivel}${naoLida ? " nao-lida" : ""}${c.resolvido_em ? " resolvida" : ""}${respondendo ? " respondendo" : ""}`} data-teste="chavinha-cartao">
       <div className="chv-cab">
-        {c.nivel !== "normal" && <span className={`chv-nivel n-${c.nivel}`}>{NOME_NIVEL[c.nivel]}</span>}
-        {c.pergunta && <span className="chv-nivel pergunta">Pergunta</span>}
-        <span title={`De ${c.autor}`}><strong>{meu ? "Você" : primeiroNome(c.autor)}</strong> → {c.para_usuario_id === eu.id ? "você" : destino(c)}</span>
+        {c.resolvido_em ? <span className="chv-selo ok">Resolvido por {apelido(c.resolvido_por)}, {quando(c.resolvido_em)}</span>
+          : pendente ? <span className={`chv-selo ${c.nivel === "critico" ? "critico" : "espera"}`}>{c.nivel === "critico" ? "Crítico, sem" : "Sem"} resposta há {haQuanto(c.criado_em)}</span>
+          : <span className="chv-selo ok">Respondida por {apelido(c.recebido_por)}</span>}
         <span className="chv-hora" title={new Date(c.criado_em).toLocaleString("pt-BR", { timeZone: "America/Manaus" })}>{quando(c.criado_em)}</span>
       </div>
-      <p className="chv-txt">{c.texto}</p>
+      <span className="suave pequeno" title={`De ${c.autor}`}>{meu ? "Você" : apelido(c.autor)} para {c.para_usuario_id === eu.id ? "você" : c.para_usuario ? apelido(c.para_usuario) : destino(c)}</span>
+      <p className="chv-txt"><strong>{c.texto}</strong></p>
       <Imagens caminhos={c.anexos} supabase={supabase} />
-      {(c.os_numero || c.atendimento_id) && (
-        <div className="chv-links">
-          {c.os_numero && (c.os_bling_id
-            ? <button type="button" className="link-os" onClick={() => abrirOs(c.os_bling_id!)} data-teste="chavinha-abrir-os">📋 OS {c.os_numero}</button>
-            : <span className="suave pequeno">OS {c.os_numero}</span>)}
-          {c.atendimento_id && <Link href={`/atendimentos/${c.atendimento_id}`}>Atendimento {c.atendimento_codigo ?? ""}</Link>}
-        </div>
-      )}
       {c.respostas.map((r) => (
         <div key={r.id} className={`chv-resp${r.lida ? "" : " nao-lida"}`}>
-          <strong>{r.autor_id === eu.id ? "Você" : primeiroNome(r.autor)}:</strong> {r.texto} <span className="chv-hora">{quando(r.criado_em)}</span>
+          <strong>{r.autor_id === eu.id ? "Você" : apelido(r.autor)}:</strong> {r.texto} <span className="chv-hora">{quando(r.criado_em)}</span>
           <Imagens caminhos={r.anexos} supabase={supabase} />
         </div>
       ))}
-      <div className="chv-estado">
-        {c.resolvido_em ? <span className="ok">✔ Resolvida por {primeiroNome(c.resolvido_por)} · {quando(c.resolvido_em)}</span>
-          : pendente ? <span className={c.escalado ? "atrasada" : "espera"}>⏳ Sem resposta{c.escalado ? " (passou do prazo)" : ""}</span>
-          : <span className="ok">✓ Respondida por {primeiroNome(c.recebido_por)} · {quando(c.recebido_em!)}</span>}
-      </div>
-      {podeResponder && c.resolvido_em && (
-        <div><button type="button" className="secundario" onClick={() => void reabrir(c.id)} title="Não resolveu de verdade: volta para Em aberto" data-teste="chavinha-reabrir">Reabrir</button></div>
-      )}
-      {podeResponder && !c.resolvido_em && (
-        <div className="chv-responder">
-          {(c.para_mim || gestor) && !meu && (
-            <div className="chv-chips">
-              {respostasRapidas(c).map((r) => (
-                <button key={r} type="button" onClick={() => void responder(c.id, r)} data-teste="chavinha-resposta-rapida">{r}</button>
-              ))}
-            </div>
-          )}
-          <div className="chv-linha">
-            <BarraAnexos a={imgs} compacto />
-            <input type="text" value={texto} maxLength={1000} placeholder={meu ? "Escrever mais…" : "Responder…"} onChange={(e) => setTexto(e.target.value)}
-              onPaste={imgs.aoColar} onKeyDown={(e) => { if (e.key === "Enter" && temAlgo) void mandar(); }} data-teste="chavinha-responder" />
-            <button type="button" disabled={!temAlgo || imgs.enviando > 0} onClick={() => void mandar()}>Enviar</button>
+      <div className="chv-links">
+        {podeResponder && !c.resolvido_em && (
+          <>
+            <button type="button" className={respondendo ? "" : "secundario"} onClick={() => responder(c)} data-teste="chavinha-responder">Responder</button>
             <button type="button" className="resolver" onClick={() => void resolver(c.id)} title="Encerra o assunto: vai para o Histórico" data-teste="chavinha-resolvido">Resolvido</button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+        {podeResponder && c.resolvido_em && (
+          <button type="button" className="secundario" onClick={() => void reabrir(c.id)} title="Não resolveu de verdade: volta para Em aberto" data-teste="chavinha-reabrir">Reabrir</button>
+        )}
+        {c.os_numero && (c.os_bling_id
+          ? <button type="button" className="link-os" onClick={() => abrirOs(c.os_bling_id!)} data-teste="chavinha-abrir-os">OS {c.os_numero}</button>
+          : <span className="suave pequeno">OS {c.os_numero}</span>)}
+        {c.atendimento_id && <Link href={`/atendimentos/${c.atendimento_id}`}>Atendimento {c.atendimento_codigo ?? ""}</Link>}
+      </div>
     </article>
   );
 }
