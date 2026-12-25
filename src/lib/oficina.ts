@@ -17,12 +17,14 @@ export type RegrasOficina = {
   montar_pequena_min: number; montar_media_min: number; montar_maior_min: number;
   /** Remontagem: 30 min; só demolidor grande leva 1 hora. */
   remontar_min: number; remontar_demolidor_min: number;
-  orcamento_min: number; lavagem_min: number; lavagem_grande_min: number;
+  /** Orçamento: pequena, as demais e demolidor grande. */
+  orcar_pequena_min: number; orcar_media_min: number; orcar_demolidor_min: number;
+  lavagem_min: number; lavagem_grande_min: number;
   /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
   bling_situacao: boolean;
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcamento_min: 40, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -33,7 +35,7 @@ export function lerRegras(v: unknown): RegrasOficina {
   return {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
-    orcamento_min: n("orcamento_min"),
+    orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
     lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
   };
 }
@@ -261,7 +263,7 @@ export function programar(x: Entrada): Plano {
   const dono = new Map(x.equipe.map((p) => [p.id, p]));
   const R = x.regras;
   const dur = (j: Trabalho) => {
-    if (j.t === "o") return R.orcamento_min;
+    if (j.t === "o") { const o = mapa.get(j.id); return o?.demolidor ? R.orcar_demolidor_min : o?.porte === "pequena" ? R.orcar_pequena_min : R.orcar_media_min; }
     if (j.t === "r") return mapa.get(j.id)?.demolidor ? R.remontar_demolidor_min : R.remontar_min;
     const porte = mapa.get(j.id)?.porte ?? "media";
     return j.t === "l" ? (porte === "maior" ? R.lavagem_grande_min : R.lavagem_min) : tempoMontar(porte, R);

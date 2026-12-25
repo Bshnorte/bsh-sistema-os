@@ -22,7 +22,7 @@ const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
-const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90, remontar_min: 60 }, agora, manual: { ordem: null, minimos: {} }, ...m });
+const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90, remontar_min: 60, orcar_media_min: 40 }, agora, manual: { ordem: null, minimos: {} }, ...m });
 
 // Situações do Bling
 ok(filaDaSituacao("Aprovada") === "aprovada" && filaDaSituacao("Aguardando peça") === "aprovada", "Aprovada e Aguardando peça = a separar");
@@ -159,6 +159,7 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
   ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 30 && tempo("maior", "remontar", true) === 60, "remontagem: 30 min, demolidor grande 1 hora");
   ok(["MARTELO GSH 500 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "Martelo rompedor 11 kg"].every(demolidorGrande)
     && !["MARTELETE GBH 2-24 D 127V", "MARTELETE HR2470", "SERRA POLICORT GCO 2000 BOSCH", "LAVA-JATO HW101", "ESMERILHADEIRA GWS 22-180", "Martelete 3 kg"].some(demolidorGrande), "quem é demolidor grande");
+  ok(tempo("pequena", "orcar") === 30 && tempo("media", "orcar") === 45 && tempo("maior", "orcar") === 45 && tempo("maior", "orcar", true) === 90, "orçamento: 30, 45 e demolidor 1h30");
   ok(tempo("pequena", "separar") === 30 && tempo("media", "separar") === 30 && tempo("maior", "separar") === 50, "lavagem: 30 min, maiores 50");
 }
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: "true" }).bling_situacao, "parâmetros com defesa");
