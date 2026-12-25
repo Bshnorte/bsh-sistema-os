@@ -17,7 +17,7 @@ import {
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
   AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
-  paraIso, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
+  paraIso, podeImpedir, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
 // Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
@@ -291,11 +291,11 @@ export async function liberarSemPeca(id: number): Promise<R> {
   return agir(async ({ os }) => (await mandarParaOficina(os(id).n, true)));
 }
 
-/** Aprovada que não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, solta as peças e avisa o comercial. */
+/** Não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, solta as peças e avisa o comercial. */
 export async function marcarImpedida(id: number, motivo: string, texto: string): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), m = MOTIVOS_IMPEDIDA.find((x) => x === motivo), t = texto.trim().slice(0, 500);
-    if (!["separar", "oficina", "parada"].includes(o.st)) throw new Aviso(`A OS ${o.n} não está entre as aprovadas.`);
+    if (!podeImpedir(o.st)) throw new Aviso(`A OS ${o.n} já foi concluída, é de remontagem ou já está impedida.`);
     if (!m) throw new Aviso("Escolha o motivo.");
     if (!t) throw new Aviso("Escreva em uma frase o que aconteceu. O comercial vai ler.");
     const agora = new Date().toISOString(), compradas = o.pecas.filter((p) => p.sit === "comprada").map((p) => p.nome);

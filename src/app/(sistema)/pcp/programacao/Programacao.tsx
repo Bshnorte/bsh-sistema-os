@@ -133,7 +133,7 @@ export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, 
         ))}
       </div>
       {arrasta && <div ref={fantasma} className="of-cd of-gh"><span className="l1"><b>{arrasta.n}</b></span><span className="l2">{arrasta.maq}</span></div>}
-      {aberta && <JanelaOs os={aberta} acao={acao} fechar={() => setAberta(null)} mudar={aberta.st !== "orcar"} />}
+      {aberta && <JanelaOs os={aberta} acao={acao} fechar={() => setAberta(null)} mudar={aberta.st !== "orcar"} impedir />}
       {conflito && (
         <Janela titulo="Essa mudança atrasa outra OS" fechar={() => setConflito(null)}>
           <ul className="of-lista">{conflito.r.atrasa!.map((a) => <li key={a.n}><span><b>OS {a.n}</b> {a.maq}<small>{a.texto}</small></span></li>)}</ul>

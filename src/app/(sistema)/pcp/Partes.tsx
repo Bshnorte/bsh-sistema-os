@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { MOTIVOS_IMPEDIDA } from "@/lib/oficina";
+import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
@@ -65,7 +65,7 @@ export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string };
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean }) {
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean }) {
   const [d, setD] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState("");
   const [hora, setHora] = useState(os.hora);
@@ -91,7 +91,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true }: { os: OsVista; fech
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>
       )}
-      {mudar && ["separar", "oficina", "parada"].includes(os.st) && (
+      {(mudar || impedir) && podeImpedir(os.st) && (
         <details data-teste="impedida"><summary>Não dá para executar este conserto</summary>
           <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => marcarImpedida(os.id, motivo, conta), fechar); }}>
             <select aria-label="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)}><option value="">Escolha o motivo</option>{MOTIVOS_IMPEDIDA.map((m) => <option key={m}>{m}</option>)}</select>

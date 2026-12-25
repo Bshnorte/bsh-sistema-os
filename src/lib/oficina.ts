@@ -49,7 +49,11 @@ export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean 
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
 export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
-/** Aprovada que não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. */
+/**
+ * Não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. Recebe OS de qualquer situação,
+ * menos concluída, finalizada, a remontar e remontada sem conserto.
+ */
+export const podeImpedir = (st: Estado) => st === "orcar" || st === "separar" || st === "oficina" || st === "parada";
 export const IMPEDIDA = "Impedida";
 export const MOTIVOS_IMPEDIDA = ["Peça não existe mais", "Fornecedor não entrega", "Preço da peça inviável", "Outro motivo"] as const;
 
