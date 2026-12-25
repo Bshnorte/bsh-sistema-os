@@ -132,6 +132,7 @@ main:has(.of) { max-width: 1380px; }
 
 /* oficina */
 .of-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; align-items: start; } .of-li { border-top: 1px solid var(--li); padding: 8px 0; }
+.of-li.reta { flex-wrap: nowrap; } .of-li.reta > :first-child { flex: 1; min-width: 0; }
 .of-nm { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 9px; } .of-nm div { background: var(--bg); border-radius: 10px; padding: 9px 11px; font-size: 13px; line-height: 1.3; } .of-nm b { display: block; font-size: 20px; } .of-nm .orc { background: var(--orcb); color: var(--orc); } .of-nm .lav { background: var(--lavb); color: var(--lav); } .of-nm .mon { background: var(--monb); color: var(--mon); } .of-nm .rem { background: var(--remb); color: var(--rem); }
 .of-rola { overflow-x: auto; } .of table.of-eq { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 13px; } .of-eq th, .of-eq td { text-align: left; vertical-align: top; padding: 8px 14px 8px 0; border: 0; border-top: 1px solid var(--li); font-weight: 400; background: none; } .of-eq thead th { border-top: 0; color: var(--az); font-weight: 600; } .of-eq tbody th { font-weight: 600; } .of-eq small { display: block; }
 .of-bx { height: 6px; background: var(--bg); border-radius: 9px; overflow: hidden; margin: 5px 0; } .of-bx i { display: block; height: 100%; background: var(--ac); } .of-bx i.ch { background: var(--ve); }
