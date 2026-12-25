@@ -51,7 +51,8 @@ ok(cli("o que a Amazon Aço tem aqui?") === "amazon aço", "o que a empresa tem 
 ok(cli("me mande as maquinas do jonathan") === "jonathan", "'me mande' é para mostrar, não para enviar");
 ok(cli("Jonathan Souza") === "jonathan souza", "só o nome também vale");
 ok(cli("quanto o jonathan deve") === "jonathan", "quanto o cliente deve");
-ok(["bom dia", "obrigado", "quais as máquinas paradas?", "vou almoçar e volto mais tarde", "tudo bem?"].every((t) => cli(t) === "sem_numero"), "conversa solta não vira nome de cliente");
+ok(["bom dia", "obrigado", "vou almoçar e volto mais tarde", "tudo bem?"].every((t) => cli(t) === "sem_numero"), "conversa solta não vira nome de cliente");
+ok(cli("quais as máquinas paradas?") === "consulta" && cli("quando sai a máquina do jonathan?") === "jonathan", "paradas é situação do PCP; 'quando sai' não entra no nome");
 ok(cli("mande as máquinas do jonathan para o cliente") === "ainda_nao" && cli("me mande um aviso quando a 95078 ficar pronta") === "ainda_nao", "enviar e avisar continuam 'ainda não'");
 const base = ["Jhonatan Lima", "JONATHAN SOUZA", "Bertolini da Amazônia LTDA", "Ana Paula", "Anastácia"].map((cliente) => ({ cliente }));
 const acha = (n: string) => doCliente(n, base).map((x) => x.cliente).join("|");

@@ -150,6 +150,25 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await pergunta('procura o jonatham');
   ok((await dela()).includes('Seria este?') && (await p.locator('[data-teste=chavinha-escolher-cliente]').last().locator('button').count()) === 1, 'nome com letra trocada: sugere o parecido e espera a pessoa confirmar');
   await pergunta('maquinas do fulano'); ok((await dela()).includes('Não achei nenhuma OS não finalizada'), 'cliente sem OS aberta: diz que não achou');
+  // Perguntas naturais e IA (gestor, 25/12/2026, frase real)
+  await p.evaluate(() => { window.iaChamadas = []; });
+  await pergunta('quais as os em aprovada?');
+  ok((await dela()).includes('São 12 OS em Aprovada') && (await dela()).includes('Cliente Exemplo') && (await dela()).includes('sai amanhã'), 'caso real: lista as aprovadas, com cliente e saída');
+  ok(await p.evaluate(() => { const l = document.querySelector('[data-teste=chavinha-lista]').getBoundingClientRect(); const f = [...document.querySelectorAll('[data-teste=chavinha-fala-dela]')].at(-1).getBoundingClientRect(); return f.top >= l.top - 5; }), 'lista maior que a janela: abre no começo, com a contagem à vista');
+  await foto('8e-gestor-aprovadas');
+  await pergunta('quais impedidas?'); ok((await dela()).includes('Nenhuma OS em Impedida'), 'nenhuma: diz com clareza');
+  ok(await p.evaluate(() => window.iaChamadas.length === 0), 'frase que as regras entendem não gasta IA');
+  await pergunta('as máquinas do setor tal'); await pergunta('bom dia'); await p.locator('[data-teste=chavinha-opcoes]').last().locator('button', { hasText: 'Falta lavar' }).click(); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.ultimaConsulta.situacoes.join() === 'lavar' && window.iaChamadas.length === 2), 'IA fora do ar: mostra exemplos, e o toque já responde');
+  await p.evaluate(() => { window.iaFalsa = { tipo: 'lista', consulta: { situacoes: ['aprovada'], qualquer: false, saida: null, quem: null, maquina: 'makita' } }; });
+  await pergunta('e dessas, quais são makita?');
+  ok(await p.evaluate(() => window.ultimaConsulta.maquina === 'makita' && window.iaChamadas.at(-1).h.some((x) => x.texto.includes('Falta lavar'))), 'frase que depende da anterior: vai para a IA com a conversa');
+  await pergunta('a peça da 95078 já chegou?'); ok((await dela()).startsWith('Ainda está esperando o rotor') && (await dela()).includes('Aguardando componentes'), 'pergunta sobre a OS: responde e mostra o cartão');
+  await foto('8f-gestor-pergunta-ia');
+  await pergunta('aprovadas do Gabriel'); await p.locator('[data-teste=chavinha-opcoes]').last().locator('button').first().click(); await p.waitForTimeout(400);
+  ok(await p.evaluate(() => window.ultimaConsulta.quem.papel === 'oficina' && window.ultimaConsulta.situacoes[0] === 'aprovada'), 'nome da oficina e de cliente: pergunta qual e mantém o filtro');
+  await p.evaluate(() => { window.iaFalsa = null; });
+  await pergunta('quais impedidas?'); // termina numa resposta curta: a Conversa reabre no fim
   await p.click('[data-teste=chavinha-critico]'); await pergunta('urgente aqui');
   ok((await p.innerText('.chv-erro')).includes('toque no nome') && (await p.inputValue('[data-teste=chavinha-texto]')) === 'urgente aqui', 'Crítico sem pessoa: avisa e não perde o texto');
   await p.click('[data-teste=chavinha-critico]'); await p.fill('[data-teste=chavinha-texto]', '');

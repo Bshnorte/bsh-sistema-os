@@ -94,7 +94,19 @@ const consultarCliente = async (nome, chave) => {
   if (chave) return { tipo: "lista", cliente: chave === "a" ? "Jonathan Teste Souza" : "Jhonatan Teste Lima", os: os(chave === "a" ? 2 : 1) };
   return { tipo: "escolher", total: 2, clientes: [{ chave: "b", nome: "Jhonatan Teste Lima", quantas: 1, numeros: ["95078"] }, { chave: "a", nome: "Jonathan Teste Souza", quantas: 2, numeros: ["95079", "95078"] }] };
 };
+const linha = (i, x) => ({ numero: String(95078 + i), blingId: 7 + i, maquina: "GA7020 220V MAKITA", situacao: "Aprovada", tempo: "há 3 dias úteis", falta: null, cliente: "Cliente Exemplo", saida: "sai amanhã", ...x });
+const consultarLista = async (c) => {
+  window.ultimaConsulta = c; await new Promise((ok) => setTimeout(ok, 150));
+  if (c.quem && c.quem.nome === "Gabriel" && !c.quem.papel) return { tipo: "escolher", texto: "Gabriel da oficina ou um cliente com esse nome?", opcoes: [{ texto: "Gabriel, da oficina", consulta: { ...c, quem: { nome: "Gabriel", papel: "oficina" } } }] };
+  if (c.quem && c.quem.papel !== "oficina") return { tipo: "sem_nome", texto: `Não reconheci "${c.quem.nome}".`, opcoes: [] };
+  if (c.situacoes.includes("impedidas")) return { tipo: "lista", texto: "Nenhuma OS em Impedida agora.", os: [] };
+  return { tipo: "lista", texto: "São 12 OS em Aprovada:", os: Array.from({ length: 12 }, (_, i) => linha(i)) };
+};
+// IA falsa: ligada com window.iaFalsa = resposta; sem ela, faz de conta que está fora do ar.
+const interpretar = async (t, h) => { window.iaChamadas = [...(window.iaChamadas || []), { t, h }]; return window.iaFalsa || null; };
+const perguntarSobreOs = async (t, n) => ({ ...(await consultarOs(n)), frase: window.iaFalsa ? "Ainda está esperando o rotor." : null });
 module.exports = {
+  consultarLista, interpretar, perguntarSobreOs,
   __esModule: true, AprovarCompra: () => null, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
 };

@@ -4,20 +4,22 @@
 // Fica no canto de todas as telas. Abas (gestor, 24/12/2026): Conversa (pergunta e ela responde
 // sobre a OS; recados da equipe na mesma linha do tempo), Em aberto (só sai com "Resolvido") e
 // Histórico (resolvidos, com busca e Reabrir). REGRA do gestor: um campo de digitar SÓ, embaixo. Toda mensagem precisa de resposta: crítico TRAVA a tela do destinatário até
-// responder; normal e urgente ficam pendentes e lembram a cada X minutos. Sem IA, nada vai
-// ao Bling, nenhuma mensagem a cliente.
+// responder; normal e urgente ficam pendentes e lembram a cada X minutos. A IA só entra quando as
+// regras não entendem a pergunta (25/12/2026) e só escolhe a consulta. Nada vai ao Bling, nenhuma mensagem a cliente.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
-import { consultarCliente, consultarOs } from "@/app/(sistema)/chavinha/acoes";
+import { consultarCliente, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
+import { SUGESTOES, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
+import type { Turno } from "@/lib/chavinha-ia";
 import { AprovarCompra } from "@/app/(sistema)/pcp/compra/AprovarCompra";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
-  apelido, contextoDaTela, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
-  respostasRapidas, saudacao, separarAbertas,
+  apelido, contextoDaTela, dependeDoAnterior, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
+  respostasRapidas, saudacao, separarAbertas, soQuerVerAOs,
   type Caixa, type Contatos, type Conversa, type ClienteParecido, type FalaChavinha, type FalaEquipe, type Filtro, type Nivel, type Pendente, type RespostaOs,
 } from "@/lib/chavinha";
 
@@ -292,54 +294,102 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     return todas;
   }), [eu.id]);
 
-  /** Sem IA: responde sobre OS pelo número; o que ainda não sabe, diz. */
-  const procurarCliente = useCallback(async (nome: string, chave?: string) => {
+  const comEspera = useCallback(async (fazer: () => Promise<void>, falha: string) => {
     setPensando(true);
-    try {
-      const r = await consultarCliente(nome, chave);
-      if (r.tipo === "nada") {
-        falar(novaFala({ de: "chavinha", texto: `Não achei nenhuma OS não finalizada de um cliente com o nome "${nome}". Confira como o nome está no cadastro, ou pergunte pelo número da OS.` }));
-      } else if (r.tipo === "escolher") {
-        falar(novaFala({
-          de: "chavinha",
-          texto: `${r.parecido ? `Não achei "${nome}" com OS não finalizada. ${r.total === 1 ? "Seria este?" : "Seria um destes?"}` : `Achei ${r.total} clientes com esse nome e OS não finalizada. Qual deles?`}${r.total > r.clientes.length ? ` Mostro ${r.clientes.length}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
-          escolher: { nome, clientes: r.clientes },
-        }));
-      } else {
-        falar(novaFala({ de: "chavinha", texto: `${r.cliente} tem ${r.os.length} OS não ${r.os.length === 1 ? "finalizada" : "finalizadas"}:`, lista: r.os }));
-      }
-    } catch {
-      falar(novaFala({ de: "chavinha", texto: "Não consegui procurar o cliente agora. Tente de novo." }));
-    } finally {
-      setPensando(false);
-    }
+    try { await fazer(); } catch { falar(novaFala({ de: "chavinha", texto: falha })); } finally { setPensando(false); }
   }, [falar]);
 
+  /** Lista de OS pelo filtro. false = o nome não foi reconhecido e `semNome` cuida disso. */
+  const mostrarLista = useCallback(async (consulta: Consulta, extra: { nota?: string | null; ia?: boolean; semNome?: () => Promise<boolean> } = {}) => {
+    const r = await consultarLista(consulta);
+    if (r.tipo === "sem_nome" && extra.semNome && await extra.semNome()) return;
+    if (r.tipo === "lista") falar(novaFala({ de: "chavinha", texto: [r.texto, extra.nota].filter(Boolean).join(" "), lista: r.os, ia: extra.ia }));
+    else falar(novaFala({ de: "chavinha", texto: r.texto, opcoes: r.tipo === "erro" ? undefined : r.opcoes, ia: extra.ia }));
+  }, [falar]);
+
+  const mostrarCliente = useCallback(async (nome: string, extra: { chave?: string; ia?: boolean; semNome?: () => Promise<boolean> } = {}) => {
+    const r = await consultarCliente(nome, extra.chave);
+    if (r.tipo === "oficina") { await mostrarLista({ situacoes: [], qualquer: false, saida: null, quem: { nome: r.nome, papel: null } }, { ia: extra.ia }); return; }
+    if (r.tipo === "nada") {
+      if (extra.semNome && await extra.semNome()) return;
+      falar(novaFala({ de: "chavinha", texto: `Não achei nenhuma OS não finalizada de um cliente com o nome "${nome}". Confira como o nome está no cadastro, ou pergunte pelo número da OS.`, ia: extra.ia }));
+    } else if (r.tipo === "escolher") {
+      falar(novaFala({
+        de: "chavinha",
+        texto: `${r.parecido ? `Não achei "${nome}" com OS não finalizada. ${r.total === 1 ? "Seria este?" : "Seria um destes?"}` : `Achei ${r.total} clientes com esse nome e OS não finalizada. Qual deles?`}${r.total > r.clientes.length ? ` Mostro ${r.clientes.length}. Se não for nenhum destes, escreva também o sobrenome.` : ""}`,
+        escolher: { nome, clientes: r.clientes }, ia: extra.ia,
+      }));
+    } else {
+      falar(novaFala({ de: "chavinha", texto: `${r.cliente} tem ${r.os.length} OS não ${r.os.length === 1 ? "finalizada" : "finalizadas"}:`, lista: r.os, ia: extra.ia }));
+    }
+  }, [falar, mostrarLista]);
+
+  /** antes: frase que abre a resposta. pergunta: quando a IA deve responder com o que está no cartão. */
+  const mostrarOs = useCallback(async (numeros: string[], extra: { antes?: string; sobraram?: number; pergunta?: string; ia?: boolean } = {}) => {
+    const r = extra.pergunta ? await perguntarSobreOs(extra.pergunta, numeros) : { ...(await consultarOs(numeros)), frase: null };
+    const partes = [
+      r.frase,
+      extra.antes && (r.os.length ? `${extra.antes} O que eu posso é mostrar como ${r.os.length === 1 ? "a OS está" : "as OS estão"}:` : extra.antes),
+      r.naoAchei.length && `Não achei a OS ${r.naoAchei.join(", ")}. Confira o número. OS nova aparece aqui em até 20 minutos.`,
+      r.falhou.length && `Não consegui ler a OS ${r.falhou.join(", ")} agora. Tente de novo.`,
+      extra.sobraram && "Mostro até 3 OS por vez. Pergunte as outras em seguida.",
+    ];
+    falar(novaFala({ de: "chavinha", texto: partes.filter(Boolean).join(" "), os: r.os, ia: extra.ia || Boolean(r.frase) }));
+  }, [falar]);
+
+  const procurarCliente = useCallback((nome: string, chave?: string) =>
+    comEspera(() => mostrarCliente(nome, { chave }), "Não consegui procurar o cliente agora. Tente de novo."), [comEspera, mostrarCliente]);
+
+  /**
+   * Regras fixas primeiro (na hora e sem custo). A IA entra quando elas não entendem, quando sobra um
+   * nome que ninguém reconhece ou quando a frase depende da anterior. IA fora do ar: valem as regras.
+   */
   const perguntar = useCallback(async (texto: string) => {
     irPara("conversa");
+    const historico: Turno[] = falas.slice(-6).map((f) => ({ quem: f.de === "eu" ? "pessoa" : "chavinha", texto: [f.texto, ...(f.os ?? []).map((o) => o.frase)].filter(Boolean).join(" ") }));
     falar(novaFala({ de: "eu", texto }));
     const pedido = entenderPedido(texto);
-    if (pedido.tipo === "sem_numero") {
-      falar(novaFala({ de: "chavinha", texto: "Por enquanto eu respondo sobre uma OS pelo número ou pelo nome do cliente. Escreva, por exemplo: como está a 95078, ou: quais as máquinas do Jonathan. Para falar com alguém da equipe, toque no nome embaixo." }));
-      return;
-    }
-    if (pedido.tipo === "cliente") { await procurarCliente(pedido.nome); return; }
-    const antes = pedido.tipo === "ainda_nao" ? `Ainda não sei ${pedido.oQue}.` : "";
-    if (!pedido.numeros.length) { falar(novaFala({ de: "chavinha", texto: `${antes} Por enquanto eu respondo sobre uma OS pelo número ou pelo nome do cliente.` })); return; }
-    setPensando(true);
-    try {
-      const r = await consultarOs(pedido.numeros);
-      const partes = [antes && `${antes} O que eu posso é mostrar como ${r.os.length === 1 ? "a OS está" : "as OS estão"}:`];
-      if (r.naoAchei.length) partes.push(`Não achei a OS ${r.naoAchei.join(", ")}. Confira o número. OS nova aparece aqui em até 20 minutos.`);
-      if (r.falhou.length) partes.push(`Não consegui ler a OS ${r.falhou.join(", ")} agora. Tente de novo.`);
-      if (pedido.tipo === "os" && pedido.sobraram) partes.push("Mostro até 3 OS por vez. Pergunte as outras em seguida.");
-      falar(novaFala({ de: "chavinha", texto: (r.os.length ? partes : partes.map((x, i) => (i === 0 && antes ? antes : x))).filter(Boolean).join(" "), os: r.os }));
-    } catch {
-      falar(novaFala({ de: "chavinha", texto: "Não consegui ler a OS agora. Tente de novo." }));
-    } finally {
-      setPensando(false);
-    }
-  }, [falar, irPara, procurarCliente]);
+    /** true = a IA entendeu e a resposta já saiu. */
+    const pelaIA = async (): Promise<boolean> => {
+      const i = await interpretar(texto, historico).catch(() => null);
+      if (!i) return false;
+      if (i.tipo === "fala") falar(novaFala({ de: "chavinha", texto: i.texto, ia: true }));
+      else if (i.tipo === "lista") await mostrarLista(i.consulta, { ia: true });
+      else if (i.tipo === "cliente") await mostrarCliente(i.nome, { ia: true });
+      else await mostrarOs(i.numeros, { pergunta: texto, ia: true });
+      return true;
+    };
+    await comEspera(async () => {
+      if (historico.length > 0 && dependeDoAnterior(texto) && pedido.tipo !== "os" && await pelaIA()) return;
+      switch (pedido.tipo) {
+        case "consulta": return mostrarLista(pedido.consulta, { nota: pedido.nota, semNome: pelaIA });
+        case "cliente": return mostrarCliente(pedido.nome, { semNome: pelaIA });
+        case "os": return mostrarOs(pedido.numeros, { sobraram: pedido.sobraram, pergunta: soQuerVerAOs(texto) ? undefined : texto });
+        case "ainda_nao":
+          if (pedido.numeros.length) return mostrarOs(pedido.numeros, { antes: `Ainda não sei ${pedido.oQue}.` });
+          if (await pelaIA()) return;
+          falar(novaFala({ de: "chavinha", texto: `Ainda não sei ${pedido.oQue}. Por enquanto eu só consulto as OS.` }));
+          return;
+        case "perguntar":
+          if (await pelaIA()) return;
+          falar(novaFala({ de: "chavinha", texto: pedido.texto, opcoes: pedido.opcoes.map((o) => ({ texto: o })) }));
+          return;
+        default:
+          if (await pelaIA()) return;
+          falar(novaFala({
+            de: "chavinha", opcoes: SUGESTOES.map((o) => ({ texto: o })),
+            texto: "Eu respondo sobre uma OS pelo número, pelo nome do cliente, pela situação ou pela data de saída. Toque em um exemplo ou escreva do seu jeito. Para falar com alguém da equipe, toque no nome embaixo.",
+          }));
+      }
+    }, "Não consegui procurar agora. Tente de novo.");
+  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarLista, mostrarOs]);
+
+  const escolherOpcao = useCallback((o: Opcao) => {
+    if (!o.consulta) { void perguntar(o.texto); return; }
+    const consulta = o.consulta;
+    falar(novaFala({ de: "eu", texto: o.texto }));
+    void comEspera(() => mostrarLista(consulta), "Não consegui procurar agora. Tente de novo.");
+  }, [comEspera, falar, mostrarLista, perguntar]);
 
   // Na Conversa entra também o que foi resolvido hoje, para a linha do tempo não perder pedaços.
   useEffect(() => {
@@ -373,7 +423,12 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   ].sort((a, b) => a.em.localeCompare(b.em));
   const ultimaFala = linhaDoTempo.at(-1)?.chave ?? "";
   useEffect(() => {
-    if (aberto && aba === "conversa") fimDaLista.current?.scrollIntoView({ block: "end" });
+    const fim = fimDaLista.current;
+    if (!aberto || aba !== "conversa" || !fim) return;
+    fim.scrollIntoView({ block: "end" });
+    // Resposta maior que a janela: mostra o começo, onde está a contagem.
+    const ultima = fim.previousElementSibling, janela = fim.closest(".chv-lista");
+    if (ultima && janela && ultima.clientHeight > janela.clientHeight - 20) ultima.scrollIntoView({ block: "start" });
   }, [aberto, aba, ultimaFala, pensando]);
   const comecarResposta = (c: Conversa) => setRespondendo({
     id: c.id, texto: c.texto,
@@ -448,7 +503,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                   </div>
                 )}
                 {linhaDoTempo.map((l) => l.chavinha
-                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} pensando={pensando} escolherCliente={(nome, c) => { falar(novaFala({ de: "eu", texto: c.nome })); void procurarCliente(nome, c.chave); }} />
+                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} pensando={pensando} escolherOpcao={escolherOpcao} escolherCliente={(nome, c) => { falar(novaFala({ de: "eu", texto: c.nome })); void procurarCliente(nome, c.chave); }} />
                   : <FalaDaEquipe key={l.chave} f={l.equipe!} responder={comecarResposta} abrirOs={setResumo} supabase={supabase} />)}
                 {pensando && <div className="chv-fala dela suave" role="status" data-teste="chavinha-pensando">Procurando…</div>}
                 <div ref={fimDaLista} />
@@ -510,8 +565,8 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 // ---------- falas da aba Conversa ----------
 const OS_NA_LISTA = 10;
 
-function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente }: {
-  f: FalaChavinha; abrirOs: (blingId: number) => void; pensando: boolean; escolherCliente: (nome: string, c: ClienteParecido) => void;
+function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }: {
+  f: FalaChavinha; abrirOs: (blingId: number) => void; pensando: boolean; escolherCliente: (nome: string, c: ClienteParecido) => void; escolherOpcao: (o: Opcao) => void;
 }) {
   const [todas, setTodas] = useState(false);
   if (f.de === "eu") return <div className="chv-fala minha" data-teste="chavinha-fala-minha">{f.texto}</div>;
@@ -526,12 +581,12 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente }: {
           <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => abrirOs(o.blingId)} data-teste="chavinha-fala-abrir-os">Abrir a OS {o.numero}</button></div>
         </div>
       ))}
-      {f.lista && (
+      {f.lista && f.lista.length > 0 && (
         <div className="chv-lista-os" data-teste="chavinha-lista-cliente">
           {(todas ? f.lista : f.lista.slice(0, OS_NA_LISTA)).map((o) => (
             <button key={o.blingId} type="button" onClick={() => abrirOs(o.blingId)} data-teste="chavinha-lista-os">
               <span><strong className="link-os">OS {o.numero}</strong> {o.maquina}</span>
-              <small>{[`${o.situacao}${o.tempo.startsWith("há") ? ` ${o.tempo}` : ""}`, o.tempo.startsWith("há") ? "" : o.tempo, o.falta].filter(Boolean).join(" · ")}</small>
+              <small>{[o.cliente, `${o.situacao}${o.tempo.startsWith("há") ? ` ${o.tempo}` : ""}`, o.tempo.startsWith("há") ? "" : o.tempo, o.saida, o.falta].filter(Boolean).join(" · ")}</small>
             </button>
           ))}
           {!todas && f.lista.length > OS_NA_LISTA && (
@@ -547,6 +602,11 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente }: {
               <small>{c.quantas === 1 ? "OS" : `${c.quantas} OS:`} {c.numeros.join(", ")}{c.quantas > c.numeros.length ? "…" : ""}</small>
             </button>
           ))}
+        </div>
+      )}
+      {f.opcoes && f.opcoes.length > 0 && (
+        <div className="chv-fala-botoes" data-teste="chavinha-opcoes">
+          {f.opcoes.map((o, i) => <button key={i} type="button" className="secundario" disabled={pensando} onClick={() => escolherOpcao(o)}>{o.texto}</button>)}
         </div>
       )}
     </div>
@@ -676,7 +736,7 @@ function Escrever({ eu, contatos, osContexto, atendimentoId, caminho, perguntar,
       <div className="chv-linha chv-campo">
         <textarea ref={campo} rows={2} value={texto} maxLength={1000} onChange={(e) => mudarTexto(e.target.value)} data-teste="chavinha-texto"
           onPaste={imgs.aoColar} aria-label="Escrever mensagem"
-          placeholder={respondendo ? "Escreva a resposta" : para ? `Mensagem para ${nomeEscolhido}` : "Fale com a Chavinha. Ex.: como está a 95078"}
+          placeholder={respondendo ? "Escreva a resposta" : para ? `Mensagem para ${nomeEscolhido}` : "Fale com a Chavinha. Ex.: quais aprovadas saem amanhã"}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void enviar(); } }} />
         <button type="button" onClick={() => void enviar()} disabled={enviando || (pensando && !respondendo && !para)} data-teste="chavinha-enviar">{enviando ? "Enviando…" : "Enviar"}</button>
       </div>

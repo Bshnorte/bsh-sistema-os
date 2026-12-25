@@ -1,6 +1,8 @@
 // Chavinha: regras simples da comunicação interna (sem IA). Puro: roda no
 // navegador e nos testes (testes/chavinha.mts).
 
+import { entenderConsulta, type Consulta, type Opcao } from "./chavinha-consultas.ts";
+
 export type Nivel = "normal" | "urgente" | "critico";
 
 export type Resposta = { id: string; autor_id: string; autor: string; texto: string; nivel: Nivel; criado_em: string; lida: boolean; anexos?: string[] };
@@ -245,6 +247,8 @@ export const MAX_OS_POR_PERGUNTA = 3;
 export type Pedido =
   | { tipo: "os"; numeros: string[]; sobraram: number }
   | { tipo: "cliente"; nome: string }
+  | { tipo: "consulta"; consulta: Consulta; nota: string | null }
+  | { tipo: "perguntar"; texto: string; opcoes: string[] }
   | { tipo: "ainda_nao"; oQue: string; numeros: string[] }
   | { tipo: "sem_numero" };
 
@@ -269,8 +273,15 @@ const NAO_E_NOME = new Set((
   "tem ter temos estao esta estar ser e sao foi ficou ficaram deixou deixaram trouxe trouxeram entrou entraram ha existe existem deve devendo falta faltam pagar receber " +
   "maquina maquinas ordem ordens servico servicos equipamento equipamentos ferramenta ferramentas orcamento orcamentos cliente clientes empresa nome chamado chamada situacao status andamento historico loja oficina " +
   "finalizada finalizadas finalizado finalizados aberta abertas aberto abertos pendente pendentes parada paradas atrasada atrasadas pronta prontas concluida concluidas " +
+  "sai saem sair saida saindo previsao prevista prazo " +
   "bom boa dia tarde noite oi ola opa obrigado obrigada valeu ok certo beleza blz tudo bem chavinha favor gentileza agora hoje ontem amanha urgente"
 ).split(" "));
+
+/** O que sobra da frase tirando as palavras comuns, ou null. */
+function nomeQueSobra(texto: string): string | null {
+  const nome = texto.split(/[^\p{L}\p{N}&'/.-]+/u).map((p) => p.replace(/^[.'/-]+|[.'/-]+$/g, "")).filter((p) => p && !NAO_E_NOME.has(semAcento(p)) && !LIGACAO.has(semAcento(p)));
+  return nome.join("").replace(/[^\p{L}]/gu, "").length >= 3 ? nome.join(" ") : null;
+}
 
 /** Nome de cliente citado na pergunta, ou null. Sem assunto de cliente, só vale a mensagem que é apenas um nome curto. */
 export function clienteNoTexto(texto: string): string | null {
@@ -301,7 +312,7 @@ export function doCliente<T extends { cliente: string }>(nome: string, itens: T[
 }
 
 /** Uma letra a mais, a menos ou trocada, ou duas vizinhas invertidas. */
-function umaLetra(a: string, b: string): boolean {
+export function umaLetra(a: string, b: string): boolean {
   if (a === b) return true;
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
@@ -323,7 +334,7 @@ export function nomesParecidos<T extends { cliente: string }>(nome: string, iten
   });
 }
 
-/** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, OS de um cliente, ou "ainda não sei". */
+/** O que a pessoa quer da Chavinha. Sem IA: OS pelo número, lista por situação/saída/técnico, OS de um cliente, ou "ainda não sei". */
 export function entenderPedido(texto: string): Pedido {
   const numeros = todasOsNoTexto(texto);
   // "Me mande as máquinas do Jonathan" é para mostrar aqui, não para enviar a alguém.
@@ -331,10 +342,22 @@ export function entenderPedido(texto: string): Pedido {
   const nao = AINDA_NAO.find(([re]) => re.test(t));
   if (nao) return { tipo: "ainda_nao", oQue: nao[1], numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA) };
   if (!numeros.length) {
+    const lista = entenderConsulta(t === semAcento(texto) ? texto : t, nomeQueSobra);
+    if (lista) return lista;
     const nome = clienteNoTexto(t === semAcento(texto) ? texto : t);
     return nome ? { tipo: "cliente", nome } : { tipo: "sem_numero" };
   }
   return { tipo: "os", numeros: numeros.slice(0, MAX_OS_POR_PERGUNTA), sobraram: Math.max(0, numeros.length - MAX_OS_POR_PERGUNTA) };
+}
+
+/** A frase aponta para o que foi dito antes ("e dessas?", "e a do Neto?"): sozinha ela engana. */
+export const dependeDoAnterior = (texto: string) =>
+  /^\s*e\s|\b(dess[ae]s?|dest[ae]s?|dela|delas|dele|deles|ela|elas|ele|eles|ess[ae]s?|est[ae]s|outr[ao]s?|mesm[ao]s?)\b/.test(semAcento(texto).replace(/\b(ness[ae]|ess[ae]|est[ae]) (semana|mes)\b/g, ""));
+
+/** Pergunta simples sobre a OS ("como está a 95078"): o cartão já responde, não precisa de IA. */
+export function soQuerVerAOs(texto: string): boolean {
+  const palavras = semAcento(texto).split(/[^a-z0-9]+/).filter(Boolean);
+  return palavras.every((p) => /^\d+$/.test(p) || /^(os|o|a|as|e|da|do|de|me|que|qual|quais|como|comom|esta|estao|ta|tao|anda|andam|situacao|status|andamento|mostre|mostra|mostrar|ver|veja|fale|fala|diga|diz|tudo|sobre|abra|abrir|consulte|informe|numero|n|ordem|servico|chavinha|por|favor|bom|boa|dia|tarde|noite|oi|ola|com|vai|hoje|agora)$/.test(p));
 }
 
 /** Resposta da Chavinha sobre uma OS (montada no servidor, com o que a pessoa pode ver). */
@@ -346,14 +369,18 @@ export type RespostaOs = {
   avisos: string[];
 };
 
-/** Uma linha da lista de OS não finalizadas de um cliente. */
-export type OsDoCliente = { numero: string; blingId: number; maquina: string; situacao: string; tempo: string; falta: string | null };
+/** Uma linha de lista de OS. `cliente` e `saida` só nas listas que misturam clientes. */
+export type OsDoCliente = { numero: string; blingId: number; maquina: string; situacao: string; tempo: string; falta: string | null; cliente?: string; saida?: string };
 /** Cliente com nome parecido, para a pessoa escolher com um toque. */
 export type ClienteParecido = { chave: string; nome: string; quantas: number; numeros: string[] };
 
 export type FalaChavinha = {
   id: string; em: string; de: "eu" | "chavinha"; texto: string; os?: RespostaOs[];
   lista?: OsDoCliente[]; escolher?: { nome: string; clientes: ClienteParecido[] };
+  /** Botões que perguntam de novo: pelo texto deles, ou já com a consulta pronta. */
+  opcoes?: Opcao[];
+  /** A IA ajudou nesta resposta. */
+  ia?: boolean;
 };
 
 export function saudacao(nome: string, esperando: number, agora = new Date()): string {
