@@ -245,7 +245,8 @@ async function resumoParaPatricia(o: Os): Promise<void> {
     const x = m.get(p.chave)!, b = prod?.get(chaveCodigo(p.usado || p.codigo)), hunter = String(x.origem ?? "").startsWith("Hunter");
     const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
     total += (unit ?? 0) * p.qtd;
-    const aviso = hunter ? "USADA, SEM NOTA" : prod && (b?.saldo ?? 0) < p.qtd ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
+    // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
+    const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < p.qtd ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
     return `${aviso ? "⚠ " : ""}${p.usado || p.codigo || p.nome}, ${p.qtd} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem ?? "Estoque"}${aviso ? `: ${aviso}` : ""}`;
   });
   const falta = o.pecas.filter((p) => !m.has(p.chave));
