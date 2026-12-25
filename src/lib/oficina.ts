@@ -9,18 +9,20 @@ export const NOME_TIPO: Record<Tipo, string> = { o: "orçamento", m: "montagem",
 
 export type Pessoa = { id: string; nome: string; papel: "tecnico" | "auxiliar"; coordenador: boolean };
 
-/** Porte da máquina: decide o tempo de montar, remontar e lavar. */
+/** Porte da máquina: decide o tempo de montar e de lavar. */
 export type Porte = "pequena" | "media" | "maior";
 
 export type RegrasOficina = {
-  /** Montagem e remontagem, por porte (tempos ditos pelo gestor em 25/12/2026). */
+  /** Montagem, por porte (tempos ditos pelo gestor em 25/12/2026). */
   montar_pequena_min: number; montar_media_min: number; montar_maior_min: number;
+  /** Remontagem: 30 min; só demolidor grande leva 1 hora. */
+  remontar_min: number; remontar_demolidor_min: number;
   orcamento_min: number; lavagem_min: number; lavagem_grande_min: number;
   /** Muda a situação da OS no Bling sozinho. Só com OK do gestor, depois do teste controlado. */
   bling_situacao: boolean;
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, orcamento_min: 40, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcamento_min: 40, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: false,
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -30,6 +32,7 @@ export function lerRegras(v: unknown): RegrasOficina {
   };
   return {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
+    remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcamento_min: n("orcamento_min"),
     lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: o.bling_situacao === true,
   };
@@ -160,7 +163,7 @@ export type Os = {
   limpa: boolean; prioridade: boolean; sacola: number | null; pecas: Peca[];
   /** Mandada para a oficina sem estar lavada: só falta o Gabriel. */
   esperaLavar: boolean;
-  semPecaOk: boolean; porte: Porte; obs: number;
+  semPecaOk: boolean; porte: Porte; demolidor: boolean; obs: number;
   parou: { trabalho: number; quem: string; motivo: string; texto: string; peca: string | null } | null;
   prazoDecidido: boolean; novaEm: string | null;
   /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
@@ -190,6 +193,10 @@ export function porteDaMaquina(texto: string): Porte {
   if (/esmer|\bgws\b|\bga\s?\d{4}|furadeira|para?r?fa?us|\bgs[brd]\s?\d|\bgdr\b|\bh?p\s?\d{3,4}|chave de impacto|tico|marmore|mamore|\bgdc\s?\d|\bgst\s?\d|retifica|dremel|carregador|bateria|soprador/.test(s)) return "pequena";
   return "media";
 }
+
+/** Martelo demolidor ou rompedor acima de 4 kg. */
+export const demolidorGrande = (texto: string): boolean =>
+  /rompedor|demolidor|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd259\d\d|\bgbh\s?([589]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?[45]\d\d\d/i.test(texto) || /martel\D*\b([5-9]|[1-3]\d)([.,]\d)?\s*kg/i.test(texto);
 
 /**
  * Limite para ficar pronta: 17h do dia de trabalho anterior à saída (sábado e segunda = sexta 17h).
@@ -255,6 +262,7 @@ export function programar(x: Entrada): Plano {
   const R = x.regras;
   const dur = (j: Trabalho) => {
     if (j.t === "o") return R.orcamento_min;
+    if (j.t === "r") return mapa.get(j.id)?.demolidor ? R.remontar_demolidor_min : R.remontar_min;
     const porte = mapa.get(j.id)?.porte ?? "media";
     return j.t === "l" ? (porte === "maior" ? R.lavagem_grande_min : R.lavagem_min) : tempoMontar(porte, R);
   };

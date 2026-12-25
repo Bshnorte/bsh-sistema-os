@@ -9,7 +9,7 @@ import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  diaDoIso, filaDaSituacao, lerRegras, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -131,7 +131,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
         marca: (pad?.marca as string) || lerMarca(equip) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
         entrada: (l.data as string) ?? null, saida: iso && !iso.startsWith("0000") ? iso : null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
         proposta: (x?.prazo_proposto as string) ?? null, limpa, prioridade: Boolean(x?.prioridade), sacola: x?.sacola == null ? null : Number(x.sacola),
-        pecas: [...(pecasDe.get(id)?.values() ?? [])], esperaLavar: st === "separar" && mandada && !limpa, semPecaOk: Boolean(x?.liberada_sem_peca_em), porte: porteDaMaquina(`${equip} ${(pad?.modelo as string) || ""}`),
+        pecas: [...(pecasDe.get(id)?.values() ?? [])], esperaLavar: st === "separar" && mandada && !limpa, semPecaOk: Boolean(x?.liberada_sem_peca_em), porte: porteDaMaquina(`${equip} ${(pad?.modelo as string) || ""}`), demolidor: demolidorGrande(`${equip} ${(pad?.modelo as string) || ""}`),
         obs: qtdObs.get(id) ?? 0,
         parou: par ? { trabalho: Number(par.id), quem: nomePessoa.get(par.pessoa as string) ?? "", motivo: String(par.motivo ?? ""), texto: String(par.texto ?? ""), peca: (par.peca_chave as string) ?? null } : null,
         prazoDecidido: Boolean(x?.prazo_decidido_em), novaEm: l.fila === "aprovada" && h?.origem !== "inicio_registro" ? ((h?.visto_em as string) ?? null) : null,

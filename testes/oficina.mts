@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, dentroDoCorte, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -17,12 +17,12 @@ const peca = (sit: Peca["sit"] = "", chave = "X1"): Peca => ({ chave, codigo: ch
 let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira 9557HN", cli: "Cliente", marca: "Makita", modelo: "9557HN", tensao: "127V", bling: "", st, entrada: "2027-01-10",
-  saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media",
+  saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null, pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false,
   obs: 0, parou: null, prazoDecidido: false, novaEm: null, mudarNoBling: null, ...m,
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
-const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90 }, agora, manual: { ordem: null, minimos: {} }, ...m });
+const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90, remontar_min: 60 }, agora, manual: { ordem: null, minimos: {} }, ...m });
 
 // Situações do Bling
 ok(filaDaSituacao("Aprovada") === "aprovada" && filaDaSituacao("Aguardando peça") === "aprovada", "Aprovada e Aguardando peça = a separar");
@@ -154,9 +154,11 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
     maior: ["MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELO GSH 500 220V BOSCH", "MARTELO GSH 5-40", "Martelete 5 kg", "SERRA ESQUADRIA MLS100 220V MAKITA", "SERRA POLICORT GCO 2000 BOSCH", "POLICORTE GCO 14-24 BOSCH", "LAVA-JATO HW101 127V MAKITA", "LAVA JATO GHP 200 110V BOSCH", "LAVADOURA HW101 127V MAKITA", "ASPIRADOR VC3210L 127V MAKITA"],
   };
   for (const [p, l] of Object.entries(casos)) { const ruins = l.filter((m) => porteDaMaquina(m) !== p).map((m) => `${m} = ${porteDaMaquina(m)}`); ok(!ruins.length, `porte ${p}: ${l.length} nomes reais`, ruins); }
-  const tempo = (porte: Os["porte"], st: Os["st"]) => { const o = os(st, null, { porte }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
+  const tempo = (porte: Os["porte"], st: Os["st"], demolidor = false) => { const o = os(st, null, { porte, demolidor }), s = Object.values(programar(ent([o], { regras: REGRAS_INICIAIS, agora: T("2027-01-13T07:40") })).os.get(o.id)!)[0]!; return s.e - s.s; };
   ok(tempo("pequena", "oficina") === 30 && tempo("media", "oficina") === 40 && tempo("maior", "oficina") === 60, "montagem: 30, 40 e 60 min");
-  ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 60, "remontagem igual à montagem");
+  ok(tempo("pequena", "remontar") === 30 && tempo("maior", "remontar") === 30 && tempo("maior", "remontar", true) === 60, "remontagem: 30 min, demolidor grande 1 hora");
+  ok(["MARTELO GSH 500 220V BOSCH", "MARTELETE GSH 11 220V BOSCH", "MARTELETE GBH 5-40 D 220V BOSCH", "MARTELETE GBH 11 DE 220V BOSCH", "Martelo rompedor 11 kg"].every(demolidorGrande)
+    && !["MARTELETE GBH 2-24 D 127V", "MARTELETE HR2470", "SERRA POLICORT GCO 2000 BOSCH", "LAVA-JATO HW101", "ESMERILHADEIRA GWS 22-180", "Martelete 3 kg"].some(demolidorGrande), "quem é demolidor grande");
   ok(tempo("pequena", "separar") === 30 && tempo("media", "separar") === 30 && tempo("maior", "separar") === 50, "lavagem: 30 min, maiores 50");
 }
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: "true" }).bling_situacao, "parâmetros com defesa");
