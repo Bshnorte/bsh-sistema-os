@@ -10,7 +10,7 @@ import { blingEscrever } from "@/lib/bling";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -206,21 +206,24 @@ export async function registrar(admin: Admin, autor: string, texto: string, m: {
 /**
  * Troca a situação no Bling pelo nome. Só as situações liberadas pelo gestor, uma a uma, em
  * parametros_loja.oficina.bling_situacao (nenhuma até o teste controlado). Devolve o recado para a tela:
- * vazio quando mudou, ou o pedido de mudar à mão.
+ * vazio quando mudou, o pedido de mudar à mão, ou o motivo quando mudou sem a ação automática (a baixa do estoque).
  */
 export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n">, nome: string): Promise<string> {
+  let alertas = "";
   if (!mudaNoBling(regras, o.n, nome)) return `No Bling, mude para "${nome}".`;
   try {
     const s = (await situacoesOs()).find((x) => mesmaSituacao(x.nome, nome));
     if (!s) return `Não achei a situação "${nome}" no Bling. Mude à mão.`;
-    await blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`);
+    alertas = alertasDoBling((await blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`)).json);
   } catch (e) {
     console.error("oficina situacao", o.id, e instanceof Error ? e.message : e);
     return `Não tive a confirmação de "${nome}" no Bling. Confira lá e, se precisar, mude à mão.`;
   }
   // Traz a situação nova para o nosso banco na hora; se falhar, a releitura de sempre traz.
   await relerUmaOs(o.id).catch(() => false);
-  return "";
+  if (!alertas) return "";
+  await registrar(clienteAdmin(), "Bling", `Mudou para "${nome}", com aviso: ${alertas}`, { id: o.id }).catch(() => {});
+  return `Mudou para "${nome}" no Bling, mas ele avisou: ${alertas} Confira o estoque desta OS lá.`;
 }
 
 // ───────────── Chavinha ─────────────

@@ -49,6 +49,15 @@ export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) ===
 /** O sistema pode mudar esta OS para esta situação no Bling? */
 export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/**
+ * Avisos da troca de situação da OS (Bling, 16/12/2026): a situação mudou, mas uma ação automática da
+ * transição (lançar ou estornar estoque, contas) falhou. O motivo vem em data.alertas.
+ */
+export function alertasDoBling(json: unknown): string {
+  const a = (json as { data?: { alertas?: unknown } } | null)?.data?.alertas;
+  return Array.isArray(a) ? a.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()).join(" ").slice(0, 600) : "";
+}
+
 /** O sistema pode escrever este assunto nas observações internas desta OS? */
 export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar" | "bsh", n: string): boolean =>
   r.bling_obs.includes(assunto) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
