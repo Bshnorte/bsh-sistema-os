@@ -103,10 +103,17 @@ const consultarLista = async (c) => {
   return { tipo: "lista", texto: "São 12 OS em Aprovada:", os: Array.from({ length: 12 }, (_, i) => linha(i)) };
 };
 // IA falsa: ligada com window.iaFalsa = resposta; sem ela, faz de conta que está fora do ar.
+// Só o gestor (G) e a Patricia (P), como o servidor faz.
+const consultarFinanceiro = async (c) => {
+  window.finChamadas = [...(window.finChamadas || []), c];
+  if (!["G", "P"].includes(eu())) return { ok: false, texto: "Informação de financeiro só aparece para o gestor e para quem ele liberou." };
+  return { ok: true, resumo: "Mostrei contas a pagar em aberto.", texto: "Contas a pagar em aberto, com vencimento de 21/12/2026 a 27/12/2026: 2 contas atrasadas, R$ 1.234,56; 10 contas ainda no prazo, R$ 5.000,00. Total de R$ 6.234,56.",
+    linhas: Array.from({ length: 12 }, (_, i) => ({ titulo: "FORNECEDOR EXEMPLO " + (i + 1), detalhe: "Peças · vence " + (21 + (i % 7)) + "/12/2026", valor: "R$ " + (i + 1) + "00,00", atrasada: i < 2 })) };
+};
 const interpretar = async (t, h) => { window.iaChamadas = [...(window.iaChamadas || []), { t, h }]; return window.iaFalsa || null; };
 const perguntarSobreOs = async (t, n) => ({ ...(await consultarOs(n)), frase: window.iaFalsa ? "Ainda está esperando o rotor." : null });
 module.exports = {
-  consultarLista, interpretar, perguntarSobreOs,
+  consultarLista, consultarFinanceiro, interpretar, perguntarSobreOs,
   __esModule: true, AprovarCompra: () => null, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
 };

@@ -12,13 +12,15 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
-import { consultarCliente, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
+import { consultarCliente, consultarFinanceiro, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
+import { entenderFinanceiro, type ConsultaFin } from "@/lib/chavinha-financeiro";
+import { hojeManaus } from "@/lib/atendimento";
 import { SUGESTOES, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
 import type { Turno } from "@/lib/chavinha-ia";
 import { AprovarCompra } from "@/app/(sistema)/pcp/compra/AprovarCompra";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
-  apelido, contextoDaTela, dependeDoAnterior, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, osNoTexto, pessoaNoComeco, quando,
+  apelido, contextoDaTela, dependeDoAnterior, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, nomeQueSobra, osNoTexto, pessoaNoComeco, quando,
   respostasRapidas, saudacao, separarAbertas, soQuerVerAOs,
   type Caixa, type Contatos, type Conversa, type ClienteParecido, type FalaChavinha, type FalaEquipe, type Filtro, type Nivel, type Pendente, type RespostaOs,
 } from "@/lib/chavinha";
@@ -290,7 +292,9 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   }, [eu.id]);
   const falar = useCallback((...novas: FalaChavinha[]) => setFalas((atuais) => {
     const todas = [...atuais, ...novas].slice(-MAX_FALAS);
-    try { sessionStorage.setItem(chaveFalas(eu.id), JSON.stringify(todas)); } catch { /* */ }
+    // Valor do financeiro não fica guardado no navegador, que às vezes é o do balcão.
+    const guardar = todas.map((f) => (f.fin ? { ...f, texto: "Resposta de financeiro não fica guardada. Pergunte de novo.", fin: undefined } : f));
+    try { sessionStorage.setItem(chaveFalas(eu.id), JSON.stringify(guardar)); } catch { /* */ }
     return todas;
   }), [eu.id]);
 
@@ -324,6 +328,11 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     }
   }, [falar, mostrarLista]);
 
+  const mostrarFinanceiro = useCallback(async (consulta: ConsultaFin, ia?: boolean) => {
+    const r = await consultarFinanceiro(consulta);
+    falar(novaFala({ de: "chavinha", texto: r.texto, fin: r.ok ? { linhas: r.linhas, resumo: r.resumo } : undefined, ia }));
+  }, [falar]);
+
   /** antes: frase que abre a resposta. pergunta: quando a IA deve responder com o que está no cartão. */
   const mostrarOs = useCallback(async (numeros: string[], extra: { antes?: string; sobraram?: number; pergunta?: string; ia?: boolean } = {}) => {
     const r = extra.pergunta ? await perguntarSobreOs(extra.pergunta, numeros) : { ...(await consultarOs(numeros)), frase: null };
@@ -346,9 +355,10 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
    */
   const perguntar = useCallback(async (texto: string) => {
     irPara("conversa");
-    const historico: Turno[] = falas.slice(-6).map((f) => ({ quem: f.de === "eu" ? "pessoa" : "chavinha", texto: [f.texto, ...(f.os ?? []).map((o) => o.frase)].filter(Boolean).join(" ") }));
+    const historico: Turno[] = falas.slice(-6).map((f) => ({ quem: f.de === "eu" ? "pessoa" : "chavinha", texto: f.fin ? f.fin.resumo : [f.texto, ...(f.os ?? []).map((o) => o.frase)].filter(Boolean).join(" ") }));
     falar(novaFala({ de: "eu", texto }));
     const pedido = entenderPedido(texto);
+    const fin = pedido.tipo === "os" || pedido.tipo === "ainda_nao" ? null : entenderFinanceiro(texto, hojeManaus(), nomeQueSobra);
     /** true = a IA entendeu e a resposta já saiu. */
     const pelaIA = async (): Promise<boolean> => {
       const i = await interpretar(texto, historico).catch(() => null);
@@ -356,11 +366,14 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
       if (i.tipo === "fala") falar(novaFala({ de: "chavinha", texto: i.texto, ia: true }));
       else if (i.tipo === "lista") await mostrarLista(i.consulta, { ia: true });
       else if (i.tipo === "cliente") await mostrarCliente(i.nome, { ia: true });
+      else if (i.tipo === "financeiro") await mostrarFinanceiro(i.consulta, true);
       else await mostrarOs(i.numeros, { pergunta: texto, ia: true });
       return true;
     };
     await comEspera(async () => {
       if (historico.length > 0 && dependeDoAnterior(texto) && pedido.tipo !== "os" && await pelaIA()) return;
+      // Sobrou um nome na frase: a IA confere se é nome mesmo.
+      if (fin) { if (!fin.nome || !(await pelaIA())) await mostrarFinanceiro(fin); return; }
       switch (pedido.tipo) {
         case "consulta": return mostrarLista(pedido.consulta, { nota: pedido.nota, semNome: pelaIA });
         case "cliente": return mostrarCliente(pedido.nome, { semNome: pelaIA });
@@ -382,7 +395,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
           }));
       }
     }, "Não consegui procurar agora. Tente de novo.");
-  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarLista, mostrarOs]);
+  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarFinanceiro, mostrarLista, mostrarOs]);
 
   const escolherOpcao = useCallback((o: Opcao) => {
     if (!o.consulta) { void perguntar(o.texto); return; }
@@ -591,6 +604,19 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }
           ))}
           {!todas && f.lista.length > OS_NA_LISTA && (
             <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => setTodas(true)} data-teste="chavinha-lista-mais">Mostrar mais {f.lista.length - OS_NA_LISTA}</button></div>
+          )}
+        </div>
+      )}
+      {f.fin && f.fin.linhas.length > 0 && (
+        <div className="chv-fin" data-teste="chavinha-financeiro">
+          {(todas ? f.fin.linhas : f.fin.linhas.slice(0, OS_NA_LISTA)).map((l, i) => (
+            <div key={i}>
+              <span>{l.titulo}<small>{l.detalhe}{l.atrasada && <strong> · atrasada</strong>}</small></span>
+              <b>{l.valor}</b>
+            </div>
+          ))}
+          {!todas && f.fin.linhas.length > OS_NA_LISTA && (
+            <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => setTodas(true)}>Mostrar mais {f.fin.linhas.length - OS_NA_LISTA}</button></div>
           )}
         </div>
       )}
