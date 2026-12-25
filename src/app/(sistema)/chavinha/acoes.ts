@@ -268,13 +268,23 @@ export async function consultarFinanceiro(pedido: ConsultaFin): Promise<Resposta
   try {
     if (c.assunto === "os") {
       const abertas = (await juntarAbertas()).filter((x) => x.p && (!c.nome || combinaNome(x.cliente, c.nome)));
-      const comSaldo = abertas.filter((x) => (x.p!.falta ?? 0) > 0);
-      const por = new Map<string, number[]>();
-      for (const x of comSaldo) por.set(x.p!.situacao, [...(por.get(x.p!.situacao) ?? []), x.p!.falta!]);
-      const conferir = abertas.filter((x) => x.p!.conferirPagamento).length;
-      if (!comSaldo.length) return pronta(`Nenhuma OS aberta${de} com valor a receber.`, []);
-      return pronta(`Falta receber ${somaReais(comSaldo.map((x) => x.p!.falta!))} em ${comSaldo.length} OS ${comSaldo.length === 1 ? "aberta" : "abertas"}${de}. Inclui orçamento que o cliente ainda não aprovou: veja por situação.${conferir ? ` Em ${conferir} o pagamento precisa ser conferido.` : ""}`,
-        [...por].map(([situacao, l]) => ({ situacao, l, t: l.reduce((s, v) => s + v, 0) })).sort((a, b) => b.t - a.t).map(({ situacao, l }) => ({ titulo: situacao, detalhe: `${l.length} OS`, valor: somaReais(l) })));
+      // Recusada não é dinheiro a receber: o valor da OS é o do orçamento que o cliente não quis.
+      const RECUSADAS = ["nao_aprovada", "montar", "remontado", "inviavel"], CERTAS = ["servico_concluido", "aprovada", "em_andamento", "aguardando_peca", "aguardando_componentes"];
+      const comSaldo = abertas.filter((x) => (x.p!.falta ?? 0) > 0 && !RECUSADAS.includes(x.p!.chave));
+      const certas = comSaldo.filter((x) => CERTAS.includes(x.p!.chave)), talvez = comSaldo.filter((x) => !CERTAS.includes(x.p!.chave));
+      const somaFalta = (l: typeof comSaldo) => somaReais(l.map((x) => x.p!.falta!));
+      const linhas = (l: typeof comSaldo) => {
+        const por = new Map<string, typeof comSaldo>();
+        for (const x of l) por.set(x.p!.situacao, [...(por.get(x.p!.situacao) ?? []), x]);
+        return [...por].map(([titulo, y]) => ({ titulo: titulo.charAt(0).toUpperCase() + titulo.slice(1), detalhe: `${y.length} OS`, valor: somaFalta(y), t: y.reduce((s, x) => s + x.p!.falta!, 0) }))
+          .sort((m, n) => n.t - m.t).map(({ titulo, detalhe, valor }): LinhaFin => ({ titulo, detalhe, valor }));
+      };
+      const conferir = certas.filter((x) => x.p!.conferirPagamento).length;
+      return pronta([
+        certas.length ? `Falta receber ${somaFalta(certas)} em ${certas.length} OS${de} já ${certas.length === 1 ? "aprovada ou pronta" : "aprovadas ou prontas"}.` : `Nenhuma OS aprovada ou pronta${de} com valor a receber.`,
+        talvez.length && `Orçamentos ainda sem aprovação (${talvez.length} OS) somam ${somaFalta(talvez)}.`,
+        "As recusadas ficam fora.", conferir && `Em ${conferir} das aprovadas ou prontas, o pagamento precisa ser conferido.`,
+      ].filter(Boolean).join(" "), [...linhas(certas), ...linhas(talvez)]);
     }
     if (c.assunto === "vendas") {
       const l = (await lerVendas(i)).filter((v) => !c.nome || combinaNome(v.cliente, c.nome)).sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);

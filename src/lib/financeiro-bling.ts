@@ -20,6 +20,21 @@ async function todas<T>(caminho: string, params: Record<string, string | number 
   throw new MuitasLinhas();
 }
 
+/**
+ * Caixas e bancos não aceita `limite` e devolve páginas menores que 100 (visto em 25/12/2026: parar na
+ * primeira página curta somava só uma parte do mês). Lê até a página vazia, de 3 em 3.
+ */
+const MAX_PAGINAS_CAIXA = 45;
+async function ateEsvaziar<T>(caminho: string, params: Record<string, string>): Promise<T[]> {
+  const l: T[] = [];
+  for (let p = 1; p <= MAX_PAGINAS_CAIXA; p += 3) {
+    const tres = await Promise.all([p, p + 1, p + 2].map(async (pagina) => (await blingGet<Lista<T>>(caminho, { ...params, pagina })).data ?? []));
+    l.push(...tres.flat());
+    if (tres.some((x) => !x.length)) return l;
+  }
+  throw new MuitasLinhas();
+}
+
 /** Situações do Bling nas contas: 1 em aberto, 2 quitada, 3 quitada em parte. */
 const QUITADA = 2, PARCIAL = 3;
 type ContaApi = { id: number; situacao: number; vencimento: string; valor: number; contato?: { id?: number; nome?: string } };
@@ -77,8 +92,10 @@ export async function lerVendas(i: Intervalo): Promise<Venda[]> {
 
 export type Lancamento = { data: string; entrada: boolean; valor: number; descricao: string; nome: string; conta: string };
 export async function lerCaixa(i: Intervalo): Promise<Lancamento[]> {
-  type L = { debCred?: string; valor?: number; data?: string; descricao?: string; observacoes?: string; contato?: { nome?: string }; contaFinanceira?: { descricao?: string } };
-  const l = await todas<L>("/caixas", { dataInicial: i.de, dataFinal: i.ate });
+  type L = { id?: string | number; debCred?: string; valor?: number; data?: string; descricao?: string; observacoes?: string; contato?: { nome?: string }; contaFinanceira?: { descricao?: string } };
+  const lidos = await ateEsvaziar<L>("/caixas", { dataInicial: i.de, dataFinal: i.ate, situacao: "R" });
+  // O mesmo lançamento em duas páginas (alguém lançou no meio da leitura) conta uma vez só.
+  const l = [...new Map(lidos.map((x, n) => [x.id ?? `sem-${n}`, x])).values()];
   return l.map((x) => {
     if (x.debCred !== "C" && x.debCred !== "D") throw new Error("Lançamento do caixa sem dizer se é entrada ou saída.");
     return { data: String(x.data).slice(0, 10), entrada: x.debCred === "C", valor: Math.abs(Number(x.valor) || 0), descricao: (x.descricao || x.observacoes || "").trim(), nome: x.contato?.nome?.trim() ?? "", conta: x.contaFinanceira?.descricao?.trim() ?? "" };

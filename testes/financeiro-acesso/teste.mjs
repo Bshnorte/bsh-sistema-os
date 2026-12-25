@@ -11,20 +11,21 @@ const raiz = new URL("../../", import.meta.url).pathname;
 const FALSOS = {
   "server-only": "",
   "@/lib/usuario": "export const usuarioAtual = async () => globalThis.T.eu;",
-  "@/lib/supabase/admin": `export const clienteAdmin = () => ({ from: (t) => { const q = { select: () => q, eq: () => q, maybeSingle: async () => t === "parametros_loja" ? globalThis.T.parametro : { data: null, error: null }, upsert: async (v) => { globalThis.T.parametro = { data: { valor: v.valor }, error: null }; return { error: null }; } }; return q; } });`,
+  "@/lib/supabase/admin": `export const clienteAdmin = () => ({ from: (t) => { const q = { select: () => q, eq: () => q, not: () => q, order: () => q, range: async () => ({ data: globalThis.T.painel, error: null }), maybeSingle: async () => t === "parametros_loja" ? globalThis.T.parametro : { data: null, error: null }, upsert: async (v) => { globalThis.T.parametro = { data: { valor: v.valor }, error: null }; return { error: null }; } }; return q; } });`,
+  "../painel/dados": "export const carregarPainel = async () => ({ lista: globalThis.T.painel });",
   "@/lib/bling": `export class ErroBling extends Error { constructor(c, m, s) { super(m); this.codigo = c; this.status = s; } }
     export const medidorBling = {}, clienteAdmin = 0;
     export const blingGet = async (c, p) => { globalThis.T.bling.push([c, p]); const r = globalThis.T.responde(c, p ?? {}); if (typeof r === "number") throw new ErroBling("HTTP", "x", r); return { data: r }; };`,
 };
 // O resto que acoes.ts importa do servidor não é usado aqui.
-const VAZIOS = ["../resumo/acoes", "../painel/dados", "@/lib/ia-porta", "@/lib/oficina-servidor"];
+const VAZIOS = ["../resumo/acoes", "@/lib/ia-porta", "@/lib/oficina-servidor"];
 const saida = join(mkdtempSync(join(tmpdir(), "fin-")), "acoes.mjs");
 await build({
   stdin: { contents: `export { consultarFinanceiro } from "@/app/(sistema)/chavinha/acoes"; export { liberarFinanceiro } from "@/lib/financeiro-acesso";`, resolveDir: raiz, loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: saida, alias: { "@": join(raiz, "src") }, logLevel: "error",
   plugins: [{ name: "falsos", setup(b) {
     b.onResolve({ filter: /.*/ }, (a) => a.path in FALSOS || VAZIOS.includes(a.path) ? { path: a.path, namespace: "falso" } : null);
-    b.onLoad({ filter: /.*/, namespace: "falso" }, (a) => ({ contents: FALSOS[a.path] ?? "export const atualizarResumoAoAbrir = 0, carregarPainel = 0, perguntarIA = 0, quadroDaOficina = 0;", loader: "js" }));
+    b.onLoad({ filter: /.*/, namespace: "falso" }, (a) => ({ contents: FALSOS[a.path] ?? "export const atualizarResumoAoAbrir = 0, perguntarIA = 0, quadroDaOficina = 0;", loader: "js" }));
   } }],
 });
 
@@ -41,7 +42,8 @@ const T = globalThis.T = { eu: G, parametro: { data: null, error: null }, bling:
   if (c === "/contatos") return [{ id: 11, nome: "BOSCH EXEMPLO" }, { id: 12, nome: "CAIANA EXEMPLO" }];
   if (c.startsWith("/contas/pagar/")) return c.endsWith("/2") ? { saldo: 400, historico: "ALUGUEL LOJA" } : { saldo: 1, historico: "Peças" };
   if (c === "/pedidos/vendas") return [{ id: 1, numero: 7, data: iso(0), total: 10.1, contato: { nome: "A" }, situacao: { id: 9, valor: 1 } }, { id: 2, numero: 8, data: iso(0), total: 500, contato: { nome: "B" }, situacao: { id: 12, valor: 2 } }];
-  if (c === "/caixas") return [{ debCred: "C", valor: 30, data: iso(0) }, { debCred: "D", valor: 12, data: iso(0), contato: { nome: "Luz" } }];
+  // Como o Bling real: páginas curtas, sem respeitar limite.
+  if (c === "/caixas") return p.pagina <= 4 ? [{ id: `c${p.pagina}`, debCred: "C", valor: 30, data: iso(0) }, { id: `d${p.pagina}`, debCred: "D", valor: 12, data: iso(0), contato: { nome: "Luz" } }, { id: "repetido", debCred: "D", valor: 1, data: iso(0) }] : [];
   return 404;
 } };
 const { consultarFinanceiro, liberarFinanceiro } = await import(pathToFileURL(saida));
@@ -72,7 +74,11 @@ ok(r.linhas.length === 1 && r.texto.includes("R$ 400,00"), "acha pela descriçã
 r = await como(G, { ...pagar, assunto: "vendas" });
 ok(r.texto.includes("1 pedido de venda") && r.texto.includes("R$ 10,10"), "venda cancelada não soma");
 r = await como(G, { ...pagar, assunto: "caixa" });
-ok(r.texto.includes("entraram R$ 30,00 e saíram R$ 12,00"), "caixa separa entrada e saída");
+ok(r.texto.includes("entraram R$ 120,00 e saíram R$ 49,00"), `caixa lê todas as páginas curtas e não repete lançamento: ${r.texto}`);
+const os = (bling_id, chave, falta) => ({ bling_id, chave, situacao: chave, falta, cliente: "X", cliente_id: "x" });
+T.painel = [os(1, "servico_concluido", 100), os(2, "aprovada", 50), os(3, "orcada", 70), os(4, "montar", 5000), os(5, "remontado", 900), os(6, "aprovada", 0)];
+r = await como(G, { ...pagar, assunto: "os" });
+ok(r.texto.includes("Falta receber R$ 150,00 em 2 OS") && r.texto.includes("Orçamentos ainda sem aprovação (1 OS) somam R$ 70,00") && r.linhas.length === 3, `recusada não entra no que falta receber: ${r.texto}`);
 const normal = T.responde;
 T.responde = () => 403; r = await como(G);
 ok(!r.ok && r.texto.includes("não liberou Contas a Pagar"), "Bling sem permissão: diz o que falta");
