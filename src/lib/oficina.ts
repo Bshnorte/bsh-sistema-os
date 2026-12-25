@@ -515,7 +515,7 @@ export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?:
   if (prontaParaOficina(o)) return { texto: "Pronta para a oficina", tom: "o" };
   if (aguardaNoBling(o)) return { texto: "Esperando peça", tom: "a", detalhe: "pelo Bling" };
   if (semVer(o) === o.pecas.length && o.pecas.length && o.sacola == null) return { texto: "Aprovada, a separar", tom: "a" };
-  if (semVer(o)) return { texto: "Separando", tom: "a" };
+  if (semVer(o)) return { texto: "Esperando peça", tom: "a", detalhe: `${semVer(o)} por conferir` };
   if (completa(o)) return { texto: o.pecas.length ? "Peças separadas" : "Sem peça para trocar", tom: "o", detalhe: o.limpa ? undefined : "falta lavar" };
   const lotes = [...new Set(faltam(o).map((p) => p.lote).filter(Boolean))];
   return { texto: "Esperando peça", tom: "a", detalhe: lotes.length ? `lote ${lotes.join(", ")}` : undefined };

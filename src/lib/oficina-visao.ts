@@ -13,7 +13,7 @@ export type OsVista = {
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
 };
 export const GRUPOS = [
-  ["todas", "Todas"], ["separar", "A separar"], ["separando", "Separando"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
+  ["todas", "Todas"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
   ["montagem", "Montagem programada"], ["paradas", "Paradas"], ["remontar", "Remontar"], ["criticas", "Críticas"],
 ] as const;
 export type Grupo = (typeof GRUPOS)[number][0];
@@ -25,9 +25,9 @@ export function verOs(o: Os, q: Quadro): OsVista {
   const comQuem = (s: { s: number; q: string }) => `${quando(s.s, agora)}, ${nome(s.q)}`;
   const montagem = pl?.m ? comQuem(pl.m) : o.st === "parada" ? "parada" : pj?.m ? `prevista ${quando(pj.m.s, agora)}` : "–";
   const grupos: Grupo[] = ["todas"];
-  // A separar = aprovada ainda sem sacola. Com sacola e peça por conferir = separando.
-  if (aberta && aguardaNoBling(o)) grupos.push("peca");
-  else if (aSeparar) grupos.push(o.sacola == null ? "separar" : "separando");
+  // Gestor, 25/12: A separar = aprovada ainda sem sacola. Sacola gerada e não completa, ou "Aguardando
+  // componentes" no Bling (mesmo sem sacola) = esperando peça.
+  if (aSeparar && o.sacola == null && !aguardaNoBling(o)) grupos.push("separar");
   else if (aberta && !completa(o)) grupos.push("peca");
   if (o.st === "separar" && !o.limpa) grupos.push("lavar");
   if (prontaParaOficina(o)) grupos.push("prontas");

@@ -117,11 +117,11 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
 // A separar = aprovada sem sacola (gestor, 25/12)
 {
   const g = (m: Partial<Os>) => { const o = os("separar", "2027-01-15", { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
-  const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "separando", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
+  const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
   ok(tem(g({}), "separar") && g({}).acao === "separar", "aprovada sem sacola = a separar");
-  ok(tem(g({ sacola: 3 }), "separando") && g({ sacola: 3 }).acao === "continuar", "com sacola e peça por conferir = separando");
+  ok(tem(g({ sacola: 3 }), "peca") && g({ sacola: 3 }).acao === "continuar", "sacola gerada e não completa = esperando peça");
   ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = esperando peça");
-  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] })), "tudo conferido: falta peça = esperando; completa = nenhum dos três");
+  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] })), "tudo conferido: falta peça = esperando; completa = nenhum dos dois");
 }
 
 // Arrastar
