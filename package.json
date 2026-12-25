@@ -24,7 +24,7 @@
     "verificar": "tsc --noEmit && eslint && next build",
     "teste:makita-precos": "node --experimental-strip-types testes/makita-precos.mts",
     "teste:estimativa": "node --experimental-strip-types testes/estimativa.mts",
-    "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts && node --experimental-strip-types testes/chavinha-consultas.mts && node --experimental-strip-types testes/chavinha-ia.mts",
+    "teste:chavinha": "node --experimental-strip-types testes/chavinha.mts && node --experimental-strip-types testes/chavinha-consultas.mts && node --experimental-strip-types testes/chavinha-ia.mts && node --experimental-strip-types testes/chavinha-financeiro.mts",
     "teste:os-para-bling": "node --experimental-strip-types testes/os-para-bling.mts",
     "teste:categorias-servico": "node --experimental-strip-types testes/categorias-servico.mts",
     "teste:ia": "node --experimental-strip-types testes/ia.mts",

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { exigirGestor, type Perfil } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { liberarFinanceiro } from "@/lib/financeiro-acesso";
 
 export type EstadoForm = {
   erro?: string;
@@ -113,6 +114,16 @@ export async function alternarAtivo(form: FormData) {
   });
   if (erroLogin) voltar("erro", "O cadastro mudou, mas o login não foi atualizado. Tente de novo.");
   voltar("ok", ativar ? "Acesso reativado." : "Acesso desativado.");
+}
+
+/** Financeiro na Chavinha: liberado pessoa a pessoa (gestor, 25/12/2026). */
+export async function alternarFinanceiro(form: FormData) {
+  const gestor = await exigirGestor();
+  const id = String(form.get("id") ?? "");
+  const liberar = form.get("liberar") === "sim";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) voltar("erro", "Pedido inválido.");
+  try { await liberarFinanceiro(id, liberar, gestor.id); } catch { voltar("erro", "Não foi possível mudar quem vê o financeiro. Tente de novo."); }
+  voltar("ok", liberar ? "Financeiro liberado." : "Financeiro fechado para esta pessoa.");
 }
 
 export async function definirSenhaNova(_a: EstadoForm, form: FormData): Promise<EstadoForm> {

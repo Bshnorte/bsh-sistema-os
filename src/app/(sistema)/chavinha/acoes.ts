@@ -8,6 +8,10 @@ import { carregarPainel } from "../painel/dados";
 import { doCliente, nomesParecidos, umaLetra, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
 import { entraNaConsulta, fraseDaLista, lerConsulta, situacaoParecida, situacaoPorChave, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
 import { INSTRUCOES_CHAVINHA, INSTRUCOES_SOBRE_OS, lerInterpretacao, LIMITE_CHAVINHA_USD, PADRAO_CHAVINHA, textoDaPergunta, type Interpretacao, type Turno } from "@/lib/chavinha-ia";
+import { combinaNome, dataCurta, fraseDasContas, intervaloDaConsulta, lerConsultaFin, pedidoEmPalavras, textoDoIntervalo, type ConsultaFin, type LinhaFin } from "@/lib/chavinha-financeiro";
+import { darNomes, lerCaixa, lerContas, lerDetalhes, lerVendas, MuitasLinhas } from "@/lib/financeiro-bling";
+import { podeVerFinanceiro } from "@/lib/financeiro-acesso";
+import { ErroBling } from "@/lib/bling";
 import { travarNumeros } from "@/lib/assistente-gerencia";
 import { perguntarIA } from "@/lib/ia-porta";
 import { inicioDoMesManaus, semDadosPessoais } from "@/lib/ia-precos";
@@ -239,6 +243,85 @@ export async function consultarLista(pedido: Consulta): Promise<RespostaLista> {
   const estimadas = c.minDias || c.ordem === "tempo" ? achadas.filter(({ i }) => i.p?.estimado).length : 0;
   const nota = estimadas ? ` Em ${estimadas} delas não há registro de quando mudou de situação: contei da entrada na loja.` : "";
   return { tipo: "lista", texto: fraseDaLista(achadas.length, c, hoje, de, os.length).replace(/:$/, nota ? `.${nota}` : ":"), os };
+}
+
+// ---------- Financeiro: só o gestor e quem ele liberou (gestor, 25/12/2026) ----------
+
+const MAX_LINHAS_FIN = 60, COM_HISTORICO = 10, MAX_DETALHES = 30, MAX_DESCRICAO = 45;
+const somaReais = (l: number[]) => reais(l.reduce((s, v) => s + Math.round(v * 100), 0) / 100);
+
+export type RespostaFin = { ok: true; texto: string; linhas: LinhaFin[]; resumo: string } | { ok: false; texto: string };
+
+/** A permissão é conferida aqui, antes de qualquer leitura. A IA nunca passa por esta função. */
+export async function consultarFinanceiro(pedido: ConsultaFin): Promise<RespostaFin> {
+  const usuario = await usuarioAtual();
+  if (!(await podeVerFinanceiro(usuario))) return { ok: false, texto: "Informação de financeiro só aparece para o gestor e para quem ele liberou." };
+  const c = lerConsultaFin(pedido);
+  if (!c) return { ok: false, texto: "Não entendi o que procurar no financeiro. Escreva de outro jeito." };
+  const hoje = hojeManaus();
+  const i = intervaloDaConsulta(c, hoje);
+  if (i.de > i.ate) return { ok: false, texto: "Conta com vencimento daqui para a frente ainda não está atrasada. Pergunte pelas contas em aberto." };
+  const pronta = (texto: string, linhas: LinhaFin[]): RespostaFin => ({
+    ok: true, texto: linhas.length > MAX_LINHAS_FIN ? `${texto} Mostro as ${MAX_LINHAS_FIN} primeiras.` : texto, linhas: linhas.slice(0, MAX_LINHAS_FIN), resumo: pedidoEmPalavras(c, hoje),
+  });
+  const de = c.nome ? ` de "${c.nome}"` : "";
+  try {
+    if (c.assunto === "os") {
+      const abertas = (await juntarAbertas()).filter((x) => x.p && (!c.nome || combinaNome(x.cliente, c.nome)));
+      const comSaldo = abertas.filter((x) => (x.p!.falta ?? 0) > 0);
+      const por = new Map<string, number[]>();
+      for (const x of comSaldo) por.set(x.p!.situacao, [...(por.get(x.p!.situacao) ?? []), x.p!.falta!]);
+      const conferir = abertas.filter((x) => x.p!.conferirPagamento).length;
+      if (!comSaldo.length) return pronta(`Nenhuma OS aberta${de} com valor a receber.`, []);
+      return pronta(`Falta receber ${somaReais(comSaldo.map((x) => x.p!.falta!))} em ${comSaldo.length} OS ${comSaldo.length === 1 ? "aberta" : "abertas"}${de}. Inclui orçamento que o cliente ainda não aprovou: veja por situação.${conferir ? ` Em ${conferir} o pagamento precisa ser conferido.` : ""}`,
+        [...por].map(([situacao, l]) => ({ situacao, l, t: l.reduce((s, v) => s + v, 0) })).sort((a, b) => b.t - a.t).map(({ situacao, l }) => ({ titulo: situacao, detalhe: `${l.length} OS`, valor: somaReais(l) })));
+    }
+    if (c.assunto === "vendas") {
+      const l = (await lerVendas(i)).filter((v) => !c.nome || combinaNome(v.cliente, c.nome)).sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
+      return pronta(l.length ? `${l.length} ${l.length === 1 ? "pedido" : "pedidos"} de venda${de} ${textoDoIntervalo(i)}, total de ${somaReais(l.map((v) => v.total))}. Sem os cancelados e sem as OS.` : `Nenhum pedido de venda${de} ${textoDoIntervalo(i)}. As OS não entram nesta conta.`,
+        l.map((v) => ({ titulo: v.cliente || "Sem nome", detalhe: `Pedido ${v.numero} · ${dataCurta(v.data)}`, valor: reais(v.total) })));
+    }
+    if (c.assunto === "caixa") {
+      const l = (await lerCaixa(i)).filter((x) => !c.nome || combinaNome(`${x.nome} ${x.descricao}`, c.nome)).sort((a, b) => b.data.localeCompare(a.data));
+      const soma = (entrada: boolean) => somaReais(l.filter((x) => x.entrada === entrada).map((x) => x.valor));
+      return pronta(l.length ? `Caixas e bancos ${textoDoIntervalo(i)}${de}: entraram ${soma(true)} e saíram ${soma(false)}. Transferência entre contas da loja conta nos dois lados, e isto não é o saldo do banco.` : `Nenhum lançamento${de} em caixas e bancos ${textoDoIntervalo(i)}.`,
+        l.map((x) => ({ titulo: x.nome || x.descricao || "Sem descrição", detalhe: [x.entrada ? "Entrada" : "Saída", dataCurta(x.data), x.conta, x.nome && x.descricao ? curto(x.descricao, 60) : ""].filter(Boolean).join(" · "), valor: `${x.entrada ? "" : "− "}${reais(x.valor)}` })));
+    }
+
+    const quitadas = c.situacao === "quitado";
+    let contas = (await lerContas(c.assunto, quitadas, i)).sort((a, b) => a.vencimento.localeCompare(b.vencimento) || a.id - b.id);
+    if (contas.length) await darNomes(contas);
+    // "aluguel" e "salário" costumam estar na descrição, que só vem no detalhe de cada conta.
+    let porDescricao = new Map<number, { saldo?: number; historico?: string }>(), procurouDescricao = true;
+    if (c.nome) {
+      const peloNome = contas.filter((x) => combinaNome(x.nome, c.nome!));
+      if (peloNome.length) contas = peloNome;
+      else if (contas.length <= MAX_DESCRICAO) {
+        porDescricao = await lerDetalhes(c.assunto, contas.map((x) => x.id));
+        contas = contas.filter((x) => combinaNome(porDescricao.get(x.id)?.historico ?? "", c.nome!));
+      } else { contas = []; procurouDescricao = false; }
+    }
+    // Paga em parte: só o saldo ainda é devido, e ele só vem no detalhe da conta.
+    const parciais = contas.filter((x) => x.parcial).map((x) => x.id);
+    const ids = [...new Set([...parciais.slice(0, MAX_DETALHES), ...contas.slice(0, COM_HISTORICO).map((x) => x.id)])].filter((id) => !porDescricao.has(id));
+    const det = new Map([...porDescricao, ...await lerDetalhes(c.assunto, ids)]);
+    let semSaldo = 0;
+    for (const x of contas) if (x.parcial) { const s = det.get(x.id)?.saldo; if (typeof s === "number") x.valor = s; else semSaldo++; }
+    const nota = semSaldo ? ` ${semSaldo} já ${semSaldo === 1 ? "teve" : "tiveram"} pagamento em parte e ${semSaldo === 1 ? "entra" : "entram"} aqui pelo valor cheio.` : "";
+    const semNome = procurouDescricao ? "" : " Procurei só pelo nome de quem recebe ou paga. Para eu olhar também a descrição, pergunte por um período menor, como este mês.";
+    return pronta(fraseDasContas(c, contas, hoje) + nota + semNome, contas.map((x) => ({
+      titulo: x.nome || "Sem nome no Bling",
+      detalhe: [curto(det.get(x.id)?.historico ?? "", 60), `vence ${dataCurta(x.vencimento)}`, x.parcial ? "paga em parte" : ""].filter(Boolean).join(" · "),
+      valor: reais(x.valor), atrasada: !quitadas && x.vencimento < hoje,
+    })));
+  } catch (e) {
+    if (e instanceof MuitasLinhas) return { ok: false, texto: "Tem conta demais nesse período para somar de uma vez. Pergunte por um período menor." };
+    if (e instanceof ErroBling && (e.status === 401 || e.status === 403)) {
+      return { ok: false, texto: `O Bling ainda não liberou ${c.assunto === "pagar" ? "Contas a Pagar" : "esta consulta"} para o sistema. O gestor libera no aplicativo do Bling e conecta de novo no Diagnóstico.` };
+    }
+    console.error("chavinha financeiro", e instanceof Error ? e.message : e);
+    return { ok: false, texto: "Não consegui ler o financeiro no Bling agora. Tente de novo em instantes." };
+  }
 }
 
 // ---------- IA: só quando as regras não entendem a frase ----------

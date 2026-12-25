@@ -231,6 +231,21 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   await p.click('[data-teste=chavinha-aba-historico]'); await p.waitForTimeout(300);
   ok((await p.locator('[data-teste=chavinha-ver-equipe]').count()) === 0, 'vendedor não tem as conversas da equipe');
 
+  // Financeiro: quem pode vê, não guarda no navegador e a IA não recebe valor
+  await como('P'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
+  const dizer = async (t) => { await p.fill('[data-teste=chavinha-texto]', t); await p.click('[data-teste=chavinha-enviar]'); await p.waitForTimeout(500); };
+  await dizer('contas a pagar dessa semana');
+  ok((await p.locator('[data-teste=chavinha-financeiro] b').count()) === 10 && (await p.innerText('[data-teste=chavinha-financeiro]')).includes('atrasada'), 'pessoa liberada vê as contas, 10 por vez');
+  await foto('13-financeiro');
+  ok(!(await p.evaluate(() => JSON.stringify(sessionStorage))).includes('1.234,56'), 'valor do financeiro não fica guardado no navegador');
+  await p.evaluate(() => { window.iaChamadas = []; });
+  await dizer('e as da semana que vem?');
+  const vistoIA = await p.evaluate(() => JSON.stringify(window.iaChamadas));
+  ok(vistoIA.includes('Mostrei contas a pagar') && !/R\$|FORNECEDOR/.test(vistoIA), 'a IA recebe a conversa sem valor nem nome');
+  await como('N'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(400);
+  await dizer('contas a pagar dessa semana');
+  ok((await p.locator('[data-teste=chavinha-financeiro]').count()) === 0 && (await p.locator('[data-teste=chavinha-fala-dela]').last().innerText()).includes('só aparece para o gestor'), 'pessoa não liberada só lê que não pode ver');
+
   // Celular
   await p.setViewportSize({ width: 360, height: 740 }); await como('G'); await p.click('[data-teste=chavinha-botao]'); await p.waitForTimeout(500);
   const med = await p.evaluate(() => { const l = document.querySelector('[data-teste=chavinha-lista]'); const e = document.querySelector('[data-teste=chavinha-texto]').getBoundingClientRect(); return { lado: document.querySelector('.chv-painel').scrollWidth <= document.querySelector('.chv-painel').clientWidth, lista: l.scrollWidth <= l.clientWidth, alt: l.clientHeight, campo: e.bottom <= innerHeight }; });

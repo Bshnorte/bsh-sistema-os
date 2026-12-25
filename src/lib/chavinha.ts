@@ -2,6 +2,7 @@
 // navegador e nos testes (testes/chavinha.mts).
 
 import { entenderConsulta, type Consulta, type Opcao } from "./chavinha-consultas.ts";
+import type { LinhaFin } from "./chavinha-financeiro.ts";
 
 export type Nivel = "normal" | "urgente" | "critico";
 
@@ -278,7 +279,7 @@ const NAO_E_NOME = new Set((
 ).split(" "));
 
 /** O que sobra da frase tirando as palavras comuns, ou null. */
-function nomeQueSobra(texto: string): string | null {
+export function nomeQueSobra(texto: string): string | null {
   const nome = texto.split(/[^\p{L}\p{N}&'/.-]+/u).map((p) => p.replace(/^[.'/-]+|[.'/-]+$/g, "")).filter((p) => p && !NAO_E_NOME.has(semAcento(p)) && !LIGACAO.has(semAcento(p)));
   return nome.join("").replace(/[^\p{L}]/gu, "").length >= 3 ? nome.join(" ") : null;
 }
@@ -381,6 +382,8 @@ export type FalaChavinha = {
   opcoes?: Opcao[];
   /** A IA ajudou nesta resposta. */
   ia?: boolean;
+  /** Resposta de financeiro. Não fica guardada no navegador; `resumo` (sem valores) é o que a IA vê como conversa anterior. */
+  fin?: { linhas: LinhaFin[]; resumo: string };
 };
 
 export function saudacao(nome: string, esperando: number, agora = new Date()): string {

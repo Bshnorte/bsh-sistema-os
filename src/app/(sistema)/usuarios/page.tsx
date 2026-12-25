@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto";
 import { exigirGestor, NOME_PERFIL, type Perfil } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
-import { alternarAtivo, mudarPerfil } from "./acoes";
+import { pessoasDoFinanceiro } from "@/lib/financeiro-acesso";
+import { alternarAtivo, alternarFinanceiro, mudarPerfil } from "./acoes";
 import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
 import { ChavinhaAjustes } from "./ChavinhaAjustes";
 import type { Parametros } from "@/lib/chavinha";
@@ -41,6 +42,7 @@ export default async function PaginaUsuarios({
   const chavinhaPronta = !setoresR.error;
   const membros = (membrosR.data ?? []) as { setor_id: number; usuario_id: string }[];
   const podeAlterar = chaveSecretaPresente();
+  const financeiro = new Set(podeAlterar ? await pessoasDoFinanceiro().catch(() => []) : []);
 
   return (
     <>
@@ -64,6 +66,7 @@ export default async function PaginaUsuarios({
 
       <div className="cartao">
         <h2>Equipe ({lista.length})</h2>
+        <p className="suave pequeno">&quot;Vê o financeiro&quot; libera, na Chavinha, contas a pagar, contas a receber, vendas e caixa. Todo gestor vê.</p>
         <div className="tabela-rolagem">
           <table>
             <thead>
@@ -76,7 +79,7 @@ export default async function PaginaUsuarios({
                   <tr key={u.id}>
                     <td>{u.nome}{souEu && <span className="suave pequeno"> (você)</span>}</td>
                     <td className="pequeno">{u.email}</td>
-                    <td><span className="etiqueta">{NOME_PERFIL[u.perfil]}</span></td>
+                    <td><span className="etiqueta">{NOME_PERFIL[u.perfil]}</span>{(u.perfil === "gestor" || financeiro.has(u.id)) && <> <span className="etiqueta sim">Vê o financeiro</span></>}</td>
                     <td>
                       <span className={`etiqueta ${u.ativo ? "sim" : "inativo"}`}>{u.ativo ? "Ativo" : "Desativado"}</span>
                     </td>
@@ -92,6 +95,13 @@ export default async function PaginaUsuarios({
                               <button type="submit" className="secundario pequeno">Tornar {NOME_PERFIL[p]}</button>
                             </form>
                           ))}
+                          {u.perfil !== "gestor" && (
+                            <form action={alternarFinanceiro}>
+                              <input type="hidden" name="id" value={u.id} />
+                              <input type="hidden" name="liberar" value={financeiro.has(u.id) ? "nao" : "sim"} />
+                              <button type="submit" className="secundario pequeno" data-teste="alternar-financeiro">{financeiro.has(u.id) ? "Fechar financeiro" : "Liberar financeiro"}</button>
+                            </form>
+                          )}
                           <form action={alternarAtivo}>
                             <input type="hidden" name="id" value={u.id} />
                             <input type="hidden" name="ativar" value={u.ativo ? "nao" : "sim"} />
