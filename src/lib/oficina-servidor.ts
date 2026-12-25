@@ -58,7 +58,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const [osR, params, plano, faltas, abertos] = await Promise.all([
       admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
-        .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%")
+        .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%,situacao_nome.ilike.impedid%")
         .order("bling_id", { ascending: false }).limit(1000),
       admin.from("parametros_loja").select("chave, valor").in("chave", ["oficina", "feriados"]),
       admin.from("oficina_plano").select("ordem, minimos").eq("id", 1).maybeSingle(),
@@ -125,7 +125,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       const mandada = Boolean(x?.na_oficina_em);
       // Mandada por aqui sem lavar: o Bling já diz Consertar equipamento, mas ela ainda espera o Gabriel.
       const limpa = Boolean(x?.lavada_em) || (l.fila === "oficina" && !mandada) || l.fila === "remontar";
-      const st: Os["st"] = l.fila === "orcar" ? "orcar" : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
+      const st: Os["st"] = l.fila === "orcar" || l.fila === "impedida" ? l.fila : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
         : l.fila === "remontar" ? "remontar" : limpa && (l.fila === "oficina" || mandada) ? "oficina" : "separar";
       const pad = mPadrao.get(id), equip = primeiraLinha(l.equipamento as string);
       const o: Os = {

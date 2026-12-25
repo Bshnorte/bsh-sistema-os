@@ -49,6 +49,9 @@ export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean 
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
 export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
+/** Aprovada que não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. */
+export const IMPEDIDA = "Impedida";
+export const MOTIVOS_IMPEDIDA = ["Peça não existe mais", "Fornecedor não entrega", "Preço da peça inviável", "Outro motivo"] as const;
 
 export const tempoMontar = (porte: Porte, r: RegrasOficina): number =>
   porte === "pequena" ? r.montar_pequena_min : porte === "maior" ? r.montar_maior_min : r.montar_media_min;
@@ -148,13 +151,14 @@ function encaixa(p: Pessoa, t: number, dur: number, cal: Calendario): { s: numbe
 // ───────────── OS ─────────────
 
 /** Situação do Bling → fila da oficina. null = não é trabalho da oficina. */
-export type Fila = "orcar" | "aprovada" | "oficina" | "remontar" | null;
+export type Fila = "orcar" | "aprovada" | "oficina" | "remontar" | "impedida" | null;
 export function filaDaSituacao(nome: string | null | undefined): Fila {
   const s = String(nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
   if (/^em aberto$/.test(s)) return "orcar";
   if (/^aprovad[ao]s?$|picking|aguardando (componente|peca|fabricante)/.test(s)) return "aprovada";
   if (/consertar (o )?equipamento|em andamento/.test(s)) return "oficina";
   if (/montar (o )?equipamento/.test(s)) return "remontar";
+  if (/^impedid[ao]s?$/.test(s)) return "impedida";
   return null;
 }
 
@@ -167,7 +171,7 @@ export type Peca = {
   lote: number | null;
   chega: string | null;
 };
-export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta";
+export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida";
 export type Os = {
   id: number; n: string; maq: string; cli: string; marca: string; modelo: string; tensao: string; bling: string;
   st: Estado;
@@ -491,7 +495,7 @@ export function montarQuadro(x: Entrada): Quadro {
 
 /** Por que a OS está crítica; "" = não está. */
 export function critica(o: Os, q: Quadro): string {
-  if (o.st === "pronta" || o.st === "orcar") return "";
+  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida") return "";
   if (o.st === "parada") return "conserto parado";
   const lim = limite(o, q.x.cal);
   if (lim == null) return "";
@@ -531,6 +535,7 @@ export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?:
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };
+  if (o.st === "impedida") return { texto: "Impedida", tom: "r", detalhe: "não dá para executar" };
   if (o.st === "parada") return { texto: "Conserto parado", tom: "r" };
   if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };
   if (o.esperaLavar) return { texto: "Só falta lavar", tom: "a", detalhe: "Gabriel avisado" };

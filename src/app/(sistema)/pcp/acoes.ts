@@ -14,9 +14,9 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
-import { criarLote, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
+import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
   paraIso, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
@@ -289,6 +289,31 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
 /** Libera a montagem com peça a caminho (gestor ou PCP). A lavagem continua obrigatória. */
 export async function liberarSemPeca(id: number): Promise<R> {
   return agir(async ({ os }) => (await mandarParaOficina(os(id).n, true)));
+}
+
+/** Aprovada que não dá para executar, em qualquer momento (gestor, 25/12), até com o técnico trabalhando: guarda o motivo, solta as peças e avisa o comercial. */
+export async function marcarImpedida(id: number, motivo: string, texto: string): Promise<R> {
+  return agir(async ({ eu, admin, of, os }) => {
+    const o = os(id), m = MOTIVOS_IMPEDIDA.find((x) => x === motivo), t = texto.trim().slice(0, 500);
+    if (!["separar", "oficina", "parada"].includes(o.st)) throw new Aviso(`A OS ${o.n} não está entre as aprovadas.`);
+    if (!m) throw new Aviso("Escolha o motivo.");
+    if (!t) throw new Aviso("Escreva em uma frase o que aconteceu. O comercial vai ler.");
+    const agora = new Date().toISOString(), compradas = o.pecas.filter((p) => p.sit === "comprada").map((p) => p.nome);
+    const checar = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
+    // O que ainda não foi comprado sai do lote; o que já foi comprado chega e vai para o estoque.
+    const { data: tirados, error } = await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).in("situacao", ["cotando", "marcus"]).select("lote_id");
+    checar(error);
+    for (const l of new Set((tirados ?? []).map((x) => Number(x.lote_id)))) await fecharSeAcabou(admin, l);
+    checar((await admin.from("oficina_trabalhos").update({ fim: agora, resultado: "parou", motivo: IMPEDIDA, texto: t, resolvido_em: agora, resolvido_por: eu.id }).eq("bling_id", id).is("fim", null)).error);
+    checar((await admin.from("oficina_pecas").delete().eq("bling_id", id)).error);
+    checar((await admin.from("oficina_trabalhos").update({ resolvido_em: agora, resolvido_por: eu.id, solucao: `${IMPEDIDA}: ${t}` }).eq("bling_id", id).eq("resultado", "parou").is("resolvido_em", null)).error);
+    await gravarOs(admin, id, { sacola: null, na_oficina_em: null, na_oficina_por: null, liberada_sem_peca_em: null, liberada_sem_peca_por: null, prioridade: false });
+    const soltas = o.pecas.filter((p) => p.sit === "ok").map((p) => p.nome);
+    await registrar(admin, primeiro(eu.nome), `Impedida: ${m}. ${t}${soltas.length ? ` Peças liberadas: ${soltas.join(", ")}.` : ""}`, { id });
+    const bling = await trocarNoBling(of.entrada.regras, o, IMPEDIDA);
+    await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: IMPEDIDA, não dá para executar. ${m}: ${t} Fale com o cliente.`, { os: o.n, id });
+    return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " Devolva as peças da sacola ao estoque." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
+  });
 }
 
 // ───────────── dados da OS que são só nossos ─────────────

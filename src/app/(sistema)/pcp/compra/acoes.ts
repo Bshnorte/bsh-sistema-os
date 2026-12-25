@@ -331,10 +331,11 @@ export async function chegouCompra(id: number, fornecedor: string, chegaram: num
     for (const i of sim) {
       if (i.os != null) {
         const origem = i.hunterOs ? `Hunter OS ${i.hunterN ?? ""}`.trim() : `Compra ${fornecedor}`;
-        checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
+        const o = of.entrada.os.find((x) => x.id === i.os), impedida = o?.st === "impedida";
+        if (!impedida) checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
         if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
-        const o = of.entrada.os.find((x) => x.id === i.os);
-        if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
+        if (impedida) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o!.n}, que está impedida. Guarde no estoque.`, { os: o!.n });
+        else if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
         else if (o) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o.n}, que já está na oficina. Leve para a bancada.`, { os: o.n });
         await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
       }

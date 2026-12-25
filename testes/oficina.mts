@@ -179,6 +179,10 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
   ok(fugiuDoPrazo(v, q) && fugiuDoPrazo(p1, q) && !fugiuDoPrazo(p2, q) && !fugiuDoPrazo(b, q), "críticas: só quem fugiu do prazo; pausada dentro do prazo não entra");
   ok(chaveAviso(1, "2027-01-08") !== chaveAviso(1, "2027-01-29") && chaveAviso(1, null) === "avisar:1:sem", "nova data no Bling permite pedir outra vez");
 }
+{
+  const i = os("impedida", "2027-01-08"), q = montarQuadro(ent([i]));
+  ok(filaDaSituacao("Impedida") === "impedida" && !q.pl.os.get(i.id) && !q.pj.os.get(i.id) && !fugiuDoPrazo(i, q), "impedida: fora da lavagem, da montagem e das críticas");
+}
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: true }).bling_situacao.length, "parâmetros com defesa");
 {
   const r = lerRegras({ bling_situacao: ["Consertar equipamento"] }), so = lerRegras({ bling_situacao: ["Consertar equipamento"], bling_so_os: [95100] });

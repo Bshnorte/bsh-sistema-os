@@ -14,7 +14,7 @@ export type OsVista = {
 };
 export const GRUPOS = [
   ["todas", "Todas"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
-  ["montagem", "Montagem programada"], ["paradas", "Pausada"], ["remontar", "Remontar"], ["criticas", "Críticas"],
+  ["montagem", "Montagem programada"], ["paradas", "Pausada"], ["remontar", "Remontar"], ["impedidas", "Impedida"], ["criticas", "Críticas"],
 ] as const;
 export type Grupo = (typeof GRUPOS)[number][0];
 
@@ -34,6 +34,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
   if (o.st === "oficina") grupos.push("montagem");
   if (o.st === "parada") grupos.push("paradas");
   if (o.st === "remontar") grupos.push("remontar");
+  if (o.st === "impedida") grupos.push("impedidas");
   if (fugiuDoPrazo(o, q)) grupos.push("criticas");
   return {
     id: o.id, n: o.n, maq: o.maq, cli: o.cli, marca: o.marca, saida: textoSaida(o, agora), dia: o.saida ? diaDoIso(o.saida) : null,
