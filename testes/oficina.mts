@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -202,6 +202,7 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: true }).bling_situacao.length, "parâmetros com defesa");
 {
   const r = lerRegras({ bling_situacao: ["Consertar equipamento"] }), so = lerRegras({ bling_situacao: ["Consertar equipamento"], bling_so_os: [95100] });
+  ok(alertasDoBling({ data: { alertas: ["Não foi possível lançar estoque."] } }) === "Não foi possível lançar estoque." && alertasDoBling(null) === "" && alertasDoBling({ data: { id: 1 } }) === "", "Bling: lê o motivo quando muda sem a baixa");
   ok(!mudaNoBling(REGRAS_INICIAIS, "95100", "Consertar equipamento"), "Bling: começa sem mudar nada sozinho");
   ok(mudaNoBling(r, "1", "Consertar Equipamento") && !mudaNoBling(r, "1", "Serviço concluído"), "Bling: só a situação liberada");
   ok(mudaNoBling(so, "95100", "Consertar equipamento") && !mudaNoBling(so, "95101", "Consertar equipamento"), "Bling: no teste, só a OS escolhida");
