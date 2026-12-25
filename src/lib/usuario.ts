@@ -62,5 +62,12 @@ export const NOME_PERFIL: Record<Perfil, string> = {
   pcp: "PCP",
 };
 
-/** PCP (16/12/2026): nesta etapa só usa a Chavinha e Minha conta. */
-export const TELAS_PCP = ["/conta"];
+/** Telas da Oficina e do PCP (25/12/2026): gestor e PCP. */
+export async function exigirOficina(): Promise<UsuarioAtual> {
+  const usuario = await usuarioAtual();
+  if (usuario.perfil !== "gestor" && usuario.perfil !== "pcp") redirect("/");
+  return usuario;
+}
+
+/** PCP: Chavinha, Minha conta e, desde 25/12/2026, as telas do PCP e da Oficina. */
+export const TELAS_PCP = ["/conta", "/pcp", "/oficina"];
