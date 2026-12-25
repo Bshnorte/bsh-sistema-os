@@ -46,6 +46,8 @@ const PRODUTOS = [
   // Cadastrado no Bling sem o traço.
   { id: 6003, codigo: "ZT00022", nome: "Escova teste", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 5, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }, { id: 2, saldoFisico: 1, saldoVirtual: 1 }] },
 ];
+// Máquina com tensão cadastrada com espaço (como "GA4630 220V" no Bling real).
+PRODUTOS.push({ id: 6004, codigo: "ZT200 220V", nome: "Esmerilhadeira teste ZT200 220V", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 2, localizacao: "LOJA" }, depositos: [{ id: 1, saldoFisico: 2, saldoVirtual: 2 }] });
 const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1 }, { id: 2, descricao: "Oficina", situacao: 1 }];
 
 function json(res, status, corpo) {
