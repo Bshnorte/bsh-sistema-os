@@ -24,7 +24,7 @@ export default async function PainelPcp() {
   return (
     <Tela setor="pcp" titulo="Painel de OS" dados={d}>
       <Painel linhas={linhas} dias={dias} prazos={prazos} sugestoes={sug.slice(0, 3).map((s) => ({ ...s, saida: saida.get(s.id) ?? "" }))} maisSugestoes={Math.max(0, sug.length - 3)}
-        gestor={d.eu.perfil === "gestor"} mudar={os.filter((o) => o.mudarNoBling).map((o) => ({ id: o.id, n: o.n, para: o.mudarNoBling! }))} />
+        avisadas={of.avisadas} gestor={d.eu.perfil === "gestor"} mudar={os.filter((o) => o.mudarNoBling).map((o) => ({ id: o.id, n: o.n, para: o.mudarNoBling! }))} />
     </Tela>
   );
 }

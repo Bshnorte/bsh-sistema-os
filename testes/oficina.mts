@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, deveAguardar, mudaNoBling, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -173,6 +173,11 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
     && !["MARTELETE GBH 2-24 D 127V", "MARTELETE HR2470", "SERRA POLICORT GCO 2000 BOSCH", "LAVA-JATO HW101", "ESMERILHADEIRA GWS 22-180", "Martelete 3 kg"].some(demolidorGrande), "quem é demolidor grande");
   ok(tempo("pequena", "orcar") === 30 && tempo("media", "orcar") === 45 && tempo("maior", "orcar") === 45 && tempo("maior", "orcar", true) === 90, "orçamento: 30, 45 e demolidor 1h30");
   ok(tempo("pequena", "separar") === 30 && tempo("media", "separar") === 30 && tempo("maior", "separar") === 50, "lavagem: 30 min, maiores 50");
+}
+{
+  const v = os("oficina", "2027-01-08"), p1 = os("parada", "2027-01-08"), p2 = os("parada", "2027-01-29"), b = os("oficina", "2027-01-29"), q = montarQuadro(ent([v, p1, p2, b]));
+  ok(fugiuDoPrazo(v, q) && fugiuDoPrazo(p1, q) && !fugiuDoPrazo(p2, q) && !fugiuDoPrazo(b, q), "críticas: só quem fugiu do prazo; pausada dentro do prazo não entra");
+  ok(chaveAviso(1, "2027-01-08") !== chaveAviso(1, "2027-01-29") && chaveAviso(1, null) === "avisar:1:sem", "nova data no Bling permite pedir outra vez");
 }
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: true }).bling_situacao.length, "parâmetros com defesa");
 {

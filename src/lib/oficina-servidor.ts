@@ -9,7 +9,7 @@ import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  AGUARDANDO, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -68,6 +68,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     if (osR.error) throw new Error(osR.error.message);
     const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila);
     const ids = linhas.map((o) => Number(o.bling_id));
+    const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
+    const saidaDe = new Map(linhas.map((o) => [Number(o.bling_id), dataBoa(o.data_prevista)]));
     const clientes = [...new Set(linhas.map((o) => o.cliente_id as string | null).filter((x): x is string => Boolean(x)))];
     const sessao = await clienteDaSessao();
     const partesCli: string[][] = [];
@@ -82,7 +84,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_obs_pcp").select("bling_id").is("apagada_em", null).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_trabalhos").select("id, bling_id, pessoa, motivo, texto, peca_chave, fim").eq("resultado", "parou").is("resolvido_em", null).in("bling_id", l).order("fim", { ascending: false })),
-      emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => `avisar:${i}`))),
+      emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => chaveAviso(i, saidaDe.get(i))))),
       ...partesCli.map(async (l) => (await sessao.from("clientes").select("id, nome").in("id", l)).data ?? []),
     ]);
     const nomeCli = new Map((nomes as { id: string; nome: string }[][]).flat().map((c) => [c.id, c.nome]));
@@ -126,11 +128,10 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       const st: Os["st"] = l.fila === "orcar" ? "orcar" : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
         : l.fila === "remontar" ? "remontar" : limpa && (l.fila === "oficina" || mandada) ? "oficina" : "separar";
       const pad = mPadrao.get(id), equip = primeiraLinha(l.equipamento as string);
-      const iso = l.data_prevista as string | null;
       const o: Os = {
         id, n: String(l.numero), maq: equip || "Máquina sem nome", cli: nomeCli.get(l.cliente_id as string) ?? "Cliente sem cadastro",
         marca: (pad?.marca as string) || lerMarca(equip) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
-        entrada: (l.data as string) ?? null, saida: iso && !iso.startsWith("0000") ? iso : null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
+        entrada: (l.data as string) ?? null, saida: saidaDe.get(id) ?? null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
         proposta: (x?.prazo_proposto as string) ?? null, limpa, prioridade: Boolean(x?.prioridade), sacola: x?.sacola == null ? null : Number(x.sacola),
         pecas: [...(pecasDe.get(id)?.values() ?? [])], esperaLavar: st === "separar" && mandada && !limpa, semPecaOk: Boolean(x?.liberada_sem_peca_em), porte: porteDaMaquina(`${equip} ${(pad?.modelo as string) || ""}`), demolidor: demolidorGrande(`${equip} ${(pad?.modelo as string) || ""}`),
         obs: qtdObs.get(id) ?? 0,

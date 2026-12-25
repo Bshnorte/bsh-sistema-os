@@ -16,7 +16,7 @@ import {
 } from "@/lib/oficina-servidor";
 import { criarLote, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, faltam, filaDaSituacao, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
   paraIso, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
@@ -346,7 +346,7 @@ export async function avisarConsultor(id: number): Promise<R> {
       : `OS ${o.n}, ${o.maq}, ${o.cli}: está aprovada sem data de saída. Combine com o cliente e ponha a Data prevista no Bling.`;
     const quem = await avisarEquipe("consultor", texto, { os: o.n, id });
     if (!quem.length) throw new Aviso("Não consegui avisar pela Chavinha. Tente de novo.");
-    await admin.from("oficina_sugestoes").upsert({ chave: `avisar:${id}`, avisada_em: new Date().toISOString() }, { onConflict: "chave" });
+    await admin.from("oficina_sugestoes").upsert({ chave: chaveAviso(id, o.saida), avisada_em: new Date().toISOString() }, { onConflict: "chave" });
     await registrar(admin, "BSH Flow", `Avisado sobre o prazo: ${quem.join(", ")}`, { id });
     return { ok: `${quem.join(" e ")} recebeu o aviso na Chavinha.` };
   });

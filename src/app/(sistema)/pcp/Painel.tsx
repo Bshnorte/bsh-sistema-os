@@ -12,8 +12,8 @@ import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; atrasa: string[]; dia: string };
 type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
-export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, gestor }: {
-  linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; gestor: boolean;
+export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor }: {
+  linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; avisadas: number[]; gestor: boolean;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [filtro, setFiltro] = useState<Grupo>("todas");
@@ -82,6 +82,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
           {!sel.length && doCorte.length > 0 && <span className="of-s">as que ficam prontas nos próximos 3 dias</span>}
         </div>
       )}
+      {filtro === "criticas" && lista.length > 0 && <p className="of-s">Fugiram do prazo. O comercial combina a nova data com o cliente e muda no Bling; aí a OS sai daqui sozinha.</p>}
       {!lista.length && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
       {grupos.map((g) => (
         <section key={g.titulo}>
@@ -98,7 +99,9 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
                 <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
-                  {l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
+                  {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
+                    : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)
+                    : l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
                     : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}

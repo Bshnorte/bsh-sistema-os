@@ -504,6 +504,15 @@ export function critica(o: Os, q: Quadro): string {
   return (q.pj.os.get(o.id)?.m?.e ?? 0) > lim ? "não fica pronta a tempo" : "";
 }
 
+/** Fugiu do prazo: precisa de nova data, combinada pelo comercial com o cliente (gestor, 25/12). */
+export function fugiuDoPrazo(o: Os, q: Quadro): boolean {
+  const lim = limite(o, q.x.cal);
+  // Pausada só entra aqui se o prazo dela já passou; antes disso fica no botão próprio.
+  return o.st === "parada" ? lim != null && lim <= q.x.agora : critica(o, q) !== "";
+}
+/** O pedido de nova data vale para a data atual: mudou a data no Bling, pode pedir outra vez. */
+export const chaveAviso = (id: number, saida: string | null | undefined): string => `avisar:${id}:${saida || "sem"}`;
+
 /** Cor do card em Aprovado/Cliente: tempo de trabalho até o limite. */
 export type Nivel = "" | "n1" | "n2" | "cr";
 export function nivel(o: Os, q: Quadro): Nivel {

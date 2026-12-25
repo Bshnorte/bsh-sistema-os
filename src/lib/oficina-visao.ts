@@ -1,6 +1,6 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
 import {
-  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, naSacola, nivel, NOME_SIT, prontaParaOficina, quando, semVer, situacao, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, prontaParaOficina, quando, semVer, situacao, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
@@ -34,7 +34,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
   if (o.st === "oficina") grupos.push("montagem");
   if (o.st === "parada") grupos.push("paradas");
   if (o.st === "remontar") grupos.push("remontar");
-  if (cr) grupos.push("criticas");
+  if (fugiuDoPrazo(o, q)) grupos.push("criticas");
   return {
     id: o.id, n: o.n, maq: o.maq, cli: o.cli, marca: o.marca, saida: textoSaida(o, agora), dia: o.saida ? diaDoIso(o.saida) : null,
     hora: o.minuto == null ? "" : `${Math.floor(o.minuto / 60)}:${String(o.minuto % 60).padStart(2, "0")}`,
