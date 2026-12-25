@@ -22,7 +22,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
 
   const lista = linhas.filter((l) => l.grupos.includes(filtro));
   const sel = linhas.filter((l) => marcadas.has(l.id));
-  const doCorte = linhas.filter((l) => l.aSeparar && l.corte);
+  const doCorte = linhas.filter((l) => l.grupos.includes("separar") && l.corte);
   const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
   const comprar = sel.filter((l) => l.temCompra);
   const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
@@ -98,7 +98,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
                 <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
-                  {l.acao === "separar" || l.acao === "continuar" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : "Continuar a separar"}</button>
+                  {l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
                     : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}

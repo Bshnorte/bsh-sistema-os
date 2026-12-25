@@ -5,6 +5,8 @@ import {
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
+import { verOs } from "../src/lib/oficina-visao.ts";
+
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
 
@@ -110,6 +112,16 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(p[0].k === `l${nova.id}`, "lavagem antes da remontagem vencida", p[0]);
   const s = sugerir(montarQuadro(ent([os("separar", "2026-10-05")])));
   ok(s.some((y) => y.acao === "separar") && s.every((y) => !/ainda hoje/.test(y.texto)), "atrasada não promete montar hoje", s);
+}
+
+// A separar = aprovada sem sacola (gestor, 25/12)
+{
+  const g = (m: Partial<Os>) => { const o = os("separar", "2027-01-15", { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
+  const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "separando", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
+  ok(tem(g({}), "separar") && g({}).acao === "separar", "aprovada sem sacola = a separar");
+  ok(tem(g({ sacola: 3 }), "separando") && g({ sacola: 3 }).acao === "continuar", "com sacola e peça por conferir = separando");
+  ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = esperando peça");
+  ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] })), "tudo conferido: falta peça = esperando; completa = nenhum dos três");
 }
 
 // Arrastar

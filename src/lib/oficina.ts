@@ -176,6 +176,8 @@ export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
 export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
 export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
+/** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
+export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;
@@ -511,7 +513,8 @@ export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?:
   if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };
   if (o.esperaLavar) return { texto: "Só falta lavar", tom: "a", detalhe: "Gabriel avisado" };
   if (prontaParaOficina(o)) return { texto: "Pronta para a oficina", tom: "o" };
-  if (semVer(o) === o.pecas.length && o.pecas.length) return { texto: "Aprovada, a separar", tom: "a" };
+  if (aguardaNoBling(o)) return { texto: "Esperando peça", tom: "a", detalhe: "pelo Bling" };
+  if (semVer(o) === o.pecas.length && o.pecas.length && o.sacola == null) return { texto: "Aprovada, a separar", tom: "a" };
   if (semVer(o)) return { texto: "Separando", tom: "a" };
   if (completa(o)) return { texto: o.pecas.length ? "Peças separadas" : "Sem peça para trocar", tom: "o", detalhe: o.limpa ? undefined : "falta lavar" };
   const lotes = [...new Set(faltam(o).map((p) => p.lote).filter(Boolean))];
@@ -525,7 +528,8 @@ export const NOME_SIT: Record<SitPeca, string> = {
 /** O que ainda segura a OS fora da montagem. */
 export function travas(o: Os, q: Quadro): string[] {
   const l: string[] = [], f = faltam(o);
-  if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
+  if (aguardaNoBling(o)) l.push("Esperando peça, pelo Bling");
+  else if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
   else if (f.length && !o.semPecaOk) l.push(`Falta${f.length > 1 ? "m" : ""} ${f.length} peça${f.length > 1 ? "s" : ""}: ${NOME_SIT[f[0].sit]}`);
   const lav = q.pl.os.get(o.id)?.l;
   if (!o.limpa) l.push(`Falta lavar${lav ? `: programada ${quando(lav.s, q.x.agora)}` : ""}`);
@@ -562,6 +566,7 @@ export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): S
       if (!avisadas.has(o.id)) { por("avisar", "não fica pronta no prazo. O consultor precisa falar com o cliente.", "Avisar", 60); continue; }
     }
     if (o.st === "oficina" || !amanha) continue;
+    if (aguardaNoBling(o)) { por("separar", "espera peça, pelo Bling. Conferir o que já chegou.", "Conferir", 40); continue; }
     if (semVer(o)) { por("separar", lim <= agora ? "está atrasada. Separar as peças primeiro." : hojeMesmo ? "separar agora, para montar ainda hoje." : "separar hoje, para não apertar amanhã.", "Separar", 40); continue; }
     const comprar = f.filter((p) => p.sit === "falta" || p.sit === "cotando");
     if (comprar.length) { por("comprar", `falta ${lista(comprar.map((p) => p.nome.toLowerCase()))}. Pedir preço agora${hojeMesmo ? " em quem entrega hoje" : ""}.`, "Comprar", 25, comprar[0].lote); continue; }

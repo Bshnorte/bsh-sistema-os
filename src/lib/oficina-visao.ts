@@ -1,6 +1,6 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
 import {
-  completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, naSacola, nivel, NOME_SIT, prontaParaOficina, quando, semVer, situacao, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, naSacola, nivel, NOME_SIT, prontaParaOficina, quando, semVer, situacao, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
@@ -9,11 +9,11 @@ export type OsVista = {
   id: number; n: string; maq: string; cli: string; marca: string; saida: string; dia: number | null; hora: string; st: Os["st"]; critica: string; nivel: Nivel;
   lavagem: string; trabalho: { rotulo: "Montagem" | "Remontagem"; texto: string; prevista: boolean };
   obs: number; sacola: number | null; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
-  acao: "mandar" | "resolver" | "separar" | "continuar" | null; aSeparar: boolean; corte: boolean; temCompra: boolean; travas: string[];
+  acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; corte: boolean; temCompra: boolean; travas: string[];
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
 };
 export const GRUPOS = [
-  ["todas", "Todas"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
+  ["todas", "Todas"], ["separar", "A separar"], ["separando", "Separando"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
   ["montagem", "Montagem programada"], ["paradas", "Paradas"], ["remontar", "Remontar"], ["criticas", "Críticas"],
 ] as const;
 export type Grupo = (typeof GRUPOS)[number][0];
@@ -25,8 +25,10 @@ export function verOs(o: Os, q: Quadro): OsVista {
   const comQuem = (s: { s: number; q: string }) => `${quando(s.s, agora)}, ${nome(s.q)}`;
   const montagem = pl?.m ? comQuem(pl.m) : o.st === "parada" ? "parada" : pj?.m ? `prevista ${quando(pj.m.s, agora)}` : "–";
   const grupos: Grupo[] = ["todas"];
-  if (aSeparar) grupos.push("separar");
-  if (aberta && !aSeparar && !completa(o)) grupos.push("peca");
+  // A separar = aprovada ainda sem sacola. Com sacola e peça por conferir = separando.
+  if (aberta && aguardaNoBling(o)) grupos.push("peca");
+  else if (aSeparar) grupos.push(o.sacola == null ? "separar" : "separando");
+  else if (aberta && !completa(o)) grupos.push("peca");
   if (o.st === "separar" && !o.limpa) grupos.push("lavar");
   if (prontaParaOficina(o)) grupos.push("prontas");
   if (o.st === "oficina") grupos.push("montagem");
@@ -40,7 +42,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
     lavagem: o.st === "remontar" ? "não precisa" : o.limpa ? "feita ✓" : pl?.l ? (pl.l.fazendo ? "lavando agora" : quando(pl.l.s, agora)) : "–",
     trabalho: o.st === "remontar" ? { rotulo: "Remontagem", texto: pl?.r ? comQuem(pl.r) : "–", prevista: false } : { rotulo: "Montagem", texto: montagem, prevista: !pl?.m },
     obs: o.obs, sacola: o.sacola, naSacola: naSacola(o), total: o.pecas.length, limpa: o.limpa, completa: completa(o), sit: situacao(o, q),
-    acao: aSeparar ? (semVer(o) === o.pecas.length ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
+    acao: aSeparar ? (aguardaNoBling(o) ? "conferir" : o.sacola == null ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
     aSeparar, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
     pecas: o.pecas.map((p) => ({
