@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { Alvo, Tipo } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
-import { desfazerFalta, marcarFalta, moverCard, organizarSozinho, type RMover } from "../acoes";
-import { CampoMandar, JanelaOs } from "../Partes";
+import { desfazerFalta, fecharSeparacao, marcarFalta, moverCard, organizarSozinho, type RMover } from "../acoes";
+import { CampoMandar, JanelaOs, JanelaSeparar } from "../Partes";
 import { Janela, Maquina, useAcao, Vivo } from "../ui";
 
 type Card = { k: string; id: number; n: string; hora: string; maq: string; tipo: Tipo; fazendo: boolean; critica: boolean; direita: string };
@@ -18,8 +19,9 @@ export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, 
   colunas: Coluna[]; agora: Agora[]; bandeja: OsVista[]; semData: OsVista[]; vistas: Record<number, OsVista>; equipe: { id: string; nome: string }[];
   faltas: { pessoa: string; dia: string; motivo: string; nome: string; quando: string }[]; hoje: number; hojeIso: string; aMao: boolean; gestor: boolean;
 }) {
-  const acao = useAcao(), { rodar, ocupado } = acao;
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [aberta, setAberta] = useState<OsVista | null>(null);
+  const [separando, setSeparando] = useState<number | null>(null);
   const [faltando, setFaltando] = useState(false);
   const [conflito, setConflito] = useState<{ s: Solta; r: RMover } | null>(null);
   const [arrasta, setArrasta] = useState<{ k: string; n: string; maq: string } | null>(null);
@@ -133,7 +135,8 @@ export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, 
         ))}
       </div>
       {arrasta && <div ref={fantasma} className="of-cd of-gh"><span className="l1"><b>{arrasta.n}</b></span><span className="l2">{arrasta.maq}</span></div>}
-      {aberta && <JanelaOs os={aberta} acao={acao} fechar={() => setAberta(null)} mudar={aberta.st !== "orcar"} impedir />}
+      {aberta && <JanelaOs os={aberta} acao={acao} fechar={() => setAberta(null)} mudar={aberta.st !== "orcar"} impedir separar={() => { setSeparando(aberta.id); setAberta(null); }} />}
+      {separando != null && <JanelaSeparar ids={[separando]} acao={acao} fechar={() => { const id = separando; setSeparando(null); router.refresh(); rodar(() => fecharSeparacao([id])); }} />}
       {conflito && (
         <Janela titulo="Essa mudança atrasa outra OS" fechar={() => setConflito(null)}>
           <ul className="of-lista">{conflito.r.atrasa!.map((a) => <li key={a.n}><span><b>OS {a.n}</b> {a.maq}<small>{a.texto}</small></span></li>)}</ul>

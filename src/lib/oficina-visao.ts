@@ -9,7 +9,7 @@ export type OsVista = {
   id: number; n: string; maq: string; cli: string; marca: string; saida: string; dia: number | null; hora: string; st: Os["st"]; critica: string; nivel: Nivel;
   lavagem: string; trabalho: { rotulo: "Montagem" | "Remontagem"; texto: string; prevista: boolean };
   obs: number; sacola: number | null; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
-  acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; corte: boolean; temCompra: boolean; travas: string[];
+  acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; semData: boolean; corte: boolean; temCompra: boolean; travas: string[];
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
 };
 export const GRUPOS = [
@@ -25,10 +25,11 @@ export function verOs(o: Os, q: Quadro): OsVista {
   const comQuem = (s: { s: number; q: string }) => `${quando(s.s, agora)}, ${nome(s.q)}`;
   const montagem = pl?.m ? comQuem(pl.m) : o.st === "parada" ? "parada" : pj?.m ? `prevista ${quando(pj.m.s, agora)}` : "–";
   const grupos: Grupo[] = ["todas"];
-  // Gestor, 25/12: A separar = aprovada ainda sem sacola. Sacola gerada e não completa, ou "Aguardando
-  // componentes" no Bling (mesmo sem sacola) = esperando peça.
-  if (aSeparar && o.sacola == null && !aguardaNoBling(o)) grupos.push("separar");
-  else if (aberta && !completa(o)) grupos.push("peca");
+  // Gestor, 25/12 (18:30): A separar = todas as aprovadas no Bling, com ou sem sacola, até ir para a oficina.
+  // Sacola gerada e não completa, ou "Aguardando componentes" no Bling (mesmo sem sacola) = esperando peça.
+  const aprovada = aberta && /^aprovad/i.test(o.bling.trim()), semSacola = aSeparar && o.sacola == null && !aguardaNoBling(o);
+  if (aprovada || semSacola) grupos.push("separar");
+  if (aberta && !completa(o) && !semSacola) grupos.push("peca");
   if (o.st === "separar" && !o.limpa) grupos.push("lavar");
   if (prontaParaOficina(o)) grupos.push("prontas");
   if (o.st === "oficina") grupos.push("montagem");
@@ -44,7 +45,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
     trabalho: o.st === "remontar" ? { rotulo: "Remontagem", texto: pl?.r ? comQuem(pl.r) : "–", prevista: false } : { rotulo: "Montagem", texto: montagem, prevista: !pl?.m },
     obs: o.obs, sacola: o.sacola, naSacola: naSacola(o), total: o.pecas.length, limpa: o.limpa, completa: completa(o), sit: situacao(o, q),
     acao: aSeparar ? (aguardaNoBling(o) ? "conferir" : o.sacola == null ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
-    aSeparar, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
+    aSeparar, semData: aprovada && !o.saida, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
     pecas: o.pecas.map((p) => ({
       chave: p.chave, codigo: p.usado || p.codigo, nome: p.nome, qtd: p.qtd,
@@ -55,4 +56,6 @@ export function verOs(o: Os, q: Quadro): OsVista {
 }
 /** Orçamento e o que já terminou não entram no painel do PCP. */
 export const noPainel = (o: Os) => o.st !== "orcar" && o.st !== "pronta";
+/** Dá para abrir a sacola e imprimir o picking: OS aprovada, com peça lançada e ainda não mandada (gestor, 25/12: toda aprovada gera picking). */
+export const temPicking = (o: Pick<OsVista, "st" | "esperaLavar" | "total">) => o.st === "separar" && !o.esperaLavar && o.total > 0;
 export const hojeDe = (q: Quadro) => diaDe(q.x.agora);

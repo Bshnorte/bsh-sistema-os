@@ -22,7 +22,7 @@ export type Interpretacao =
 
 const EXPLICA: Record<string, string> = {
   em_aberto: "a oficina ainda não orçou", orcada: "orçamento feito", concluida: "conserto pronto, falta o cliente retirar",
-  separar: "aprovada sem sacola de peças", peca: "falta peça na sacola, ou o Bling diz que aguarda", prontas: "peças completas e máquina lavada",
+  separar: "todas as aprovadas que ainda não foram para a oficina", peca: "falta peça na sacola, ou o Bling diz que aguarda", prontas: "peças completas e máquina lavada",
   montagem: "já na oficina, para montar", paradas: "conserto começou e parou", criticas: "não fica pronta no prazo, ou já passou",
   remontar: "cliente recusou, falta remontar", impedidas: "não dá para executar",
 };

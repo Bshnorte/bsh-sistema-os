@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { atualizacaoPelaRotina } from "@/lib/bling-situacoes";
+import { avisarAprovadasSemData } from "@/lib/oficina-servidor";
 import { rodadaAutomatica } from "@/lib/revisao-ia-servidor";
 
 // Atualização da situação das OS do Bling (só leitura no Bling).
@@ -16,7 +17,8 @@ export async function POST(req: Request) {
     // Revisão da IA logo depois que a releitura viu OS nova em Orçada. A chamada própria da
     // revisão pelo banco (pg_net) falha em ~metade das vezes ("HTTP2 framing layer", conexão
     // velha reaproveitada); esta chamada não passa pelo pg_net. A rotina própria fica de reserva.
-    if (r.status === 200) after(async () => { await rodadaAutomatica().catch(() => "erro"); });
+    // OS aprovada sem data prevista: avisa o consultor na Chavinha, uma vez por OS.
+    if (r.status === 200) after(async () => { await avisarAprovadasSemData(); await rodadaAutomatica().catch(() => "erro"); });
     return Response.json({ msg: r.msg }, { status: r.status });
   } catch {
     return Response.json({ msg: "erro" }, { status: 500 });

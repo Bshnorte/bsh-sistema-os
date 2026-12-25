@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
-import type { OsVista } from "@/lib/oficina-visao";
+import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
   type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
@@ -65,7 +65,7 @@ export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string };
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean }) {
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void }) {
   const [d, setD] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState("");
   const [hora, setHora] = useState(os.hora);
@@ -83,6 +83,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false }: { 
       <p className="of-s">{os.sit.texto}. Lavagem: {os.lavagem}. {os.trabalho.rotulo}: {os.trabalho.texto}.</p>
       {mudar && (
         <div className="of-acoes">
+          {separar && temPicking(os) && <button type="button" className="of-b p" onClick={separar} data-teste="os-picking">{os.sacola == null ? "Separar e imprimir o picking" : `Abrir a sacola S${os.sacola} e o picking`}</button>}
           <form className="of-hora" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => salvarHoraSaida(os.id, hora)); }}>
             <label htmlFor="of-hora">Hora de saída</label><input id="of-hora" placeholder="10:30" value={hora} onChange={(e) => setHora(e.target.value)} />
             <button className="of-b" disabled={acao.ocupado}>Salvar</button>
