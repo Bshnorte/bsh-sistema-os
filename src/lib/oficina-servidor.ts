@@ -10,7 +10,7 @@ import { blingEscrever } from "@/lib/bling";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -224,6 +224,33 @@ export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n
   if (!alertas) return "";
   await registrar(clienteAdmin(), "Bling", `Mudou para "${nome}", com aviso: ${alertas}`, { id: o.id }).catch(() => {});
   return `Mudou para "${nome}" no Bling, mas ele avisou: ${alertas} Confira o estoque desta OS lá.`;
+}
+
+/**
+ * OS em Aprovada sem data prevista (gestor, 25/12): a data é a base da programação. Roda depois de cada
+ * leitura do Bling e avisa o consultor da OS uma vez só. A chave é a mesma do botão "Avisar" do PCP.
+ */
+export async function avisarAprovadasSemData(): Promise<number> {
+  try {
+    const admin = clienteAdmin();
+    const { data, error } = await admin.from("os_bling").select("bling_id, numero, equipamento, data_prevista").ilike("situacao_nome", "aprovad%").order("bling_id", { ascending: false }).limit(500);
+    if (error) throw new Error(error.message);
+    let avisadas = 0;
+    for (const o of (data ?? []).filter((x) => semDataPrevista(x.data_prevista)).slice(0, 20)) {
+      const id = Number(o.bling_id), n = String(o.numero), chave = chaveAviso(id, null);
+      const { data: minha } = await admin.from("oficina_sugestoes").upsert({ chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+      if (!minha?.length) continue; // já avisada
+      const quem = await avisarEquipe("consultor", `OS ${n}, ${primeiraLinha(o.equipamento as string) || "máquina sem nome"}: foi aprovada sem data prevista. Combine a data com o cliente e ponha a Data prevista no Bling; sem ela a OS vai para o fim da fila da oficina.`, { os: n, id });
+      // Ninguém recebeu: solta a chave para tentar na próxima leitura.
+      if (!quem.length) { await admin.from("oficina_sugestoes").delete().eq("chave", chave); continue; }
+      await registrar(admin, "BSH Flow", `Aprovada sem data prevista, avisado: ${quem.join(", ")}`, { id });
+      avisadas++;
+    }
+    return avisadas;
+  } catch (e) {
+    console.error("oficina sem data", e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
 
 // ───────────── Chavinha ─────────────
