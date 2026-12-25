@@ -98,7 +98,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false }: { 
             <input aria-label="O que aconteceu" placeholder="Conte em uma frase para o comercial" maxLength={500} value={conta} onChange={(e) => setConta(e.target.value)} />
             <button className="of-b v" disabled={acao.ocupado || !motivo || !conta.trim()}>Marcar como Impedida</button>
           </form>
-          <p className="of-s">As peças da sacola ficam livres para outra OS e o comercial é avisado na Chavinha.</p>
+          <p className="of-s">A sacola vai para <b>Sacolas a desfazer</b>, até alguém confirmar a volta das peças ao estoque. O comercial é avisado na Chavinha.</p>
         </details>
       )}
       {erro && <p className="of-r">{erro}</p>}

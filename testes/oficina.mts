@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -192,6 +192,12 @@ ok(sacolaLivre([1, 2, 4]) === 3 && sacolaLivre([]) === 1, "menor sacola livre");
   const i = os("impedida", "2027-01-08"), q = montarQuadro(ent([i]));
   ok((["orcar", "separar", "oficina", "parada"] as const).every(podeImpedir) && !(["remontar", "pronta", "impedida"] as const).some(podeImpedir), "impedida recebe de qualquer fase, menos remontar e concluída");
   ok(filaDaSituacao("Impedida") === "impedida" && !q.pl.os.get(i.id) && !q.pj.os.get(i.id) && !fugiuDoPrazo(i, q), "impedida: fora da lavagem, da montagem e das críticas");
+}
+{
+  const s = (situacao: string, sacola: number | null, naSacola = 2, ativa = false) => sacolaADesfazer({ ativa, situacao, sacola, naSacola });
+  ok(s("Impedida", 7) && s("Impedida", null) && s("montar equipamento", null) && s("Não aprovada", 3), "sacola a desfazer: impedida ou recusada, com a sacola no PCP ou já na oficina");
+  ok(!s("Impedida", 7, 0) && !s("Aprovada", 7, 2, true) && !s("Serviço concluído", null), "vazia, na fila ou conserto feito com a sacola entregue: nada a desfazer");
+  ok(s("Serviço concluído", 7) && !saiuSemUsar("Serviço concluído") && !saiuSemUsar("Aprovada") && saiuSemUsar("Sucata"), "concluída direto no Bling com sacola aberta: alguém confirma que foi usada");
 }
 ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" }).montar_maior_min === 70 && lerRegras({ lavagem_min: "x" }).lavagem_min === 30 && !lerRegras({ bling_situacao: true }).bling_situacao.length, "parâmetros com defesa");
 {

@@ -145,3 +145,7 @@ main:has(.of) { max-width: 1380px; }
 .of-seq { display: grid; grid-template-columns: 86px 42px minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 8px 4px; border-top: 1px solid var(--li); } .of-bl + .of-seq { border-top: 0; } .of-seq .of-tg { margin-left: 6px; }
 @keyframes of-pisca { 50% { background: #ffd9a8; } } .of-seq.pisca { background: #fff1dc; border-radius: 9px; animation: of-pisca 1.4s infinite; } @media (prefers-reduced-motion: reduce) { .of-seq.pisca { animation: none; outline: 2px solid #d08a00; } }
 @media (max-width: 860px) { .of-duo { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 560px) { .of-seq { grid-template-columns: minmax(0, 1fr) auto; } .of-seq > .of-maq { justify-self: end; } }
+/* Sacolas a desfazer: uma linha por peça, a linha toda marca. */
+.of-volta { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr) 56px minmax(0, 160px); gap: 4px 12px; align-items: center; width: 100%; font-size: 13px; cursor: pointer; }
+span.of-sq { display: inline-flex; } .of-volta-f input { flex: 1 1 260px; max-width: 440px; }
+@media (max-width: 640px) { .of-volta { grid-template-columns: 24px minmax(0, 1fr) auto; } .of-volta span:nth-of-type(1), .of-volta .of-s { grid-column: 2 / 4; } .of-volta span:nth-of-type(2) { grid-area: 1 / 3; } }

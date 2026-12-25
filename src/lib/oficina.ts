@@ -58,6 +58,17 @@ export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equip
  * Não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. Recebe OS de qualquer situação,
  * menos concluída, finalizada, a remontar e remontada sem conserto.
  */
+/** Situações em que as peças da sacola não foram usadas: a OS parou, foi recusada ou vai ser remontada. */
+export const saiuSemUsar = (situacao: string) => /impedid|montar|remontad|n[ãa]o aprovad|sem conserto|sucata|cancel/i.test(situacao);
+/**
+ * Sacola a desfazer (gestor, 25/12): a sacola é um segundo estoque físico. Se a OS saiu da fila, alguém
+ * confere peça por peça e confirma a volta ao estoque principal; o número só fica livre depois disso.
+ * Sem sacola (já foi para a oficina), só conta quando o conserto não aconteceu.
+ */
+export const sacolaADesfazer = (o: { ativa: boolean; situacao: string; sacola: number | null; naSacola: number }) =>
+  !o.ativa && o.naSacola > 0 && (o.sacola != null || saiuSemUsar(o.situacao));
+export const ATIVA_NA_OFICINA: ReadonlySet<Estado> = new Set(["separar", "oficina", "parada"]);
+
 export const podeImpedir = (st: Estado) => st === "orcar" || st === "separar" || st === "oficina" || st === "parada";
 export const IMPEDIDA = "Impedida";
 export const MOTIVOS_IMPEDIDA = ["Peça não existe mais", "Fornecedor não entrega", "Preço da peça inviável", "Outro motivo"] as const;
