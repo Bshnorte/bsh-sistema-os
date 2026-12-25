@@ -1,7 +1,7 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
   alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
-  montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, situacao, sugerir, textoSaida,
+  montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
@@ -46,7 +46,7 @@ ok(textoSaida({ saida: "2027-01-14", minuto: 600 }, agora) === "sai qui 10h" && 
 ok(dentroDoCorte({ saida: "2027-01-19" }, { cal, agora }) && !dentroDoCorte({ saida: "2027-01-20" }, { cal, agora }) && !dentroDoCorte({ saida: null }, { cal, agora }), "corte da compra: 3 dias de trabalho");
 
 // Quem trabalha quando
-ok(janelas(J, diaDoIso("2027-01-16"), cal).length === 0 && janelas(G, diaDoIso("2027-01-16"), cal).length === 1, "sábado: só o Gabriel, à tarde");
+ok(janelas(J, diaDoIso("2027-01-16"), cal).length === 0 && janelas(G, diaDoIso("2027-01-16"), cal, "m").length === 1 && capacidade(G, diaDoIso("2027-01-16"), cal) === 430, "sábado: só o Gabriel, montagem de manhã (3h10) e lavagem à tarde");
 ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIso("2027-01-18"), cal) === 500, "segunda: folga do Gabriel; técnico 8h20");
 
 // Programação
@@ -84,8 +84,8 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
 {
   const s = os("remontar", null), c = os("remontar", "2027-01-19"), x = ent([s, c]), q = montarQuadro(x);
   ok(!q.pl.os.get(s.id) && Boolean(q.pl.os.get(c.id)?.r) && !critica(s, q) && situacao(s, q).texto === "Desmontada, sem data", "remontar sem data não ocupa a agenda do Gabriel");
-  const v31 = os("remontar", "2026-12-13"), v30 = os("remontar", "2026-12-14"), w = montarQuadro(ent([v31, v30]));
-  ok(!w.pl.os.get(v31.id) && !fugiuDoPrazo(v31, w) && Boolean(w.pl.os.get(v30.id)?.r) && fugiuDoPrazo(v30, w), "remontar com data vencida há mais de 30 dias = sem data");
+  const v8 = os("remontar", "2027-01-05"), v7 = os("remontar", "2027-01-06"), w = montarQuadro(ent([v8, v7]));
+  ok(!w.pl.os.get(v8.id) && !fugiuDoPrazo(v8, w) && Boolean(w.pl.os.get(v7.id)?.r) && fugiuDoPrazo(v7, w), "remontar com data vencida há mais de 1 semana = sem data");
   const t = os("remontar", "2027-01-19", { taxaOk: false }), tq = montarQuadro(ent([t]));
   ok(!tq.pl.os.get(t.id) && !critica(t, tq) && situacao(t, tq).texto === "Desmontada, sem a taxa", "remontar sem a taxa no Bling não entra na programação");
 }
@@ -151,6 +151,23 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(mover(x, `m${b.id}`, "m", { pessoa: "adayan", dia: diaDoIso("2027-01-16"), antesDe: null }).tipo === "recusa", "técnico não trabalha sábado");
   const y = ent([a, b], { cal: { ...cal, ausencias: new Map([["janderson|2027-01-13", "não veio"]]) } });
   ok(programar(y).por.janderson.every((j) => diaDe(j.s) > hoje), "quem não veio não recebe trabalho hoje");
+}
+
+// Sábado do Gabriel: exceção para o que não coube até sexta
+{
+  const sexta = T("2027-01-15T14:00"), sab = diaDoIso("2027-01-16"), l = Array.from({ length: 6 }, () => os("oficina", "2027-01-18"));
+  const x = ent(l, { agora: sexta }), p = programar(x), g = p.por.gabriel;
+  ok(g.length === 2 && g.every((j) => j.t === "m" && diaDe(j.s) === sab) && p.por.janderson.every((j) => diaDe(j.s) === sab - 1), "enche até sexta; o que não cabe vai para o sábado do Gabriel", p.por);
+  ok(g[0].s === T("2027-01-16T07:40") && g[1].e <= T("2027-01-16T10:50"), "sábado: 7h40 às 10h50");
+  const q = montarQuadro(x), o = l.find((y) => y.id === g[0].id)!;
+  ok(critica(o, q) === "" && salvaNoSabado(o.saida, g[0].e), "pronta sábado para sair segunda = exceção, não crítica");
+  const folgada = os("oficina", "2027-01-18"); ok(!programar(ent([folgada], { agora: sexta })).por.gabriel.length, "cabe na sexta: não vai para o sábado");
+  const longe = os("oficina", "2027-01-25"); ok(!programar(ent([...l, longe], { agora: sexta })).por.gabriel.some((j) => j.id === longe.id), "a que tem folga espera a segunda");
+  const um = os("oficina", "2027-01-20"), y = ent([um]);
+  const m = mover(y, `m${um.id}`, "m", { pessoa: "gabriel", dia: sab, antesDe: null });
+  ok(m.tipo === "pode" && /exceção/.test(m.texto) && programar({ ...y, manual: { ordem: m.ordem, minimos: m.minimos } }).os.get(um.id)!.m!.q === "gabriel", "dá para pôr à mão no sábado", m);
+  ok(mover(y, `m${um.id}`, "m", { pessoa: "gabriel", dia: sab - 1, antesDe: null }).tipo === "recusa", "Gabriel não monta em dia de semana");
+  ok(primeiraSaida(T("2027-01-16T10:00"), cal) === diaDoIso("2027-01-18"), "pronta sábado = sai segunda");
 }
 
 // Prazo impossível

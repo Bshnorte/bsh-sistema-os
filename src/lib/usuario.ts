@@ -70,4 +70,4 @@ export async function exigirOficina(): Promise<UsuarioAtual> {
 }
 
 /** PCP: Chavinha, Minha conta e, desde 25/12/2026, as telas do PCP e da Oficina. */
-export const TELAS_PCP = ["/conta", "/pcp", "/oficina"];
+export const TELAS_PCP = ["/conta", "/pcp", "/oficina", "/agenda-oficina"];

@@ -158,7 +158,7 @@ const PECAS = [
     await h.goto(B + '/pcp'); ok(/79004 para Serviço concluído/.test(await h.locator(t('mudar-bling')).innerText()), 'lembra o que mudar no Bling');
 
     // ── setor, compatíveis e larguras ──
-    await h.goto(B + '/oficina'); await h.waitForSelector(t('criticas')); ok(!/R\$/.test(await h.locator('main').innerText()), 'visão do setor sem valores'); await foto(h, 'setor');
+    await h.goto(B + '/oficina'); await h.waitForSelector(t('indicadores')); ok(!/R\$/.test(await h.locator('main').innerText()), 'visão do setor sem valores'); await foto(h, 'setor');
     await h.goto(B + '/pcp/compativeis'); await h.waitForSelector(t('tela-pcp')); await foto(h, 'compativeis');
     for (const [w, nome] of [[1024, 'tablet'], [390, 'celular']]) {
       await h.setViewportSize({ width: w, height: 800 });

@@ -1,66 +1,47 @@
 import type { Metadata } from "next";
-import { capacidade, critica, diaDe, diaDoIso, diaIso, duracao, folga, lojaAbre, NOME_TIPO, porSaida, situacao, textoSaida, tituloDia, travas, type Pessoa, type Tipo } from "@/lib/oficina";
-import { noPainel, verOs } from "@/lib/oficina-visao";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { diaDe, diaIso, esperaRemontar, limite, porSaida, textoSaida, travas } from "@/lib/oficina";
+import { verOs } from "@/lib/oficina-visao";
+import { criticasDoSetor, diasDoSetor, indicadores, lerPeriodo, segundaDe } from "@/lib/oficina-setor";
+import { carregarHistorico } from "@/lib/oficina-historico";
 import { dadosDoSetor, Tela } from "../pcp/comum";
-import { Sugere, Vivo } from "../pcp/ui";
-import { AbrirOs } from "./AbrirOs";
+import { Vivo } from "../pcp/ui";
+import { Setor, type Consulta } from "./Setor";
 
 export const metadata: Metadata = { title: "Oficina · Visão do setor" };
 
-export default async function PaginaOficina() {
-  const d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
-  const dias: number[] = [];
-  for (let k = hoje; dias.length < 5 && k < hoje + 30; k++) if (k === hoje || lojaAbre(k, x.cal)) dias.push(k);
-  const os = x.os.filter(noPainel).sort(porSaida), criticas = os.filter((o) => critica(o, q)), fora = os.filter((o) => o.st === "separar");
-  const conta = (st: string) => x.os.filter((o) => o.st === st).length;
-  const numeros: [string, number, string?][] = [
-    ["Para orçar", conta("orcar"), "orc"], ["Para lavar", fora.filter((o) => !o.limpa).length, "lav"], ["Montagem programada", conta("oficina"), "mon"], ["Ainda não liberadas", fora.length],
-    ["Pausada", conta("parada")], ["Para remontar", conta("remontar"), "rem"], ["Prontas", conta("pronta")],
-  ];
-  // A mais perto de entrar na montagem: menos travas; no empate, a que sai antes.
-  const perto = fora.map((o) => ({ o, t: travas(o, q) })).sort((a, b) => a.t.length - b.t.length)[0];
-  const frases = [
-    perto ? `${fora.length} OS ainda não ${fora.length > 1 ? "entraram" : "entrou"} na montagem, porque falta peça, lavagem ou mandar para a oficina. A mais perto de entrar é a ${perto.o.n}, ${perto.t.length ? perto.t.join(" e ").toLowerCase() : "só falta mandar para a oficina"}.` : "",
-    conta("orcar") > 1 ? "Orçamentos em um bloco só, com um técnico. O outro segue na montagem." : "",
-  ].filter(Boolean);
+/** Orçadas esperando o cliente: só para a consulta "O que vai chegar". */
+async function esperandoCliente(): Promise<Consulta[]> {
+  const { data } = await clienteAdmin().from("os_bling").select("bling_id, numero, equipamento, situacao_nome")
+    .or("situacao_nome.ilike.orçad%,situacao_nome.ilike.orcad%,situacao_nome.ilike.aguardando consultor%,situacao_nome.ilike.aguardando aprov%,situacao_nome.ilike.liberado p%").order("bling_id", { ascending: false }).limit(300);
+  return (data ?? []).map((o) => ({ id: Number(o.bling_id), n: String(o.numero), maq: String(o.equipamento ?? "").split(/\r?\n/)[0] || "Máquina sem nome", texto: `orçada, esperando o cliente (${String(o.situacao_nome).toLowerCase()})` }));
+}
 
-  const carga = (p: Pessoa, dia: number) => {
-    const l = (q.pl.por[p.id] ?? []).filter((j) => diaDe(j.s) === dia), cap = capacidade(p, dia, x.cal, x.agora);
-    if (!cap && !l.length) {
-      const falta = x.cal.ausencias.has(`${p.id}|${diaIso(dia)}`);
-      return <span className={`of-tg${falta ? " r" : ""}`}>{falta ? "não vem" : folga(p, dia) ? "folga" : dia === hoje ? "encerrado" : "fechado"}</span>;
-    }
-    // Trabalho que atravessa o almoço ou a noite conta só o tempo de bancada.
-    const min = l.reduce((s, j) => s + capacidade(p, dia, x.cal, Math.max(j.s, x.agora)) - (diaDe(j.e) === dia ? capacidade(p, dia, x.cal, Math.max(j.e, x.agora)) : 0), 0);
-    const tipos = new Map<Tipo, number>();
-    for (const j of l) tipos.set(j.t, (tipos.get(j.t) ?? 0) + 1);
-    return <><b>{l.length ? `${duracao(min)} de ${duracao(cap)}` : "livre"}</b><div className="of-bx" aria-hidden="true"><i className={cap && min / cap > 0.9 ? "ch" : ""} style={{ width: `${cap ? Math.min(100, (min / cap) * 100) : 100}%` }} /></div>{[...tipos].map(([t, n]) => <small key={t}>{n} {n > 1 ? NOME_TIPO[t].replace(/m$/, "n").concat("s") : NOME_TIPO[t]}</small>)}</>;
-  };
-  const coord = x.equipe.find((p) => p.coordenador);
+export default async function PaginaOficina({ searchParams }: { searchParams: Promise<{ p?: string; de?: string; ate?: string }> }) {
+  const d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
+  const coord = x.equipe.find((p) => p.coordenador), titulo = { titulo: "Visão do setor", sub: coord ? `${coord.nome}, coordenador da oficina` : undefined };
+  if (d.of.semSql || d.of.erro) return <Tela setor="oficina" {...titulo} dados={d}>{null}</Tela>;
+  const periodo = lerPeriodo(await searchParams, hoje), seg = segundaDe(hoje), de = Math.min(seg - 7, periodo.de), ate = seg + 26;
+  const [h, orcadas] = await Promise.all([carregarHistorico(de), esperandoCliente()]);
+  const dias = diasDoSetor(q, q.pl, h.feitos, de, ate), naTela = dias.filter((y) => y.dia >= seg - 7);
+  const inicio = Object.values(h.desde).filter((y): y is number => y != null);
+  const usadas = new Set([...naTela.flatMap((y) => y.blocos.map((b) => b.id)), ...criticasDoSetor(q, h.feitos).map((c) => c.id)]);
+  const pecas = x.os.filter((o) => esperaRemontar(o, x.agora)).sort((a, b) => (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id);
+  const chegar = x.os.filter((o) => o.st === "separar" && !o.esperaLavar).sort(porSaida);
   return (
-    <Tela setor="oficina" titulo="Visão do setor" sub={coord ? `${coord.nome}, coordenador da oficina` : undefined} dados={d}>
+    <Tela setor="oficina" {...titulo} dados={d}>
       <Vivo />
-      <Sugere frases={frases} />
-      <div className="of-duo">
-        <section className={`of-cx${criticas.length ? " r" : ""}`} data-teste="criticas"><h2>Críticas agora ({criticas.length})</h2>
-          {criticas.map((o) => <div key={o.id} className="of-entre of-li reta"><span><b>OS {o.n}</b> {o.maq}<br /><span className="of-r">{critica(o, q)}</span>, {textoSaida(o, x.agora)}</span><AbrirOs os={verOs(o, q)} /></div>)}
-          {!criticas.length && <p>Nenhuma.</p>}
-        </section>
-        <section className="of-cx"><h2>O setor hoje</h2><div className="of-nm">{numeros.map(([t, n, c]) => <div key={t} className={c}><b>{n}</b>{t}</div>)}</div></section>
-      </div>
-      <section className="of-cx"><h2>Trabalho da equipe nos próximos dias</h2>
-        <div className="of-rola"><table className="of-eq"><thead><tr><th></th>{dias.map((k) => <th key={k}>{tituloDia(k, hoje)}</th>)}</tr></thead>
-          <tbody>{x.equipe.map((p) => <tr key={p.id}><th>{p.nome}</th>{dias.map((k) => <td key={k}>{carga(p, k)}</td>)}</tr>)}</tbody></table></div>
-      </section>
-      <section className="of-cx"><h2>O que vai sair em cada dia</h2>
-        <div className="of-rola"><div className="of-sai">{dias.map((k) => { const l = os.filter((o) => o.saida && (k === hoje ? diaDoIso(o.saida) <= k : diaDoIso(o.saida) === k)); return (
-          <div key={k}><h3>{tituloDia(k, hoje)}</h3>{l.map((o) => <p key={o.id}><b>OS {o.n}</b> {textoSaida(o, x.agora).replace(/^sai /, "")}<br />{o.maq}<br />{critica(o, q) ? <span className="of-r">{critica(o, q)}</span> : <span className="of-s">{situacao(o, q).texto}</span>}</p>)}{!l.length && <p className="of-s">Nada marcado.</p>}</div>
-        ); })}</div></div>
-        {os.some((o) => !o.saida) && <p className="of-am">{os.filter((o) => !o.saida).length} OS sem data de saída no Bling.</p>}
-      </section>
-      {fora.length > 0 && <section className="of-cx"><h2>Ainda vão entrar na montagem</h2><div className="of-ent">{fora.map((o) => { const t = travas(o, q); return (
-        <div key={o.id}><b>OS {o.n}</b><p>{o.maq}</p><p className="of-s">{textoSaida(o, x.agora)}</p>{t.map((y) => <p key={y} className="of-am">⚠ {y}</p>)}{!t.length && <p className="of-o">✓ Pronta, falta mandar para a oficina</p>}</div>
-      ); })}</div></section>}
+      <Setor
+        periodo={{ tipo: periodo.tipo, texto: periodo.texto, de: diaIso(periodo.de), ate: diaIso(periodo.ate) }}
+        indicadores={indicadores(q, h.feitos, h.prometidos, dias, periodo.de, periodo.ate, h.desde)} semHistorico={h.erro}
+        registro={inicio.length && periodo.de < Math.max(...inicio) ? { bling: h.desde.m == null ? null : diaIso(h.desde.m), lavagem: h.desde.l == null ? null : diaIso(h.desde.l) } : null}
+        criticas={criticasDoSetor(q, h.feitos)} dias={naTela} hoje={hoje} agora={x.agora} coordenador={coord?.nome ?? "coordenador"}
+        equipe={x.equipe.map((p) => ({ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }))}
+        vistas={Object.fromEntries(x.os.filter((o) => usadas.has(o.id)).map((o) => [o.id, { os: verOs(o, q), busca: o.saida ? textoSaida(o, x.agora).replace(/^sai /, "") : "", pronta: limite(o, x.cal) }]))}
+        pecas={pecas.map((o) => ({ id: o.id, n: o.n, maq: o.maq, texto: esperaRemontar(o, x.agora) === "sem data" && o.saida ? "a data venceu há mais de 1 semana" : esperaRemontar(o, x.agora) }))}
+        chegar={[...chegar.map((o) => ({ id: o.id, n: o.n, maq: o.maq, texto: travas(o, q).join(", ").toLowerCase() || "pronta, falta mandar para a oficina" })), ...orcadas]}
+        hunter={d.eu.perfil === "gestor"}
+      />
     </Tela>
   );
 }

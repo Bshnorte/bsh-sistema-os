@@ -103,7 +103,10 @@ const servidor = http.createServer((req, res) => {
       if ("semEscopoContatos" in b) semEscopoContatos = Boolean(b.semEscopoContatos);
       return json(res, 200, { ok: true });
     }
-    if (req.method !== "GET" && !["POST", "PATCH"].includes(req.method)) return json(res, 405, {});
+    // OS posta pelo teste (telas-setor.cjs) e lida de volta depois da gravação.
+    if (req.method === "POST" && u.pathname === "/__teste/os") { const b = JSON.parse(corpo); OS.splice(0, OS.length, b, ...OS.filter((o) => o.id !== b.id)); return json(res, 200, { ok: true }); }
+    if (u.pathname.startsWith("/__teste/os/")) return json(res, 200, OS.find((o) => o.id === Number(u.pathname.split("/").pop())) ?? {});
+    if (req.method !== "GET" && !["POST", "PATCH", "PUT"].includes(req.method)) return json(res, 405, {});
     if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
     // Escrita de OS (pedaço 5), como a API v3: POST /ordens/servico e PATCH .../situacoes/{id}.
     if (req.method === "POST" && u.pathname === "/ordens/servico") {
@@ -133,6 +136,14 @@ const servidor = http.createServer((req, res) => {
       CONTATOS.push({ id, nome: b.nome, fantasia: "", tipo: b.tipo || "F", numeroDocumento: b.numeroDocumento || "", telefone: "", celular: b.celular || "", situacao: b.situacao || "A" });
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
+    }
+    // PUT /ordens/servico/{id}: troca a OS inteira, como a API v3.
+    if (req.method === "PUT") {
+      const mm = u.pathname.match(/^\/ordens\/servico\/(\d+)$/), o = mm && OS.find((x) => x.id === Number(mm[1]));
+      if (!o) return json(res, 404, {});
+      Object.assign(o, JSON.parse(corpo));
+      ESCRITAS.push({ metodo: "PUT", caminho: u.pathname, corpo: JSON.parse(corpo) });
+      return json(res, 200, { data: { id: o.id } });
     }
     if (req.method === "PATCH") {
       const mm = u.pathname.match(/^\/ordens\/servico\/(\d+)\/situacoes\/(\d+)$/);

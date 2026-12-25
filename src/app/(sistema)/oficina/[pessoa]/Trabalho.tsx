@@ -19,19 +19,21 @@ export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pe
   const [janela, setJanela] = useState<{ tipo: "vista" | "terminar" | "parar" | "guardar"; item: Item } | null>(null);
   const [indisponivel, setIndisponivel] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const itens = blocos.flatMap((b) => b.itens), proxima = atual ? null : itens[0] ?? null, tec = !pessoa.auxiliar;
+  const itens = blocos.flatMap((b) => b.itens), proxima = atual ? null : itens[0] ?? null;
+  // Sábado de manhã o Gabriel monta: a máquina dele abre como a dos técnicos.
+  const tec = !pessoa.auxiliar, monta = tec || (atual ?? proxima)?.t === "m";
   const fechar = () => setJanela(null);
   return (
     <>
       {falta != null ? (
         <section className="of-cx"><h2>{pessoa.nome} não está disponível hoje</h2><p>{falta || "Sem motivo anotado."}</p><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => desfazerFalta(pessoa.id, hojeIso))}>Voltei</button></section>
-      ) : tec && atual ? (
+      ) : monta && atual ? (
         atual.t === "m" ? <Servico key={atual.k} item={atual} acao={acao} abrir={(tipo) => setJanela({ tipo, item: atual })} /> : (
           <section className="of-cx k" data-teste="maquina-atual"><p className="of-s">{NOME[atual.t]} em andamento</p><h2 className="of-g">OS {atual.os.n}, {atual.os.maq}</h2><p>{atual.os.cli}</p>
             <p>Faça o orçamento como hoje, no Bling. Quando acabar, toque em Terminei.</p>
             <div className="of-acoes"><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(atual.id, atual.t, pessoa.id))} data-teste="terminei">Terminei o orçamento</button></div></section>
         )
-      ) : tec && proxima && (
+      ) : monta && proxima && (
         <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p>
           <PecaACaminho item={proxima} />
           <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => comecar(proxima.id, proxima.t, pessoa.id))} data-teste="comecar">Começar</button>
@@ -40,7 +42,7 @@ export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pe
         </section>
       )}
       <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
-        {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar.</p>}
+        {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar. Montagem, só no sábado de manhã.</p>}
         {!blocos.length && <p>Nada programado. Quando o PCP mandar, aparece aqui.</p>}
         {blocos.map((b) => (
           <div key={b.chave}><div className={`of-bl t-${b.t}`}>{b.titulo}, {b.ini} às {b.fim}</div>
@@ -48,7 +50,7 @@ export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pe
               <div key={i.k} className={`of-seq${i.t === "l" && i.os.esperaLavar ? " pisca" : ""}`} data-teste={`seq-${i.os.n}`}>
                 <b>OS {i.os.n}</b><Maquina maq={i.os.maq} marca={i.os.marca} />
                 <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
-                {tec ? <span>{i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
+                {tec || i.t === "m" ? <span>{i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
                   : i.t === "l" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(i.id, "l", pessoa.id))} data-teste={`limpa-${i.os.n}`}>Está limpa</button>
                     : <button type="button" className="of-b ok" onClick={() => setJanela({ tipo: "guardar", item: i })}>Terminei</button>}
               </div>
