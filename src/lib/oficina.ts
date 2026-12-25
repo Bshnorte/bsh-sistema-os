@@ -24,11 +24,11 @@ export type RegrasOficina = {
   bling_situacao: string[];
   /** Teste controlado: com números aqui, só estas OS mudam no Bling. Vazio = todas. */
   bling_so_os: string[];
-  /** Escrever a peça doada nas observações internas da OS doadora. Só com OK do gestor, depois do teste controlado. */
-  bling_doadora: boolean;
+  /** O que o sistema pode escrever nas observações internas da OS: "doadora" e "remontar". Só com OK do gestor, depois do teste controlado. */
+  bling_obs: string[];
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_doadora: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_obs: [],
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -41,7 +41,7 @@ export function lerRegras(v: unknown): RegrasOficina {
     montar_pequena_min: n("montar_pequena_min"), montar_media_min: n("montar_media_min"), montar_maior_min: n("montar_maior_min"),
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
-    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os), bling_doadora: o.bling_doadora === true,
+    lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os), bling_obs: lista(o.bling_obs),
   };
 }
 const semAcento = (a: string) => a.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -49,8 +49,9 @@ export const mesmaSituacao = (a: string, b: string): boolean => semAcento(a) ===
 /** O sistema pode mudar esta OS para esta situação no Bling? */
 export const mudaNoBling = (r: RegrasOficina, n: string, nome: string): boolean =>
   r.bling_situacao.some((x) => mesmaSituacao(x, nome)) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
-/** O sistema pode escrever a peça doada nesta OS do Bling? */
-export const anotaDoadora = (r: RegrasOficina, n: string): boolean => r.bling_doadora && (!r.bling_so_os.length || r.bling_so_os.includes(n));
+/** O sistema pode escrever este assunto nas observações internas desta OS? */
+export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar", n: string): boolean =>
+  r.bling_obs.includes(assunto) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
 export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
 /**

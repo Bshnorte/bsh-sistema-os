@@ -1,12 +1,12 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/bling";
 import { linhaDoacao, obsComDoacao, obsSemDoacao } from "@/lib/hunter";
-import { anotaDoadora, lerRegras } from "@/lib/oficina";
+import { escreveObs, lerRegras } from "@/lib/oficina";
 import { gravarObs } from "@/lib/revisao-ia-servidor";
 
 /**
  * Peça tirada (ou devolvida) de uma doadora: escreve nas observações internas da OS dela no Bling
- * (gestor, 25/12/2026). Só com parametros_loja.oficina.bling_doadora ligado, depois do teste controlado.
+ * (gestor, 25/12/2026). Só com parametros_loja.oficina.bling_obs com "doadora", depois do teste controlado.
  * Devolve "" quando escreveu, ou o recado para a pessoa escrever à mão. Nunca lança erro.
  */
 export async function anotarDoacao(d: { doadora: number; codigo: string; destino: number | null; quem: string; desfazer?: boolean }): Promise<string> {
@@ -23,7 +23,7 @@ export async function anotarDoacao(d: { doadora: number; codigo: string; destino
     const quando = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Manaus" });
     const linha = linhaDoacao({ codigo, nome: String(item.data?.nome ?? ""), destino: numero(d.destino) ?? null, quando, quem: d.quem });
     const aMao = d.desfazer ? `Nas observações internas da OS ${n}, no Bling, apague a linha da peça ${codigo}.` : `Escreva nas observações internas da OS ${n}, no Bling: ${linha}`;
-    if (!anotaDoadora(lerRegras(par.data?.valor), n)) return aMao;
+    if (!escreveObs(lerRegras(par.data?.valor), "doadora", n)) return aMao;
     const erro = d.desfazer ? await gravarObs(d.doadora, (a) => obsSemDoacao(a, codigo), "") : await gravarObs(d.doadora, (a) => obsComDoacao(a, codigo, linha), linha);
     if (!erro) return "";
     console.error("peca doada", d.doadora, erro);

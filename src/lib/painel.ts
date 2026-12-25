@@ -276,6 +276,10 @@ export function diasNaSituacao(desde: string | null, limite: Limite | null, hoje
 
 const RE_PAGO = /\b(?:PG|PAG|PAGO|PAGOU)\b\.?\s*[-:]?\s*(?:R\s?\$|RS)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi;
 const RE_FALA_PAGAMENTO = /\b(?:PG|PAGO|PAGOU|PAGAMENTO|SINAL|ENTRADA|ADIANTAMENTO|ADIANTOU)\b/i;
+/** Remontagem liberada sem pagamento (gestor, 25/12/2026): não é pagamento e não pede conferência. */
+const RE_LIBERADO = /\bLIBERAD[OA] SEM PAGAMENTO\b/i;
+export const linhaLiberado = (quem: string, quando: string, naRetirada: boolean): string =>
+  `LIBERADO SEM PAGAMENTO POR ${quem.trim().split(/\s+/)[0].toUpperCase()} em ${quando}${naRetirada ? ", VAI PAGAR NA RETIRADA" : ""}`;
 const RE_OS_CITADA = /\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi;
 
 /** "1.505,99" → 1505.99 · "500,00" → 500 · "500" → 500 · "500.50" → 500.5 · "1.500" → 1500 */
@@ -299,15 +303,15 @@ export function lerPagamento(texto: string | null | undefined): PagamentoLido {
     }
   }
   const osCitadas = [...new Set([...t.matchAll(RE_OS_CITADA)].map((m) => m[1]))];
-  return { pago: Math.round(pago * 100) / 100, conferir: !achou && RE_FALA_PAGAMENTO.test(t), osCitadas };
+  return { pago: Math.round(pago * 100) / 100, conferir: !achou && t.split("\n").some((l) => !RE_LIBERADO.test(l) && RE_FALA_PAGAMENTO.test(l)), osCitadas };
 }
 
 /**
  * A taxa de análise da recusada já está no Bling (gestor, 25/12/2026): valor pago nas Observações internas
- * ("PG R$ 105"), "taxa paga" ou taxa dispensada. Sem isso a máquina não é remontada.
+ * ("PG R$ 105"), "taxa paga", taxa dispensada ou liberada sem pagamento pelo vendedor. Sem isso a máquina não é remontada.
  */
 export function taxaNoBling(texto: string | null | undefined): boolean {
-  if (lerPagamento(texto).pago > 0) return true;
+  if (lerPagamento(texto).pago > 0 || RE_LIBERADO.test(semAcento(String(texto ?? "")))) return true;
   return semAcento(String(texto ?? "")).split(/[\n;.]/).some((l) => /\btaxa\b.*\b(paga|pago|pg|dispensada)\b/i.test(l) && !/\b(nao|sem|falta|faltou|se|ser|sera|quando|pendente)\b/i.test(l));
 }
 
