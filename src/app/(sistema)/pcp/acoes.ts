@@ -14,6 +14,7 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
@@ -159,10 +160,10 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
           const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
             chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
-            local: prod ? locais[prod.id] ?? "" : "", saldo: semBling ? null : prod ? prod.saldo : 0, outras: textoOutras(outrasSacolas(of.entrada.os, paradas, o.id, p.chave)),
+            local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo: semBling ? null : prod ? prod.saldo : 0, outras: textoOutras(outrasSacolas(of.entrada.os, paradas, o.id, p.chave)),
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
-        }),
+        }).sort(ordemRota),
       });
     }
     let lote: number | null = null;

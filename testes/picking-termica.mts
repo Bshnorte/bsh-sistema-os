@@ -2,6 +2,8 @@
 // Uso: node --experimental-strip-types testes/picking-termica.mts
 import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, textoEstoque, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
 
+import { lerLocal, ordemRota, ROTA, textoLocal } from "../src/lib/rota-estoque.ts";
+
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
 const cortes = (s: string) => s.split("\x1bi").length - 1;
@@ -38,6 +40,20 @@ ok(Buffer.from(pickingBase64(lote, "tudo"), "base64").toString("latin1") === tud
 const dez = comandosPicking(PAPEL_TESTE_10, "pickings");
 ok(cortes(dez) === 1 && PAPEL_TESTE_10.folhas[0].pecas.every((x) => dez.includes(x.codigo)) && PAPEL_TESTE_10.folhas[0].pecas.length === 10, "teste com 10 peças: todas no papel, um corte só");
 ok(impressoraErrada("Microsoft Print to PDF") && impressoraErrada("Argox OS-214 plus series PPLA") && !impressoraErrada("MP-4200 TH"), "recusa impressora que não é a térmica");
+
+// Caminho pelo estoque (gestor, 26/12/2026).
+const em = (l: string[]) => l.map((local) => ({ local })).sort(ordemRota).map((x) => x.local).join(" | ");
+ok(ROTA.map((r) => r.id).join(" ") === "G H B A PRAT C D E LOC", "ida pela esquerda, PRAT no fundo, volta pela direita");
+ok(em(["LOC 2", "E 1", "D7 CX1", "C 3", "PRAT 1 PT5", "A 5", "B 6", "H1 PT9", "G7"]) === "G7 | H1 PT9 | B 6 | A 5 | PRAT 1 PT5 | C 3 | D7 CX1 | E 1 | LOC 2", "estantes na ordem do caminho");
+ok(em(["G2 PT51", "G1 PT10", "G1 PT9", "LOC 10", "LOC 9", "G4", "G4 PT85"]) === "G1 PT9 | G1 PT10 | G2 PT51 | G4 PT85 | G4 | LOC 9 | LOC 10", "prateleira de baixo para cima, pote do menor ao maior");
+ok(em(["", "AMCOR", "LOC 65", "G8", "G1"]) === "G1 | LOC 65 | AMCOR | G8 | ", "local não entendido no fim, sem local por último");
+const lidos: [string, string][] = [["G1 PT48 *", "G1 PT48"], ["H3 POT 74", "H3 PT74"], ["PRAT 03 P50", "PRAT 3 PT50"], ["F5 P 108", "PRAT 5 PT108"], ["CAIXA G5", "G5"], ["D7 CX1 *", "D7 CX1"], ["GAV61", "LOC 61"], ["GAV 19", "LOC 19"], ["H388", "H3 PT88"], ["H1-PT 01", "H1 PT1"], ["H5- PT 26", "H5 PT26"], ["G3-PT124*", "G3 PT124"], ["G5 P´116", "G5 PT116"], ["D6 4 *", "D6 4"], ["D 6-4 *", "D6 4"], ["B5 CARCAÇA", "B5 CARCAÇA"], ["D5 CX", "D5 CX"], ["LOC 01", "LOC 1"]];
+const errados = lidos.filter(([a, b]) => textoLocal(a) !== b || textoLocal(b) !== b || !lerLocal(b));
+ok(!errados.length, `lê as escritas do Bling${errados.map(([a]) => `, errou ${a}: ${textoLocal(a)}`).join("")}`);
+ok(["LOJA *", "OFICINA", "1", "CX 3", "AMA2", "F000605052", "G8 PT1", "PRAT 6", "LOC 66", "GAV0", "D388", ""].every((x) => lerLocal(x) === null), "não inventa lugar para o que não é do estoque");
+const rota = comandosPicking({ lote: 3, folhas: [{ ...lote.folhas[0], pecas: [p("U", 1, "LOC 3"), p("V", 1, "G2 PT51"), p("W", 1, "G1 PT4")] }] }, "tudo");
+ok(rota.split("ESTANTE G, LADO ESQUERDO").length === 2 && rota.includes("ESCANINHOS, LADO DIREITO") && rota.indexOf("G1 PT4") < rota.indexOf("G2 PT51") && rota.indexOf("G2 PT51") < rota.indexOf("LOC 3"), "térmica: um título por estante, na ordem");
+ok(rota.lastIndexOf("G1 PT4") < rota.lastIndexOf("G2 PT51") && rota.lastIndexOf("G2 PT51") < rota.lastIndexOf("LOC 3"), "o picking de cada sacola segue a mesma ordem");
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
