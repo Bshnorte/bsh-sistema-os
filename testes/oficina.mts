@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  falta, textoParcial, unidadesNaSacola, alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, sacolaSemUso, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  falta, textoParcial, unidadesNaSacola, alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, podeLiberarSacola, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -229,8 +229,8 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   ok(mudaNoBling(so, "95100", "Consertar equipamento") && !mudaNoBling(so, "95101", "Consertar equipamento"), "Bling: no teste, só a OS escolhida");
   const o = (m: Partial<Os>) => os("separar", null, { bling: "Aprovada", sacola: 3, pecas: [peca("ok"), peca("falta")], ...m });
   ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("ok"), peca("")] })), "sacola incompleta: Aguardando componentes");
-  ok(!deveAguardar(o({ pecas: [peca("")] })) && sacolaSemUso(o({ pecas: [peca("")] })), "sacola só reservada, sem peça conferida: não muda o Bling e pode ser solta");
-  ok(![o({ pecas: [peca("ok"), peca("")] }), o({ pecas: [peca("falta")] }), o({ sacola: null }), o({ esperaLavar: true, pecas: [peca("")] })].some(sacolaSemUso), "com peça ou falta marcada, ou já mandada: a sacola fica");
+  ok(deveAguardar(o({ pecas: [peca("")] })) && podeLiberarSacola(o({ pecas: [peca("")] })) && podeLiberarSacola(o({ pecas: [peca("falta")] })), "sacola vazia: o PCP pode liberar");
+  ok(![o({}), o({ pecas: [{ ...peca("falta"), tem: 1 }] }), o({ sacola: null }), o({ esperaLavar: true, pecas: [peca("")] })].some(podeLiberarSacola), "com peça dentro, mesmo só parte, ou já mandada: não libera");
   ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: null }, 2) === 2 && unidadesNaSacola({ situacao: "falta" }, 2) === 0 && unidadesNaSacola(null, 2) === 0, "sacola: tudo ou nada continua igual");
   ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 1 }, 2) === 1 && falta({ qtd: 2, tem: 1 }) === 1, "pede 2 e tem 1: 1 na sacola, comprar 1");
   ok(unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: "1.000" }, 2) === 2, "a compra do resto chegou: completa");

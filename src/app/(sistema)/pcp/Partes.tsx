@@ -5,10 +5,9 @@ import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { juntarColeta, type TipoPapel } from "@/lib/picking-termica";
-import { anotarPapel } from "./termica-acoes";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
+  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
   type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { Janela, PecasDaOs, useAcao } from "./ui";
@@ -92,6 +91,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
             <button className="of-b" disabled={acao.ocupado}>Salvar</button>
           </form>
           <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => passarNaFrente(os.id, !os.prioridade))}>{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
+          {os.sacolaVazia && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSacola(os.id), fechar)} data-teste="os-liberar">Liberar a sacola S{os.sacola}</button>}
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>
       )}
@@ -192,6 +192,10 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
       // Muda na hora, sem ler o Bling de novo.
       setD((x) => x && { ...x, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, tem: r === "nao" || r === "desfazer" ? 0 : typeof r === "number" ? r : z.qtd, outra: sit === "ok" ? null : z.outra } : z)) })) });
     });
+  const liberar = (f: FolhaOs) => acao.rodar(() => liberarSacola(f.id), () => {
+    if ((d?.folhas.length ?? 0) < 2) return fechar();
+    setD((x) => x && { ...x, folhas: x.folhas.filter((y) => y.id !== f.id) });
+  });
   const varias = (d?.folhas.length ?? ids.length) > 1, f0 = d?.folhas[0];
   return (
     <Janela titulo={varias ? `Supermercado${d?.lote ? ` do lote ${d.lote}` : ""}` : f0 ? `Sacola S${f0.sacola}, OS ${f0.n}` : "Separar"} fechar={fechar} larga>
@@ -203,7 +207,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
             <button type="button" className="of-b p" disabled={termica.ocupado} onClick={() => termica.imprimir(d, varias ? "tudo" : "pickings")} data-teste="imprimir-tudo">{varias ? "Imprimir tudo" : "Imprimir o picking"}</button>
             <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "coleta")} data-teste="imprimir-coleta">Só a folha de coleta</button>
             {varias && <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "pickings")}>Só os pickings</button>}
-            <button type="button" className="of-ln" onClick={() => { void anotarPapel(d.folhas.map((f) => ({ id: f.id, sacola: f.sacola }))).catch(() => {}); setImprimir(varias ? "tudo" : "pickings"); }} data-teste="imprimir-outra">Usar outra impressora</button>
+            <button type="button" className="of-ln" onClick={() => setImprimir(varias ? "tudo" : "pickings")} data-teste="imprimir-outra">Usar outra impressora</button>
           </div>
           {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
@@ -212,6 +216,9 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
           {d.folhas.map((f) => (
             <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
               <p><b>S{f.sacola} · OS {f.n}</b> {f.maq} <span className="of-s">{f.saida}</span></p>
+              {f.pecas.every((p) => p.sit !== "ok" && !p.tem)
+                ? <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => liberar(f)} data-teste="liberar-sacola">Liberar a sacola S{f.sacola}</button>
+                : <p className="of-s">Com peça dentro, a sacola não pode ser liberada.</p>}
               {!f.pecas.length && <p className="of-s">Sem peça para trocar.</p>}
               {f.pecas.map((p) => (
                 <div key={p.chave} className="of-sep-p">
