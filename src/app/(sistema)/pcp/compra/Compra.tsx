@@ -81,11 +81,12 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
     return { f, letra: String.fromCharCode(65 + i), l, cot, info: fornecedores.find((x) => x.nome === f), sit: cot.every((c) => c.respondido) ? "ret" : cot.every((c) => c.enviado || c.respondido) ? "env" : "" };
   });
   const aEnviar = quadros.filter((q) => !q.sit && q.f !== "Internet").map((q) => q.f);
-  const prontas = linhas.filter((l) => l.pronta), atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque);
+  const prontas = linhas.filter((l) => l.pronta), atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque), podeLiberar = prontas.some((l) => !l.estoque);
 
   return (
     <>
-      <section className="of-cx"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
+      <section className="of-cx"><div className="of-entre"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
+        {linhas.length > 0 && <a className={`of-b${podeLiberar ? " ok" : ""}`} href="#liberar" data-teste="ir-liberar">{prontas.length} de {linhas.length} com preço, {podeLiberar ? "ir liberar" : "ver a lista completa"}</a>}</div>
         <p className="of-s">Só entra o que estiver marcado. OS que já está em outro lote não aparece aqui.</p>
         <div className="of-acoes">
           <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => osDosProximosDias(lote.id))}>Marcar as dos próximos 3 dias</button>
@@ -170,8 +171,8 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
           {atende.length > 0 && <><p className={`of-av ${atendidas === atende.length ? "o" : "v"}`}>Este lote atende tudo em {atendidas} de {atende.length} OS.</p>
             <div className="of-acoes">{atende.map((a) => <span key={a.n}><b>OS {a.n}</b> <span className={`of-tg ${a.tudo ? "o" : "r"}`}>{a.tudo ? "Atende tudo o que falta" : `Ainda falta: ${a.falta.join(", ")}`}</span></span>)}</div></>}
           {passou && <p className="of-av v">As peças para o estoque passam de 10%. Tire uma ou diminua a quantidade.</p>}
-          <div className="of-entre of-fim"><p><b className="of-total">{prontas.length} de {linhas.length} peças, {reais(valorOs + valorEstoque)}</b><br /><span className="of-s">As que ainda não têm preço passam sozinhas para o próximo lote.</span></p>
-            <button type="button" className="of-b ok" disabled={ocupado || passou || !prontas.some((l) => !l.estoque)} onClick={() => rodar(() => liberarLote(lote.id))} data-teste="liberar-lote">Liberar e enviar para o Marcus</button></div>
+          <div className="of-entre of-fim" id="liberar"><p><b className="of-total">{prontas.length} de {linhas.length} peças, {reais(valorOs + valorEstoque)}</b><br /><span className="of-s">{podeLiberar ? "As que ainda não têm preço passam sozinhas para o próximo lote." : "Para liberar, falta salvar o preço de pelo menos uma peça de OS, no botão Retorno do fornecedor."}</span></p>
+            <button type="button" className="of-b ok" disabled={ocupado || passou || !podeLiberar} onClick={() => rodar(() => liberarLote(lote.id))} data-teste="liberar-lote">Liberar e enviar para o Marcus</button></div>
         </section>
       )}
 
