@@ -7,7 +7,7 @@ import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorid
 import { Janela, Maquina, useAcao } from "../../pcp/ui";
 import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalta, parar, terminar, type Detalhe } from "../../pcp/acoes";
 
-export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; /** Prateleira da máquina: vazio = sem local no Bling; null = não mostra (montagem). */ local: string | null; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
+export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; /** Prateleira da máquina: vazio = sem local no Bling. */ local: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
 export type Bloco = { chave: string; t: Tipo; dia: number; titulo: string; ini: string; fim: string; itens: Item[] };
 /** OS que não está na sequência desta pessoa: só aparece na busca, dizendo onde está. */
 export type Fora = { id: number; n: string; maq: string; marca: string; onde: string; lavar: boolean; local: string };
@@ -16,7 +16,7 @@ type Pessoa = { id: string; nome: string; auxiliar: boolean };
 const NOME: Record<Tipo, string> = { o: "Orçamento", m: "Montagem", l: "Lavagem", r: "Remontagem" };
 
 /** Onde pegar a máquina. */
-const Pegar = ({ local }: { local: string | null }) => local == null ? null : <span className={`of-pegar${local ? "" : " vazia"}`} data-teste="local">{local ? local.toUpperCase() : "sem local"}</span>;
+const Pegar = ({ local }: { local: string }) => <span className={`of-pegar${local ? "" : " vazia"}`} data-teste="local">{local ? local.toUpperCase() : "sem local"}</span>;
 
 /** Tela de quem trabalha na oficina: a máquina de agora e a sequência. Sem valores. */
 export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pessoa: Pessoa; blocos: Bloco[]; fora: Fora[]; atual: Item | null; hojeIso: string; falta: string | null }) {
@@ -40,7 +40,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pess
         <section className="of-cx"><h2>{pessoa.nome} não está disponível hoje</h2><p>{falta || "Sem motivo anotado."}</p><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => desfazerFalta(pessoa.id, hojeIso))}>Voltei</button></section>
       ) : monta && atual ? (
         atual.t === "m" ? <Servico key={atual.k} item={atual} acao={acao} abrir={(tipo) => setJanela({ tipo, item: atual })} /> : (
-          <section className="of-cx k" data-teste="maquina-atual"><p className="of-s">{NOME[atual.t]} em andamento</p><h2 className="of-g">OS {atual.os.n}, {atual.os.maq}</h2><p>{atual.os.cli}</p>
+          <section className="of-cx k" data-teste="maquina-atual"><p className="of-s">{NOME[atual.t]} em andamento</p><h2 className="of-g">OS {atual.os.n}, {atual.os.maq}</h2><p>{atual.os.cli}</p><Pegar local={atual.local} />
             <p>Faça o orçamento como hoje, no Bling. Quando acabar, toque em Terminei.</p>
             <div className="of-acoes"><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(atual.id, atual.t, pessoa.id))} data-teste="terminei">Terminei o orçamento</button></div></section>
         )
@@ -124,7 +124,7 @@ function VistaDaOs({ item, acao }: { item: Item; acao: Acao }) {
 function Servico({ item, acao, abrir }: { item: Item; acao: Acao; abrir: (t: "terminar" | "parar") => void }) {
   const { d, erro, ler } = useDetalhe(item.id), { os } = item;
   return (
-    <section className={`of-cx k${item.critica ? " r" : ""}`} data-teste="maquina-atual"><h2 className="of-g">OS {os.n}, {os.maq}</h2><p>{os.cli}. <b>{item.sub}</b></p>
+    <section className={`of-cx k${item.critica ? " r" : ""}`} data-teste="maquina-atual"><h2 className="of-g">OS {os.n}, {os.maq}</h2><p>{os.cli}. <b>{item.sub}</b></p><Pegar local={item.local} />
       <PecaACaminho item={item} posicoes={d?.posicoes} />
       {d?.combinado && <div className="of-comb"><b>Combinado com o cliente (comercial)</b><p>{d.combinado}</p></div>}
       <div className="of-duo">

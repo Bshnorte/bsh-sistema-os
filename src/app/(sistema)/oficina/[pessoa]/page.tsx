@@ -18,7 +18,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     if (d.of.semSql || d.of.erro) return <Tela setor="oficina" titulo="Oficina" dados={d}>{null}</Tela>;
     notFound();
   }
-  // Onde a máquina está guardada (gestor, 26/12/2026: "o Gabriel olha e já pega"). Na montagem ela já saiu da prateleira.
+  // Onde a máquina está guardada (gestor, 26/12/2026: "o Gabriel olha e já pega"). Vale para todos, na montagem também: Marcus pediu no mesmo dia para o Adayan e o Janderson.
   const locais = await lerLocais(clienteAdmin(), x.os.map((o) => o.id));
   const fila = q.pl.por[p.id] ?? [], blocos: Bloco[] = [];
   const itens = fila.flatMap((j): Item[] => {
@@ -26,7 +26,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     if (!o) return [];
     const chegou = o.entrada ? hoje - diaDe(Math.floor(Date.parse(`${o.entrada.slice(0, 10)}T12:00:00Z`) / 60000)) : null;
     return [{
-      k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo, local: j.t === "m" ? null : locais.get(o.id) ?? "",
+      k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo, local: locais.get(o.id) ?? "",
       sub: j.t === "o" ? (chegou == null ? "" : chegou <= 0 ? "chegou hoje" : chegou === 1 ? "chegou ontem" : `chegou há ${chegou} dias`) : textoSaida(o, x.agora),
       critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
     }];

@@ -108,7 +108,7 @@ const PECAS = [
 
     // ── Gabriel ──
     await h.goto(B + '/oficina/gabriel'); await h.waitForSelector('.of-seq.pisca'); ok(/79001/.test(await h.locator('.of-seq').first().innerText()), 'a que só falta lavar é a primeira e pisca'); await foto(h, 'gabriel');
-    await admin.from('os_bling_localizacao').upsert({ os_bling_id: 791001, local: 'b-04' }); await h.reload(); await h.waitForSelector('.of-seq.pisca');
+    await admin.from('os_bling_localizacao').upsert([{ os_bling_id: 791001, local: 'b-04' }, { os_bling_id: 791004, local: 'c-02' }]); await h.reload(); await h.waitForSelector('.of-seq.pisca');
     ok(/B-04/.test(await h.locator(`${t('seq-79001')} ${t('local')}`).innerText()), 'mostra a prateleira da máquina'); ok(/sem local/.test(await h.locator(`${t('seq-79002')} ${t('local')}`).innerText()), 'sem prateleira no Bling: diz sem local');
     // Busca por OS (gestor, 26/12/2026): acha na sequência, limpa o campo ao terminar e diz onde está a que saiu dela.
     await h.fill(t('busca-os'), '79001'); await h.waitForFunction(() => document.querySelectorAll('.of-seq').length === 1); ok(await h.locator(t('seq-79001')).isVisible(), 'busca mostra só a OS digitada'); await foto(h, 'gabriel-busca');
@@ -155,9 +155,10 @@ const PECAS = [
     // ── técnico ──
     psql("insert into public.oficina_anotacoes (modelo, posicao, texto, autor) values ('X', '1', 'x', 'x')");
     await h.goto(B + `/oficina/${para}`); await h.waitForSelector(t('sequencia')); await foto(h, 'tecnico');
+    ok(/B-04/.test(await h.locator(`${t('seq-79001')} ${t('local')}`).innerText()), 'na montagem também mostra a prateleira da máquina');
     psql("update public.oficina_plano set ordem = null, minimos = '{}'"); await h.goto(B + `/oficina/${para}`);
     const comecou = await admin.from('oficina_trabalhos').insert({ bling_id: 791004, tipo: 'm', pessoa: para }); if (comecou.error) throw comecou.error;
-    await h.reload(); await h.waitForSelector(t('maquina-atual')); await h.waitForSelector(t('nota-pos')); ok(!/R\$/.test(await h.locator('main').innerText()), 'técnico não vê valores'); ok(await h.locator('.of-pos >> text=Posição 41').count() === 1, 'peça pela posição no desenho');
+    await h.reload(); await h.waitForSelector(t('maquina-atual')); await h.waitForSelector(t('nota-pos')); ok(/C-02/.test(await h.locator(`${t('maquina-atual')} ${t('local')}`).innerText()), 'a máquina em andamento mostra a prateleira'); ok(!/R\$/.test(await h.locator('main').innerText()), 'técnico não vê valores'); ok(await h.locator('.of-pos >> text=Posição 41').count() === 1, 'peça pela posição no desenho');
     await h.fill(t('nota-pos'), '41'); await h.fill(t('nota-texto'), 'Encaixar a mola antes da tampa'); await h.click('.of-form button'); await aviso(h); await h.waitForSelector('.of-nota >> text=Peça 41'); ok(true, 'anotação na peça'); await foto(h, 'servico');
     await h.click(t('parar')); await h.click('text=Peça errada'); await h.click(`${t('of-janela')} label:has-text("ESCOVA")`); await h.fill(t('parar-texto'), 'Veio menor'); await foto(h, 'parar'); await h.click(t('confirmar-parar')); ok(/parado/.test(await aviso(h)), 'conserto parado');
     await h.goto(B + '/pcp/parados'); await h.waitForSelector(t('parada-79004')); await foto(h, 'parados'); await h.click(`${t('parada-79004')} button:has-text("oltar para a montagem")`); await aviso(h);
