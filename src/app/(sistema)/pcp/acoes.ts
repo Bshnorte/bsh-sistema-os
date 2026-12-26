@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { minutosComerciais } from "@/lib/horario-comercial";
 import { exigirOficina, type UsuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
@@ -520,9 +521,8 @@ export async function lembrarMarcus(lote: number): Promise<R> {
   });
 }
 
-const UMA_HORA = 60 * 60_000;
 /**
- * Chamada pelo painel aberto, a cada minuto: sugestão urgente sem atendimento há 1 hora vira aviso ao
+ * Chamada pelo painel aberto, a cada minuto: sugestão urgente sem atendimento há 1 hora de loja aberta vira aviso ao
  * gestor na Chavinha, uma vez só.
  */
 async function cobrarSacolas(admin: Ctx["admin"], of: Oficina): Promise<void> {
@@ -556,7 +556,7 @@ export async function vigiarSugestoes(): Promise<void> {
     const paradas: typeof urg = [];
     for (const s of urg) {
       const g = (guardadas ?? []).find((x) => x.chave === `${s.acao}#${s.id}`);
-      if (!g || g.avisada_em || Date.now() - Date.parse(g.vista_em as string) < UMA_HORA) continue;
+      if (!g || g.avisada_em || minutosComerciais(Date.parse(g.vista_em as string), Date.now(), of.entrada.cal.feriados) < 60) continue;
       // Só quem conseguir marcar avisa: duas telas abertas não mandam duas mensagens.
       const { data: meu } = await admin.from("oficina_sugestoes").update({ avisada_em: new Date().toISOString() }).eq("chave", g.chave).is("avisada_em", null).select("chave");
       if (meu?.length) paradas.push(s);

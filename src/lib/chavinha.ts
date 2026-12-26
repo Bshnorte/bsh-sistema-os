@@ -54,7 +54,7 @@ export type Pendente = {
   escalado: boolean;
 };
 
-export type Parametros = { critico_minutos: number; lembrete_minutos: number; pendente_gestor_minutos: number };
+export type Parametros = { critico_minutos: number; lembrete_minutos: number; pendente_gestor_minutos: number; /** Loja aberta agora? (SQL de 26/12/2026; sem ele, vale como aberta.) */ aberto?: boolean };
 
 export type Caixa = {
   conversas: Conversa[];

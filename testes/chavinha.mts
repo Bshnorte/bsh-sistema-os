@@ -1,6 +1,7 @@
 // Chavinha: regras do navegador (gestor, 16/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/chavinha.mts
 import { apelido, doCliente, nomesParecidos, ehRobo, entenderPedido, falasDaEquipe, haQuanto, saudacao, caminhoImagem, fraseDoAviso, recebeFalhaDeEnvio, imagensDe, precisaReduzir, contextoDaTela, horaDeLembrar, osNoTexto, pessoaNoComeco, quando, respostasRapidas, separarAbertas, type Conversa } from "../src/lib/chavinha.ts";
+import { minutosComerciais } from "../src/lib/horario-comercial.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -134,6 +135,15 @@ const equipe = [{ nome: "vendas", perfil: "gestor" }, { nome: "jose oliveira net
 ok(equipe.filter(recebeFalhaDeEnvio).map((u) => u.nome).join() === "vendas,jose oliveira neto", "aviso de falha vai ao gestor e ao Neto");
 ok(fraseDoAviso(["vendas", "jose oliveira neto"]) === "Avisados na Chavinha: vendas e jose oliveira neto.", "diz quem foi avisado");
 ok(/NÃO saiu/.test(fraseDoAviso([])), "ninguém avisado: a tela diz que não saiu");
+
+// Horário comercial (gestor, 26/12/2026). 26/12 é sábado; 25/12 é feriado.
+const mm = (de: string, ate: string) => minutosComerciais(Date.parse(`${de}:00-04:00`), Date.parse(`${ate}:00-04:00`), new Set(["2026-12-25"]));
+ok(mm("2026-12-22T09:00", "2026-12-22T10:00") === 60, "dia normal: 1 hora é 1 hora");
+ok(mm("2026-12-22T16:30", "2026-12-23T08:30") === 60, "de um dia para o outro: a noite não conta");
+ok(mm("2026-12-26T11:30", "2026-12-28T08:30") === 60, "sábado 11:30 a segunda 8:30: 1 hora");
+ok(mm("2026-12-24T16:30", "2026-12-26T08:30") === 60, "feriado de Natal não conta");
+ok(mm("2026-12-25T09:00", "2026-12-25T15:00") === 0 && mm("2026-12-27T09:00", "2026-12-27T15:00") === 0, "feriado e domingo: zero");
+ok(mm("2026-12-21T00:00", "2026-12-28T00:00") === (4 * 9 + 4) * 60, "semana do Natal: 4 dias de 9 h e sábado de 4 h");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTUDO OK");
 process.exit(falhas ? 1 : 0);

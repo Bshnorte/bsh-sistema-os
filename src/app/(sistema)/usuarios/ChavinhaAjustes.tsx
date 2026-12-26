@@ -7,15 +7,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import type { Parametros } from "@/lib/chavinha";
+import { nomeDoFeriado } from "@/lib/horario-comercial";
 
 type Setor = { id: number; nome: string; ativo: boolean };
 type Pessoa = { id: string; nome: string; ativo: boolean; setores: number[] };
 
-export function ChavinhaAjustes({ setores, pessoas, parametros }: { setores: Setor[]; pessoas: Pessoa[]; parametros: Parametros }) {
+const dataDoFeriado = (f: string) =>
+  new Date(`${f}T12:00:00Z`).toLocaleDateString("pt-BR", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+
+export function ChavinhaAjustes({ setores, pessoas, parametros, feriados, hoje }: { setores: Setor[]; pessoas: Pessoa[]; parametros: Parametros; /** null = falta o SQL de 26/12/2026. */ feriados: string[] | null; hoje: string }) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [novo, setNovo] = useState("");
   const [par, setPar] = useState(parametros);
+  const [dia, setDia] = useState("");
   const supabase = clienteNavegador();
 
   const rodar = async (fazer: () => PromiseLike<{ error: { message: string } | null }>, ok: string) => {
@@ -89,6 +94,27 @@ export function ChavinhaAjustes({ setores, pessoas, parametros }: { setores: Set
         <button type="submit" className="secundario pequeno">Salvar avisos</button>
       </form>
       <p className="suave pequeno">Urgente lembra na metade do tempo. Crítico trava a tela de quem recebe até responder.</p>
+      {feriados && (
+        <div data-teste="feriados">
+          <p className="suave pequeno">Todos estes minutos só contam com a loja aberta: segunda a sexta das 8h às 17h, sábado das 8h às 12h, fora feriado.</p>
+          <h3 style={{ marginTop: "1rem" }}>Feriados</h3>
+          <p className="suave pequeno">Dias em que a loja não abre. A mesma lista vale para o Painel, a agenda de orçamento e a oficina.</p>
+          <div className="chv-chips">
+            {feriados.filter((f) => f >= hoje).map((f) => (
+              <span key={f} className="chv-ctx">
+                {dataDoFeriado(f)}{nomeDoFeriado(f) && ` · ${nomeDoFeriado(f)}`}
+                <button type="button" title="Tirar da lista: a loja abre neste dia"
+                  onClick={() => void rodar(() => supabase.rpc("feriado_marcar", { p_dia: f, p_fechado: false }), `${dataDoFeriado(f)} saiu dos feriados.`)}>✕</button>
+              </span>
+            ))}
+            <input type="date" aria-label="Novo feriado" value={dia} min={hoje} onChange={(e) => setDia(e.target.value)} style={{ maxWidth: 170 }} />
+            <button type="button" className="secundario pequeno" disabled={!dia || dia < hoje}
+              onClick={() => void rodar(() => supabase.rpc("feriado_marcar", { p_dia: dia, p_fechado: true }), `${dataDoFeriado(dia)} entrou nos feriados.`).then(() => setDia(""))}>
+              Pôr feriado
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

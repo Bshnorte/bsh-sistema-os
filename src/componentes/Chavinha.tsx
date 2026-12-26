@@ -214,6 +214,8 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   useEffect(() => {
     const conferir = () => {
       if (!caixa) return;
+      // Fora do horário comercial ninguém é cobrado (gestor, 26/12/2026); volta quando a loja abre.
+      if (caixa.parametros.aberto === false) { setLembretes((l) => (l.length ? [] : l)); return; }
       const agora = Date.now();
       const novos: Pendente[] = [];
       for (const p of pendentes) {

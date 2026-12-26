@@ -297,3 +297,53 @@ select case when ok then 'OK    ' else 'FALHA ' end || texto from r;
 select format('%s de %s conferências OK', count(*) filter (where ok), count(*)) from r;
 select case when bool_and(ok) then 'TUDO OK' else 'HÁ FALHAS' end from r;
 SQL
+
+# Prazos no horário comercial (26/12/2026). Duas vezes: pode rodar de novo sem problema.
+P -c "insert into public.parametros_loja (chave, valor) values ('feriados', '[\"2026-12-25\", \"2027-01-01\"]') on conflict (chave) do update set valor = excluded.valor" >/dev/null
+P -f supabase/migrations/20261226040000_chavinha_horario_comercial.sql >/dev/null
+P -f supabase/migrations/20261226040000_chavinha_horario_comercial.sql >/dev/null 2>&1
+P <<'SQL'
+\o /dev/null
+create temp table r (ok boolean, texto text);
+grant all on r to public;
+create function pg_temp.lim(p_min int, p_agora text) returns text language sql as $$
+  select to_char(public.chavinha_limite(p_min, (p_agora || '-04')::timestamptz) at time zone 'America/Manaus', 'DD/MM HH24:MI') $$;
+create function pg_temp.erro(sql text) returns text language plpgsql as $$
+begin execute sql; return null; exception when others then return sqlerrm; end $$;
+insert into r values
+  (pg_temp.lim(60, '2026-12-22 10:00') = '22/12 09:00', 'dia normal: 60 min são 60 min'),
+  (pg_temp.lim(60, '2026-12-23 08:59') = '22/12 16:59', 'manhã seguinte 8:59: a mensagem da noite ainda não venceu'),
+  (pg_temp.lim(60, '2026-12-23 09:00') = '23/12 08:00', 'manhã seguinte 9:00: a mensagem da noite venceu'),
+  (pg_temp.lim(60, '2026-12-22 22:00') = '22/12 16:00', 'à noite o relógio para às 17:00'),
+  (pg_temp.lim(60, '2026-12-26 20:00') = '26/12 11:00', 'sábado para às 12:00'),
+  (pg_temp.lim(60, '2026-12-28 08:30') = '26/12 11:30', 'segunda 8:30: sobra do sábado, sem o domingo'),
+  (pg_temp.lim(60, '2026-12-26 08:30') = '24/12 16:30', 'Natal não conta'),
+  (pg_temp.lim(5, '2026-12-28 07:00') = '26/12 11:55', 'crítico também espera a loja abrir'),
+  (pg_temp.lim(1440, '2026-12-26 20:00') = '22/12 15:00', 'prazo de vários dias');
+insert into r select public.chavinha_prazo_gestor('normal') = now() - public.chavinha_limite((public.chavinha_parametros() ->> 'pendente_gestor_minutos')::int, now()), 'o prazo usado na caixa vem do horário comercial';
+insert into r select jsonb_typeof(public.chavinha_parametros() -> 'aberto') = 'boolean', 'a tela sabe se a loja está aberta';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false); set role authenticated;
+insert into r select pg_temp.erro($$select public.feriado_marcar('2027-02-09', true)$$) like 'Só o gestor%', 'vendedor não muda feriado';
+insert into r select pg_temp.erro($$select public.chavinha_limite(1, now())$$) is not null, 'função interna não é chamada de fora';
+-- Na caixa de verdade: um minuto antes e um depois do limite, a qualquer hora do dia.
+create temp table m as select public.chavinha_enviar('{"para_usuario":"00000000-0000-0000-0000-00000000000c","texto":"venceu"}') as velha, public.chavinha_enviar('{"para_usuario":"00000000-0000-0000-0000-00000000000c","texto":"no prazo"}') as nova;
+grant select on m to public;
+reset role;
+update public.chavinha_mensagens set criado_em = now() - public.chavinha_prazo_gestor('normal') - interval '5 seconds' where id = (select velha from m);
+update public.chavinha_mensagens set criado_em = now() - public.chavinha_prazo_gestor('normal') + interval '1 minute' where id = (select nova from m);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false); set role authenticated;
+insert into r select count(*) filter (where p ->> 'id' = (select velha::text from m)) = 1 and count(*) filter (where p ->> 'id' = (select nova::text from m)) = 0, 'ao gestor sobe só a que venceu'
+  from jsonb_array_elements(public.chavinha_caixa() -> 'pendentes') p;
+insert into r select public.feriado_marcar('2026-12-28', true) = '["2026-12-25", "2026-12-28", "2027-01-01"]'::jsonb, 'gestor põe feriado, em ordem';
+insert into r select public.feriado_marcar('2026-12-28', true) = '["2026-12-25", "2026-12-28", "2027-01-01"]'::jsonb, 'repetir não duplica';
+reset role;
+insert into r select pg_temp.lim(60, '2026-12-28 15:00') = '26/12 11:00', 'feriado novo já vale no prazo';
+set role authenticated;
+insert into r select public.feriado_marcar('2026-12-28', false) = '["2026-12-25", "2027-01-01"]'::jsonb, 'gestor tira feriado';
+insert into r select not public.chavinha_ajustar('{"lembrete_minutos": 7}') ? 'aberto', 'ajuste de minutos continua, sem guardar "aberto"';
+reset role;
+\o
+\pset tuples_only on
+select case when ok then 'OK    ' else 'FALHA ' end || texto from r;
+select case when bool_and(ok) then 'TUDO OK (horário comercial)' else 'HÁ FALHAS' end from r;
+SQL
