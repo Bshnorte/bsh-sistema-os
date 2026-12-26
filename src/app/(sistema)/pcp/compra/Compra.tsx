@@ -213,7 +213,7 @@ function Estoque({ acao, lote, valorOs, valorEstoque, limite, jaTem }: { acao: A
       {sug?.erro && <p className="of-am">{sug.erro}</p>}
       {sug && !sug.erro && !sug.lista.length && <p className="of-s">Nenhuma peça barata acabando agora.</p>}
       {sug?.lista.filter((s) => !jaTem.includes(s.codigo)).map((s) => (
-        <div key={s.codigo} className="of-sg"><span><b>{s.codigo}</b> {s.nome}{s.marca && `, ${s.marca}`}<small>saíram {s.saiu} em 30 dias, restam {s.saldo}</small></span>
+        <div key={s.codigo} className="of-sg"><span><b>{s.codigo}</b> {s.nome}{s.marca && `, ${s.marca}`}<small>saíram {s.saiu} em 30 dias, {s.saldo} fora das sacolas</small></span>
           <Quantidade q={s.qtd} ocupado={ocupado} mudar={(q) => setSug((x) => x && { ...x, lista: x.lista.map((y) => (y.codigo === s.codigo ? { ...y, qtd: q } : y)) })} />
           <span>{s.custo != null && reais(s.custo * s.qtd)}</span>
           <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => porEstoque(lote, { ...s, preco: null, origem: "ia" }))}>Pôr na lista</button></div>

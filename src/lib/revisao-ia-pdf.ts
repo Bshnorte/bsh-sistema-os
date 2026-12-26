@@ -226,7 +226,7 @@ export async function gerarPdfRevisao(d: DadosPdf): Promise<Uint8Array> {
       const on = ondeComprar(p);
       const cel = [
         `${p.codigo}${p.codigoAtual ? ` (atual ${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : ""}`, p.nome, String(p.quantidade).replace(".", ","),
-        p.saldo == null ? "s/ cad." : String(p.saldo),
+        p.saldo == null ? "s/ cad." : `${p.saldo}${p.sacolas ? ` (${p.sacolas})` : ""}`,
         ...(mk ? [p.makita ? String(p.makita.saldo ?? "sem") : "—"] : []),
         on.fonte === "loja" ? "—" : textoFornecedores(p), on.texto,
       ];

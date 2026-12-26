@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { VistaExplodida, type ControleVista } from "@/componentes/BibliotecaTecnica";
+import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
 import { chavePeca } from "@/componentes/ListaRapida";
 import type { PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import {
   CODIGO_COTACAO, TIPOS, bloqueiosPedido, dinheiro, incluir, novoCodigoCotacao, lerValor, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
   type ClienteCotacao, type ItemCotacao, type Tipo,
 } from "@/lib/cotacao";
+import { chaveCodigo } from "@/lib/makita";
+import { textoEstoqueLivre } from "@/lib/reservas";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import {
   buscarItens, cadastrarCliente, dadosDaVista, enviarKommo, itensPorCodigo, lancarPedido, locaisNoEstoque, maquinasNaBiblioteca,
@@ -28,6 +31,7 @@ const saldo = (v: number | null) => (v === null ? "–" : v.toLocaleString("pt-B
 
 export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   const [itens, setItens] = useState<ItemCotacao[]>([]);
+  const { mapa: reservas } = useReservas();
   const [cliente, setCliente] = useState<ClienteCotacao | null>(null);
   const [codigo, setCodigo] = useState("");
   const [vendedor, setVendedor] = useState<number | null>(null);
@@ -151,7 +155,7 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
       return (
         <span>
           {t.valor === null ? <span className="suave pequeno">sem preço</span> : <>{dinheiro(t.valor)} <span className={`selo-preco ${t.selo}`}>{SELO_TEXTO[t.selo]}</span></>}
-          <span className="ref-preco"> · loja {saldo(i.saldoBling)}{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+          <span className="ref-preco"> · <EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
         </span>
       );
     },
@@ -159,7 +163,7 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
       const i = precosVista?.[chavePeca(p)];
       if (!i) return precosVista ? "sem preço" : "lendo preço…";
       const t = precoTabela(i);
-      return `${t.valor === null ? "sem preço" : `${dinheiro(t.valor)} (${SELO_TEXTO[t.selo]})`} · estoque loja ${saldo(i.saldoBling)}`;
+      return `${t.valor === null ? "sem preço" : `${dinheiro(t.valor)} (${SELO_TEXTO[t.selo]})`} · estoque loja ${textoEstoqueLivre(i.saldoBling, reservas[chaveCodigo(i.codigo)])}`;
     },
   };
 
@@ -167,7 +171,7 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   const t = totais(itens);
   const [copiado, setCopiado] = useState("");
   const copiar = async () => {
-    try { await navigator.clipboard.writeText(textoWhatsApp(itens, new Date(), cliente?.nome ?? null)); setCopiado("Copiado! Cole no WhatsApp."); }
+    try { await navigator.clipboard.writeText(textoWhatsApp(itens, new Date(), cliente?.nome ?? null, reservas)); setCopiado("Copiado! Cole no WhatsApp."); }
     catch { setCopiado("Não consegui copiar."); }
     setTimeout(() => setCopiado(""), 3000);
   };
@@ -300,7 +304,7 @@ function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i
       <div className="cot-item-linha pequeno">
         <span className="suave">custo {dinheiro(i.custo)}{i.origemCusto === "site" ? " (site Bosch)" : i.origemCusto === "makita" ? " (Makita)" : ""}</span>
         <span className={baixa ? "aviso-texto" : "ok-texto"} title={`Regra: ${alvo}%`}>margem {pct(m)}</span>
-        <span className="suave">loja {saldo(i.saldoBling)}{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+        <span className="suave"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
         {i.idBling ? (
           <span className={`cot-local${i.localizacao ? "" : " vazio"}`} title="Localização no estoque (cadastro do Bling)" data-teste="local-estoque">
             📍 {i.localizacao === undefined ? "…" : i.localizacao || "sem local"}
@@ -337,7 +341,7 @@ function Resultados({ resultado, naLista, por }: { resultado: { itens: ItemCotac
                   <td className="num nowrap">{p.valor === null ? <span className="suave">sem preço</span> : <>{dinheiro(p.valor)}<br /><span className={`selo-preco ${p.selo}`}>{SELO_TEXTO[p.selo]}</span></>}</td>
                   <td className="num nowrap">{dinheiro(i.custo)}</td>
                   <td className="num">{pct(margem(i.custo, p.valor))}</td>
-                  <td className="num">{saldo(i.saldoBling)}</td>
+                  <td className="num"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} /></td>
                   <td className="num">{i.marca === "Makita" ? saldo(i.saldoMakita) : "–"}</td>
                   <td>
                     <button type="button" className={naLista.has(i.chave) ? "secundario" : ""} onClick={() => por(i)}>{naLista.has(i.chave) ? "+1" : "Pôr"}</button>
@@ -453,6 +457,7 @@ function Fechamento({ itens, cliente, codigo, vendedor, setVendedor, pedido, set
           <strong>Prévia do pedido de venda</strong>
           <span className="pequeno">Cliente: {previaP.cliente || "–"} · Vendedor: {previaP.vendedor || "–"}</span>
           <span className="pequeno">{previaP.linhas} item(ns) · total {dinheiro(total)} · situação Em aberto · obs. interna “COTAÇÃO RÁPIDA {codigo}”</span>
+          {previaP.avisos.length > 0 && <ul className="aviso-texto pequeno" data-teste="aviso-sacola">{previaP.avisos.map((b) => <li key={b}>{b}</li>)}</ul>}
           {previaP.bloqueios.length > 0 && <ul className="aviso-texto pequeno">{previaP.bloqueios.map((b) => <li key={b}>{b}</li>)}</ul>}
           <div className="cot-botoes">
             <button type="button" onClick={confirmar} disabled={ocupado || previaP.bloqueios.length > 0}>{ocupado ? "Gravando…" : "Confirmar e gravar no Bling"}</button>

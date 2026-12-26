@@ -5,6 +5,8 @@ import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { makitaPorCodigo } from "@/lib/revisao-ia-servidor";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { carregarLotes } from "@/lib/compras-servidor";
+import { livre } from "@/lib/reservas";
+import { carregarReservas } from "@/lib/reservas-servidor";
 import { sugerirEstoque, type Giro } from "@/lib/compras";
 import { baseDoHunter, buscarPeca } from "../../hunter/dados";
 
@@ -69,10 +71,10 @@ export async function sugestoesEstoque(): Promise<{ lista: (Giro & { qtd: number
     }
     const giram = [...m.values()].filter((g) => g.saiu >= 3).sort((a, b) => b.saiu - a.saiu).slice(0, 60);
     if (!giram.length) return { lista: [] };
-    const [prod, mk] = await Promise.all([produtosPorCodigo(giram.map((g) => g.codigo)), makitaPorCodigo(admin, giram.map((g) => g.codigo)).catch(() => new Map<string, { custo: number | null }>())]);
+    const [reservas, prod, mk] = await Promise.all([carregarReservas(), produtosPorCodigo(giram.map((g) => g.codigo)), makitaPorCodigo(admin, giram.map((g) => g.codigo)).catch(() => new Map<string, { custo: number | null }>())]);
     for (const g of giram) {
       const p = prod.get(chaveCodigo(g.codigo));
-      g.saldo = p ? p.saldo : null;
+      g.saldo = p ? livre(p.saldo, reservas[chaveCodigo(g.codigo)]) : null;
       g.custo = mk.get(chaveCodigo(g.codigo))?.custo ?? p?.custo ?? null;
     }
     return { lista: sugerirEstoque(giram) };

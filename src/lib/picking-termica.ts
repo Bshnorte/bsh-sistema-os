@@ -4,8 +4,9 @@
 // (não grava nada nela) e GS F9 1F 31 devolve o modo de antes.
 
 import { ordemRota, porParada } from "./rota-estoque.ts";
+import { textoLivre } from "./reservas.ts";
 
-export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; tem?: number; sit: string; local: string; saldo: number | null; outras?: string };
+export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; tem?: number; sit: string; local: string; saldo: number | null; livre?: number | null; outras?: string };
 export type FolhaTermica = { n: string; maq: string; sacola: number; saida: string; pecas: PecaTermica[] };
 export type PapelTermica = { folhas: FolhaTermica[]; lote: number | null };
 export type TipoPapel = "tudo" | "coleta" | "pickings";
@@ -45,8 +46,8 @@ function linha(t: unknown, vezes = 1, negrito = false): string {
 }
 const RISCO = `${"-".repeat(COLUNAS)}\n`;
 const un = (q: number) => String(q).replace(".", ",");
-/** Saldo do Bling em letra pequena e as sacolas que já têm a peça: "estoque 2, S2/1 S9/1" (gestor, 26/12). */
-export const textoEstoque = (p: { saldo: number | null; outras?: string }): string => [p.saldo == null ? "" : `estoque ${un(p.saldo)}`, p.outras].filter(Boolean).join(", ");
+/** Saldo do Bling em letra pequena, o que está livre e as sacolas que já têm a peça: "estoque 2, nenhuma livre, S2/1 S9/1" (gestor, 26/12). */
+export const textoEstoque = (p: { saldo: number | null; livre?: number | null; outras?: string }): string => [p.saldo == null ? "" : `estoque ${un(p.saldo)}`, p.outras && p.livre != null && textoLivre(p.livre), p.outras].filter(Boolean).join(", ");
 
 function picking(f: FolhaTermica, ordem: number, lote: number | null): string {
   return linha(`S${f.sacola}`, 8, true) + linha(`OS ${f.n}`, 4, true) + (lote ? RISCO + linha(`${ordem}º / LOTE ${lote}`, 3, true) + RISCO : "")
@@ -55,14 +56,16 @@ function picking(f: FolhaTermica, ordem: number, lote: number | null): string {
     + CORTE;
 }
 
-export type LinhaColeta = { local: string; nome: string; codigo: string; qtd: number; saldo: number | null; outras?: string };
+export type LinhaColeta = { local: string; nome: string; codigo: string; qtd: number; saldo: number | null; livre?: number | null; outras?: string };
 /** A mesma peça de várias OS é pega de uma vez só, na ordem do caminho pelo estoque; quem não tem local vai para o fim. */
 export function juntarColeta(folhas: Pick<FolhaTermica, "pecas">[]): LinhaColeta[] {
   const m = new Map<string, LinhaColeta>();
   for (const f of folhas) for (const p of f.pecas) {
     if (p.sit === "ok" || p.sit === "marcus" || p.sit === "comprada") continue;
-    const x = m.get(p.chave) ?? { local: p.local, nome: p.nome, codigo: p.codigo, qtd: 0, saldo: p.saldo, outras: p.outras };
+    const x = m.get(p.chave) ?? { local: p.local, nome: p.nome, codigo: p.codigo, qtd: 0, saldo: p.saldo, livre: p.livre, outras: p.outras };
     x.qtd += p.qtd - (p.tem ?? 0);
+    // A sacola de uma OS do lote não desconta para ela mesma: na lista junta vale o menor livre.
+    if (p.livre != null) x.livre = Math.min(x.livre ?? p.livre, p.livre);
     if (p.outras) x.outras = [...new Set([...(x.outras ?? "").split(" "), ...p.outras.split(" ")])].filter(Boolean).join(" ");
     m.set(p.chave, x);
   }
@@ -92,7 +95,7 @@ export function impressoraErrada(nome: string): boolean {
 export const PAPEL_TESTE: PapelTermica = {
   lote: null,
   folhas: [{ n: "00000", maq: "TESTE DA IMPRESSORA DO PICKING", sacola: 7, saida: "sai seg 28/12, 10h", pecas: [
-    { chave: "a", codigo: "643563-9", nome: "ESCOVA DE CARVÃO, PEÇA DE EXEMPLO", qtd: 2, sit: "", local: "G3 PT98", saldo: 8, outras: "S5/2 S9/1" },
+    { chave: "a", codigo: "643563-9", nome: "ESCOVA DE CARVÃO, PEÇA DE EXEMPLO", qtd: 2, sit: "", local: "G3 PT98", saldo: 8, livre: 5, outras: "S5/2 S9/1" },
     { chave: "b", codigo: "F000605097", nome: "INDUZIDO 127V, NOME COMPRIDO PARA CONFERIR A QUEBRA DE LINHA NA BOBINA", qtd: 1, sit: "", local: "", saldo: 0 },
   ] }],
 };

@@ -1739,3 +1739,16 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .aviso-make { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border-radius: 12px; background: #fff4cc; border: 2px solid #e0a800; color: #5c4400; }
 .aviso-make strong { font-size: 18px; }
 .luzes-embutidas h3 { margin: 6px 0 10px; }
+
+/* Estoque livre e sacola da peça, igual em todas as buscas (gestor, 26/12). */
+.est-livre { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; vertical-align: middle; font-weight: 400; }
+.num .est-livre, .r .est-livre, .n .est-livre { justify-content: flex-end; }
+.mk-tab .est-livre { max-width: 230px; font-size: 14px; }
+.mk-q .est-n, .mk-n .est-n { font-weight: 800; }
+.mk-tab .est-n { font-size: 16px; }
+.mk-n .est-livre b { font-size: 15px; }
+.est-livre b.tem { color: #1c6b3c; }
+.est-livre b.nao { color: #8a4b00; }
+.est-livre button.est-sacola { font-size: 0.85rem; font-weight: 700; line-height: 1.2; min-height: 28px; padding: 2px 8px; border-radius: 6px; border: 1px solid #b06a10; background: #fff1dc; color: #8a4b00; }
+.est-livre button.est-sacola[aria-expanded="true"] { outline: 2px solid var(--marca); }
+.est-detalhe { flex-basis: 100%; text-align: left; font-size: 0.85rem; background: #f3f5f8; color: #1d2733; border-radius: 6px; padding: 6px 8px; white-space: normal; min-width: 170px; }

@@ -299,7 +299,7 @@ export function prontasNaoRetiradas(lista: OsConsulta[], estadia: Estadia, ctx: 
 
 // ───────────────────────── 9 e 10. Peças e lucro de uma OS (cálculo fixo da revisão) ─────────────────────────
 
-export type PecaConsulta = { codigo: string; nome: string; quantidade: number; saldo: number | null; codigoAtual: string | null; saldoAtual: number | null; makitaSaldo: number | null; cobrado: number; custo: number | null; lucro: number | null };
+export type PecaConsulta = { codigo: string; nome: string; quantidade: number; saldo: number | null; sacolas?: string; codigoAtual: string | null; saldoAtual: number | null; makitaSaldo: number | null; cobrado: number; custo: number | null; lucro: number | null };
 export type CalculoConsulta = {
   numero: string; equipamento: string; situacao: string;
   pecas: PecaConsulta[];
@@ -323,12 +323,12 @@ export function pecasDaOs(c: CalculoConsulta, ctx: Ctx): Resultado {
         : `Todas as ${plural(c.pecas.length, "peça", "peças")} da OS ${c.numero} têm estoque na loja.`,
     colunas: [
       { chave: "codigo", rotulo: "Código" }, { chave: "nome", rotulo: "Peça" }, { chave: "qtd", rotulo: "Qtd", tipo: "numero" },
-      { chave: "loja", rotulo: "Saldo loja" }, { chave: "makita", rotulo: "Makita Manaus" }, { chave: "situacao", rotulo: "Situação" },
+      { chave: "loja", rotulo: "Livre na loja" }, { chave: "makita", rotulo: "Makita Manaus" }, { chave: "situacao", rotulo: "Situação" },
     ],
     linhas: c.pecas.map((p) => ({
       codigo: p.codigoAtual ? `${p.codigo} → ${p.codigoAtual}` : p.codigo,
       nome: p.nome, qtd: p.quantidade,
-      loja: p.saldo == null ? "sem cadastro" : String(p.codigoAtual ? `${p.saldo} / ${p.saldoAtual ?? "?"}` : p.saldo),
+      loja: p.saldo == null ? "sem cadastro" : String(p.codigoAtual ? `${p.saldo} / ${p.saldoAtual ?? "?"}` : p.saldo) + (p.sacolas ? ` (${p.sacolas})` : ""),
       makita: p.makitaSaldo == null ? "—" : String(p.makitaSaldo),
       situacao: temNaLoja(p) ? "tem" : (p.makitaSaldo ?? 0) >= p.quantidade ? "falta (Makita tem)" : "falta",
     })),

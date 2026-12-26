@@ -324,10 +324,10 @@ export function listaDaPlanilha(linhas: Linhas): LinhaLista[] {
 export type Situacao = "tem" | "falta" | "diferente" | "sem" | "nao";
 
 /** Situação de uma linha da lista: Tem / Falta / Saldo diferente / Sem estoque / Não encontrado. */
-export function situacaoDaLinha(encontrado: boolean, qtd: number, bling: number | null, makita: number): { s: Situacao; texto: string } {
+export function situacaoDaLinha(encontrado: boolean, qtd: number, bling: number | null, makita: number, livre: number | null = bling): { s: Situacao; texto: string } {
   if (!encontrado) return { s: "nao", texto: "Não encontrado" };
   if (bling !== null && bling !== makita) return { s: "diferente", texto: "Saldo diferente" };
-  const tem = Math.max(bling ?? 0, makita);
+  const tem = Math.max(livre ?? 0, makita);
   if (tem >= qtd) return { s: "tem", texto: "Tem" };
   if (tem > 0) return { s: "falta", texto: `Falta ${qtd - tem}` };
   return { s: "sem", texto: "Sem estoque" };

@@ -114,7 +114,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
   ) : null;
   const painelLogistica = k && !garantia ? (
     <>
-      <p className="suave pequeno">Ordem: Loja (estoque do Bling) &gt; Makita (saldo de segunda) &gt; fornecedor local (preço de compra no cadastro do Bling, sem data). {faltam ? `${faltam} de ${k.pecas.length} peças precisam vir de fora.` : "Todas as peças têm estoque na loja."}</p>
+      <p className="suave pequeno">Ordem: Loja (estoque do Bling menos as sacolas de outras OS) &gt; Makita (saldo de segunda) &gt; fornecedor local (preço de compra no cadastro do Bling, sem data). {faltam ? `${faltam} de ${k.pecas.length} peças precisam vir de fora.` : "Todas as peças têm estoque na loja."}</p>
       <div className="tabela-rolagem">
         <table className="tabela-painel" data-teste="tabela-logistica">
           <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th className="num">Qtd</th><th className="num">Loja</th>{comMakita && <th className="num">Makita</th>}<th>Fornecedores locais</th><th>Buscar em</th></tr></thead>
@@ -127,7 +127,7 @@ export default async function PaginaRevisao({ params, searchParams }: { params: 
                   <td className="nowrap">{x.codigo}{x.codigoAtual ? <small className="bloco suave">atual {x.codigoAtual} (loja {x.saldoAtual ?? "?"})</small> : null}</td>
                   <td>{x.nome}</td>
                   <td className="num">{x.quantidade}</td>
-                  <td className="num">{x.saldo == null ? "sem cadastro" : x.saldo}</td>
+                  <td className="num">{x.saldo == null ? "sem cadastro" : x.saldo}{x.sacolas && <small className="bloco suave">{x.sacolas}</small>}</td>
                   {comMakita && <td className="num">{x.makita ? (x.makita.saldo ?? "sem saldo") : "—"}</td>}
                   <td>{o.fonte === "loja" ? "—" : textoFornecedores(x)}</td>
                   <td className="nowrap"><strong>{o.texto}</strong></td>

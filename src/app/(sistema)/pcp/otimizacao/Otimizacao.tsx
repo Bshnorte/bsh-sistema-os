@@ -5,6 +5,7 @@ import {
   ARRUMACAO_PADRAO, faixa, faixas, foraDaSequencia, historico, lugarNoMapa, montarLugares, nomeLugar, nomeMes, nomePrateleira, PRATELEIRAS, somarMes, trocasSugeridas,
   type Arrumacao, type Giro, type Lugar,
 } from "@/lib/otimizacao-estoque";
+import EstoqueLivre from "@/componentes/EstoqueLivre";
 import { useAcao } from "../ui";
 import { importarRelatorio, relerDoBling, salvarArrumacao } from "./acoes";
 import type { Mapa, Vista } from "./mapa3d";
@@ -76,7 +77,7 @@ function Tela({ g, hoje, acao, ler }: { g: Giro; hoje: string; acao: Acao; ler: 
               {!l ? <p>Nenhuma peça com esta localização no Bling.</p> : <>
                 <p>{l.pecas.length} {l.pecas.length > 1 ? "peças cadastradas" : "peça cadastrada"}, {l.comSaldo} com saldo. Saíram <b>{br(l.saiu)}</b> unidades {rotulo}.</p>
                 {foraDaSequencia(l, arrumacao) && <p className="of-am">Este número de pote é de outra prateleira. Vale conferir.</p>}
-                <table><thead><tr><th>Peça</th><th className="n">Saiu</th><th className="n">Saldo</th></tr></thead><tbody>{l.pecas.slice(0, 12).map((p) => <tr key={p.codigo}><td>{p.nome}<br /><small>{p.codigo}</small></td><td className="n">{br(p.saiu)}</td><td className="n">{br(p.saldo)}</td></tr>)}</tbody></table>
+                <table><thead><tr><th>Peça</th><th className="n">Saiu</th><th className="n">Saldo</th></tr></thead><tbody>{l.pecas.slice(0, 12).map((p) => <tr key={p.codigo}><td>{p.nome}<br /><small>{p.codigo}</small></td><td className="n">{br(p.saiu)}</td><td className="n"><EstoqueLivre codigo={p.codigo} saldo={p.saldo} /></td></tr>)}</tbody></table>
                 {l.pecas.length > 12 && <p className="of-s">E mais {l.pecas.length - 12}.</p>}
                 <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => acao.rodar(() => relerDoBling(l.pecas.slice(0, 30).map((p) => p.codigo)), () => void ler())}>Mudei no Bling, ler de novo</button>
               </>}

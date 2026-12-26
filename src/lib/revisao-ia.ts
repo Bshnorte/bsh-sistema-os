@@ -76,8 +76,10 @@ export type PecaCalc = {
   custo: number | null;
   lucro: number | null;
   margem: number | null;
-  /** Saldo da loja no Bling. null = código não cadastrado. */
+  /** Livre na loja: saldo do Bling menos as sacolas de outras OS. null = código não cadastrado. */
   saldo: number | null;
+  /** "estoque 1, S4/1": só quando há peça em sacola de outra OS. */
+  sacolas?: string;
   cadastrada: boolean;
   precoCadastro: number | null;
   /** Código atual quando o de/para indica troca, com o saldo dele. */
@@ -116,7 +118,7 @@ export function textoEstoque(p: PecaCalc): string {
   const loja = p.saldo == null ? "não cadastrada" : `loja ${p.saldo}`;
   const atual = p.codigoAtual ? ` (${p.codigoAtual}: ${p.saldoAtual ?? "?"})` : "";
   const mk = p.makita ? ` · Makita ${p.makita.saldo ?? "sem saldo"}` : "";
-  return `${loja}${atual}${mk}`;
+  return `${loja}${p.sacolas ? ` livre (${p.sacolas})` : ""}${atual}${mk}`;
 }
 
 /** Falta na loja (código pedido e código atual) e também na Makita. */

@@ -562,11 +562,11 @@ export async function precosDaVista(versaoId: string): Promise<PrecosDaVista | {
   for (const l of linhas.values()) {
     const achado = l.codigos.map((c) => bling[chaveCodigo(c)]).find((b) => b) ?? null;
     const custo = l.codigos.map((c) => custos.get(chaveCodigo(c))).find((c) => c) ?? null;
-    precos[l.chave] = precoDaPeca(fabricante, {
+    precos[l.chave] = { ...precoDaPeca(fabricante, {
       bling: achado ? { preco: achado.preco, saldo: achado.saldo } : null,
       precoSite: site.get(l.original) ?? site.get(l.chave) ?? null,
       custoMakita: custo,
-    });
+    }), codigoBling: achado?.codigo };
   }
   return { precos, avisoBling };
 }

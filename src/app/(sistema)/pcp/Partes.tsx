@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { juntarColeta, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
+import { textoLivre } from "@/lib/reservas";
 import { lerLocal, porParada, ROTA } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
@@ -144,7 +145,7 @@ function FolhaColeta({ d }: { d: Separacao }) {
     <div className="of-a4">
       <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
       <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Estoque</th></tr></thead>
-        <tbody>{porParada(l).map((g) => <Fragment key={g.titulo}><tr className="of-parada"><th colSpan={5}>{g.titulo}</th></tr>{g.itens.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small><br />{p.outras}</small>}</td></tr>)}</Fragment>)}</tbody>
+        <tbody>{porParada(l).map((g) => <Fragment key={g.titulo}><tr className="of-parada"><th colSpan={5}>{g.titulo}</th></tr>{g.itens.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small>{p.livre != null && <><br />{textoLivre(p.livre)}</>}<br />{p.outras}</small>}</td></tr>)}</Fragment>)}</tbody>
       </table>
     </div>
   );
