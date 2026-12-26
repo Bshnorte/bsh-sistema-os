@@ -108,6 +108,8 @@ const PECAS = [
 
     // ── Gabriel ──
     await h.goto(B + '/oficina/gabriel'); await h.waitForSelector('.of-seq.pisca'); ok(/79001/.test(await h.locator('.of-seq').first().innerText()), 'a que só falta lavar é a primeira e pisca'); await foto(h, 'gabriel');
+    await admin.from('os_bling_localizacao').upsert({ os_bling_id: 791001, local: 'b-04' }); await h.reload(); await h.waitForSelector('.of-seq.pisca');
+    ok(/B-04/.test(await h.locator(`${t('seq-79001')} ${t('local')}`).innerText()), 'mostra a prateleira da máquina'); ok(/sem local/.test(await h.locator(`${t('seq-79002')} ${t('local')}`).innerText()), 'sem prateleira no Bling: diz sem local');
     // Busca por OS (gestor, 26/12/2026): acha na sequência, limpa o campo ao terminar e diz onde está a que saiu dela.
     await h.fill(t('busca-os'), '79001'); await h.waitForFunction(() => document.querySelectorAll('.of-seq').length === 1); ok(await h.locator(t('seq-79001')).isVisible(), 'busca mostra só a OS digitada'); await foto(h, 'gabriel-busca');
     await h.click(t('limpa-79001')); ok(/entrou na montagem/.test(await aviso(h)), 'lavou, entrou na montagem');

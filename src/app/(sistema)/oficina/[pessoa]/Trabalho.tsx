@@ -7,13 +7,16 @@ import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorid
 import { Janela, Maquina, useAcao } from "../../pcp/ui";
 import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalta, parar, terminar, type Detalhe } from "../../pcp/acoes";
 
-export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
+export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; /** Prateleira da máquina: vazio = sem local no Bling; null = não mostra (montagem). */ local: string | null; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
 export type Bloco = { chave: string; t: Tipo; dia: number; titulo: string; ini: string; fim: string; itens: Item[] };
 /** OS que não está na sequência desta pessoa: só aparece na busca, dizendo onde está. */
-export type Fora = { id: number; n: string; maq: string; marca: string; onde: string; lavar: boolean };
+export type Fora = { id: number; n: string; maq: string; marca: string; onde: string; lavar: boolean; local: string };
 type Acao = ReturnType<typeof useAcao>;
 type Pessoa = { id: string; nome: string; auxiliar: boolean };
 const NOME: Record<Tipo, string> = { o: "Orçamento", m: "Montagem", l: "Lavagem", r: "Remontagem" };
+
+/** Onde pegar a máquina. */
+const Pegar = ({ local }: { local: string | null }) => local == null ? null : <span className={`of-pegar${local ? "" : " vazia"}`} data-teste="local">{local ? local.toUpperCase() : "sem local"}</span>;
 
 /** Tela de quem trabalha na oficina: a máquina de agora e a sequência. Sem valores. */
 export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pessoa: Pessoa; blocos: Bloco[]; fora: Fora[]; atual: Item | null; hojeIso: string; falta: string | null }) {
@@ -42,7 +45,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pess
             <div className="of-acoes"><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(atual.id, atual.t, pessoa.id))} data-teste="terminei">Terminei o orçamento</button></div></section>
         )
       ) : monta && proxima && (
-        <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p>
+        <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p><Pegar local={proxima.local} />
           <PecaACaminho item={proxima} />
           <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => comecar(proxima.id, proxima.t, pessoa.id))} data-teste="comecar">Começar</button>
             {proxima.t === "m" && <button type="button" className="of-b" onClick={() => setJanela({ tipo: "vista", item: proxima })}>Abrir vista explodida</button>}
@@ -58,7 +61,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pess
           <div key={b.chave}><div className={`of-bl t-${b.t}`}>{b.titulo}, {b.ini} às {b.fim}</div>
             {b.itens.map((i) => (
               <div key={i.k} className={`of-seq${i.t === "l" && i.os.esperaLavar ? " pisca" : ""}`} data-teste={`seq-${i.os.n}`}>
-                <b>OS {i.os.n}</b><Maquina maq={i.os.maq} marca={i.os.marca} />
+                <div><b>OS {i.os.n}</b><Pegar local={i.local} /></div><Maquina maq={i.os.maq} marca={i.os.marca} />
                 <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
                 {tec || i.t === "m" ? <span>{i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
                   : i.t === "l" ? limpa(i.id, i.os.n)
@@ -68,7 +71,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pess
           </div>
         ))}
         {outras.length > 0 && <div data-teste="busca-fora"><h3>Fora da sua sequência</h3>
-          {outras.map((o) => <div key={o.id} className="of-seq" data-teste={`fora-${o.n}`}><b>OS {o.n}</b><Maquina maq={o.maq} marca={o.marca} /><span>{o.maq}<br /><span className="of-s">{o.onde}</span></span>{!tec && o.lavar ? limpa(o.id, o.n) : <span />}</div>)}</div>}
+          {outras.map((o) => <div key={o.id} className="of-seq" data-teste={`fora-${o.n}`}><div><b>OS {o.n}</b><Pegar local={o.local} /></div><Maquina maq={o.maq} marca={o.marca} /><span>{o.maq}<br /><span className="of-s">{o.onde}</span></span>{!tec && o.lavar ? limpa(o.id, o.n) : <span />}</div>)}</div>}
       </section>
       {janela?.tipo === "vista" && <Janela titulo={`OS ${janela.item.os.n}, vista explodida`} fechar={fechar} larga><VistaDaOs item={janela.item} acao={acao} /></Janela>}
       {janela?.tipo === "terminar" && <JanelaTerminar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}

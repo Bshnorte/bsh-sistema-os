@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { critica, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo } from "@/lib/oficina";
+import { lerLocais } from "@/lib/local-maquina";
+import { clienteAdmin } from "@/lib/supabase/admin";
 import { verOs } from "@/lib/oficina-visao";
 import { dadosDoSetor, Tela } from "../../pcp/comum";
 import { Sugere, Vivo } from "../../pcp/ui";
@@ -16,13 +18,15 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     if (d.of.semSql || d.of.erro) return <Tela setor="oficina" titulo="Oficina" dados={d}>{null}</Tela>;
     notFound();
   }
+  // Onde a máquina está guardada (gestor, 26/12/2026: "o Gabriel olha e já pega"). Na montagem ela já saiu da prateleira.
+  const locais = await lerLocais(clienteAdmin(), x.os.map((o) => o.id));
   const fila = q.pl.por[p.id] ?? [], blocos: Bloco[] = [];
   const itens = fila.flatMap((j): Item[] => {
     const o = x.os.find((y) => y.id === j.id);
     if (!o) return [];
     const chegou = o.entrada ? hoje - diaDe(Math.floor(Date.parse(`${o.entrada.slice(0, 10)}T12:00:00Z`) / 60000)) : null;
     return [{
-      k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo,
+      k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo, local: j.t === "m" ? null : locais.get(o.id) ?? "",
       sub: j.t === "o" ? (chegou == null ? "" : chegou <= 0 ? "chegou hoje" : chegou === 1 ? "chegou ontem" : `chegou há ${chegou} dias`) : textoSaida(o, x.agora),
       critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
     }];
@@ -36,7 +40,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
   const fora = x.os.filter((o) => !naFila.has(o.id)).map((o): Fora => {
     const v = verOs(o, q), lavar = o.st === "separar" && !o.limpa;
     const partes = [v.sit.texto, o.st === "separar" || o.st === "oficina" ? (o.limpa ? "já está limpa" : v.lavagem === "–" ? "falta lavar" : `lavagem ${v.lavagem}`) : "", v.trabalho.texto !== "–" && !v.trabalho.prevista ? `${v.trabalho.rotulo.toLowerCase()} ${v.trabalho.texto}` : ""];
-    return { id: o.id, n: o.n, maq: o.maq, marca: o.marca, onde: partes.filter(Boolean).join(" · "), lavar };
+    return { id: o.id, n: o.n, maq: o.maq, marca: o.marca, onde: partes.filter(Boolean).join(" · "), lavar, local: locais.get(o.id) ?? "" };
   });
   const orcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
   const atrasada = monta && prim?.k === monta.k && (limite(x.os.find((o) => o.id === monta.id)!, x.cal) ?? Infinity) <= x.agora;
