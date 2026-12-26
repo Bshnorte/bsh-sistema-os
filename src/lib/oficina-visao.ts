@@ -1,14 +1,14 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
 import {
-  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, prontaParaOficina, quando, semVer, situacao, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, textoParcial, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
 export type PecaVista = { chave: string; codigo: string; nome: string; qtd: number; texto: string; tom: "ok" | "falta" | "caminho" | "" };
 export type OsVista = {
-  id: number; n: string; maq: string; cli: string; marca: string; saida: string; dia: number | null; hora: string; st: Os["st"]; critica: string; nivel: Nivel;
+  id: number; n: string; bling: string; maq: string; cli: string; marca: string; saida: string; dia: number | null; hora: string; st: Os["st"]; critica: string; nivel: Nivel;
   lavagem: string; trabalho: { rotulo: "Montagem" | "Remontagem"; texto: string; prevista: boolean };
-  obs: number; sacola: number | null; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
+  obs: number; sacola: number | null; sacolaVazia: boolean; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
   acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; semData: boolean; corte: boolean; temCompra: boolean; travas: string[];
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
 };
@@ -38,21 +38,32 @@ export function verOs(o: Os, q: Quadro): OsVista {
   if (o.st === "impedida") grupos.push("impedidas");
   if (fugiuDoPrazo(o, q)) grupos.push("criticas");
   return {
-    id: o.id, n: o.n, maq: o.maq, cli: o.cli, marca: o.marca, saida: textoSaida(o, agora), dia: o.saida ? diaDoIso(o.saida) : null,
+    id: o.id, n: o.n, bling: o.bling, maq: o.maq, cli: o.cli, marca: o.marca, saida: textoSaida(o, agora), dia: o.saida ? diaDoIso(o.saida) : null,
     hora: o.minuto == null ? "" : `${Math.floor(o.minuto / 60)}:${String(o.minuto % 60).padStart(2, "0")}`,
     st: o.st, critica: cr, nivel: nivel(o, q),
     lavagem: o.st === "remontar" ? "não precisa" : o.limpa ? "feita ✓" : pl?.l ? (pl.l.fazendo ? "lavando agora" : quando(pl.l.s, agora)) : "–",
     trabalho: o.st === "remontar" ? { rotulo: "Remontagem", texto: pl?.r ? comQuem(pl.r) : "–", prevista: false } : { rotulo: "Montagem", texto: montagem, prevista: !pl?.m },
-    obs: o.obs, sacola: o.sacola, naSacola: naSacola(o), total: o.pecas.length, limpa: o.limpa, completa: completa(o), sit: situacao(o, q),
+    obs: o.obs, sacola: o.sacola, sacolaVazia: podeLiberarSacola(o), naSacola: naSacola(o), total: o.pecas.length, limpa: o.limpa, completa: completa(o), sit: situacao(o, q),
     acao: aSeparar ? (aguardaNoBling(o) ? "conferir" : o.sacola == null ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
     aSeparar, semData: aprovada && !o.saida, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
     pecas: o.pecas.map((p) => ({
       chave: p.chave, codigo: p.usado || p.codigo, nome: p.nome, qtd: p.qtd,
-      texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${NOME_SIT[p.sit]}${p.lote ? `, lote ${p.lote}` : ""}${p.chega ? `, chega em ${p.chega}` : ""}`,
+      texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${textoParcial(p)}${NOME_SIT[p.sit]}${p.lote ? `, lote ${p.lote}` : ""}${p.chega ? `, chega em ${p.chega}` : ""}`,
       tom: p.sit === "ok" ? "ok" : p.sit === "comprada" ? "caminho" : p.sit ? "falta" : "",
     })),
   };
+}
+// Filtro pela situação do Bling (gestor, 26/12/2026: só as situações que já estão no painel), junto com os botões.
+const ORDEM_BLING = [/^aprovad/, /picking/, /^aguardando componente/, /^aguardando/, /^consertar/, /andamento/, /^montar/, /^impedid/];
+/** "Aprovada " e "aprovada" são a mesma situação. */
+export const chaveBling = (nome: string) => nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+/** As situações que existem nas OS do painel, na ordem do trabalho. */
+export function situacoesDoBling(linhas: Pick<OsVista, "bling">[]): { chave: string; nome: string }[] {
+  const m = new Map<string, string>();
+  for (const l of linhas) { const k = chaveBling(l.bling); if (k && !m.has(k)) m.set(k, l.bling.trim().replace(/^./, (c) => c.toUpperCase())); }
+  const pos = (k: string) => { const i = ORDEM_BLING.findIndex((re) => re.test(k)); return i < 0 ? ORDEM_BLING.length : i; };
+  return [...m].map(([chave, nome]) => ({ chave, nome })).sort((a, b) => pos(a.chave) - pos(b.chave) || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 /** Orçamento e o que já terminou não entram no painel do PCP. */
 export const noPainel = (o: Os) => o.st !== "orcar" && o.st !== "pronta";

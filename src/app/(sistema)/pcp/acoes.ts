@@ -17,8 +17,8 @@ import {
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
-  paraIso, podeImpedir, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
+  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoOutras, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
 // Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
@@ -126,7 +126,9 @@ export async function apagarAnotacao(notaId: number): Promise<R> {
 // ───────────── separar ─────────────
 
 export type LinhaSeparar = {
-  chave: string; codigo: string; nome: string; qtd: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; lote: number | null;
+  chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; lote: number | null;
+  /** "1 na S5": a mesma peça em sacola de outra OS. */
+  outras: string;
   /** A mesma peça está na sacola de uma OS que sai depois. */
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
 };
@@ -140,7 +142,10 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
     if (!alvo.length) throw new Aviso("Estas OS não estão mais esperando separação. Atualize a tela.");
     const codigos = [...new Set(alvo.flatMap((o) => o.pecas.map((p) => p.codigo)).filter(Boolean))];
     let semBling = false;
-    const produtos = await produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); });
+    const [produtos, paradas] = await Promise.all([
+      produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); }),
+      carregarSacolas(of).catch(() => []),
+    ]);
     const idsProd = codigos.map((c) => produtos.get(chaveCodigo(c))?.id).filter((x): x is number => Boolean(x));
     const locais: Record<number, string> = {};
     for (let i = 0; i < idsProd.length; i += 30) Object.assign(locais, await locaisPorId(idsProd.slice(i, i + 30)).catch(() => ({})));
@@ -151,10 +156,10 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
         id: o.id, n: o.n, maq: o.maq, cli: o.cli, sacola, saida: textoSaida(o, of.entrada.agora),
         pecas: o.pecas.map((p) => {
           const prod = produtos.get(chaveCodigo(p.codigo));
-          const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= p.qtd)).sort(porSaida).at(-1);
+          const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
-            chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : NOME_SIT[p.sit], origem: p.origem, lote: p.lote,
-            local: prod ? locais[prod.id] ?? "" : "", saldo: semBling ? null : prod ? prod.saldo : 0,
+            chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
+            local: prod ? locais[prod.id] ?? "" : "", saldo: semBling ? null : prod ? prod.saldo : 0, outras: textoOutras(outrasSacolas(of.entrada.os, paradas, o.id, p.chave)),
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
         }),
@@ -170,28 +175,58 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
   });
 }
 
-export async function marcarPeca(id: number, chave: string, resposta: "tem" | "nao" | "desfazer"): Promise<R> {
+/** O Bling tem saldo e o PCP não achou: a Patricia recebe, com as outras sacolas onde a peça está. Devolve o recado para a tela. */
+async function avisarDivergencia(admin: ReturnType<typeof clienteAdmin>, quem: string, of: Oficina, o: Os, p: Os["pecas"][number], achou: number): Promise<string> {
+  if (!p.codigo) return "";
+  try {
+    const [prods, paradas] = await Promise.all([produtosPorCodigo([p.codigo]), carregarSacolas(of)]);
+    const saldo = prods.get(chaveCodigo(p.codigo))?.saldo ?? 0;
+    const texto = textoDivergencia({ n: o.n, quem, codigo: p.codigo, nome: p.nome, pede: p.qtd, achou, saldo, outras: outrasSacolas(of.entrada.os, paradas, o.id, p.chave) });
+    if (!texto) return "";
+    // Desfazer e marcar de novo, ou outra OS com a mesma peça no mesmo dia, não repete o aviso.
+    const chave = `saldo:${p.chave.replaceAll("#", "")}:${saldo}:${achou}:${diaDe(of.entrada.agora)}`;
+    const { data: minha, error } = await admin.from("oficina_sugestoes").upsert({ chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+    if (error) throw new Error(error.message);
+    if (!minha?.length) return ` O Bling mostra ${numero(saldo)}; esta divergência já foi avisada hoje.`;
+    const foi = await avisarEquipe("patricia", texto, { os: o.n, id: o.id });
+    if (!foi.length) { await admin.from("oficina_sugestoes").delete().eq("chave", chave); throw new Error("ninguém recebeu"); }
+    await registrar(admin, quem, `${p.nome}: divergência de estoque, Bling ${numero(saldo)}, achou ${numero(achou)}. Avisado: ${foi.join(", ")}`, { id: o.id, chave: p.chave });
+    return ` O Bling mostra ${numero(saldo)}: ${foi.map(primeiro).join(", ")} recebeu a divergência.`;
+  } catch (e) {
+    console.error("oficina divergência", e instanceof Error ? e.message : e);
+    return " Não consegui conferir o estoque no Bling: avise a Patricia se houver divergência.";
+  }
+}
+
+/** Número = quantas unidades há no estoque: elas vão para a sacola e o resto vai para a compra (gestor, 26/12). */
+export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao" | "desfazer" | number): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), p = o.pecas.find((x) => x.chave === chave);
     if (!p) throw new Aviso("Esta peça saiu da OS no Bling. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}. Resolva pela Lista de compra.`);
-    if (resposta !== "nao" && p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
+    if (typeof pedido === "number" && !(pedido >= 0 && pedido <= p.qtd)) throw new Aviso(`Diga uma quantidade de 0 a ${numero(p.qtd)}.`);
+    const tem = pedido === "tem" ? p.qtd : typeof pedido === "number" ? Math.round(pedido * 1000) / 1000 : 0, resto = falta({ qtd: p.qtd, tem });
+    const resposta = pedido === "desfazer" ? pedido : tem >= p.qtd ? "tem" : tem > 0 ? "parte" : "nao";
+    if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
     if (resposta === "desfazer") {
       await admin.from("oficina_pecas").delete().eq("bling_id", id).eq("chave", chave);
       await registrar(admin, primeiro(eu.nome), `${p.nome}: separação desfeita`, { id, chave });
       return { ok: "Desfeito." };
     }
-    const { error } = await admin.from("oficina_pecas").upsert({ bling_id: id, chave, situacao: resposta === "tem" ? "ok" : "falta", origem: resposta === "tem" ? "Estoque" : null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
+    const { error } = await admin.from("oficina_pecas").upsert({ bling_id: id, chave, situacao: tem > 0 ? "ok" : "falta", origem: tem > 0 ? "Estoque" : null, guardada: resposta === "parte" ? tem : null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
     if (error) throw new Error(error.message);
+    // A sacola pode ter sido liberada com a janela aberta em outro lugar: quem guarda peça sempre tem número.
+    const s = o.sacola ?? (tem > 0 ? await darSacola(admin, id) : null);
     if (resposta === "tem") {
       await registrar(admin, primeiro(eu.nome), `${p.nome}: na sacola, do estoque`, { id, chave });
-      return { ok: "Na sacola." };
+      return { ok: `Na sacola S${s}.` };
     }
-    await registrar(admin, primeiro(eu.nome), `${p.nome}: não tem no estoque`, { id, chave });
-    if (!dentroDoCorte(o, of.entrada)) return { ok: "Marcada como falta. Aparece na Lista de compra." };
+    await registrar(admin, primeiro(eu.nome), resposta === "parte" ? `${p.nome}: ${numero(tem)} de ${numero(p.qtd)} na sacola, do estoque. Falta comprar ${numero(resto)}` : `${p.nome}: não tem no estoque`, { id, chave });
+    const antes = resposta === "parte" ? `${numero(tem)} na sacola S${s}. ` : "";
+    if (!dentroDoCorte(o, of.entrada)) return { ok: (antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra.") + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
     const lote = await loteQueRecebe(admin, eu.id);
-    await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: p.qtd }], regraDeCompra(of));
-    return { ok: `Foi para o lote de compra ${lote}.` };
+    await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: resto }], regraDeCompra(of));
+    return { ok: (antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.`) + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
   });
 }
 
@@ -199,20 +234,34 @@ export async function marcarPeca(id: number, chave: string, resposta: "tem" | "n
 export async function usarDeOutra(id: number, chave: string, outraId: number): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), outra = os(outraId), p = o.pecas.find((x) => x.chave === chave), q = outra.pecas.find((x) => x.chave === chave && x.sit === "ok");
-    if (!p || !q || q.qtd < p.qtd || outra.st !== "separar" || p.sit === "ok") throw new Aviso("Essa peça não está mais livre. Atualize a tela.");
+    if (!p || !q || q.qtd < falta(p) || outra.st !== "separar" || p.sit === "ok") throw new Aviso("Essa peça não está mais livre. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}.`);
     if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
+    if (o.sacola == null) await darSacola(admin, id);
     const { data: linha } = await admin.from("oficina_pecas").select("origem, codigo_usado, preco, sem_nota").eq("bling_id", outraId).eq("chave", chave).maybeSingle();
-    const agora = new Date().toISOString();
+    const agora = new Date().toISOString(), leva = falta(p), sobra = falta({ qtd: q.qtd, tem: leva }), origem = linha?.origem ?? "Estoque";
     const { error } = await admin.from("oficina_pecas").upsert([
-      { bling_id: id, chave, situacao: "ok", origem: linha?.origem ?? "Estoque", codigo_usado: linha?.codigo_usado ?? null, preco: linha?.preco ?? null, sem_nota: linha?.sem_nota ?? false, em: agora, por: eu.id },
-      { bling_id: outraId, chave, situacao: "falta", origem: null, codigo_usado: null, preco: null, sem_nota: false, em: agora, por: eu.id },
+      { bling_id: id, chave, situacao: "ok", origem, guardada: origem !== "Estoque" && p.tem > 0 ? p.tem : null, codigo_usado: linha?.codigo_usado ?? null, preco: linha?.preco ?? null, sem_nota: linha?.sem_nota ?? false, em: agora, por: eu.id },
+      { bling_id: outraId, chave, situacao: sobra > 0 ? "ok" : "falta", origem: sobra > 0 ? "Estoque" : null, guardada: sobra > 0 ? sobra : null, codigo_usado: null, preco: null, sem_nota: false, em: agora, por: eu.id },
     ], { onConflict: "bling_id,chave" });
     if (error) throw new Error(error.message);
     await registrar(admin, primeiro(eu.nome), `${p.nome}: veio da sacola da OS ${outra.n}`, { id, chave });
     await registrar(admin, primeiro(eu.nome), `${p.nome}: foi para a OS ${o.n}, que sai antes`, { id: outraId, chave });
-    if (dentroDoCorte(outra, of.entrada)) await porNoLote(admin, await loteQueRecebe(admin, eu.id), [{ bling_id: outraId, chave, codigo: q.codigo, nome: q.nome, marca: outra.marca, qtd: q.qtd }], regraDeCompra(of));
+    if (dentroDoCorte(outra, of.entrada)) await porNoLote(admin, await loteQueRecebe(admin, eu.id), [{ bling_id: outraId, chave, codigo: q.codigo, nome: q.nome, marca: outra.marca, qtd: leva }], regraDeCompra(of));
     return { ok: `Peça passada para a OS ${o.n}. A OS ${outra.n} precisa de outra.` };
+  });
+}
+
+/** O número volta a ficar livre. Só com a sacola vazia: com peça dentro, primeiro desfaz a peça (gestor, 26/12). */
+export async function liberarSacola(id: number): Promise<R> {
+  return agir(async ({ eu, admin, os }) => {
+    const o = os(id);
+    if (o.sacola == null) return { ok: `A OS ${o.n} já está sem sacola.` };
+    if (!podeLiberarSacola(o)) throw new Aviso(`A sacola S${o.sacola} tem peça. Só dá para liberar a sacola vazia.`);
+    const { error } = await admin.from("oficina_os").update({ sacola: null }).eq("bling_id", id).eq("sacola", o.sacola);
+    if (error) throw new Error(error.message);
+    await registrar(admin, primeiro(eu.nome), `Sacola S${o.sacola} liberada, estava vazia`, { id });
+    return { ok: `Sacola S${o.sacola} liberada. Se o picking dela já foi impresso, jogue o papel fora.` };
   });
 }
 
@@ -237,20 +286,27 @@ export async function fecharSeparacao(ids: number[]): Promise<R> {
 async function resumoParaPatricia(o: Os): Promise<void> {
   if (!o.pecas.length) return;
   const admin = clienteAdmin();
-  const { data } = await admin.from("oficina_pecas").select("chave, origem, codigo_usado, preco, sem_nota").eq("bling_id", o.id).eq("situacao", "ok");
+  const { data } = await admin.from("oficina_pecas").select("*").eq("bling_id", o.id).eq("situacao", "ok");
   const m = new Map((data ?? []).map((x) => [x.chave as string, x]));
-  const prod = await produtosPorCodigo(o.pecas.map((p) => p.usado || p.codigo).filter(Boolean)).catch(() => null);
+  const prod = await produtosPorCodigo([...new Set(o.pecas.flatMap((p) => [p.usado, p.codigo]).filter((c): c is string => Boolean(c)))]).catch(() => null);
   let total = 0;
-  const linhas = o.pecas.filter((p) => m.has(p.chave)).map((p) => {
-    const x = m.get(p.chave)!, b = prod?.get(chaveCodigo(p.usado || p.codigo)), hunter = String(x.origem ?? "").startsWith("Hunter");
-    const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
-    total += (unit ?? 0) * p.qtd;
-    // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
-    const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < p.qtd ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
-    return `${aviso ? "⚠ " : ""}${p.usado || p.codigo || p.nome}, ${p.qtd} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem ?? "Estoque"}${aviso ? `: ${aviso}` : ""}`;
+  // Parte do estoque e parte comprada: uma linha para cada origem.
+  const partes = o.pecas.filter((p) => m.has(p.chave)).flatMap((p) => {
+    const x = m.get(p.chave)!, estoque = x.guardada == null ? 0 : Math.min(p.qtd, Number(x.guardada));
+    if (!estoque) return [{ p, x, qtd: p.qtd, saldo: p.qtd }];
+    const doEstoque = { p: { ...p, usado: null }, x: { ...x, origem: "Estoque", preco: null }, qtd: estoque, saldo: estoque }, resto = falta({ qtd: p.qtd, tem: estoque });
+    return x.origem === "Estoque" || !resto ? [doEstoque] : [doEstoque, { p, x, qtd: resto, saldo: p.qtd }];
   });
-  const falta = o.pecas.filter((p) => !m.has(p.chave));
-  if (falta.length) linhas.push(`Ainda vai chegar: ${falta.map((p) => p.codigo || p.nome).join(", ")}`);
+  const linhas = partes.map(({ p, x, qtd, saldo }) => {
+    const b = prod?.get(chaveCodigo(p.usado || p.codigo)), hunter = String(x.origem ?? "").startsWith("Hunter");
+    const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
+    total += (unit ?? 0) * qtd;
+    // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
+    const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < saldo ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
+    return `${aviso ? "⚠ " : ""}${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem ?? "Estoque"}${aviso ? `: ${aviso}` : ""}`;
+  });
+  const chega = faltam(o);
+  if (chega.length) linhas.push(`Ainda vai chegar: ${chega.map((p) => `${p.codigo || p.nome}, ${numero(falta(p))} un.`).join("; ")}`);
   linhas.push(`Total ${reais(total)}`);
   // A Chavinha aceita até 1000 letras por mensagem: lista grande vai em partes.
   let parte = `OS ${o.n} foi para a oficina. Peças:`;
@@ -668,9 +724,11 @@ export async function resolverParada(id: number, solucao: "comprar" | "data" | "
     const p = o.pecas.find((x) => x.chave === par.peca);
     if (!p) throw new Aviso("Esta parada não tem peça para comprar.");
     if (p.sit === "marcus" || p.sit === "comprada" || p.sit === "cotando") return { lote: p.lote ?? undefined, ok: `A peça já está no lote ${p.lote}.` };
-    await admin.from("oficina_pecas").upsert({ bling_id: id, chave: p.chave, situacao: "falta", origem: null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
+    // Só parte na sacola: a que está lá é boa, compra o resto. Senão, a peça toda precisa ser trocada.
+    const parte = p.sit !== "ok" && p.tem > 0;
+    if (!parte) await admin.from("oficina_pecas").upsert({ bling_id: id, chave: p.chave, situacao: "falta", origem: null, guardada: null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
     const lote = await criarLote(admin, eu.id, true);
-    await porNoLote(admin, lote, [{ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: p.qtd }], regraDeCompra(of));
+    await porNoLote(admin, lote, [{ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: parte ? falta(p) : p.qtd }], regraDeCompra(of));
     await registrar(admin, primeiro(eu.nome), `${p.nome}: comprar outra, lote urgente ${lote}`, { id, chave: p.chave, lote });
     if (p.origem?.startsWith("Compra")) await avisarEquipe("patricia", `Devolver ao fornecedor: ${p.nome} (${p.codigo}), da OS ${o.n}. ${p.origem}. Motivo: ${par.motivo.toLowerCase()}.`, { os: o.n });
     return { lote, ok: `Lote urgente ${lote} aberto. Quando a peça chegar, toque em Voltar para a montagem.` };

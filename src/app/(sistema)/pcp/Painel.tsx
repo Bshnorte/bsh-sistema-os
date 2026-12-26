@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { GRUPOS, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
+import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
 import type { Sugestao } from "@/lib/oficina";
-import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
@@ -17,15 +17,22 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [filtro, setFiltro] = useState<Grupo>("todas");
+  const [situacao, setSituacao] = useState<string | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
   const [aberta, setAberta] = useState<Aberta>(abrir);
   // Veio pelo botão Picking do Painel: tira o número do endereço, para atualizar a página não abrir a sacola de novo.
   useEffect(() => { if (window.location.search.includes("picking=")) window.history.replaceState(null, "", "/pcp"); }, []);
 
-  const lista = linhas.filter((l) => l.grupos.includes(filtro));
-  const semData = linhas.filter((l) => l.semData);
+  // Os dois filtros valem juntos; "Todas" (em cima) tira os dois. Se a última OS da situação sair do painel, o filtro solta sozinho.
+  const situacoes = situacoesDoBling(linhas), sitAtiva = situacoes.some((s) => s.chave === situacao) ? situacao : null;
+  // A quantidade de cada botão é sempre a total: não muda com o outro filtro (gestor, 26/12/2026).
+  const totalGrupo = (g: Grupo) => linhas.filter((l) => l.grupos.includes(g)).length;
+  const daSituacao = linhas.filter((l) => !sitAtiva || chaveBling(l.bling) === sitAtiva);
+  const lista = daSituacao.filter((l) => l.grupos.includes(filtro));
+  const nomeGrupo = GRUPOS.find(([g]) => g === filtro)![1], nomeSit = situacoes.find((s) => s.chave === sitAtiva)?.nome;
+  const semData = daSituacao.filter((l) => l.semData);
   const sel = linhas.filter((l) => marcadas.has(l.id));
-  const doCorte = linhas.filter((l) => l.acao === "separar" && l.corte);
+  const doCorte = daSituacao.filter((l) => l.acao === "separar" && l.corte);
   const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
   const comprar = sel.filter((l) => l.temCompra);
   const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
@@ -75,8 +82,15 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
         </section>
       ))}
       <div className="of-kp" role="group" aria-label="Filtrar as OS">
-        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g} onClick={() => setFiltro(g)} data-teste={`filtro-${g}`}><b>{linhas.filter((l) => l.grupos.includes(g)).length}</b>{nome}</button>)}
+        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g && (g !== "todas" || !sitAtiva)} onClick={() => { setFiltro(g); if (g === "todas") setSituacao(null); }} data-teste={`filtro-${g}`}><b>{totalGrupo(g)}</b>{nome}</button>)}
       </div>
+      {situacoes.length > 0 && (
+        <div className="of-sit" role="group" aria-label="Filtrar pela situação no Bling" data-teste="situacoes-bling">
+          <span className="of-s">Situação no Bling</span>
+          <button type="button" aria-pressed={!sitAtiva} onClick={() => setSituacao(null)}><b>{linhas.length}</b>Todas as situações</button>
+          {situacoes.map((s) => { const on = s.chave === sitAtiva; return <button key={s.chave} type="button" aria-pressed={on} title={on ? "Tirar o filtro" : undefined} onClick={() => setSituacao(on ? null : s.chave)}><b>{linhas.filter((l) => chaveBling(l.bling) === s.chave).length}</b>{s.nome}{on && <span aria-hidden="true">✕</span>}</button>; })}
+        </div>
+      )}
       {(separar.length > 0 || sel.length > 0) && (
         <div className="of-acoes">
           {separar.length > 0 && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: separar.slice(0, 30).map((l) => l.id) })} data-teste="separar-lote">Separar {separar.length > 1 ? `em lote: ${Math.min(30, separar.length)} OS` : `a OS ${separar[0].n}`}</button>}
@@ -87,7 +101,10 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
       )}
       {filtro === "criticas" && lista.length > 0 && <p className="of-s">Fugiram do prazo. O comercial combina a nova data com o cliente e muda no Bling; aí a OS sai daqui sozinha.</p>}
       {filtro === "separar" && semData.length > 0 && <p className="of-r" data-teste="sem-data">{semData.length === 1 ? "1 aprovada sem data prevista" : `${semData.length} aprovadas sem data prevista`}: {semData.map((l) => l.n).join(", ")}. Sem a data a OS vai para o fim da fila: o comercial combina com o cliente e põe no Bling.</p>}
-      {!lista.length && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
+      {nomeSit && filtro !== "todas" && (
+        <p className="of-s" data-teste="dois-filtros">{lista.length ? `${lista.length} OS` : "Nenhuma OS"} em <b>{nomeGrupo}</b> e <b>{nomeSit}</b> ao mesmo tempo. <button type="button" className="of-ln" onClick={() => setSituacao(null)}>Ver as {totalGrupo(filtro)} de {nomeGrupo}</button> <button type="button" className="of-ln" onClick={() => setFiltro("todas")}>Ver as {daSituacao.length} de {nomeSit}</button></p>
+      )}
+      {!lista.length && !(nomeSit && filtro !== "todas") && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
       {grupos.map((g) => (
         <section key={g.titulo}>
           <h2 className="of-dia">{g.titulo} <small>{g.l.length} OS</small></h2>
@@ -101,7 +118,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                 <span className="of-mc">{l.maq}<small>{l.cli}</small></span>
                 <span className="of-hrs"><span><small>Lavagem</small>{l.lavagem}</span><span className={l.trabalho.prevista ? "prev" : ""}><small>{l.trabalho.rotulo}</small>{l.trabalho.texto}</span></span>
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
-                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
+                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}${l.sacolaVazia ? " vz" : ""}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
                   {filtro === "criticas" && l.sacola == null && temPicking(l) && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })} data-teste="critica-separar">{l.acao === "conferir" ? "Conferir peças" : "Separar"}</button>}
                   {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
@@ -110,6 +127,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                     : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
+                  {l.sacolaVazia && <button type="button" className="of-b of-lib" disabled={ocupado} onClick={() => rodar(() => liberarSacola(l.id))} data-teste="lista-liberar">Liberar a sacola S{l.sacola}, vazia</button>}
                 </span>
               </div>
             ))}

@@ -6,21 +6,21 @@ import { exigirOficina, type UsuarioAtual } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { chaveCodigo } from "@/lib/makita";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
-import { makitaPorCodigo } from "@/lib/revisao-ia-servidor";
-import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
   carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, sugerirEstoque, valorDaLinha, type Giro, type Linha, type Regra,
+  atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, textoPedido, valorDaLinha, type Linha, type Regra,
 } from "@/lib/compras";
-import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
-import { buscarPeca } from "../../hunter/dados";
+import { kommoConfigurado } from "@/lib/kommo-api";
+import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
+import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
+import { dentroDoCorte, falta, porSaida, textoSaida } from "@/lib/oficina";
 import type { R } from "../acoes";
 
 // Lista de compra do PCP (gestor, 25/12/2026). O pedido ao fornecedor NÃO sai sozinho: o sistema
-// monta o texto e o PCP manda. A compra só é liberada pelo gestor, dentro da Chavinha.
+// monta o texto e o PCP manda, copiando ou pelo Kommo com prévia e toque (26/12/2026). A compra só é liberada pelo gestor, dentro da Chavinha.
 
 class Aviso extends Error {}
 type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Oficina; r: Regra; lote: (id: number, situacao?: Lote["situacao"]) => Promise<Lote> };
@@ -60,7 +60,7 @@ export async function novoLote(): Promise<R & { lote?: number }> {
 }
 
 const paraItem = (o: Oficina["entrada"]["os"][number]) => o.pecas.filter((p) => p.sit === "falta")
-  .map((p) => ({ bling_id: o.id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: p.qtd }));
+  .map((p) => ({ bling_id: o.id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) }));
 
 export async function osNoLote(id: number, osId: number, sim: boolean): Promise<R> {
   return agir(async ({ admin, of, r, lote }) => {
@@ -149,7 +149,8 @@ export async function mudarQtd(id: number, itemId: number, qtd: number): Promise
 /** O PCP mandou o pedido por fora (Kommo ou portal) e marca aqui. */
 export async function marcarEnviado(id: number, fornecedor: string, quantidades: Record<string, number> = {}): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
-    const l = await lote(id), linhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado));
+    const pedidas = Object.keys(quantidades);
+    const l = await lote(id), linhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado) && (!pedidas.length || pedidas.includes(x.grupo)));
     if (!linhas.length) throw new Aviso("Nenhuma peça marcada para este fornecedor.");
     const { error } = await admin.from("compras_cotacoes").upsert(linhas.map((x) => {
       const q = Number(quantidades[x.grupo]);
@@ -158,6 +159,43 @@ export async function marcarEnviado(id: number, fornecedor: string, quantidades:
     checar(error);
     for (const o of new Set(linhas.flatMap((x) => x.itens.map((i) => i.os)))) if (o) await registrar(admin, primeiro(eu.nome), `Preço pedido na ${fornecedor}`, { id: o, lote: id });
     return { ok: `Pedido na ${fornecedor} marcado como enviado.` };
+  });
+}
+
+/** Manda o pedido pelo Kommo, depois da prévia. Em teste: só o gestor, só para o celular dele, sem marcar nada. */
+export async function enviarPedidoKommo(id: number, fornecedor: string, quantidades: Record<string, number>, textoVisto: string): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    if (PEDIDO_EM_TESTE && eu.perfil !== "gestor") throw new Aviso("O envio pelo Kommo ainda está em teste com o Marcus. Copie o texto e mande.");
+    if (!kommoConfigurado()) throw new Aviso("O Kommo não está ligado neste endereço do sistema.");
+    const contato = CONTATO_FORNECEDOR[fornecedor];
+    if (!contato) throw new Aviso(`A ${fornecedor} não recebe pelo Kommo. Copie o texto e mande.`);
+    const l = await lote(id);
+    const linhas = l.linhas.filter((x) => Object.hasOwn(quantidades, x.grupo) && !x.itens.some((i) => i.hunterOs) && x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado))
+      .map((x) => ({ x, qtd: Number(quantidades[x.grupo]) }));
+    if (!linhas.length || linhas.length !== Object.keys(quantidades).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
+    if (linhas.some((y) => !(y.qtd > 0 && y.qtd <= 999))) throw new Aviso("Confira as quantidades.");
+    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, nome: x.nome, qtd })));
+    if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
+    if (PEDIDO_EM_TESTE) {
+      const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
+      if (!r.ok) throw new Aviso(`O teste não saiu: ${r.motivo}`);
+      return { ok: `Teste do pedido da ${fornecedor} mandado para o seu celular. O fornecedor não recebeu nada.` };
+    }
+    // Marca antes de mandar: só quem marca envia, então dois toques não mandam duas vezes.
+    const grupos = linhas.map((y) => y.x.grupo), agora = new Date().toISOString();
+    const minhas = () => admin.from("compras_cotacoes");
+    const { data: meus, error } = await minhas().update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).in("grupo", grupos).is("enviado_em", null).select("grupo");
+    checar(error);
+    const soltar = async () => { checar((await minhas().update({ enviado_em: null }).eq("lote_id", id).eq("fornecedor", fornecedor).in("grupo", (meus ?? []).map((m) => m.grupo)).eq("enviado_em", agora)).error); };
+    if (meus?.length !== grupos.length) {
+      if (meus?.length) await soltar();
+      throw new Aviso("Este pedido já foi enviado. Atualize a tela.");
+    }
+    const r = await enviarPedidoPeloKommo(pedidoKommo, contato, texto);
+    if (!r.ok && !r.incerto) { await soltar(); throw new Aviso(`O pedido não saiu: ${r.motivo}`); }
+    for (const { x, qtd } of linhas) checar((await minhas().update({ qtd_pedida: qtd }).eq("lote_id", id).eq("fornecedor", fornecedor).eq("grupo", x.grupo)).error);
+    for (const o of new Set(linhas.flatMap(({ x }) => x.itens.map((i) => i.os)))) if (o) await registrar(admin, primeiro(eu.nome), `Preço pedido na ${fornecedor} pelo Kommo`, { id: o, lote: id });
+    return { ok: r.ok ? `Pedido mandado para a ${fornecedor} pelo Kommo.` : `O Kommo não confirmou o envio para a ${fornecedor}. Confira na conversa antes de mandar de novo.` };
   });
 }
 
@@ -348,69 +386,4 @@ export async function chegouCompra(id: number, fornecedor: string, chegaram: num
     await fecharSeAcabou(admin, id);
     return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
   });
-}
-
-// ───────────── ajuda: Hunter, estoque em Manaus, compatíveis e reposição ─────────────
-
-export type Ajuda = { hunter: Record<string, { id: number; n: string }[]>; manaus: Record<string, number>; compativeis: Record<string, { id: number; codigo: string }[]> };
-export async function ajudaDoLote(id: number): Promise<Ajuda> {
-  await exigirOficina();
-  const vazia: Ajuda = { hunter: {}, manaus: {}, compativeis: {} };
-  try {
-    const [l] = await carregarLotes(id);
-    if (!l || l.situacao !== "cotando") return vazia;
-    const admin = clienteAdmin(), linhas = l.linhas.filter((x) => !x.estoque).slice(0, 40);
-    const [mk, comp] = await Promise.all([
-      makitaPorCodigo(admin, linhas.filter((x) => /makita/i.test(x.marca)).map((x) => x.codigo)),
-      admin.from("pecas_compativeis").select("id, original_chave, compativel").eq("situacao", "aprovada").in("original_chave", linhas.map((x) => chaveCodigo(x.original))),
-    ]);
-    const donos = new Set<number>();
-    const achados = await Promise.all(linhas.map(async (x) => {
-      const r = await buscarPeca(x.codigo).catch(() => null);
-      const boas = (r?.resultado?.boas ?? []).filter((b) => !x.itens.some((i) => i.os === b)).slice(0, 3);
-      boas.forEach((b) => donos.add(b));
-      return [x.grupo, boas] as const;
-    }));
-    const { data: nums } = donos.size ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", [...donos]) : { data: [] };
-    const n = new Map((nums ?? []).map((x) => [Number(x.bling_id), String(x.numero)]));
-    return {
-      hunter: Object.fromEntries(achados.map(([g, b]) => [g, b.map((x) => ({ id: x, n: n.get(x) ?? "?" }))])),
-      manaus: Object.fromEntries(linhas.flatMap((x) => { const s = mk.get(chaveCodigo(x.codigo))?.saldo; return s == null ? [] : [[x.grupo, s]]; })),
-      compativeis: Object.fromEntries(linhas.map((x) => [x.grupo, x.itens.some((i) => i.usado) ? [] : (comp.data ?? []).filter((c) => c.original_chave === chaveCodigo(x.original)).map((c) => ({ id: Number(c.id), codigo: String(c.compativel) }))])),
-    };
-  } catch (e) {
-    console.error("compra ajuda", e instanceof Error ? e.message : e);
-    return vazia;
-  }
-}
-
-/** Peças baratas que saíram nas OS dos últimos 30 dias e estão acabando no Bling. */
-export async function sugestoesEstoque(): Promise<{ lista: (Giro & { qtd: number })[]; erro?: string }> {
-  await exigirOficina();
-  try {
-    const admin = clienteAdmin(), desde = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-    const { data, error } = await admin.from("os_bling_itens").select("codigo, nome, quantidade, os_bling!inner(data, equipamento, situacao_nome)").eq("tipo", "peca")
-      .gte("os_bling.data", desde).not("os_bling.situacao_nome", "ilike", "%aberto%").not("os_bling.situacao_nome", "ilike", "%não aprov%").order("os_bling_id").limit(1000);
-    if (error) throw new Error(error.message);
-    const m = new Map<string, Giro>();
-    for (const x of (data ?? []) as unknown as { codigo: string | null; nome: string | null; quantidade: number | null; os_bling: { equipamento: string | null } }[]) {
-      const k = chaveCodigo(x.codigo ?? "");
-      if (!k) continue;
-      const g = m.get(k) ?? { codigo: String(x.codigo).trim(), nome: x.nome ?? "", marca: lerMarca(primeiraLinha(x.os_bling.equipamento)), saiu: 0, saldo: null, custo: null };
-      g.saiu += Number(x.quantidade ?? 1) || 1;
-      m.set(k, g);
-    }
-    const giram = [...m.values()].filter((g) => g.saiu >= 3).sort((a, b) => b.saiu - a.saiu).slice(0, 60);
-    if (!giram.length) return { lista: [] };
-    const [prod, mk] = await Promise.all([produtosPorCodigo(giram.map((g) => g.codigo)), makitaPorCodigo(admin, giram.map((g) => g.codigo)).catch(() => new Map<string, { custo: number | null }>())]);
-    for (const g of giram) {
-      const p = prod.get(chaveCodigo(g.codigo));
-      g.saldo = p ? p.saldo : null;
-      g.custo = mk.get(chaveCodigo(g.codigo))?.custo ?? p?.custo ?? null;
-    }
-    return { lista: sugerirEstoque(giram) };
-  } catch (e) {
-    console.error("compra sugestoes", e instanceof Error ? e.message : e);
-    return { lista: [], erro: "Não consegui ler o saldo no Bling agora." };
-  }
 }

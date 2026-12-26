@@ -1,11 +1,11 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  falta, outrasSacolas, textoDivergencia, textoOutras, textoParcial, unidadesNaSacola, alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, podeLiberarSacola, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
-import { temPicking, verOs } from "../src/lib/oficina-visao.ts";
+import { chaveBling, situacoesDoBling, temPicking, verOs } from "../src/lib/oficina-visao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -15,7 +15,7 @@ const J: Pessoa = { id: "janderson", nome: "Janderson", papel: "tecnico", coorde
 const A: Pessoa = { id: "adayan", nome: "Adayan", papel: "tecnico", coordenador: false };
 const G: Pessoa = { id: "gabriel", nome: "Gabriel", papel: "auxiliar", coordenador: false };
 const T = (s: string) => minutoManaus(`${s}:00-04:00`);
-const peca = (sit: Peca["sit"] = "", chave = "X1"): Peca => ({ chave, codigo: chave, nome: "Rolamento", qtd: 1, sit, origem: sit === "ok" ? "Estoque" : null, usado: null, lote: null, chega: null });
+const peca = (sit: Peca["sit"] = "", chave = "X1"): Peca => ({ chave, codigo: chave, nome: "Rolamento", qtd: 1, tem: sit === "ok" ? 1 : 0, sit, origem: sit === "ok" ? "Estoque" : null, usado: null, lote: null, chega: null });
 let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira 9557HN", cli: "Cliente", marca: "Makita", modelo: "9557HN", tensao: "127V", bling: "", st, entrada: "2027-01-10",
@@ -228,13 +228,33 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   ok(mudaNoBling(r, "1", "Consertar Equipamento") && !mudaNoBling(r, "1", "Serviço concluído"), "Bling: só a situação liberada");
   ok(mudaNoBling(so, "95100", "Consertar equipamento") && !mudaNoBling(so, "95101", "Consertar equipamento"), "Bling: no teste, só a OS escolhida");
   const o = (m: Partial<Os>) => os("separar", null, { bling: "Aprovada", sacola: 3, pecas: [peca("ok"), peca("falta")], ...m });
-  ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("")] })), "sacola incompleta: Aguardando componentes");
+  ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("ok"), peca("")] })), "sacola incompleta: Aguardando componentes");
+  ok(deveAguardar(o({ pecas: [peca("")] })) && podeLiberarSacola(o({ pecas: [peca("")] })) && podeLiberarSacola(o({ pecas: [peca("falta")] })), "sacola vazia: o PCP pode liberar");
+  ok(![o({}), o({ pecas: [{ ...peca("falta"), tem: 1 }] }), o({ sacola: null }), o({ esperaLavar: true, pecas: [peca("")] })].some(podeLiberarSacola), "com peça dentro, mesmo só parte, ou já mandada: não libera");
+  ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: null }, 2) === 2 && unidadesNaSacola({ situacao: "falta" }, 2) === 0 && unidadesNaSacola(null, 2) === 0, "sacola: tudo ou nada continua igual");
+  ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 1 }, 2) === 1 && falta({ qtd: 2, tem: 1 }) === 1, "pede 2 e tem 1: 1 na sacola, comprar 1");
+  ok(unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: "1.000" }, 2) === 2, "a compra do resto chegou: completa");
+  ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 2 }, 1) === 1, "a OS baixou a quantidade no Bling: não passa do pedido");
+  const l = [o({ id: 1, n: "1", sacola: 1 }), o({ id: 2, n: "2", sacola: 5 }), o({ id: 3, n: "3", sacola: 6, pecas: [{ ...peca("ok"), origem: "Hunter OS 9" }] }), o({ id: 4, n: "4", sacola: null })];
+  const outras = outrasSacolas(l, [{ id: 9, n: "9", sacola: 2, pecas: [{ chave: "X1", qtd: 2, origem: "Estoque" }] }], 1, "X1");
+  ok(textoOutras(outras) === "2 na S2, 1 na S5", "outras sacolas: conta as a desfazer; não conta a própria, a sem sacola nem a do Hunter");
+  const div = (saldo: number, achou = 0) => textoDivergencia({ n: "1", quem: "Henrique", codigo: "X1", nome: "Rolamento", pede: 2, achou, saldo, outras });
+  ok(/Bling mostra 4.*pede 2, Henrique achou 0/.test(div(4)) && /S2, OS 9: 2 un/.test(div(4)) && /Sem explicação: 1 un/.test(div(4)), "divergência: mostra as sacolas e o que sobra sem explicação");
+  ok(/explicam a diferença/.test(div(3)) && div(0) === "" && div(-1) === "" && div(1, 1) === "" && div(5, 2) === "", "saldo todo em sacolas; sem saldo ou tudo achado não avisa");
+  ok(textoParcial({ qtd: 2, tem: 1, sit: "cotando" }) === "1 de 2 na sacola, " && textoParcial({ qtd: 2, tem: 2, sit: "ok" }) === "", "texto da parte separada");
   ok(![o({ sacola: null }), o({ pecas: [peca("ok")] }), o({ bling: "Aguardando componentes" }), o({ esperaLavar: true })].some(deveAguardar), "sem sacola, completa, já aguardando ou já mandada: não muda");
 }
 {
   const muitos = [...Array.from({ length: 60 }, () => os("orcar", null)), ...Array.from({ length: 40 }, (_, i) => os("oficina", `2027-01-${14 + (i % 14)}`)), ...Array.from({ length: 40 }, (_, i) => os("separar", `2027-01-${14 + (i % 14)}`))];
   const t = Date.now(); montarQuadro(ent(muitos)); const ms = Date.now() - t;
   ok(ms < 1500, `140 OS programadas em ${ms} ms`);
+}
+
+{
+  const l = ["montar equipamento", "Impedida", "Aprovada", "Aguardando componentes", "aprovada ", "Consertar equipamento"].map((bling) => ({ bling }));
+  const r = situacoesDoBling(l);
+  ok(r.map((s) => s.nome).join("|") === "Aprovada|Aguardando componentes|Consertar equipamento|Montar equipamento|Impedida", "filtro por situação: uma vez cada, na ordem do trabalho", r);
+  ok(l.filter((x) => chaveBling(x.bling) === r[0].chave).length === 2 && !situacoesDoBling([]).length, "filtro por situação: maiúscula e espaço não separam a mesma situação");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
