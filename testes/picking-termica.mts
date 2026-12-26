@@ -1,6 +1,6 @@
 // Picking na térmica MP-4200 TH (comandos ESC/POS). Nada é impresso.
 // Uso: node --experimental-strip-types testes/picking-termica.mts
-import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
+import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, textoEstoque, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -22,7 +22,9 @@ ok(tudo.includes("1o / LOTE 12") && tudo.includes("2o / LOTE 12"), "ordem e lote
 const c = juntarColeta(lote.folhas);
 ok(c.length === 2 && c[0].codigo === "X" && c[0].qtd === 3 && c[1].codigo === "Y", "coleta soma a peça igual, pula a que já está na sacola e deixa sem local no fim");
 ok(juntarColeta([{ pecas: [{ ...p("X", 2, "B"), sit: "falta", tem: 1 }] }])[0].qtd === 1, "coleta não pede de novo o que já está na sacola");
-ok(um.includes("estoque 8, 2 na S5\n") && !comandosPicking({ ...lote, folhas: [{ ...lote.folhas[0], pecas: [{ ...p("X", 1, ""), saldo: null }] }] }, "pickings").includes("estoque"), "estoque em letra pequena, com as outras sacolas; sem leitura do Bling não aparece");
+ok(um.includes("estoque 8, S5/2 S9/1\n") && !comandosPicking({ ...lote, folhas: [{ ...lote.folhas[0], pecas: [{ ...p("X", 1, ""), saldo: null }] }] }, "pickings").includes("estoque"), "estoque em letra pequena, com as outras sacolas; sem leitura do Bling não aparece");
+ok(textoEstoque({ saldo: null, outras: "S5/1" }) === "S5/1" && textoEstoque({ saldo: 0, outras: "" }) === "estoque 0", "sem o Bling, a sacola aparece mesmo assim");
+ok(juntarColeta([{ pecas: [{ ...p("X", 1, "B"), outras: "S2/1 S5/1" }] }, { pecas: [{ ...p("X", 1, "B"), outras: "S5/1 S9/1" }] }])[0].outras === "S2/1 S5/1 S9/1", "coleta junta as sacolas das OS sem repetir");
 ok(textoTermica("Ação – peça\x1bi\n2º") === "Acao - peca i 2o", "sem acento e sem comando escondido no nome");
 ok(quebrar("A".repeat(45), 40).join("|") === `${"A".repeat(40)}|${"A".repeat(5)}`, "código comprido não estoura a bobina");
 // Nenhuma linha passa da largura, contando o tamanho da letra.
