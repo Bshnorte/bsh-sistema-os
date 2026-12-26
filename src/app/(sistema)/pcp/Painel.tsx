@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
 import type { Sugestao } from "@/lib/oficina";
-import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
@@ -112,7 +112,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                 <span className="of-mc">{l.maq}<small>{l.cli}</small></span>
                 <span className="of-hrs"><span><small>Lavagem</small>{l.lavagem}</span><span className={l.trabalho.prevista ? "prev" : ""}><small>{l.trabalho.rotulo}</small>{l.trabalho.texto}</span></span>
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
-                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}`}>
+                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}${l.sacolaVazia ? " vz" : ""}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
                   {filtro === "criticas" && l.sacola == null && temPicking(l) && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })} data-teste="critica-separar">{l.acao === "conferir" ? "Conferir peças" : "Separar"}</button>}
                   {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
@@ -121,6 +121,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                     : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
+                  {l.sacolaVazia && <button type="button" className="of-b of-lib" disabled={ocupado} onClick={() => rodar(() => liberarSacola(l.id))} data-teste="lista-liberar">Liberar a sacola S{l.sacola}, vazia</button>}
                 </span>
               </div>
             ))}
