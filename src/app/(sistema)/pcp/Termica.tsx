@@ -33,7 +33,7 @@ export function useTermica() {
   return {
     ocupado,
     imprimir: (d: PapelTermica, tipo: TipoPapel) => rodar(() => imprimirNaTermica(d, tipo)),
-    testar: () => rodar(testarTermica),
+    testar: (dez = false) => rodar(() => testarTermica(dez)),
     aviso: r && <p className={cor} role="status" data-teste="estado-termica" data-estado={r.estado}>{esgotou ? "Ainda na fila: confira se a térmica está ligada e com papel. Se não sair em 10 minutos, o pedido vence sozinho." : r.texto}</p>,
   };
 }
@@ -43,7 +43,7 @@ export function TestePicking() {
   return (
     <>
       <p className="pequeno">Imprime um picking de exemplo na térmica do PCP. Não mexe em nenhuma OS.</p>
-      <p className="acoes"><button type="button" disabled={t.ocupado} onClick={t.testar} data-teste="testar-termica">Imprimir teste</button></p>
+      <p className="acoes"><button type="button" disabled={t.ocupado} onClick={() => t.testar()} data-teste="testar-termica">Imprimir teste</button> <button type="button" className="secundario" disabled={t.ocupado} onClick={() => t.testar(true)} data-teste="testar-termica-10">Imprimir teste com 10 peças</button></p>
       {t.aviso}
     </>
   );

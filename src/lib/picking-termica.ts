@@ -91,3 +91,15 @@ export const PAPEL_TESTE: PapelTermica = {
     { chave: "b", codigo: "F000605097", nome: "INDUZIDO 127V, NOME COMPRIDO PARA CONFERIR A QUEBRA DE LINHA NA BOBINA", qtd: 1, sit: "", local: "", saldo: 0 },
   ] }],
 };
+
+const EXEMPLO: [string, string, number, string][] = [
+  ["515547-6", "ROTOR COMPLETO 127V", 1, "A-03"], ["6292RSF", "ROLAMENTO 629 2RS (210125-4*/210042-8/160090005F/F000615004)", 2, "A-12"],
+  ["6072RSF", "ROLAMENTO 607 2RS", 1, "A-12"], ["195001-2", "ESCOVA DE CARVÃO CB-325", 2, "B-07"], ["F000607062", "ESTATOR 127V", 1, "B-15"],
+  ["1610202024", "BUCHA DE AÇO", 1, "C-01"], ["F016F04460", "VÁLVULA DE RETENÇÃO RVR", 1, "C-22"], ["1607000C5K", "GRUPO MOTOR ET - 19F7", 1, "GAVETA 7"],
+  ["D-34182-UNI", "PONTEIRO SDS-MAX 400 MM UNITÁRIO", 1, ""], ["1607200", "INTERRUPTOR COM TRAVA E CABO DE LIGAÇÃO 127V", 1, ""],
+];
+/** O mesmo teste com 10 peças, para ver o tamanho do papel (gestor, 26/12). */
+export const PAPEL_TESTE_10: PapelTermica = {
+  lote: null,
+  folhas: [{ ...PAPEL_TESTE.folhas[0], maq: "TESTE COM 10 PEÇAS", pecas: EXEMPLO.map(([codigo, nome, qtd, local]) => ({ chave: codigo, codigo, nome, qtd, sit: "", local, saldo: 1 })) }],
+};
