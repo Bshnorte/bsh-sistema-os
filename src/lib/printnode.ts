@@ -1,10 +1,11 @@
 import "server-only";
 import { VALIDADE_SEGUNDOS } from "@/lib/etiqueta";
 
-// PrintNode (impressão na Argox do balcão). A chave fica só na variável PRINTNODE_API_KEY.
+// PrintNode (etiqueta na Argox do balcão e picking na térmica MP-4200 TH do PCP). A chave fica só na variável PRINTNODE_API_KEY.
 // PRINTNODE_URL só existe para o teste local (PrintNode simulado).
 
 const ARGOX_PADRAO = 76071883;
+const PICKING_PADRAO = 76071879;
 
 export function printnodeConfigurado(): boolean {
   return Boolean(process.env.PRINTNODE_API_KEY?.trim());
@@ -14,10 +15,12 @@ function base(): string {
   return (process.env.PRINTNODE_URL || "https://api.printnode.com").replace(/\/+$/, "");
 }
 
-export function impressoraArgox(): number {
-  const n = Number(process.env.PRINTNODE_ARGOX_ID || ARGOX_PADRAO);
-  return Number.isSafeInteger(n) && n > 0 ? n : ARGOX_PADRAO;
-}
+const idOu = (valor: string | undefined, padrao: number) => {
+  const n = Number(valor || padrao);
+  return Number.isSafeInteger(n) && n > 0 ? n : padrao;
+};
+export const impressoraArgox = () => idOu(process.env.PRINTNODE_ARGOX_ID, ARGOX_PADRAO);
+export const impressoraPicking = () => idOu(process.env.PRINTNODE_PICKING_ID, PICKING_PADRAO);
 
 async function chamar(caminho: string, init?: RequestInit): Promise<Response> {
   // trim: chave colada na Vercel com espaço ou quebra de linha no fim dá 401.
@@ -34,28 +37,31 @@ async function chamar(caminho: string, init?: RequestInit): Promise<Response> {
   });
 }
 
-/** Computador da Argox ligado e conectado ao PrintNode? (null = não deu para saber) */
-export async function argoxConectada(): Promise<{ conectada: boolean | null; detalhe: string }> {
+export type EstadoImpressora = { conectada: boolean | null; detalhe: string; nome: string | null };
+
+/** Computador da impressora ligado e conectado ao PrintNode? (null = não deu para saber) */
+export async function estadoImpressora(id: number): Promise<EstadoImpressora> {
   try {
-    const r = await chamar(`/printers/${impressoraArgox()}`);
-    if (!r.ok) return { conectada: null, detalhe: `PrintNode respondeu ${r.status}` };
-    const lista = (await r.json()) as Array<{ state?: string; computer?: { state?: string; name?: string } }>;
+    const r = await chamar(`/printers/${id}`);
+    if (!r.ok) return { conectada: null, nome: null, detalhe: `PrintNode respondeu ${r.status}` };
+    const lista = (await r.json()) as Array<{ name?: string; state?: string; computer?: { state?: string; name?: string } }>;
     const p = lista[0];
-    if (!p) return { conectada: false, detalhe: "Impressora não encontrada no PrintNode" };
+    if (!p) return { conectada: false, nome: null, detalhe: "Impressora não encontrada no PrintNode" };
     const pc = String(p.computer?.state ?? "").toLowerCase();
-    return { conectada: pc === "connected", detalhe: `computador ${pc || "?"}, impressora ${p.state ?? "?"}` };
+    return { conectada: pc === "connected", nome: p.name ?? null, detalhe: `computador ${pc || "?"}, impressora ${p.state ?? "?"}` };
   } catch (e) {
-    return { conectada: null, detalhe: e instanceof Error ? e.message.slice(0, 200) : "erro" };
+    return { conectada: null, nome: null, detalhe: e instanceof Error ? e.message.slice(0, 200) : "erro" };
   }
 }
+export const argoxConectada = () => estadoImpressora(impressoraArgox());
 
-/** Manda a etiqueta (raw base64) e devolve o nº do trabalho no PrintNode. */
-export async function enviarEtiqueta(titulo: string, conteudoBase64: string): Promise<{ trabalho: number | null; erro: string | null }> {
+/** Manda comandos crus (base64) para uma impressora e devolve o nº do trabalho no PrintNode. */
+export async function enviarCru(impressora: number, titulo: string, conteudoBase64: string): Promise<{ trabalho: number | null; erro: string | null }> {
   try {
     const r = await chamar("/printjobs", {
       method: "POST",
       body: JSON.stringify({
-        printerId: impressoraArgox(),
+        printerId: impressora,
         title: titulo,
         contentType: "raw_base64",
         content: conteudoBase64,
@@ -71,6 +77,8 @@ export async function enviarEtiqueta(titulo: string, conteudoBase64: string): Pr
     return { trabalho: null, erro: e instanceof Error ? e.message.slice(0, 200) : "erro" };
   }
 }
+
+export const enviarEtiqueta = (titulo: string, conteudoBase64: string) => enviarCru(impressoraArgox(), titulo, conteudoBase64);
 
 /** Estado atual do trabalho no PrintNode (new, sent_to_client, done, error, expired…). */
 export async function estadoNoPrintnode(trabalho: number): Promise<string | null> {

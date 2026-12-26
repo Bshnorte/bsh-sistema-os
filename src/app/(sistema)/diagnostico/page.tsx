@@ -1,6 +1,7 @@
 export const maxDuration = 300;
 
 import { exigirGestor } from "@/lib/usuario";
+import { TestePicking } from "../pcp/Termica";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { supabaseChavePublica, supabaseUrl, VERSAO_SISTEMA } from "@/lib/config";
@@ -189,9 +190,14 @@ export default async function Diagnostico({
             <Item nome="Tabela de usuários com RLS" ok={bancoOk} detalhe={bancoOk ? `${count ?? 0} usuário(s)` : "rode a migração 0001 no Supabase"} />
             <Item nome="Bling (Client ID e Secret)" ok={blingConfigurado()} detalhe="app próprio BSH Painel OS" />
             <Item nome="Bling conectado" ok={conexao.conectado} detalhe={erroConexao || (conexao.conectado ? `renovação válida até ${dataHora(conexao.renovacaoExpiraEm)}` : "clique em Conectar ao Bling abaixo")} />
-            <Item nome="PrintNode" ok={Boolean(process.env.PRINTNODE_API_KEY)} detalhe="usado no pedaço 8" />
+            <Item nome="PrintNode" ok={Boolean(process.env.PRINTNODE_API_KEY)} detalhe="etiqueta na Argox e picking na térmica" />
           </tbody>
         </table>
+      </div>
+
+      <div className="cartao" id="impressoras">
+        <h2>Impressora do picking</h2>
+        <TestePicking />
       </div>
 
       <div className="cartao" id="bling">
