@@ -5,7 +5,7 @@ import {
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
-import { temPicking, verOs } from "../src/lib/oficina-visao.ts";
+import { chaveBling, situacoesDoBling, temPicking, verOs } from "../src/lib/oficina-visao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -235,6 +235,13 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   const muitos = [...Array.from({ length: 60 }, () => os("orcar", null)), ...Array.from({ length: 40 }, (_, i) => os("oficina", `2027-01-${14 + (i % 14)}`)), ...Array.from({ length: 40 }, (_, i) => os("separar", `2027-01-${14 + (i % 14)}`))];
   const t = Date.now(); montarQuadro(ent(muitos)); const ms = Date.now() - t;
   ok(ms < 1500, `140 OS programadas em ${ms} ms`);
+}
+
+{
+  const l = ["montar equipamento", "Impedida", "Aprovada", "Aguardando componentes", "aprovada ", "Consertar equipamento"].map((bling) => ({ bling }));
+  const r = situacoesDoBling(l);
+  ok(r.map((s) => s.nome).join("|") === "Aprovada|Aguardando componentes|Consertar equipamento|Montar equipamento|Impedida", "filtro por situação: uma vez cada, na ordem do trabalho", r);
+  ok(l.filter((x) => chaveBling(x.bling) === r[0].chave).length === 2 && !situacoesDoBling([]).length, "filtro por situação: maiúscula e espaço não separam a mesma situação");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");

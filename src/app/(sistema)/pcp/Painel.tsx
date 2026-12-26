@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { GRUPOS, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
+import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
 import type { Sugestao } from "@/lib/oficina";
 import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
@@ -17,15 +17,19 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [filtro, setFiltro] = useState<Grupo>("todas");
+  const [situacao, setSituacao] = useState<string | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
   const [aberta, setAberta] = useState<Aberta>(abrir);
   // Veio pelo botão Picking do Painel: tira o número do endereço, para atualizar a página não abrir a sacola de novo.
   useEffect(() => { if (window.location.search.includes("picking=")) window.history.replaceState(null, "", "/pcp"); }, []);
 
-  const lista = linhas.filter((l) => l.grupos.includes(filtro));
-  const semData = linhas.filter((l) => l.semData);
+  // Os dois filtros valem juntos; "Todas" (em cima) tira os dois. Se a última OS da situação sair do painel, o filtro solta sozinho.
+  const situacoes = situacoesDoBling(linhas), sitAtiva = situacoes.some((s) => s.chave === situacao) ? situacao : null;
+  const doGrupo = linhas.filter((l) => l.grupos.includes(filtro)), daSituacao = linhas.filter((l) => !sitAtiva || chaveBling(l.bling) === sitAtiva);
+  const lista = daSituacao.filter((l) => l.grupos.includes(filtro));
+  const semData = daSituacao.filter((l) => l.semData);
   const sel = linhas.filter((l) => marcadas.has(l.id));
-  const doCorte = linhas.filter((l) => l.acao === "separar" && l.corte);
+  const doCorte = daSituacao.filter((l) => l.acao === "separar" && l.corte);
   const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
   const comprar = sel.filter((l) => l.temCompra);
   const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
@@ -75,8 +79,15 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
         </section>
       ))}
       <div className="of-kp" role="group" aria-label="Filtrar as OS">
-        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g} onClick={() => setFiltro(g)} data-teste={`filtro-${g}`}><b>{linhas.filter((l) => l.grupos.includes(g)).length}</b>{nome}</button>)}
+        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g && (g !== "todas" || !sitAtiva)} onClick={() => { setFiltro(g); if (g === "todas") setSituacao(null); }} data-teste={`filtro-${g}`}><b>{(g === "todas" ? linhas : daSituacao).filter((l) => l.grupos.includes(g)).length}</b>{nome}</button>)}
       </div>
+      {situacoes.length > 0 && (
+        <div className="of-sit" role="group" aria-label="Filtrar pela situação no Bling" data-teste="situacoes-bling">
+          <span className="of-s">Situação no Bling</span>
+          <button type="button" aria-pressed={!sitAtiva} onClick={() => setSituacao(null)}><b>{doGrupo.length}</b>Todas as situações</button>
+          {situacoes.map((s) => { const on = s.chave === sitAtiva; return <button key={s.chave} type="button" aria-pressed={on} title={on ? "Tirar o filtro" : undefined} onClick={() => setSituacao(on ? null : s.chave)}><b>{doGrupo.filter((l) => chaveBling(l.bling) === s.chave).length}</b>{s.nome}{on && <span aria-hidden="true">✕</span>}</button>; })}
+        </div>
+      )}
       {(separar.length > 0 || sel.length > 0) && (
         <div className="of-acoes">
           {separar.length > 0 && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: separar.slice(0, 30).map((l) => l.id) })} data-teste="separar-lote">Separar {separar.length > 1 ? `em lote: ${Math.min(30, separar.length)} OS` : `a OS ${separar[0].n}`}</button>}
