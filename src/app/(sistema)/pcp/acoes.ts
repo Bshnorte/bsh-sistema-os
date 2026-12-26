@@ -15,12 +15,14 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import { deOutras, livre, type Reservas, textoReservas } from "@/lib/reservas";
+import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
   AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
-  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoOutras, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
+  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
 // Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
@@ -128,8 +130,8 @@ export async function apagarAnotacao(notaId: number): Promise<R> {
 // ───────────── separar ─────────────
 
 export type LinhaSeparar = {
-  chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; lote: number | null;
-  /** "1 na S5": a mesma peça em sacola de outra OS. */
+  chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; livre: number | null; lote: number | null;
+  /** "S5/1 oficina/1": a mesma peça separada para outra OS. */
   outras: string;
   /** A mesma peça está na sacola de uma OS que sai depois. */
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
@@ -144,9 +146,9 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
     if (!alvo.length) throw new Aviso("Estas OS não estão mais esperando separação. Atualize a tela.");
     const codigos = [...new Set(alvo.flatMap((o) => o.pecas.map((p) => p.codigo)).filter(Boolean))];
     let semBling = false;
-    const [produtos, paradas] = await Promise.all([
+    const [produtos, reservas] = await Promise.all([
       produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); }),
-      carregarSacolas(of).catch(() => []),
+      carregarReservas().catch(() => ({}) as Reservas),
     ]);
     const idsProd = codigos.map((c) => produtos.get(chaveCodigo(c))?.id).filter((x): x is number => Boolean(x));
     const locais: Record<number, string> = {};
@@ -157,11 +159,11 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
       folhas.push({
         id: o.id, n: o.n, maq: o.maq, cli: o.cli, sacola, saida: textoSaida(o, of.entrada.agora),
         pecas: o.pecas.map((p) => {
-          const prod = produtos.get(chaveCodigo(p.codigo));
+          const prod = produtos.get(chaveCodigo(p.codigo)), presas = deOutras(reservas[chaveCodigo(p.codigo) || p.chave], o.n).filter((r) => r.conta), saldo = semBling ? null : prod ? prod.saldo : 0;
           const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
             chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
-            local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo: semBling ? null : prod ? prod.saldo : 0, outras: textoOutras(outrasSacolas(of.entrada.os, paradas, o.id, p.chave)),
+            local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo, livre: saldo == null ? null : livre(saldo, presas), outras: textoReservas(presas),
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
         }).sort(ordemRota),

@@ -26,6 +26,8 @@ import {
   INSTRUCOES_JUSTIFICATIVA, lerAvaliacao, linhaLiberadaComJustificativa, linhaLiberadaPeloGestor, MIN_MOTIVO_GESTOR, MIN_JUSTIFICATIVA, podeLiberar, pontosBloqueio, resultadoDaAvaliacao,
   textoJustificativa, type Justificativa,
 } from "@/lib/revisao-ia";
+import { deOutras, livre, type Reservas, textoReservas } from "@/lib/reservas";
+import { carregarReservas } from "@/lib/reservas-servidor";
 import { linkKommoDoCliente } from "@/lib/kommo";
 
 // Revisão da IA das OS orçadas (gestor, 17/12/2026). Ver src/lib/revisao-ia.ts.
@@ -409,6 +411,13 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
   // errada ("4100NH3 ... BOSCH"); se o código da peça está na planilha Makita, é peça Makita (saldo e custo de lá).
   const makita = await makitaPorCodigo(admin, [...pecasOs.map((p) => p.codigo ?? ""), ...atuais]).catch(() => new Map<string, InfoMakita>());
 
+  // A peça na sacola de outra OS não serve para esta (gestor, 26/12). Sem a leitura, vale o saldo inteiro, como antes.
+  const reservas = await carregarReservas().catch((e) => { console.error("reservas", e instanceof Error ? e.message : e); return {} as Reservas; });
+  const daLoja = (c: string, prod: Produto | undefined) => {
+    const outras = deOutras(reservas[chaveCodigo(c)], String(os.numero));
+    return prod ? { livre: livre(prod.saldo, outras), sacolas: outras.length ? `estoque ${prod.saldo}, ${textoReservas(outras)}` : "" } : { livre: null, sacolas: "" };
+  };
+
   const pecas: PecaCalc[] = pecasOs.map((p) => {
     const codigo = (p.codigo ?? "").trim();
     const prod = produtos.get(chaveCodigo(codigo));
@@ -426,11 +435,13 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
     const mk = makita.get(chaveCodigo(codigo)) ?? (atual ? makita.get(chaveCodigo(atual)) : undefined) ?? null;
     const custoBling = prod?.custo ?? prodAtual?.custo ?? null;
     const custoUnitario = mk?.custo ?? custoBling;
+    const loja = daLoja(codigo, prod), lojaAtual = daLoja(atual ?? "", prodAtual);
+    const sacolas = [loja.sacolas, lojaAtual.sacolas].filter(Boolean).join("; ");
     return calcularPeca({
       codigo, nome: (p.nome ?? "").trim(), quantidade: Number(p.quantidade) || 1, unitario: Math.round(unit * 100) / 100,
       custoUnitario, makita: mk, origemCusto: mk?.custo != null ? "makita" : custoBling != null ? "bling" : null,
-      saldo: prod ? prod.saldo : null, cadastrada: Boolean(prod), precoCadastro: prod?.preco || null,
-      codigoAtual: atual, saldoAtual: prodAtual ? prodAtual.saldo : null, notas,
+      saldo: loja.livre, ...(sacolas ? { sacolas } : {}), cadastrada: Boolean(prod), precoCadastro: prod?.preco || null,
+      codigoAtual: atual, saldoAtual: lojaAtual.livre, notas,
     });
   });
   const textoGarantia = [equipamento, os.problema, os.observacoes, os.observacoes_internas, os.observacoes_servico].join(" | ");

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import ListaRapida, { chavePeca } from "./ListaRapida";
 import { alternarItem, type ItemLista, type PrecoPeca } from "@/lib/preco-pecas";
+import EstoqueLivre from "./EstoqueLivre";
 import VisorDesenho from "./VisorDesenho";
 import { AtalhosModelo, BotaoInformativos, PainelInformativos, useInformativos } from "./Informativos";
 import { ETIQUETAS, compararPosicao, versaoPadrao, type VersaoResumo } from "@/lib/biblioteca";
@@ -311,7 +312,7 @@ export function VistaExplodida({ versaoId, controle }: { versaoId: string; contr
                     <td>{p.nome}{p.observacao && <span className="suave pequeno"> · {p.observacao}</span>}{termo && dados.paginas.length > 1 && <span className="suave pequeno"> · desenho {p.pagina}</span>}</td>
                     <td>{p.quantidade ?? ""}</td>
                     {comPreco && controle && <td className="nowrap">{controle.precoCelula(p)}</td>}
-                    {comPreco && !controle && <td className="nowrap"><CelulaPreco preco={precoDe(p)} carregando={!precos && !avisoPreco} site={p.precoReferencia} fabricante={dados.versao.fabricante} /></td>}
+                    {comPreco && !controle && <td className="nowrap"><CelulaPreco codigo={precoDe(p)?.codigoBling || chavePeca(p)} preco={precoDe(p)} carregando={!precos && !avisoPreco} site={p.precoReferencia} fabricante={dados.versao.fabricante} /></td>}
                   </tr>
                 ))}
                 {pecas.length === 0 && <tr><td colSpan={5} className="suave">Nenhuma peça encontrada.</td></tr>}
@@ -334,15 +335,15 @@ export function VistaExplodida({ versaoId, controle }: { versaoId: string; contr
 }
 
 /** Preço da peça na tabela: valor + selo; a conta da regra fica ao lado, discreta. */
-function CelulaPreco({ preco, carregando, site, fabricante }: { preco: PrecoPeca | null; carregando: boolean; site: number | null; fabricante: string }) {
+function CelulaPreco({ codigo, preco, carregando, site, fabricante }: { codigo: string; preco: PrecoPeca | null; carregando: boolean; site: number | null; fabricante: string }) {
   if (carregando) return <span className="suave pequeno">…</span>;
   const dica = site !== null ? `Preço sugerido no site da ${fabricante}: ${reais(site)} (só referência)` : undefined;
-  if (!preco || preco.selo === "sem") return <span className="suave pequeno" title={dica}>sem preço</span>;
+  if (!preco || preco.selo === "sem") return <span className="suave pequeno" title={dica}>sem preço{preco?.saldo != null && <> · <EstoqueLivre codigo={codigo} saldo={preco.saldo} rotulo="saldo" /></>}</span>;
   return (
     <span title={dica}>
       {reais(preco.valor)} <span className={`selo-preco ${preco.selo}`}>{preco.selo === "bling" ? "Bling" : "estimado"}</span>
       {preco.referencia !== null && preco.referencia !== preco.valor && <span className="ref-preco"> calc. {reais(preco.referencia)}</span>}
-      {preco.saldo !== null && <span className="ref-preco"> · saldo {preco.saldo.toLocaleString("pt-BR")}</span>}
+      {preco.saldo !== null && <span className="ref-preco"> · <EstoqueLivre codigo={codigo} saldo={preco.saldo} rotulo="saldo" /></span>}
     </span>
   );
 }

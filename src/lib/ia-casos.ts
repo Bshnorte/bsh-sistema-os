@@ -1,6 +1,8 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { saldosBling } from "@/lib/makita-bling";
+import { type Reservas, textoEstoqueLivre } from "@/lib/reservas";
+import { carregarReservas } from "@/lib/reservas-servidor";
 import { chaveCodigo } from "@/lib/makita";
 import { acharVersoes, chaveModelo } from "@/lib/biblioteca";
 import { versoesAtivas } from "@/lib/biblioteca-servidor";
@@ -126,6 +128,7 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
       linhas.push("(Não consegui ler o saldo do Bling agora.)");
     }
   }
+  const reservas: Reservas = opcoes.saldos ? await carregarReservas().catch(() => ({})) : {};
   const dePara = await consultarDePara(pecas.map((p) => p.codigo ?? ""), os.equipamento).catch(() => new Map());
   const vista = opcoes.saldos ? await vistaDaMaquina(os.equipamento).catch(() => null) : null;
   if (vista) linhas.push(`[Vista ${vista.nome}]: vista explodida da biblioteca usada para conferir as peças.`);
@@ -136,7 +139,7 @@ async function textoOs(numero: string, opcoes: { historico?: boolean; saldos?: b
     let extra = "";
     if (opcoes.saldos) {
       const s = saldos[chaveCodigo(p.codigo ?? "")];
-      extra = s === undefined ? "" : s === null ? " | [Bling: código não cadastrado]" : ` | [Bling: saldo ${s.saldo}, preço de venda do cadastro R$ ${s.preco}]`;
+      extra = s === undefined ? "" : s === null ? " | [Bling: código não cadastrado]" : ` | [Bling: saldo ${textoEstoqueLivre(s.saldo, reservas[chaveCodigo(p.codigo ?? "")], String(os.numero))}, preço de venda do cadastro R$ ${s.preco}]`;
     }
     const dp = linhaDePara(dePara, p.codigo);
     if (dp) extra += ` | ${dp}`;

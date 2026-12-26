@@ -15,6 +15,8 @@
 // custo Bosch é o custo do cadastro do Bling (precoCusto) e, sem ele, a conta do
 // site Bosch × 0,47 × 1,16 (a mesma da lista rápida da vista explodida).
 
+import { livre, type Reservas } from "./reservas.ts";
+
 export type Marca = "Makita" | "Bosch";
 export type Tipo = "Peça" | "Acessório" | "Máquina";
 export type Selo = "bling" | "estimado" | "negociado" | "sem";
@@ -173,14 +175,14 @@ export function marcaPeloNome(nome: string, codigo = ""): Marca {
 const quando = (d: Date) => d.toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Texto para colar no WhatsApp. "*" = preço a confirmar (estimado). */
-export function textoWhatsApp(itens: ItemCotacao[], agora: Date, cliente?: string | null): string {
+export function textoWhatsApp(itens: ItemCotacao[], agora: Date, cliente?: string | null, reservas: Reservas = {}): string {
   const l = ["*BSH Norte · Cotação*", quando(agora)];
   if (cliente) l.push(`Cliente: ${cliente}`);
   l.push("");
   let estimado = false;
   for (const i of itens) {
     const p = precoItem(i);
-    const tem = (i.saldoBling ?? 0) > 0;
+    const tem = livre(i.saldoBling ?? 0, reservas[i.codigo.toUpperCase().replace(/[^A-Z0-9]/g, "")]) > 0;
     let linha = `• ${i.quantidade}x ${i.nome} (${i.codigo})`;
     if (p.valor === null) linha += " – sob consulta";
     else {

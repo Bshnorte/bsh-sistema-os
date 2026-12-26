@@ -37,7 +37,7 @@ export async function executarConsulta(p: Pedido): Promise<Resultado> {
       equipamento: calc.os.equipamento,
       situacao: calc.os.situacao,
       pecas: calc.pecas.map((x) => ({
-        codigo: x.codigo, nome: x.nome, quantidade: x.quantidade, saldo: x.saldo, codigoAtual: x.codigoAtual, saldoAtual: x.saldoAtual,
+        codigo: x.codigo, nome: x.nome, quantidade: x.quantidade, saldo: x.saldo, sacolas: x.sacolas, codigoAtual: x.codigoAtual, saldoAtual: x.saldoAtual,
         makitaSaldo: x.makita?.saldo ?? null, cobrado: x.cobrado, custo: x.custo, lucro: x.lucro,
       })),
       totais: calc.totais,

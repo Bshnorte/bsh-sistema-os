@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { basesPorValor, chaveModelo, familiaModelo, reais } from "@/lib/hunter";
 import { chaveSituacao } from "@/lib/padronizacao";
 import type { BuscaOs, BuscaPeca, DetalheMaquina, Parada } from "./dados";
+import { saldosNoBling } from "../makita/acoes";
+import EstoqueLivre from "@/componentes/EstoqueLivre";
+import { chaveCodigo } from "@/lib/makita";
 import { procurarPeca, verMaquina } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
 import PelaOs from "./PelaOs";
@@ -216,6 +219,7 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
         <div className="hresultado">
           <section className="cartao" data-teste="hunter-lista">
             <h2 className="htitulo" aria-live="polite">{lista.length} {lista.length === 1 ? "máquina" : "máquinas"} · {alvo}{tensao && ` · ${rotuloTensao(tensao)}`}{sits.length > 0 && ` · ${situacoes.filter((s) => sits.includes(s.chave)).map((s) => s.nome).join(" + ")}`}</h2>
+            {modo === "peca" && r && <NaLoja key={r.codigo} codigo={r.codigo} />}
             <p className="suave pequeno">
               {modo === "peca"
                 ? <>{verPedidas ? "As já pedidas para troca aparecem marcadas, no fim." : "Só as que têm a peça boa provável (não foi pedida para troca), na ordem das doadoras."}{r?.valor ? ` Último preço: ${reais(r.valor)}.` : ""}</>
@@ -284,4 +288,19 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
       </>}
     </>
   );
+}
+
+/** Antes de desmontar outra máquina: a peça está na loja, livre ou na sacola de alguma OS? (gestor, 26/12) */
+function NaLoja({ codigo }: { codigo: string }) {
+  const [saldo, setSaldo] = useState<number | null | undefined>(undefined);
+  const [erro, setErro] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    void saldosNoBling([codigo]).catch(() => ({ erro: "Não consegui ler o Bling agora.", saldos: undefined })).then((x) => {
+      if (!vivo) return;
+      if (x.erro) setErro(x.erro); else setSaldo(x.saldos?.[chaveCodigo(codigo)]?.saldo ?? null);
+    });
+    return () => { vivo = false; };
+  }, [codigo]);
+  return <p data-teste="hunter-na-loja">{erro ? `Estoque da loja: ${erro}` : saldo === undefined ? "Lendo o estoque da loja…" : <EstoqueLivre codigo={codigo} saldo={saldo} rotulo="Na loja:" vazio="sem cadastro no Bling" />}</p>;
 }

@@ -32,6 +32,8 @@ export type PrecoPeca = {
   referencia: number | null;
   /** Saldo da loja no Bling (só quando a peça está cadastrada). */
   saldo: number | null;
+  /** Código do cadastro no Bling, que pode ser o antigo: é por ele que a sacola é achada. */
+  codigoBling?: string;
   /** Cadastrada no Bling, mas com preço zerado. */
   blingSemPreco?: boolean;
 };

@@ -5,6 +5,8 @@ import { buscarMakita, conferirMakita, detalheNoBling, saldosNoBling, type Linha
 import type { DetalheBling, SaldoBling } from "@/lib/makita-bling";
 import { modelosJuntos } from "@/lib/busca-maquina";
 import { chaveCodigo, conteudoDoKit, dinheiro, diasDesde, lerListaColada, listaDaPlanilha, situacaoDaLinha, type LinhaLista, type Situacao } from "@/lib/makita";
+import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
+import { livre, textoReservas } from "@/lib/reservas";
 import { lerPlanilha } from "@/lib/planilha-leitor";
 import { baixarXlsx } from "@/lib/planilha-escrever";
 
@@ -89,10 +91,13 @@ export default function ConsultaMakita({ dataEstoque, blingLigado }: { dataEstoq
     return b !== undefined && (b ?? 0) !== l.mk_saldo;
   }, [saldoBl]);
 
+  const { mapa: reservas } = useReservas();
+  const livreBl = useCallback((codigo: string) => livre(saldoBl(codigo) ?? 0, reservas[chaveCodigo(codigo)]), [saldoBl, reservas]);
+
   const ativo = q.trim().length >= 2;
   const filtradas = useMemo(
-    () => (ativo ? linhas : []).filter((l) => (!fam || l.fam === fam) && (!soEst || l.mk_saldo > 0 || (saldoBl(l.codigo) ?? 0) > 0) && (!soDiv || diverge(l))),
-    [ativo, linhas, fam, soEst, soDiv, saldoBl, diverge],
+    () => (ativo ? linhas : []).filter((l) => (!fam || l.fam === fam) && (!soEst || l.mk_saldo > 0 || livreBl(l.codigo) > 0) && (!soDiv || diverge(l))),
+    [ativo, linhas, fam, soEst, soDiv, livreBl, diverge],
   );
   const visiveis = filtradas.slice(0, mostrar);
 
@@ -153,10 +158,10 @@ export default function ConsultaMakita({ dataEstoque, blingLigado }: { dataEstoq
 
   function linhasPlanilha() {
     return [
-      ["Tipo", "Código", "Descrição", "Serve em", "Preço à vista antecipado", "Promoção à vista", "Saldo Bling", "Saldo Makita", "Local Makita", "Situação Makita"],
+      ["Tipo", "Código", "Descrição", "Serve em", "Preço à vista antecipado", "Promoção à vista", "Saldo Bling", "Livre", "Sacolas", "Saldo Makita", "Local Makita", "Situação Makita"],
       ...filtradas.map((l) => {
         const b = saldoBl(l.codigo);
-        return [TIPO[l.fam] ?? l.fam, l.codigo, l.descricao, l.aplicacao.join("/"), l.preco, l.preco_promo, b === undefined ? "" : b === null ? "não cadastrado" : b, l.mk_saldo, l.mk_local, l.status];
+        return [TIPO[l.fam] ?? l.fam, l.codigo, l.descricao, l.aplicacao.join("/"), l.preco, l.preco_promo, b === undefined ? "" : b === null ? "não cadastrado" : b, b == null ? "" : livreBl(l.codigo), textoReservas(reservas[chaveCodigo(l.codigo)] ?? []), l.mk_saldo, l.mk_local, l.status];
       }),
     ];
   }
@@ -285,7 +290,7 @@ export default function ConsultaMakita({ dataEstoque, blingLigado }: { dataEstoq
                           {l.preco_promo !== null && <span className="mk-promo">promo {dinheiro(l.preco_promo)}</span>}
                         </td>
                         <td className="r">
-                          {b === undefined ? <span className="mk-q0">…</span> : b === null ? <span className="mk-q0" title="Não cadastrado no Bling">—</span> : <span className={`mk-q${b ? "" : " mk-q0"}`}>{qtd(b)}</span>}
+                          {b === undefined ? <span className="mk-q0">…</span> : b === null ? <span className="mk-q0" title="Não cadastrado no Bling">—</span> : <span className={`mk-q${b ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.codigo} saldo={b} /></span>}
                         </td>
                         <td className="r">
                           <span className={`mk-q${l.mk_saldo ? "" : " mk-q0"}`}>{qtd(l.mk_saldo)}</span>
@@ -388,7 +393,7 @@ function Detalhe({ item: x, saldoLista, detalhe, blingLigado, dataEstoque, diasE
             <><div className="mk-n mk-q0">—</div><div className="mk-o">Não cadastrado no Bling.</div></>
           ) : (
             <>
-              <div className="mk-n" data-teste="saldo-bling">{qtd(bl)}</div>
+              <div className="mk-n" data-teste="saldo-bling"><EstoqueLivre codigo={x.codigo} saldo={bl} /></div>
               <div className="mk-o">
                 Local: <b>{d?.localizacao || (d ? "sem localização" : "…")}</b>
                 {d && d.depositos.length > 1 && <>{d.depositos.map((dp) => <span key={dp.nome} className="mk-dep">{dp.nome}: <b>{qtd(dp.virtual)}</b></span>)}</>}
@@ -438,6 +443,7 @@ function Lote({ blingLigado, toast }: { blingLigado: boolean; toast: (t: string)
   const [trabalhando, setTrabalhando] = useState(false);
   const [erro, setErro] = useState("");
   const [blingErro, setBlingErro] = useState("");
+  const { mapa: reservas } = useReservas();
 
   async function conferir(lista?: LinhaLista[]) {
     const ls = (lista ?? lerListaColada(texto)).slice(0, 300);
@@ -460,7 +466,7 @@ function Lote({ blingLigado, toast }: { blingLigado: boolean; toast: (t: string)
       const item = porChave.get(k) ?? null;
       const sb = saldos[k];
       const bl = leuBling && k in saldos ? (sb ? sb.saldo : 0) : null;
-      return { ...l, item, bling: bl, sit: situacaoDaLinha(Boolean(item), l.quantidade, bl, item?.mk_saldo ?? 0) };
+      return { ...l, item, bling: bl, sit: situacaoDaLinha(Boolean(item), l.quantidade, bl, item?.mk_saldo ?? 0, bl === null ? null : livre(bl, reservas[k])) };
     }));
     setTrabalhando(false);
   }
@@ -487,11 +493,11 @@ function Lote({ blingLigado, toast }: { blingLigado: boolean; toast: (t: string)
 
   function tabela() {
     return [
-      ["Código", "Descrição", "Qtd", "Preço à vista", "Total", "Saldo Bling", "Saldo Makita", "Local Makita", "Situação"],
+      ["Código", "Descrição", "Qtd", "Preço à vista", "Total", "Saldo Bling", "Sacolas", "Saldo Makita", "Local Makita", "Situação"],
       ...(res ?? []).map((l) => [
         l.item?.codigo ?? l.codigo, l.item?.descricao ?? "", l.quantidade, l.item?.preco ?? null,
         l.item?.preco != null ? Math.round(l.item.preco * l.quantidade * 100) / 100 : null,
-        l.bling, l.item ? l.item.mk_saldo : null, l.item?.mk_local ?? "", l.sit.texto,
+        l.bling, textoReservas(reservas[chaveCodigo(l.item?.codigo ?? l.codigo)] ?? []), l.item ? l.item.mk_saldo : null, l.item?.mk_local ?? "", l.sit.texto,
       ]),
     ];
   }
@@ -537,7 +543,7 @@ function Lote({ blingLigado, toast }: { blingLigado: boolean; toast: (t: string)
                       <td className="r mk-q">{l.quantidade}</td>
                       <td className="r mk-money">{l.item.preco !== null ? dinheiro(l.item.preco) : "—"}</td>
                       <td className="r mk-money">{l.item.preco !== null ? dinheiro(l.item.preco * l.quantidade) : "—"}</td>
-                      <td className="r">{l.bling === null ? <span className="mk-q0">—</span> : <span className={`mk-q${l.bling ? "" : " mk-q0"}`}>{qtd(l.bling)}</span>}</td>
+                      <td className="r">{l.bling === null ? <span className="mk-q0">—</span> : <span className={`mk-q${l.bling ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.item.codigo} saldo={l.bling} /></span>}</td>
                       <td className="r"><span className={`mk-q${l.item.mk_saldo ? "" : " mk-q0"}`}>{qtd(l.item.mk_saldo)}</span>{l.item.mk_local && <span className="mk-loc">{l.item.mk_local}</span>}</td>
                       <td><span className={`mk-sit ${l.sit.s}`}>{l.sit.texto}</span></td>
                     </tr>

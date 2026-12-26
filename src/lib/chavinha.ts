@@ -1,6 +1,7 @@
 // Chavinha: regras simples da comunicação interna (sem IA). Puro: roda no
 // navegador e nos testes (testes/chavinha.mts).
 
+import type { PecaEstoque } from "./chavinha-estoque.ts";
 import { entenderConsulta, type Consulta, type Opcao } from "./chavinha-consultas.ts";
 import type { LinhaFin } from "./chavinha-financeiro.ts";
 
@@ -383,6 +384,8 @@ export type FalaChavinha = {
   /** A IA ajudou nesta resposta. */
   ia?: boolean;
   /** Resposta de financeiro. Não fica guardada no navegador; `resumo` (sem valores) é o que a IA vê como conversa anterior. */
+  /** Peças achadas no estoque; a sacola é lida na hora pela tela. */
+  pecas?: PecaEstoque[];
   fin?: { linhas: LinhaFin[]; resumo: string };
 };
 

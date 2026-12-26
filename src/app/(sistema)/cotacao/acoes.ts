@@ -18,6 +18,8 @@ import { kommoConfigurado } from "@/lib/kommo-api";
 import { linkLeadKommo } from "@/lib/kommo";
 import { listaExcecao } from "@/lib/orcamento-servidor";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import { avisoReserva } from "@/lib/reservas";
+import { carregarReservas } from "@/lib/reservas-servidor";
 import type { Passo } from "@/lib/kommo-envio-nucleo";
 import {
   avisoDoBling, blingConfigurado, codigosAtuais, makitaPorCodigo, makitaPorTexto, montarItem,
@@ -271,7 +273,7 @@ export async function cadastrarCliente(nome: string, celular: string): Promise<{
   catch (e) { return { aviso: e instanceof Error ? e.message : avisoDoBling(e) }; }
 }
 
-export type PreviaPedido = { bloqueios: string[]; linhas: number; vendedor: string; cliente: string };
+export type PreviaPedido = { bloqueios: string[]; avisos: string[]; linhas: number; vendedor: string; cliente: string };
 
 export async function previaPedido(itensBrutos: unknown, clienteBruto: unknown, vendedor: number): Promise<PreviaPedido> {
   await exigirVenda();
@@ -280,7 +282,9 @@ export async function previaPedido(itensBrutos: unknown, clienteBruto: unknown, 
   const v = VENDEDORES_BLING.find((x) => x.id === Number(vendedor)) ?? null;
   const bloqueios = bloqueiosPedido(itens, cliente, v?.id ?? null);
   if (!blingConfigurado()) bloqueios.push("Bling não configurado.");
-  return { bloqueios, linhas: itens.length, vendedor: v?.nome ?? "", cliente: cliente ? `${cliente.nome} (${cliente.blingId})` : "" };
+  const reservas = await carregarReservas().catch(() => null);
+  const avisos = reservas ? itens.map((i) => avisoReserva(i.nome, i.quantidade, i.saldoBling, reservas[chaveCodigo(i.codigo)])).filter(Boolean) : ["Não consegui conferir as sacolas agora."];
+  return { bloqueios, avisos, linhas: itens.length, vendedor: v?.nome ?? "", cliente: cliente ? `${cliente.nome} (${cliente.blingId})` : "" };
 }
 
 /** Confirmar na prévia: grava o pedido de venda (Em aberto). Repetir não duplica (procura pelo código). */
@@ -305,7 +309,7 @@ export async function previaKommo(itensBrutos: unknown, clienteBruto: unknown): 
   const itens = itensValidos(itensBrutos);
   const cliente = clienteValido(clienteBruto);
   const quando = new Date().toISOString();
-  const texto = itens.length ? textoWhatsApp(itens, new Date(quando), cliente?.nome ?? null) : "";
+  const texto = itens.length ? textoWhatsApp(itens, new Date(quando), cliente?.nome ?? null, await carregarReservas().catch(() => ({}))) : "";
   const cel = cliente ? celularValido(cliente.celular) : null;
   let bloqueio: string | null = null;
   if (!cliente) bloqueio = "Escolha ou cadastre o cliente.";
@@ -329,7 +333,7 @@ export async function enviarKommo(itensBrutos: unknown, clienteBruto: unknown, c
   const cliente = clienteValido(clienteBruto)!;
   const data = new Date(quando);
   if (Number.isNaN(data.getTime()) || Math.abs(Date.now() - data.getTime()) > 30 * 60_000) return falha("Prévia", "A prévia é velha: abra de novo.");
-  const texto = textoWhatsApp(itens, data, cliente.nome);
+  const texto = textoWhatsApp(itens, data, cliente.nome, await carregarReservas().catch(() => ({})));
   if (texto !== textoVisto) return falha("Prévia", "A cotação mudou depois da prévia: abra a prévia de novo. Nada enviado.");
   let contato;
   try { contato = await contatoParaEnvio(p.celular, cliente.nome); }
