@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
-import { juntarColeta, type TipoPapel } from "@/lib/picking-termica";
+import { juntarColeta, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
 import { useTermica } from "./Termica";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
@@ -126,8 +126,8 @@ function FolhaColeta({ d }: { d: Separacao }) {
   return (
     <div className="of-a4">
       <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
-      <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Bling</th></tr></thead>
-        <tbody>{l.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}</td></tr>)}</tbody>
+      <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Estoque</th></tr></thead>
+        <tbody>{l.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small> ({p.outras})</small>}</td></tr>)}</tbody>
       </table>
     </div>
   );
@@ -138,7 +138,7 @@ function Picking({ f, ordem, lote }: { f: FolhaOs; ordem: number; lote: number |
       <div className="of-pick-s">S{f.sacola}</div><div className="of-pick-os">OS {f.n}</div>
       {lote && <div className="of-pick-lote">{ordem}º / LOTE {lote}</div>}
       <p>{f.maq}<br />{f.saida[0].toUpperCase()}{f.saida.slice(1)}</p>
-      {f.pecas.map((p) => <div key={p.chave} className="of-pick-p"><b>{p.local || "–"}</b><span>{p.nome}<br />{p.codigo}, <b>{un(p.qtd)}</b></span></div>)}
+      {f.pecas.map((p) => <div key={p.chave} className="of-pick-p"><b>{p.local || "–"}</b><span>{p.nome}<br />{p.codigo}, <b>{un(p.qtd)}</b>{p.saldo != null && <small><br />{textoEstoque(p)}</small>}</span></div>)}
     </div>
   );
 }
@@ -223,7 +223,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
               {f.pecas.map((p) => (
                 <div key={p.chave} className="of-sep-p">
                   <b className="of-local">{p.local || "–"}</b>
-                  <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{p.saldo != null ? `, Bling: ${p.saldo}` : ""}</small></span>
+                  <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{p.saldo != null ? `, ${textoEstoque(p)}` : ""}</small></span>
                   {p.sit === "" ? (
                     <span className="of-acoes">
                       {p.qtd > 1 ? <QuantasSeparar qtd={p.qtd} ocupado={acao.ocupado} separar={(q) => responder(f, p, q)} />

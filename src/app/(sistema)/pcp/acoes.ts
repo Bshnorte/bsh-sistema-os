@@ -18,7 +18,7 @@ import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
   AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
-  paraIso, podeImpedir, porSaida, quando, sugerir, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
+  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoOutras, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
 // Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
@@ -127,6 +127,8 @@ export async function apagarAnotacao(notaId: number): Promise<R> {
 
 export type LinhaSeparar = {
   chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; lote: number | null;
+  /** "1 na S5": a mesma peça em sacola de outra OS. */
+  outras: string;
   /** A mesma peça está na sacola de uma OS que sai depois. */
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
 };
@@ -140,7 +142,10 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
     if (!alvo.length) throw new Aviso("Estas OS não estão mais esperando separação. Atualize a tela.");
     const codigos = [...new Set(alvo.flatMap((o) => o.pecas.map((p) => p.codigo)).filter(Boolean))];
     let semBling = false;
-    const produtos = await produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); });
+    const [produtos, paradas] = await Promise.all([
+      produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); }),
+      carregarSacolas(of).catch(() => []),
+    ]);
     const idsProd = codigos.map((c) => produtos.get(chaveCodigo(c))?.id).filter((x): x is number => Boolean(x));
     const locais: Record<number, string> = {};
     for (let i = 0; i < idsProd.length; i += 30) Object.assign(locais, await locaisPorId(idsProd.slice(i, i + 30)).catch(() => ({})));
@@ -154,7 +159,7 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
           const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
             chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
-            local: prod ? locais[prod.id] ?? "" : "", saldo: semBling ? null : prod ? prod.saldo : 0,
+            local: prod ? locais[prod.id] ?? "" : "", saldo: semBling ? null : prod ? prod.saldo : 0, outras: textoOutras(outrasSacolas(of.entrada.os, paradas, o.id, p.chave)),
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
         }),
@@ -168,6 +173,29 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
     }
     return { dados: { folhas, semBling, lote } };
   });
+}
+
+/** O Bling tem saldo e o PCP não achou: a Patricia recebe, com as outras sacolas onde a peça está. Devolve o recado para a tela. */
+async function avisarDivergencia(admin: ReturnType<typeof clienteAdmin>, quem: string, of: Oficina, o: Os, p: Os["pecas"][number], achou: number): Promise<string> {
+  if (!p.codigo) return "";
+  try {
+    const [prods, paradas] = await Promise.all([produtosPorCodigo([p.codigo]), carregarSacolas(of)]);
+    const saldo = prods.get(chaveCodigo(p.codigo))?.saldo ?? 0;
+    const texto = textoDivergencia({ n: o.n, quem, codigo: p.codigo, nome: p.nome, pede: p.qtd, achou, saldo, outras: outrasSacolas(of.entrada.os, paradas, o.id, p.chave) });
+    if (!texto) return "";
+    // Desfazer e marcar de novo, ou outra OS com a mesma peça no mesmo dia, não repete o aviso.
+    const chave = `saldo:${p.chave.replaceAll("#", "")}:${saldo}:${achou}:${diaDe(of.entrada.agora)}`;
+    const { data: minha, error } = await admin.from("oficina_sugestoes").upsert({ chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+    if (error) throw new Error(error.message);
+    if (!minha?.length) return ` O Bling mostra ${numero(saldo)}; esta divergência já foi avisada hoje.`;
+    const foi = await avisarEquipe("patricia", texto, { os: o.n, id: o.id });
+    if (!foi.length) { await admin.from("oficina_sugestoes").delete().eq("chave", chave); throw new Error("ninguém recebeu"); }
+    await registrar(admin, quem, `${p.nome}: divergência de estoque, Bling ${numero(saldo)}, achou ${numero(achou)}. Avisado: ${foi.join(", ")}`, { id: o.id, chave: p.chave });
+    return ` O Bling mostra ${numero(saldo)}: ${foi.map(primeiro).join(", ")} recebeu a divergência.`;
+  } catch (e) {
+    console.error("oficina divergência", e instanceof Error ? e.message : e);
+    return " Não consegui conferir o estoque no Bling: avise a Patricia se houver divergência.";
+  }
 }
 
 /** Número = quantas unidades há no estoque: elas vão para a sacola e o resto vai para a compra (gestor, 26/12). */
@@ -195,10 +223,10 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
     }
     await registrar(admin, primeiro(eu.nome), resposta === "parte" ? `${p.nome}: ${numero(tem)} de ${numero(p.qtd)} na sacola, do estoque. Falta comprar ${numero(resto)}` : `${p.nome}: não tem no estoque`, { id, chave });
     const antes = resposta === "parte" ? `${numero(tem)} na sacola S${s}. ` : "";
-    if (!dentroDoCorte(o, of.entrada)) return { ok: antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra." };
+    if (!dentroDoCorte(o, of.entrada)) return { ok: (antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra.") + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
     const lote = await loteQueRecebe(admin, eu.id);
     await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: resto }], regraDeCompra(of));
-    return { ok: antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.` };
+    return { ok: (antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.`) + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
   });
 }
 

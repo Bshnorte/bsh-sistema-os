@@ -22,6 +22,7 @@ ok(tudo.includes("1o / LOTE 12") && tudo.includes("2o / LOTE 12"), "ordem e lote
 const c = juntarColeta(lote.folhas);
 ok(c.length === 2 && c[0].codigo === "X" && c[0].qtd === 3 && c[1].codigo === "Y", "coleta soma a peça igual, pula a que já está na sacola e deixa sem local no fim");
 ok(juntarColeta([{ pecas: [{ ...p("X", 2, "B"), sit: "falta", tem: 1 }] }])[0].qtd === 1, "coleta não pede de novo o que já está na sacola");
+ok(um.includes("estoque 8, 2 na S5\n") && !comandosPicking({ ...lote, folhas: [{ ...lote.folhas[0], pecas: [{ ...p("X", 1, ""), saldo: null }] }] }, "pickings").includes("estoque"), "estoque em letra pequena, com as outras sacolas; sem leitura do Bling não aparece");
 ok(textoTermica("Ação – peça\x1bi\n2º") === "Acao - peca i 2o", "sem acento e sem comando escondido no nome");
 ok(quebrar("A".repeat(45), 40).join("|") === `${"A".repeat(40)}|${"A".repeat(5)}`, "código comprido não estoura a bobina");
 // Nenhuma linha passa da largura, contando o tamanho da letra.

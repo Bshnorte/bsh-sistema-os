@@ -241,6 +241,30 @@ export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
 /** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
 export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
+export type NaOutra = { sacola: number; n: string; qtd: number; origem: string };
+/** A mesma peça guardada em sacola de outra OS, também nas sacolas a desfazer. Peça do Hunter não conta: nunca esteve no saldo. */
+export function outrasSacolas(os: Pick<Os, "id" | "n" | "sacola" | "pecas">[], paradas: { id: number; n: string; sacola: number | null; pecas: { chave: string; qtd: number; origem: string }[] }[], id: number, chave: string): NaOutra[] {
+  const l: NaOutra[] = [];
+  const por = (x: { id: number; n: string; sacola: number | null }, qtd: number, origem: string) => { if (x.id !== id && x.sacola != null && qtd > 0 && !origem.startsWith("Hunter")) l.push({ sacola: x.sacola, n: x.n, qtd, origem }); };
+  for (const o of os) for (const p of o.pecas) if (p.chave === chave && !p.usado) por(o, p.tem, p.origem ?? "Estoque");
+  for (const s of paradas) for (const p of s.pecas) if (p.chave === chave) por(s, p.qtd, p.origem);
+  return l.sort((a, b) => a.sacola - b.sacola);
+}
+/** "1 na S5, 2 na S8" */
+export const textoOutras = (l: NaOutra[]) => l.map((x) => `${numero(x.qtd)} na S${x.sacola}`).join(", ");
+/** Aviso à Patricia: o Bling mostra saldo e o PCP não achou (gestor, 26/12). Vazio = não há divergência. */
+export function textoDivergencia(d: { n: string; quem: string; codigo: string; nome: string; pede: number; achou: number; saldo: number; outras: NaOutra[] }): string {
+  if (d.achou >= d.pede || d.saldo <= d.achou) return "";
+  const resto = Math.round((d.saldo - d.achou - d.outras.reduce((s, x) => s + x.qtd, 0)) * 1000) / 1000;
+  const linhas = d.outras.slice(0, 12).map((x) => `S${x.sacola}, OS ${x.n}: ${numero(x.qtd)} un., ${x.origem}`);
+  if (d.outras.length > 12) linhas.push(`e mais ${d.outras.length - 12} sacolas`);
+  return [
+    `Divergência de estoque: ${d.codigo}, ${d.nome.slice(0, 120)}`,
+    `O Bling mostra ${numero(d.saldo)}. Para a OS ${d.n}, que pede ${numero(d.pede)}, ${d.quem} achou ${numero(d.achou)}.`,
+    ...(linhas.length ? ["Em outras sacolas:", ...linhas] : ["Não está em nenhuma outra sacola."]),
+    resto > 0 ? `Sem explicação: ${numero(resto)} un. Confira e acerte o estoque.` : "As sacolas acima explicam a diferença. Confira se falta lançar a saída delas.",
+  ].join("\n");
+}
 /** Sacola sem nenhuma peça dentro: o PCP pode liberar o número (gestor, 26/12: "só liberar se ela estiver vazia"). */
 export const podeLiberarSacola = (o: Pick<Os, "st" | "sacola" | "pecas" | "esperaLavar">) =>
   o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.every((p) => p.sit !== "ok" && p.tem === 0);
