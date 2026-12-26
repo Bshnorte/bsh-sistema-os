@@ -146,10 +146,41 @@ export function sugerirEstoque(giro: Giro[], max = 6): (Giro & { qtd: number })[
 }
 export const passaDoLimite = (valorOs: number, valorEstoque: number) => valorEstoque > valorOs * LIMITE_ESTOQUE + 0.005;
 
-/** Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando. */
-export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlySet<string>): { tudo: boolean; falta: string[] } {
-  const falta = o.pecas.filter((p) => p.sit !== "ok" && p.sit !== "comprada" && !naCompra.has(p.chave)).map((p) => p.codigo || p.nome);
-  return { tudo: !falta.length, falta };
+export type Atende = { tudo: boolean; falta: string[]; vai: number; total: number };
+/** Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando; `vai` de `total` = peças que ela passa a ter. */
+export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlySet<string>): Atende {
+  const faltavam = o.pecas.filter((p) => p.sit !== "ok"), falta = faltavam.filter((p) => p.sit !== "comprada" && !naCompra.has(p.chave)).map((p) => p.codigo || p.nome);
+  return { tudo: !falta.length, falta, vai: faltavam.length - falta.length, total: faltavam.length };
+}
+/** Fornecedor de cada linha: o escolhido na cotação ou, depois de liberada, o que ficou gravado. */
+export const fornecedorDaLinha = (l: Linha, r: Regra, cotando: boolean): string | null =>
+  l.itens.every((i) => i.hunterOs) ? "Hunter" : cotando ? (pronta(l, r) ? melhor(l, r)!.fornecedor : null) : l.itens[0].fornecedor;
+/** O fornecedor tem menos do que o pedido. */
+export function faltaQuantidade(l: Linha, fornecedor: string | null): number | null {
+  const c = l.cotacoes.find((x) => x.fornecedor === fornecedor);
+  return c ? soTem(l, c) : null;
+}
+/** Peças que esta compra resolve por completo, por OS. Se o fornecedor só tem parte, a peça não conta como resolvida. */
+export function resolvidas(linhas: Linha[], r: Regra, cotando: boolean): Map<number, Set<string>> {
+  const m = new Map<number, Set<string>>();
+  for (const l of linhas) {
+    const f = fornecedorDaLinha(l, r, cotando);
+    if (!f || faltaQuantidade(l, f) != null) continue;
+    for (const i of l.itens) if (i.os != null) m.set(i.os, (m.get(i.os) ?? new Set()).add(i.chave));
+  }
+  return m;
+}
+export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string; soTem: number | null };
+/** Junta a compra por fornecedor, a mesma peça numa linha só; o de maior valor primeiro e o Hunter no fim. */
+export function porFornecedor(pecas: PecaComprada[]): { fornecedor: string; total: number; pecas: PecaComprada[] }[] {
+  const m = new Map<string, Map<string, PecaComprada>>();
+  for (const p of pecas) {
+    const f = m.get(p.fornecedor) ?? new Map<string, PecaComprada>(), ja = f.get(p.codigo);
+    f.set(p.codigo, ja ? { ...ja, qtd: ja.qtd + p.qtd, valor: ja.valor + p.valor, os: [...new Set([...ja.os.split(", "), ...p.os.split(", ")])].join(", ") } : p);
+    m.set(p.fornecedor, f);
+  }
+  return [...m].map(([fornecedor, f]) => ({ fornecedor, pecas: [...f.values()], total: [...f.values()].reduce((s, p) => s + p.valor, 0) }))
+    .sort((a, b) => Number(a.fornecedor === "Hunter") - Number(b.fornecedor === "Hunter") || b.total - a.total);
 }
 export const chegadaPrevista = (prazo: string | null, agora: number): string => {
   const m = minutosDoPrazo(prazo);
