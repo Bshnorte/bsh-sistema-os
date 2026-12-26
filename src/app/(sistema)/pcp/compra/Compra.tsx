@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { lerRetorno, passaDoLimite, PRAZOS, reais, textoPedido, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
+import { lerRetorno, passaDoLimite, PRAZOS, reais, textoPedido, type Atende, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { AprovarCompra } from "./AprovarCompra";
+import { OsAtendidas, PorFornecedor, seloAtende } from "./Resumo";
 import {
   chegouCompra, clienteAceitou, enviarPedidoKommo, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
@@ -15,6 +16,7 @@ import {
 import type { Ajuda } from "./ajuda-servidor";
 
 export type LinhaVista = Linha & { ordem: string[]; melhor: string | null; pronta: boolean; ninguemTem: boolean; valor: number; avisos: Record<string, { tarde: string[]; soTem: number | null }> };
+type OsVista = Atende & { n: string; saida: string };
 type LoteVista = { id: number; situacao: SitLote; urgente: boolean; itens: ItemCompra[] };
 const NOME_LOTE: Record<SitLote, [string, string]> = { cotando: ["cotando", "a"], marcus: ["com o Marcus", "a"], comprado: ["comprado, a caminho", ""], fim: ["tudo chegou", "o"] };
 const numero = (t: string) => { const n = Number(t.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -25,11 +27,13 @@ async function ler<T>(lote?: number): Promise<T> {
   return r.json() as Promise<T>;
 }
 const osDaLinha = (l: Linha) => l.estoque ? "Estoque" : [...new Set(l.itens.map((i) => i.n))].join(", ");
+const nomeOs = (l: Linha) => l.estoque ? "para o estoque" : `OS ${osDaLinha(l)}`;
+const listaCurta = (n: string[]) => `${n.slice(0, 8).join(", ")}${n.length > 8 ? ` e mais ${n.length - 8}` : ""}`;
 const comHunter = (l: Linha) => l.itens.find((i) => i.hunterOs) ?? null;
 
-export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }: {
-  lotes: { id: number; situacao: SitLote; urgente: boolean; os: string[] }[]; lote: LoteVista | null; linhas: LinhaVista[]; fornecedores: Fornecedor[];
-  os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[]; atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean;
+export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
+  lotes: { id: number; situacao: SitLote; urgente: boolean; os: string[]; atende: OsVista[] }[]; lote: LoteVista | null; linhas: LinhaVista[]; fornecedores: Fornecedor[];
+  os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[]; atende: OsVista[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean; pediuHoje: string[];
 }) {
   const acao = useAcao(), router = useRouter(), { rodar, ocupado } = acao;
   return (
@@ -39,13 +43,16 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
         {lotes.map((l) => (
           <Link key={l.id} href={`/pcp/compra?lote=${l.id}`} className="of-lt" aria-current={l.id === lote?.id ? "true" : undefined}>
             <span className={`of-tg ${NOME_LOTE[l.situacao][1]}`}>{NOME_LOTE[l.situacao][0]}</span><b>Lote {l.id}{l.urgente ? ", urgente" : ""}</b>
-            <small>{l.os.length ? `OS ${l.os.slice(0, 8).join(", ")}${l.os.length > 8 ? ` e mais ${l.os.length - 8}` : ""}` : "vazio"}</small>
+            {l.atende.length ? ["Completa", "Em parte", "Ainda não atende"].map((nome) => {
+              const g = l.atende.filter((o) => seloAtende(o).nome === nome).map((o) => o.n);
+              return g.length > 0 && <small key={nome}><b className={nome === "Completa" ? "of-o" : nome === "Em parte" ? "of-am" : ""}>{nome === "Completa" && g.length > 1 ? "Completas" : nome}</b>: OS {listaCurta(g)}</small>;
+            }) : <small>{l.os.length ? `OS ${listaCurta(l.os)}` : "vazio"}</small>}
           </Link>
         ))}
         <button type="button" className="of-lt nl" disabled={ocupado} onClick={() => rodar(novoLote, (r: { lote?: number }) => router.push(`/pcp/compra?lote=${r.lote}`))} data-teste="novo-lote">+ Novo lote</button>
       </div>
       {!lote && <section className="of-cx"><p>Ainda não há lote de compra. A peça que você marcar como “Não tem” na separação abre um lote sozinha.</p></section>}
-      {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }} />}
+      {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }} />}
       {lote?.situacao === "marcus" && (
         <section className="of-cx"><h2>Lote {lote.id} enviado para o Marcus pela Chavinha</h2>
           {gestor ? <AprovarCompra lote={lote.id} /> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
@@ -59,9 +66,9 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
 
 type Acao = ReturnType<typeof useAcao>;
 
-function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }: {
+function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
   acao: Acao; lote: LoteVista; linhas: LinhaVista[]; fornecedores: Fornecedor[]; os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[];
-  atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean;
+  atende: OsVista[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean; pediuHoje: string[];
 }) {
   const { rodar, ocupado } = acao;
   const [ajuda, setAjuda] = useState<Ajuda | null>(null), [falhou, setFalhou] = useState(false), [vez, setVez] = useState(0);
@@ -81,11 +88,12 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
     return { f, letra: String.fromCharCode(65 + i), l, cot, info: fornecedores.find((x) => x.nome === f), sit: cot.every((c) => c.respondido) ? "ret" : cot.every((c) => c.enviado || c.respondido) ? "env" : "" };
   });
   const aEnviar = quadros.filter((q) => !q.sit && q.f !== "Internet").map((q) => q.f);
-  const prontas = linhas.filter((l) => l.pronta), atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque);
+  const prontas = linhas.filter((l) => l.pronta), atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque), podeLiberar = prontas.some((l) => !l.estoque);
 
   return (
     <>
-      <section className="of-cx"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
+      <section className="of-cx"><div className="of-entre"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
+        {linhas.length > 0 && <a className={`of-b${podeLiberar ? " ok" : ""}`} href="#liberar" data-teste="ir-liberar">{prontas.length} de {linhas.length} com preço, {podeLiberar ? "ir liberar" : "ver o resumo"}</a>}</div>
         <p className="of-s">Só entra o que estiver marcado. OS que já está em outro lote não aparece aqui.</p>
         <div className="of-acoes">
           <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => osDosProximosDias(lote.id))}>Marcar as dos próximos 3 dias</button>
@@ -167,15 +175,21 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
               </div>
             );
           })}
-          {atende.length > 0 && <><p className={`of-av ${atendidas === atende.length ? "o" : "v"}`}>Este lote atende tudo em {atendidas} de {atende.length} OS.</p>
-            <div className="of-acoes">{atende.map((a) => <span key={a.n}><b>OS {a.n}</b> <span className={`of-tg ${a.tudo ? "o" : "r"}`}>{a.tudo ? "Atende tudo o que falta" : `Ainda falta: ${a.falta.join(", ")}`}</span></span>)}</div></>}
-          {passou && <p className="of-av v">As peças para o estoque passam de 10%. Tire uma ou diminua a quantidade.</p>}
-          <div className="of-entre of-fim"><p><b className="of-total">{prontas.length} de {linhas.length} peças, {reais(valorOs + valorEstoque)}</b><br /><span className="of-s">As que ainda não têm preço passam sozinhas para o próximo lote.</span></p>
-            <button type="button" className="of-b ok" disabled={ocupado || passou || !prontas.some((l) => !l.estoque)} onClick={() => rodar(() => liberarLote(lote.id))} data-teste="liberar-lote">Liberar e enviar para o Marcus</button></div>
         </section>
       )}
 
-      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f))} fechar={() => setJanela(null)} />}
+      {linhas.length > 0 && (
+        <section className="of-cx" data-teste="resumo-compra"><h2>Resumo da compra</h2><p className="of-s">O que será comprado em cada fornecedor e as OS que este lote atende.</p>
+          <PorFornecedor pecas={prontas.map((l) => { const h = comHunter(l), f = h ? "Hunter" : l.melhor!; return { fornecedor: f, codigo: l.codigo, nome: l.nome, qtd: l.qtd, valor: l.valor, os: nomeOs(l), soTem: h ? null : l.avisos[f]?.soTem ?? null }; })}
+            semPreco={linhas.filter((l) => !l.pronta).map((l) => ({ codigo: l.codigo, nome: l.nome, qtd: l.qtd, os: nomeOs(l) }))} />
+          {atende.length > 0 && <><h3>OS deste lote: {atendidas} de {atende.length} {atende.length === 1 ? "atendida" : "atendidas"} por completo</h3><OsAtendidas os={atende} /></>}
+          {passou && <p className="of-av v">As peças para o estoque passam de 10%. Tire uma ou diminua a quantidade.</p>}
+          <div className="of-entre of-fim" id="liberar"><p><b className="of-total">{prontas.length} de {linhas.length} peças, {reais(valorOs + valorEstoque)}</b><br /><span className="of-s">{podeLiberar ? "As que ainda não têm preço passam sozinhas para o próximo lote." : "Para liberar, falta salvar o preço de pelo menos uma peça de OS, no botão Retorno do fornecedor."}</span></p>
+            <button type="button" className="of-b ok" disabled={ocupado || passou || !podeLiberar} onClick={() => rodar(() => liberarLote(lote.id))} data-teste="liberar-lote">Liberar e enviar para o Marcus</button></div>
+        </section>
+      )}
+
+      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} pediuHoje={pediuHoje} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f))} fechar={() => setJanela(null)} />}
       {janela?.tipo === "retorno" && quadros.filter((q) => q.f === janela.f[0]).map((q) => <JanelaRetorno key={q.f} acao={acao} lote={lote.id} f={q.f} linhas={q.l} fechar={() => setJanela(null)} />)}
     </>
   );
@@ -216,21 +230,21 @@ function Estoque({ acao, lote, valorOs, valorEstoque, limite, jaTem }: { acao: A
 type QuadroF = { f: string; l: LinhaVista[]; cot: Linha["cotacoes"]; sit: string; info?: Fornecedor };
 
 /** O texto sai pronto. Vai pelo Kommo com um toque ou a pessoa copia e manda. */
-function JanelaPedido({ acao, lote, quadros, gestor, fechar }: { acao: Acao; lote: number; quadros: QuadroF[]; gestor: boolean; fechar: () => void }) {
+function JanelaPedido({ acao, lote, quadros, gestor, pediuHoje, fechar }: { acao: Acao; lote: number; quadros: QuadroF[]; gestor: boolean; pediuHoje: string[]; fechar: () => void }) {
   return (
     <Janela titulo={quadros.length === 1 ? `Pedido para ${quadros[0].f}` : "Pedidos de preço"} fechar={fechar}>
       <p className="of-s">{!PEDIDO_EM_TESTE ? "Confira o texto antes de mandar. Se preferir, copie, mande por fora e toque em “Já mandei”."
         : `Copie o texto, mande ao fornecedor e toque em “Já mandei”.${gestor ? " O envio pelo Kommo está em teste: vai só para o seu celular e o fornecedor não recebe." : ""}`}</p>
-      {quadros.map((q) => <Pedido key={q.f} acao={acao} lote={lote} q={q} gestor={gestor} />)}
+      {quadros.map((q) => <Pedido key={q.f} acao={acao} lote={lote} q={q} gestor={gestor} primeiro={!pediuHoje.includes(q.f)} />)}
     </Janela>
   );
 }
-function Pedido({ acao, lote, q, gestor }: { acao: Acao; lote: number; q: QuadroF; gestor: boolean }) {
+function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number; q: QuadroF; gestor: boolean; primeiro: boolean }) {
   const [qtd, setQtd] = useState<Record<string, string>>(Object.fromEntries(q.l.map((l, i) => [l.grupo, String(q.cot[i].qtdPedida ?? l.qtd)])));
   // Peça que entrou depois do pedido: pede só ela, não repete as que já foram.
   const linhas = q.sit ? q.l : q.l.filter((_, i) => !q.cot[i].enviado && !q.cot[i].respondido);
   const quanto = (l: LinhaVista) => numero(qtd[l.grupo] ?? "") ?? l.qtd, quantidades = () => Object.fromEntries(linhas.map((l) => [l.grupo, quanto(l)]));
-  const texto = textoPedido(q.f, linhas.map((l) => ({ codigo: l.codigo, nome: l.nome, qtd: quanto(l) })));
+  const texto = textoPedido(q.f, linhas.map((l) => ({ codigo: l.codigo, qtd: quanto(l) })), { contato: q.info?.contato, primeiro });
   const pelo = Boolean(CONTATO_FORNECEDOR[q.f]) && (PEDIDO_EM_TESTE ? gestor : !q.sit);
   const copiar = async () => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
   return (

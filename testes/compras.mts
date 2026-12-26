@@ -1,7 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import {
-  atende, chegaTarde, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, pronta,
-  proximoNivel, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
+  atende, chegaTarde, faltaQuantidade, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
+  proximoNivel, resolvidas, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS } from "../src/lib/oficina.ts";
 
@@ -44,7 +44,7 @@ const t = lerRetorno("Bom dia! 515611-3 tenho 2, R$ 1.189,90 cada, chega em 2 ho
 ok(t.get("515611-3")!.preco === 1189.9 && t.get("515611-3")!.qtd === 2 && t.get("515611-3")!.prazo === "2 horas", "lê preço, quantidade e prazo", t.get("515611-3"));
 ok(t.get("2607200EX1")!.naoTem && t.get("N398EX")!.preco === 48 && !t.has("999"), "lê não tem, código espaçado e ignora o que não veio", [...t]);
 ok(lerRetorno("CB-3250 R$ 10,00", ["CB-325"]).size === 0, "não confunde código parecido");
-ok(textoPedido("Makita", [{ codigo: "515611-3", nome: "Induzido", qtd: 2 }]) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", nome: "B", qtd: 1 }]).includes("A, B, 1 un."), "texto do pedido");
+ok(textoPedido("Makita", [{ codigo: "515611-3", qtd: 2 }], { primeiro: true }) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", qtd: 1 }], { primeiro: false }) === "Preciso das peças abaixo:\nA, 1 un.", "texto do pedido");
 const s = sugerirEstoque([
   { codigo: "CB-325", nome: "Escova", marca: "Makita", saiu: 14, saldo: 3, custo: 7 }, { codigo: "CARO", nome: "Induzido", marca: "Makita", saiu: 14, saldo: 0, custo: 300 },
   { codigo: "CHEIO", nome: "Rolamento", marca: "Bosch", saiu: 5, saldo: 20, custo: 5 }, { codigo: "SEM", nome: "?", marca: "", saiu: 9, saldo: null, custo: 5 },
@@ -53,6 +53,14 @@ ok(s.length === 1 && s[0].codigo === "CB-325" && s[0].qtd === 4, "repor só a ba
 ok(passaDoLimite(100, 11) && !passaDoLimite(100, 10), "limite de 10%");
 const p = (chave: string, sit: "ok" | "falta" | "comprada") => ({ chave, codigo: chave, nome: "", qtd: 1, sit, origem: null, usado: null, lote: null, chega: null });
 ok(atende({ pecas: [p("A", "ok"), p("B", "falta")] }, new Set(["B"])).tudo && atende({ pecas: [p("B", "falta"), p("C", "falta")] }, new Set(["B"])).falta.join() === "C", "atende tudo ou diz o que falta");
+const at = atende({ pecas: [p("A", "ok"), p("B", "falta"), p("C", "falta")] }, new Set(["B"]));
+ok(at.vai === 1 && at.total === 2 && !at.tudo, "atende em parte: conta as peças que vêm e as que faltavam");
+const parcial = com([resp("Gama", 110, "2 horas", { qtdTem: 1 })]), inteira = com([resp("Gama", 110)]);
+ok(resolvidas([parcial], r, true).size === 0 && faltaQuantidade(parcial, "Gama") === 1 && resolvidas([inteira], r, true).size === 2 && resolvidas([com([cot("Gama")])], r, true).size === 0, "fornecedor que só tem parte ou sem preço não resolve a OS");
+ok(resolvidas([{ ...inteira, itens: l.itens.map((i) => ({ ...i, fornecedor: "Gama" })) }], r, false).size === 2, "depois de liberada vale o fornecedor gravado");
+const pc = (fornecedor: string, codigo: string, qtd: number, valor: number, os: string) => ({ fornecedor, codigo, nome: codigo, qtd, valor, os, soTem: null });
+const pf = porFornecedor([pc("Hunter", "Z", 1, 0, "OS 9"), pc("Xavier", "A", 1, 10, "OS 1"), pc("TV Lar", "B", 1, 50, "OS 1"), pc("Xavier", "A", 2, 20, "OS 2")]);
+ok(pf.map((f) => f.fornecedor).join() === "TV Lar,Xavier,Hunter" && pf[1].total === 30 && pf[1].pecas.length === 1 && pf[1].pecas[0].qtd === 3 && pf[1].pecas[0].os === "OS 1, OS 2", "compra por fornecedor soma a mesma peça e o valor");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

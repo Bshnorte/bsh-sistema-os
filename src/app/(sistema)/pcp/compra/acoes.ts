@@ -8,10 +8,10 @@ import { chaveCodigo } from "@/lib/makita";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, textoPedido, valorDaLinha, type Linha, type Regra,
+  atende, faltaQuantidade, melhor, passaDoLimite, pronta, proximoNivel, reais, resolvidas, respostas, textoPedido, valorDaLinha, type Atende, type Linha, type PecaComprada, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -174,7 +174,8 @@ export async function enviarPedidoKommo(id: number, fornecedor: string, quantida
       .map((x) => ({ x, qtd: Number(quantidades[x.grupo]) }));
     if (!linhas.length || linhas.length !== Object.keys(quantidades).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
     if (linhas.some((y) => !(y.qtd > 0 && y.qtd <= 999))) throw new Aviso("Confira as quantidades.");
-    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, nome: x.nome, qtd })));
+    const [hoje, { data: f }] = await Promise.all([pediuHoje(admin), admin.from("fornecedores").select("contato").eq("nome", fornecedor).maybeSingle()]);
+    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, qtd })), { contato: f?.contato, primeiro: !hoje.includes(fornecedor) });
     if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
     if (PEDIDO_EM_TESTE) {
       const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
@@ -280,18 +281,16 @@ export async function liberarLote(id: number): Promise<R> {
     }
     checar((await admin.from("compras_lotes").update({ situacao: "marcus", enviado_em: new Date().toISOString(), enviado_por: eu.id }).eq("id", id)).error);
     const nums = [...new Set(vao.flatMap((x) => x.itens.map((i) => i.n)).filter(Boolean))];
-    const naLista = new Map<number, Set<string>>();
-    for (const x of vao) for (const i of x.itens) if (i.os) naLista.set(i.os, (naLista.get(i.os) ?? new Set()).add(i.chave));
-    const tudo = [...naLista].filter(([o, k]) => { const y = of.entrada.os.find((z) => z.id === o); return y && atende(y, k).tudo; }).length;
-    const quem = await avisarEquipe("gestores", `Compra do ${l.urgente ? "lote URGENTE" : "lote"} ${id}: ${reais(vOs + vEst)}, ${nums.length} OS (${nums.join(", ")}). Atende tudo em ${tudo} de ${naLista.size}. ${primeiro(eu.nome)} pede a sua aprovação.`, { tela: `/pcp/compra?lote=${id}&aprovar=1` });
+    const chaves = resolvidas(vao, r, true), tudo = [...chaves].filter(([o, k]) => { const y = of.entrada.os.find((z) => z.id === o); return y && atende(y, k).tudo; }).length;
+    const quem = await avisarEquipe("gestores", `Compra do ${l.urgente ? "lote URGENTE" : "lote"} ${id}: ${reais(vOs + vEst)}, ${nums.length} OS (${nums.join(", ")}). Atende tudo em ${tudo} de ${nums.length}. ${primeiro(eu.nome)} pede a sua aprovação.`, { tela: `/pcp/compra?lote=${id}&aprovar=1` });
     return { ok: `Lote ${id} enviado para o Marcus${quem.length ? "" : ", mas a Chavinha não respondeu: avise à parte"}.${proximo ? ` O que ficou sem preço foi para o lote ${proximo}.` : ""}` };
   });
 }
 
 export type Aprovacao = {
   lote: number; situacao: Lote["situacao"]; urgente: boolean; podeDecidir: boolean;
-  os: { id: number; n: string; maq: string; saida: string; valor: number; itens: { id: number; texto: string }[]; tudo: boolean; falta: string[]; margem: { antes: number; depois: number } | null }[];
-  estoque: { id: number; texto: string; valor: number }[];
+  os: ({ id: number; n: string; maq: string; saida: string; valor: number; itens: { id: number; texto: string; peca: PecaComprada }[]; margem: { antes: number; depois: number } | null } & Atende)[];
+  estoque: { id: number; texto: string; valor: number; peca: PecaComprada }[];
 };
 /** Tudo o que o gestor precisa para decidir, para mostrar dentro da Chavinha. */
 export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; erro?: string }> {
@@ -301,6 +300,8 @@ export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; err
     if (!l || of.semSql || of.erro) return { erro: "Não achei este lote de compra." };
     const itens = l.itens.filter((i) => l.situacao !== "marcus" || i.situacao === "marcus"), admin = clienteAdmin();
     const texto = (i: (typeof itens)[number]) => `${i.usado || i.codigo}, ${i.nome}, ${i.qtd} un., ${i.hunterOs ? `usada do Hunter, da OS ${i.hunterN ?? "?"}, sem custo` : `${i.fornecedor ?? "sem fornecedor"}, ${reais((i.preco ?? 0) * i.qtd)}${i.prazo ? `, chega em ${i.prazo}` : ""}`}${i.usado ? `. Compatível, no lugar de ${i.codigo}` : ""}`;
+    const peca = (i: (typeof itens)[number]): PecaComprada => { const f = i.hunterOs ? "Hunter" : i.fornecedor ?? "Sem fornecedor", l2 = l.linhas.find((x) => x.itens.some((y) => y.id === i.id)); return { fornecedor: f, codigo: i.usado || i.codigo, nome: i.nome, qtd: i.qtd, valor: (i.preco ?? 0) * i.qtd, os: i.os == null ? "para o estoque" : `OS ${i.n ?? "?"}`, soTem: l2 ? faltaQuantidade(l2, f) : null }; };
+    const chaves = resolvidas(l.linhas, regraDeCompra(of), false);
     const valor = (l2: typeof itens) => l2.reduce((s, i) => s + (i.preco ?? 0) * i.qtd, 0);
     const ids = [...new Set(itens.map((i) => i.os).filter((x): x is number => x != null))];
     // Margem das peças: preço de venda na OS x custo do Bling (antes) e x preço desta compra (depois). Só o gestor vê.
@@ -323,10 +324,10 @@ export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; err
     }
     const os = ids.map((o) => of.entrada.os.find((x) => x.id === o) ?? { id: o, n: itens.find((i) => i.os === o)?.n ?? "?", maq: "", saida: null, minuto: null, pecas: [] })
       .map((o) => {
-        const meus = itens.filter((i) => i.os === o.id), a = atende(o, new Set(meus.map((i) => i.chave)));
-        return { id: o.id, n: o.n, maq: o.maq, saida: textoSaida(o, of.entrada.agora), valor: valor(meus), itens: meus.map((i) => ({ id: i.id, texto: texto(i) })), tudo: a.tudo, falta: a.falta, margem: margens.get(o.id) ?? null };
+        const meus = itens.filter((i) => i.os === o.id), a = atende(o, chaves.get(o.id) ?? new Set());
+        return { id: o.id, n: o.n, maq: o.maq, saida: textoSaida(o, of.entrada.agora), valor: valor(meus), itens: meus.map((i) => ({ id: i.id, texto: texto(i), peca: peca(i) })), ...a, margem: margens.get(o.id) ?? null };
       });
-    return { dados: { lote: id, situacao: l.situacao, urgente: l.urgente, podeDecidir: eu.perfil === "gestor", os, estoque: itens.filter((i) => i.os == null).map((i) => ({ id: i.id, texto: texto(i), valor: valor([i]) })) } };
+    return { dados: { lote: id, situacao: l.situacao, urgente: l.urgente, podeDecidir: eu.perfil === "gestor", os, estoque: itens.filter((i) => i.os == null).map((i) => ({ id: i.id, texto: texto(i), valor: valor([i]), peca: peca(i) })) } };
   } catch (e) {
     console.error("compra aprovacao", e instanceof Error ? e.message : e);
     return { erro: "Não consegui abrir o lote agora." };

@@ -99,10 +99,12 @@ export function marcarInicial(l: Pick<Linha, "marca" | "itens">, r: Regra): stri
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const valorDaLinha = (l: Linha, r: Regra): number => l.itens.reduce((s, i) => s + (i.hunterOs ? 0 : (melhor(l, r)?.preco ?? 0) * i.qtd), 0);
 
-/** Pedido de preço para mandar (hora de Manaus na saudação). No portal da Makita: só código e quantidade. */
-export function textoPedido(fornecedor: string, itens: { codigo: string; nome: string; qtd: number }[], hora = new Date(Date.now() - 4 * 3600000).getUTCHours()): string {
+/** Pedido de preço para mandar: simples, só código e quantidade, chamando pelo nome. A saudação vai só no
+ *  primeiro pedido do dia a cada fornecedor (gestor, 26/12/2026). No portal da Makita: só código e quantidade. */
+export function textoPedido(fornecedor: string, itens: { codigo: string; qtd: number }[], { contato, primeiro, hora = new Date(Date.now() - 4 * 3600000).getUTCHours() }: { contato?: string | null; primeiro: boolean; hora?: number }): string {
   if (fornecedor === "Makita") return itens.map((i) => `${i.codigo}\t${i.qtd}`).join("\n");
-  return [`${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! Aqui é da BSH Norte. Vocês têm estas peças? Por favor, me passe o preço e quando chega:`, ...itens.map((i) => `${i.codigo}, ${i.nome}, ${i.qtd} un.`)].join("\n");
+  const nome = (contato ?? "").trim().split(" ")[0], oi = primeiro ? `${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! ` : "";
+  return [`${oi}${nome ? `${nome}, preciso` : "Preciso"} das peças abaixo:`, ...itens.map((i) => `${i.codigo}, ${String(i.qtd).replace(".", ",")} un.`)].join("\n");
 }
 
 export type Retorno = { naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null };
@@ -144,10 +146,41 @@ export function sugerirEstoque(giro: Giro[], max = 6): (Giro & { qtd: number })[
 }
 export const passaDoLimite = (valorOs: number, valorEstoque: number) => valorEstoque > valorOs * LIMITE_ESTOQUE + 0.005;
 
-/** Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando. */
-export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlySet<string>): { tudo: boolean; falta: string[] } {
-  const falta = o.pecas.filter((p) => p.sit !== "ok" && p.sit !== "comprada" && !naCompra.has(p.chave)).map((p) => p.codigo || p.nome);
-  return { tudo: !falta.length, falta };
+export type Atende = { tudo: boolean; falta: string[]; vai: number; total: number };
+/** Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando; `vai` de `total` = peças que ela passa a ter. */
+export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlySet<string>): Atende {
+  const faltavam = o.pecas.filter((p) => p.sit !== "ok"), falta = faltavam.filter((p) => p.sit !== "comprada" && !naCompra.has(p.chave)).map((p) => p.codigo || p.nome);
+  return { tudo: !falta.length, falta, vai: faltavam.length - falta.length, total: faltavam.length };
+}
+/** Fornecedor de cada linha: o escolhido na cotação ou, depois de liberada, o que ficou gravado. */
+export const fornecedorDaLinha = (l: Linha, r: Regra, cotando: boolean): string | null =>
+  l.itens.every((i) => i.hunterOs) ? "Hunter" : cotando ? (pronta(l, r) ? melhor(l, r)!.fornecedor : null) : l.itens[0].fornecedor;
+/** O fornecedor tem menos do que o pedido. */
+export function faltaQuantidade(l: Linha, fornecedor: string | null): number | null {
+  const c = l.cotacoes.find((x) => x.fornecedor === fornecedor);
+  return c ? soTem(l, c) : null;
+}
+/** Peças que esta compra resolve por completo, por OS. Se o fornecedor só tem parte, a peça não conta como resolvida. */
+export function resolvidas(linhas: Linha[], r: Regra, cotando: boolean): Map<number, Set<string>> {
+  const m = new Map<number, Set<string>>();
+  for (const l of linhas) {
+    const f = fornecedorDaLinha(l, r, cotando);
+    if (!f || faltaQuantidade(l, f) != null) continue;
+    for (const i of l.itens) if (i.os != null) m.set(i.os, (m.get(i.os) ?? new Set()).add(i.chave));
+  }
+  return m;
+}
+export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string; soTem: number | null };
+/** Junta a compra por fornecedor, a mesma peça numa linha só; o de maior valor primeiro e o Hunter no fim. */
+export function porFornecedor(pecas: PecaComprada[]): { fornecedor: string; total: number; pecas: PecaComprada[] }[] {
+  const m = new Map<string, Map<string, PecaComprada>>();
+  for (const p of pecas) {
+    const f = m.get(p.fornecedor) ?? new Map<string, PecaComprada>(), ja = f.get(p.codigo);
+    f.set(p.codigo, ja ? { ...ja, qtd: ja.qtd + p.qtd, valor: ja.valor + p.valor, os: [...new Set([...ja.os.split(", "), ...p.os.split(", ")])].join(", ") } : p);
+    m.set(p.fornecedor, f);
+  }
+  return [...m].map(([fornecedor, f]) => ({ fornecedor, pecas: [...f.values()], total: [...f.values()].reduce((s, p) => s + p.valor, 0) }))
+    .sort((a, b) => Number(a.fornecedor === "Hunter") - Number(b.fornecedor === "Hunter") || b.total - a.total);
 }
 export const chegadaPrevista = (prazo: string | null, agora: number): string => {
   const m = minutosDoPrazo(prazo);
