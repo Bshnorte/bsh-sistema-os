@@ -230,9 +230,12 @@ export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
 /** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
 export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
-/** Sacola gerada e não completa: no Bling a OS sai de Aprovada e passa a Aguardando componentes (gestor, 25/12). */
+/** Sacola reservada em que ninguém conferiu peça nenhuma: só abrir a janela não é separar (gestor, 26/12). */
+export const sacolaSemUso = (o: Pick<Os, "st" | "sacola" | "pecas" | "esperaLavar">) =>
+  o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.every((p) => p.sit === "");
+/** Sacola gerada, já conferida e não completa: no Bling a OS sai de Aprovada e passa a Aguardando componentes (gestor, 25/12). */
 export const deveAguardar = (o: Pick<Os, "st" | "sacola" | "pecas" | "bling" | "esperaLavar">) =>
-  o.st === "separar" && !o.esperaLavar && o.sacola != null && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
+  o.st === "separar" && !o.esperaLavar && o.sacola != null && !sacolaSemUso(o) && o.pecas.some((p) => p.sit !== "ok") && /^aprovad|picking/i.test(o.bling.trim());
 /** A data da remontagem vale até 1 semana depois de vencida (gestor, 25/12). */
 export const dataValendo = (saida: string | null, agora: number): boolean => Boolean(saida) && diaDe(agora) - diaDoIso(saida!) <= 7;
 /**

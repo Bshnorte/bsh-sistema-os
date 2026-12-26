@@ -1,6 +1,6 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, sacolaSemUso, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
   montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
@@ -228,7 +228,9 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   ok(mudaNoBling(r, "1", "Consertar Equipamento") && !mudaNoBling(r, "1", "Serviço concluído"), "Bling: só a situação liberada");
   ok(mudaNoBling(so, "95100", "Consertar equipamento") && !mudaNoBling(so, "95101", "Consertar equipamento"), "Bling: no teste, só a OS escolhida");
   const o = (m: Partial<Os>) => os("separar", null, { bling: "Aprovada", sacola: 3, pecas: [peca("ok"), peca("falta")], ...m });
-  ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("")] })), "sacola incompleta: Aguardando componentes");
+  ok(deveAguardar(o({})) && deveAguardar(o({ pecas: [peca("ok"), peca("")] })), "sacola incompleta: Aguardando componentes");
+  ok(!deveAguardar(o({ pecas: [peca("")] })) && sacolaSemUso(o({ pecas: [peca("")] })), "sacola só reservada, sem peça conferida: não muda o Bling e pode ser solta");
+  ok(![o({ pecas: [peca("ok"), peca("")] }), o({ pecas: [peca("falta")] }), o({ sacola: null }), o({ esperaLavar: true, pecas: [peca("")] })].some(sacolaSemUso), "com peça ou falta marcada, ou já mandada: a sacola fica");
   ok(![o({ sacola: null }), o({ pecas: [peca("ok")] }), o({ bling: "Aguardando componentes" }), o({ esperaLavar: true })].some(deveAguardar), "sem sacola, completa, já aguardando ou já mandada: não muda");
 }
 {

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { juntarColeta, type TipoPapel } from "@/lib/picking-termica";
+import { anotarPapel } from "./termica-acoes";
 import { useTermica } from "./Termica";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
@@ -184,7 +185,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
             <button type="button" className="of-b p" disabled={termica.ocupado} onClick={() => termica.imprimir(d, varias ? "tudo" : "pickings")} data-teste="imprimir-tudo">{varias ? "Imprimir tudo" : "Imprimir o picking"}</button>
             <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "coleta")} data-teste="imprimir-coleta">Só a folha de coleta</button>
             {varias && <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "pickings")}>Só os pickings</button>}
-            <button type="button" className="of-ln" onClick={() => setImprimir(varias ? "tudo" : "pickings")} data-teste="imprimir-outra">Usar outra impressora</button>
+            <button type="button" className="of-ln" onClick={() => { void anotarPapel(d.folhas.map((f) => ({ id: f.id, sacola: f.sacola }))).catch(() => {}); setImprimir(varias ? "tudo" : "pickings"); }} data-teste="imprimir-outra">Usar outra impressora</button>
           </div>
           {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}

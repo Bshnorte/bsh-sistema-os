@@ -12,12 +12,12 @@ import { reais } from "@/lib/compras";
 import { casarVista } from "@/lib/vista-revisao";
 import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
-  carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
+  carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, soltarSacolas, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, NOME_SIT, nomeDia,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, sacolaSemUso, NOME_SIT, nomeDia,
   paraIso, podeImpedir, porSaida, quando, sugerir, textoSaida, type Alvo, type Os, type Tipo,
 } from "@/lib/oficina";
 
@@ -183,9 +183,11 @@ export async function marcarPeca(id: number, chave: string, resposta: "tem" | "n
     }
     const { error } = await admin.from("oficina_pecas").upsert({ bling_id: id, chave, situacao: resposta === "tem" ? "ok" : "falta", origem: resposta === "tem" ? "Estoque" : null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
     if (error) throw new Error(error.message);
+    // A sacola pode ter sido solta com a janela aberta: quem guarda peça sempre tem número.
+    const s = o.sacola ?? await darSacola(admin, id);
     if (resposta === "tem") {
       await registrar(admin, primeiro(eu.nome), `${p.nome}: na sacola, do estoque`, { id, chave });
-      return { ok: "Na sacola." };
+      return { ok: `Na sacola S${s}.` };
     }
     await registrar(admin, primeiro(eu.nome), `${p.nome}: não tem no estoque`, { id, chave });
     if (!dentroDoCorte(o, of.entrada)) return { ok: "Marcada como falta. Aparece na Lista de compra." };
@@ -202,6 +204,7 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
     if (!p || !q || q.qtd < p.qtd || outra.st !== "separar" || p.sit === "ok") throw new Aviso("Essa peça não está mais livre. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}.`);
     if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
+    if (o.sacola == null) await darSacola(admin, id);
     const { data: linha } = await admin.from("oficina_pecas").select("origem, codigo_usado, preco, sem_nota").eq("bling_id", outraId).eq("chave", chave).maybeSingle();
     const agora = new Date().toISOString();
     const { error } = await admin.from("oficina_pecas").upsert([
@@ -216,9 +219,10 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
   });
 }
 
-/** O PCP fechou a separação: sacola que ficou incompleta passa a Aguardando componentes no Bling. */
+/** O PCP fechou a separação: sacola em que nada foi marcado nem impresso é solta; que ficou incompleta passa a Aguardando componentes no Bling. */
 export async function fecharSeparacao(ids: number[]): Promise<R> {
-  return agir(async ({ of }) => {
+  return agir(async ({ admin, of }) => {
+    await soltarSacolas(admin, of.entrada.os.filter((x) => ids.includes(x.id) && sacolaSemUso(x)));
     const recados: string[] = [], mudou: string[] = [];
     for (const o of of.entrada.os.filter((x) => ids.includes(x.id) && deveAguardar(x)).slice(0, 30)) {
       // Desligado para esta OS: o quadro "Falta mudar no Bling" do painel já lembra.

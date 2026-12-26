@@ -1,11 +1,13 @@
 "use server";
 
 import { exigirOficina } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { registrarPapel } from "@/lib/oficina-servidor";
 import { estadoDoTrabalho, type EstadoEtiqueta } from "@/lib/etiqueta";
 import { impressoraErrada, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, type PapelTermica, type TipoPapel } from "@/lib/picking-termica";
 import { enviarCru, estadoImpressora, estadoNoPrintnode, impressoraPicking, printnodeConfigurado } from "@/lib/printnode";
 
-// Picking direto na térmica do PCP, sem a janela de imprimir do navegador. Não grava nada: o papel é o
+// Picking direto na térmica do PCP, sem a janela de imprimir do navegador. Só anota no histórico que o papel saiu: ele é o
 // que a tela já mostra (abrir de novo a separação criaria outro lote).
 
 export type Impressao = { trabalho: number | null; estado: EstadoEtiqueta; texto: string };
@@ -21,10 +23,18 @@ async function mandar(titulo: string, d: PapelTermica, tipo: TipoPapel): Promise
   return { trabalho: envio.trabalho, estado: "na_fila", texto: `Enviando para ${p.nome ?? "a térmica"}…` };
 }
 
+/** Papel com o número da sacola na mão de alguém: a sacola fica reservada mesmo sem peça marcada. */
+export async function anotarPapel(folhas: { id?: number; sacola: number }[]): Promise<void> {
+  const eu = await exigirOficina(), admin = clienteAdmin();
+  for (const f of folhas.slice(0, 30)) if (Number.isSafeInteger(f.id) && Number.isSafeInteger(f.sacola)) await registrarPapel(admin, eu.nome.trim().split(" ")[0], f.id as number, f.sacola);
+}
+
 export async function imprimirNaTermica(d: PapelTermica, tipo: TipoPapel): Promise<Impressao> {
   await exigirOficina();
   if (!Array.isArray(d?.folhas) || !d.folhas.length || d.folhas.length > 30 || d.folhas.some((f) => !Array.isArray(f?.pecas) || f.pecas.length > 200)) return falhou("Não entendi o que imprimir. Feche e abra de novo.");
-  return mandar(d.lote ? `Picking lote ${d.lote}` : `Picking OS ${d.folhas[0].n}`, d, tipo);
+  const r = await mandar(d.lote ? `Picking lote ${d.lote}` : `Picking OS ${d.folhas[0].n}`, d, tipo);
+  if (r.trabalho) await anotarPapel(d.folhas).catch((e) => console.error("oficina papel", e instanceof Error ? e.message : e));
+  return r;
 }
 
 export async function testarTermica(dez = false): Promise<Impressao> {

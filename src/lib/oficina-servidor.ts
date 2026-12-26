@@ -10,7 +10,7 @@ import { blingEscrever } from "@/lib/bling";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, sacolaSemUso, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -153,6 +153,12 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       if (vazias.length) await admin.from("oficina_os").update({ sacola: null }).in("bling_id", vazias);
     }
 
+    // Janela aberta e largada sem fechar: depois de 1 hora sem peça e sem papel, o número volta a ficar livre.
+    const umaHora = Date.now() - 3_600_000;
+    const largadas = os.filter((o) => sacolaSemUso(o) && Date.parse(String(mNosso.get(o.id)?.atualizado_em ?? "")) < umaHora);
+    const livres = await soltarSacolas(admin, largadas);
+    for (const o of largadas) if (livres.has(o.id)) o.sacola = null;
+
     const p = new Map((params.data ?? []).map((v) => [v.chave as string, v.valor as unknown]));
     const cal: Calendario = {
       feriados: new Set(Array.isArray(p.get("feriados")) ? (p.get("feriados") as unknown[]).map(String) : []),
@@ -197,6 +203,27 @@ export async function darSacola(admin: Admin, id: number): Promise<number> {
     if (error.code !== "23505") throw new Error(error.message); // outra pessoa pegou o mesmo número: tenta o próximo
   }
   throw new Error("Não consegui reservar uma sacola.");
+}
+
+const PAPEL = "Papel impresso";
+/** Guarda que o papel com o número da sacola já saiu: a partir daí o número não pode mudar. */
+export const registrarPapel = (admin: Admin, autor: string, id: number, sacola: number) => registrar(admin, autor, `${PAPEL}, sacola S${sacola}`, { id });
+
+/** Solta a sacola sem peça nenhuma e sem papel impresso com o número dela. Na dúvida, não solta. Devolve as OS que soltou. */
+export async function soltarSacolas(admin: Admin, alvo: { id: number; sacola: number | null }[]): Promise<Set<number>> {
+  const soltas = new Set<number>(), ids = alvo.map((o) => o.id);
+  if (!ids.length) return soltas;
+  const [pecas, papeis] = await Promise.all([
+    admin.from("oficina_pecas").select("bling_id").in("bling_id", ids),
+    admin.from("oficina_eventos").select("bling_id, texto").in("bling_id", ids).like("texto", `${PAPEL}%`),
+  ]);
+  if (pecas.error || papeis.error) return soltas;
+  for (const o of alvo) {
+    if (pecas.data.some((p) => Number(p.bling_id) === o.id) || papeis.data.some((p) => Number(p.bling_id) === o.id && p.texto === `${PAPEL}, sacola S${o.sacola}`)) continue;
+    const { error } = await admin.from("oficina_os").update({ sacola: null }).eq("bling_id", o.id).eq("sacola", o.sacola);
+    if (!error) soltas.add(o.id);
+  }
+  return soltas;
 }
 
 export async function registrar(admin: Admin, autor: string, texto: string, m: { id?: number | null; chave?: string | null; lote?: number | null } = {}): Promise<void> {

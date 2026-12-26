@@ -4,7 +4,7 @@
 // (não grava nada nela) e GS F9 1F 31 devolve o modo de antes.
 
 export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; sit: string; local: string; saldo: number | null };
-export type FolhaTermica = { n: string; maq: string; sacola: number; saida: string; pecas: PecaTermica[] };
+export type FolhaTermica = { id?: number; n: string; maq: string; sacola: number; saida: string; pecas: PecaTermica[] };
 export type PapelTermica = { folhas: FolhaTermica[]; lote: number | null };
 export type TipoPapel = "tudo" | "coleta" | "pickings";
 
