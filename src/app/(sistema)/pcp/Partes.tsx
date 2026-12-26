@@ -217,7 +217,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
             <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
               <p><b>S{f.sacola} · OS {f.n}</b> {f.maq} <span className="of-s">{f.saida}</span></p>
               {f.pecas.every((p) => p.sit !== "ok" && !p.tem)
-                ? <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => liberar(f)} data-teste="liberar-sacola">Liberar a sacola S{f.sacola}</button>
+                ? <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => liberar(f)} data-teste="liberar-sacola">Liberar a sacola S{f.sacola}</button>
                 : <p className="of-s">Com peça dentro, a sacola não pode ser liberada.</p>}
               {!f.pecas.length && <p className="of-s">Sem peça para trocar.</p>}
               {f.pecas.map((p) => (
