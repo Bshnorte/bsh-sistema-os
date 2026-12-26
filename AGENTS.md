@@ -93,3 +93,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+- Pedido de preço ao fornecedor pelo Kommo (gestor, 26/12/2026, "Sim, testando antes no meu celular"): `src/lib/pedido-kommo.ts`. `PEDIDO_EM_TESTE = true` = só o gestor manda, só para o contato dele, sem marcar o pedido; virar para fornecedor real exige outro OK dele. Usa o lead onde a conversa do fornecedor já acontece (nunca cria lead) e o Salesbot #4. Envio sozinho às 9h e 13h30 NÃO autorizado.

@@ -99,10 +99,10 @@ export function marcarInicial(l: Pick<Linha, "marca" | "itens">, r: Regra): stri
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const valorDaLinha = (l: Linha, r: Regra): number => l.itens.reduce((s, i) => s + (i.hunterOs ? 0 : (melhor(l, r)?.preco ?? 0) * i.qtd), 0);
 
-/** Pedido de preço para copiar e mandar. No portal da Makita: só código e quantidade. */
-export function textoPedido(fornecedor: string, itens: { codigo: string; nome: string; qtd: number }[]): string {
+/** Pedido de preço para mandar (hora de Manaus na saudação). No portal da Makita: só código e quantidade. */
+export function textoPedido(fornecedor: string, itens: { codigo: string; nome: string; qtd: number }[], hora = new Date(Date.now() - 4 * 3600000).getUTCHours()): string {
   if (fornecedor === "Makita") return itens.map((i) => `${i.codigo}\t${i.qtd}`).join("\n");
-  return ["Bom dia! Aqui é da BSH Norte. Vocês têm estas peças? Por favor, me passe o preço e quando chega:", ...itens.map((i) => `${i.codigo}, ${i.nome}, ${i.qtd} un.`)].join("\n");
+  return [`${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! Aqui é da BSH Norte. Vocês têm estas peças? Por favor, me passe o preço e quando chega:`, ...itens.map((i) => `${i.codigo}, ${i.nome}, ${i.qtd} un.`)].join("\n");
 }
 
 export type Retorno = { naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null };

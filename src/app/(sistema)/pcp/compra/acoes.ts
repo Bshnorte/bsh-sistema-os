@@ -11,13 +11,16 @@ import {
   carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, valorDaLinha, type Linha, type Regra,
+  atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, textoPedido, valorDaLinha, type Linha, type Regra,
 } from "@/lib/compras";
+import { kommoConfigurado } from "@/lib/kommo-api";
+import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
+import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { dentroDoCorte, falta, porSaida, textoSaida } from "@/lib/oficina";
 import type { R } from "../acoes";
 
 // Lista de compra do PCP (gestor, 25/12/2026). O pedido ao fornecedor NÃO sai sozinho: o sistema
-// monta o texto e o PCP manda. A compra só é liberada pelo gestor, dentro da Chavinha.
+// monta o texto e o PCP manda, copiando ou pelo Kommo com prévia e toque (26/12/2026). A compra só é liberada pelo gestor, dentro da Chavinha.
 
 class Aviso extends Error {}
 type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Oficina; r: Regra; lote: (id: number, situacao?: Lote["situacao"]) => Promise<Lote> };
@@ -146,7 +149,8 @@ export async function mudarQtd(id: number, itemId: number, qtd: number): Promise
 /** O PCP mandou o pedido por fora (Kommo ou portal) e marca aqui. */
 export async function marcarEnviado(id: number, fornecedor: string, quantidades: Record<string, number> = {}): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
-    const l = await lote(id), linhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado));
+    const pedidas = Object.keys(quantidades);
+    const l = await lote(id), linhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado) && (!pedidas.length || pedidas.includes(x.grupo)));
     if (!linhas.length) throw new Aviso("Nenhuma peça marcada para este fornecedor.");
     const { error } = await admin.from("compras_cotacoes").upsert(linhas.map((x) => {
       const q = Number(quantidades[x.grupo]);
@@ -155,6 +159,43 @@ export async function marcarEnviado(id: number, fornecedor: string, quantidades:
     checar(error);
     for (const o of new Set(linhas.flatMap((x) => x.itens.map((i) => i.os)))) if (o) await registrar(admin, primeiro(eu.nome), `Preço pedido na ${fornecedor}`, { id: o, lote: id });
     return { ok: `Pedido na ${fornecedor} marcado como enviado.` };
+  });
+}
+
+/** Manda o pedido pelo Kommo, depois da prévia. Em teste: só o gestor, só para o celular dele, sem marcar nada. */
+export async function enviarPedidoKommo(id: number, fornecedor: string, quantidades: Record<string, number>, textoVisto: string): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    if (PEDIDO_EM_TESTE && eu.perfil !== "gestor") throw new Aviso("O envio pelo Kommo ainda está em teste com o Marcus. Copie o texto e mande.");
+    if (!kommoConfigurado()) throw new Aviso("O Kommo não está ligado neste endereço do sistema.");
+    const contato = CONTATO_FORNECEDOR[fornecedor];
+    if (!contato) throw new Aviso(`A ${fornecedor} não recebe pelo Kommo. Copie o texto e mande.`);
+    const l = await lote(id);
+    const linhas = l.linhas.filter((x) => Object.hasOwn(quantidades, x.grupo) && !x.itens.some((i) => i.hunterOs) && x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado))
+      .map((x) => ({ x, qtd: Number(quantidades[x.grupo]) }));
+    if (!linhas.length || linhas.length !== Object.keys(quantidades).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
+    if (linhas.some((y) => !(y.qtd > 0 && y.qtd <= 999))) throw new Aviso("Confira as quantidades.");
+    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, nome: x.nome, qtd })));
+    if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
+    if (PEDIDO_EM_TESTE) {
+      const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
+      if (!r.ok) throw new Aviso(`O teste não saiu: ${r.motivo}`);
+      return { ok: `Teste do pedido da ${fornecedor} mandado para o seu celular. O fornecedor não recebeu nada.` };
+    }
+    // Marca antes de mandar: só quem marca envia, então dois toques não mandam duas vezes.
+    const grupos = linhas.map((y) => y.x.grupo), agora = new Date().toISOString();
+    const minhas = () => admin.from("compras_cotacoes");
+    const { data: meus, error } = await minhas().update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).in("grupo", grupos).is("enviado_em", null).select("grupo");
+    checar(error);
+    const soltar = async () => { checar((await minhas().update({ enviado_em: null }).eq("lote_id", id).eq("fornecedor", fornecedor).in("grupo", (meus ?? []).map((m) => m.grupo)).eq("enviado_em", agora)).error); };
+    if (meus?.length !== grupos.length) {
+      if (meus?.length) await soltar();
+      throw new Aviso("Este pedido já foi enviado. Atualize a tela.");
+    }
+    const r = await enviarPedidoPeloKommo(pedidoKommo, contato, texto);
+    if (!r.ok && !r.incerto) { await soltar(); throw new Aviso(`O pedido não saiu: ${r.motivo}`); }
+    for (const { x, qtd } of linhas) checar((await minhas().update({ qtd_pedida: qtd }).eq("lote_id", id).eq("fornecedor", fornecedor).eq("grupo", x.grupo)).error);
+    for (const o of new Set(linhas.flatMap(({ x }) => x.itens.map((i) => i.os)))) if (o) await registrar(admin, primeiro(eu.nome), `Preço pedido na ${fornecedor} pelo Kommo`, { id: o, lote: id });
+    return { ok: r.ok ? `Pedido mandado para a ${fornecedor} pelo Kommo.` : `O Kommo não confirmou o envio para a ${fornecedor}. Confira na conversa antes de mandar de novo.` };
   });
 }
 
