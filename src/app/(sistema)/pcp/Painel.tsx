@@ -25,8 +25,11 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
 
   // Os dois filtros valem juntos; "Todas" (em cima) tira os dois. Se a última OS da situação sair do painel, o filtro solta sozinho.
   const situacoes = situacoesDoBling(linhas), sitAtiva = situacoes.some((s) => s.chave === situacao) ? situacao : null;
-  const doGrupo = linhas.filter((l) => l.grupos.includes(filtro)), daSituacao = linhas.filter((l) => !sitAtiva || chaveBling(l.bling) === sitAtiva);
+  // A quantidade de cada botão é sempre a total: não muda com o outro filtro (gestor, 26/12/2026).
+  const totalGrupo = (g: Grupo) => linhas.filter((l) => l.grupos.includes(g)).length;
+  const daSituacao = linhas.filter((l) => !sitAtiva || chaveBling(l.bling) === sitAtiva);
   const lista = daSituacao.filter((l) => l.grupos.includes(filtro));
+  const nomeGrupo = GRUPOS.find(([g]) => g === filtro)![1], nomeSit = situacoes.find((s) => s.chave === sitAtiva)?.nome;
   const semData = daSituacao.filter((l) => l.semData);
   const sel = linhas.filter((l) => marcadas.has(l.id));
   const doCorte = daSituacao.filter((l) => l.acao === "separar" && l.corte);
@@ -79,13 +82,13 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
         </section>
       ))}
       <div className="of-kp" role="group" aria-label="Filtrar as OS">
-        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g && (g !== "todas" || !sitAtiva)} onClick={() => { setFiltro(g); if (g === "todas") setSituacao(null); }} data-teste={`filtro-${g}`}><b>{(g === "todas" ? linhas : daSituacao).filter((l) => l.grupos.includes(g)).length}</b>{nome}</button>)}
+        {GRUPOS.map(([g, nome]) => <button key={g} type="button" className={`g-${g}`} aria-pressed={filtro === g && (g !== "todas" || !sitAtiva)} onClick={() => { setFiltro(g); if (g === "todas") setSituacao(null); }} data-teste={`filtro-${g}`}><b>{totalGrupo(g)}</b>{nome}</button>)}
       </div>
       {situacoes.length > 0 && (
         <div className="of-sit" role="group" aria-label="Filtrar pela situação no Bling" data-teste="situacoes-bling">
           <span className="of-s">Situação no Bling</span>
-          <button type="button" aria-pressed={!sitAtiva} onClick={() => setSituacao(null)}><b>{doGrupo.length}</b>Todas as situações</button>
-          {situacoes.map((s) => { const on = s.chave === sitAtiva; return <button key={s.chave} type="button" aria-pressed={on} title={on ? "Tirar o filtro" : undefined} onClick={() => setSituacao(on ? null : s.chave)}><b>{doGrupo.filter((l) => chaveBling(l.bling) === s.chave).length}</b>{s.nome}{on && <span aria-hidden="true">✕</span>}</button>; })}
+          <button type="button" aria-pressed={!sitAtiva} onClick={() => setSituacao(null)}><b>{linhas.length}</b>Todas as situações</button>
+          {situacoes.map((s) => { const on = s.chave === sitAtiva; return <button key={s.chave} type="button" aria-pressed={on} title={on ? "Tirar o filtro" : undefined} onClick={() => setSituacao(on ? null : s.chave)}><b>{linhas.filter((l) => chaveBling(l.bling) === s.chave).length}</b>{s.nome}{on && <span aria-hidden="true">✕</span>}</button>; })}
         </div>
       )}
       {(separar.length > 0 || sel.length > 0) && (
@@ -98,7 +101,10 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
       )}
       {filtro === "criticas" && lista.length > 0 && <p className="of-s">Fugiram do prazo. O comercial combina a nova data com o cliente e muda no Bling; aí a OS sai daqui sozinha.</p>}
       {filtro === "separar" && semData.length > 0 && <p className="of-r" data-teste="sem-data">{semData.length === 1 ? "1 aprovada sem data prevista" : `${semData.length} aprovadas sem data prevista`}: {semData.map((l) => l.n).join(", ")}. Sem a data a OS vai para o fim da fila: o comercial combina com o cliente e põe no Bling.</p>}
-      {!lista.length && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
+      {nomeSit && filtro !== "todas" && (
+        <p className="of-s" data-teste="dois-filtros">{lista.length ? `${lista.length} OS` : "Nenhuma OS"} em <b>{nomeGrupo}</b> e <b>{nomeSit}</b> ao mesmo tempo. <button type="button" className="of-ln" onClick={() => setSituacao(null)}>Ver as {totalGrupo(filtro)} de {nomeGrupo}</button> <button type="button" className="of-ln" onClick={() => setFiltro("todas")}>Ver as {daSituacao.length} de {nomeSit}</button></p>
+      )}
+      {!lista.length && !(nomeSit && filtro !== "todas") && <section className="of-cx"><p>Nenhuma OS aqui agora.</p></section>}
       {grupos.map((g) => (
         <section key={g.titulo}>
           <h2 className="of-dia">{g.titulo} <small>{g.l.length} OS</small></h2>
