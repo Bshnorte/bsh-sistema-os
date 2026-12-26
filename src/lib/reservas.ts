@@ -24,6 +24,9 @@ export function livre(saldo: number, l: Reserva[] | undefined, n?: string): numb
   const presas = deOutras(l, n).reduce((s, r) => s + (r.conta ? r.qtd : 0), 0);
   return presas ? Math.max(Math.min(saldo, 0), redondo(saldo - presas)) : saldo;
 }
+/** A entrega mais distante primeiro: tirar dela dá mais tempo para repor (gestor, 26/12/2026). Sem data vai depois; na oficina, por último. */
+export const maisPrazoAntes = (a: Reserva, b: Reserva): number =>
+  Number(a.sacola == null) - Number(b.sacola == null) || (b.saida ?? "").localeCompare(a.saida ?? "") || (a.sacola ?? 0) - (b.sacola ?? 0);
 /** "S4/1": sacola 4, uma unidade (formato do gestor). */
 export const nomeReserva = (r: Pick<Reserva, "sacola" | "qtd">): string => `${r.sacola == null ? "oficina" : `S${r.sacola}`}/${numero(r.qtd)}`;
 export const textoReservas = (l: Reserva[]): string => l.map(nomeReserva).join(" ");

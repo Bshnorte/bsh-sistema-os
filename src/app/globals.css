@@ -1752,3 +1752,7 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .est-livre button.est-sacola { font-size: 0.85rem; font-weight: 700; line-height: 1.2; min-height: 28px; padding: 2px 8px; border-radius: 6px; border: 1px solid #b06a10; background: #fff1dc; color: #8a4b00; }
 .est-livre button.est-sacola[aria-expanded="true"] { outline: 2px solid var(--marca); }
 .est-detalhe { flex-basis: 100%; text-align: left; font-size: 0.85rem; background: #f3f5f8; color: #1d2733; border-radius: 6px; padding: 6px 8px; white-space: normal; min-width: 170px; }
+.chv-pecas { display: grid; gap: 8px; margin-top: 6px; }
+.chv-pecas > div { border-top: 1px solid #dde3ea; padding-top: 6px; font-size: 0.92rem; }
+.chv-pecas strong, .chv-pecas small { display: block; }
+.chv-pecas small { color: var(--suave); }

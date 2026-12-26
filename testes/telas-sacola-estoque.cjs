@@ -19,6 +19,7 @@ const certo = (r) => { if (r.error) throw r.error; return r; };
   certo(await admin.from('os_bling_itens').insert([peca(1, 'ZT-0001-1', 'ROTOR TESTE'), peca(2, 'ZT-0002-2', 'ESCOVA TESTE', 2), peca(3, 'ZT-0001-1', 'ROTOR TESTE'), { ...peca(3, 'ZT-0002-2', 'ESCOVA TESTE', 3), ordem: 2 }, peca(4, 'ZT-0002-2', 'ESCOVA TESTE')]));
   certo(await admin.from('oficina_os').insert([{ bling_id: 792001, sacola: 4 }, { bling_id: 792002, na_oficina_em: new Date().toISOString() }, { bling_id: 792004, na_oficina_em: new Date().toISOString() }]));
   certo(await admin.from('oficina_pecas').insert([{ bling_id: 792001, chave: 'ZT00011', situacao: 'ok', origem: 'Estoque' }, { bling_id: 792002, chave: 'ZT00022', situacao: 'ok', origem: 'Estoque' }, { bling_id: 792004, chave: 'ZT00022', situacao: 'ok', origem: 'Estoque' }]));
+  certo(await admin.from('estoque_pecas').upsert([{ produto_id: 6002, codigo: 'ZT-0001-1', nome: 'ROTOR MÁRMORE TESTE', saldo: 9, local: 'G1 PT48' }, { produto_id: 6003, codigo: 'ZT00022', nome: 'ESCOVA TESTE', saldo: 5, local: '' }]));
   const nav = await chromium.launch(), erros = [];
   try {
     const p = await (await nav.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
@@ -64,10 +65,27 @@ const certo = (r) => { if (r.error) throw r.error; return r; };
     await loja.locator('.est-sacola').waitFor();
     ok(/Na loja: 1[\s\S]*nenhuma livre[\s\S]*S4\/1/.test(await loja.innerText()), 'Hunter: a peça está na sacola 4');
     await foto('hunter');
+    await p.click('[data-teste="chavinha-botao"]');
+    const campo = p.locator('[data-teste="chavinha-texto"]');
+    await campo.fill('tem rotor marmore no estoque?'); await campo.press('Enter');
+    const r = p.locator('[data-teste="chavinha-estoque"]');
+    await r.locator('.est-sacola').waitFor();
+    ok(/ROTOR MÁRMORE TESTE[\s\S]*G1 PT48[\s\S]*Estoque 1[\s\S]*nenhuma livre[\s\S]*S4\/1/.test(await r.innerText()), 'Chavinha: saldo de agora no Bling, livre, sacola e local');
+    await foto('chavinha');
+    // Mais de uma sacola: a de entrega mais distante primeiro, mesmo com número maior; na oficina por último.
+    certo(await admin.from('os_bling').insert([{ ...os(5, 'Aprovada', 9002), data_prevista: '2026-12-29' }, { ...os(6, 'Aprovada', 9002), data_prevista: '2027-01-04' }]));
+    certo(await admin.from('oficina_os').insert([{ bling_id: 792005, sacola: 3 }, { bling_id: 792006, sacola: 8 }]));
+    certo(await admin.from('oficina_pecas').insert([5, 6].map((n) => ({ bling_id: 792000 + n, chave: 'ZT00022', situacao: 'ok', origem: 'Estoque' }))));
+    await p.goto(`${B}/makita`);
+    await p.fill('[data-teste=busca-makita]', 'ZT200');
+    await linha('ZT-0002-2').locator('.est-sacola').nth(2).waitFor();
+    ok((await linha('ZT-0002-2').locator('.est-sacola').allInnerTexts()).join(' ') === 'S8/1 S3/1 oficina/2', 'várias sacolas: a de entrega mais distante primeiro');
+    await foto('ordem');
     ok(!erros.length, `sem erro de página ${erros.join(' | ').slice(0, 200)}`);
   } catch (e) { falhas++; console.log('FALHA', e.message.slice(0, 600)); }
   await nav.close();
   await limpar();
+  await admin.from('estoque_pecas').delete().in('produto_id', [6002, 6003]);
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);
 })();

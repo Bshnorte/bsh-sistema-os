@@ -4,7 +4,7 @@ import { chaveCodigo } from "@/lib/makita";
 import { chaveDaPeca } from "@/lib/oficina-servidor";
 import { unidadesNaSacola } from "@/lib/oficina";
 import { primeiraLinha } from "@/lib/padronizacao";
-import { noSaldo, type Reservas } from "@/lib/reservas";
+import { maisPrazoAntes, noSaldo, type Reservas } from "@/lib/reservas";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
 type Linha = Record<string, unknown>;
@@ -58,6 +58,6 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
       saida: data && !data.startsWith("0000") ? data.slice(0, 10) : null, qtd, origem, conta: noSaldo(String(l.situacao_nome ?? ""), origem),
     });
   }
-  for (const l of Object.values(r)) l.sort((a, b) => (a.sacola ?? 1e4) - (b.sacola ?? 1e4));
+  for (const l of Object.values(r)) l.sort(maisPrazoAntes);
   return r;
 });

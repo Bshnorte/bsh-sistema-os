@@ -12,7 +12,9 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
-import { consultarCliente, consultarFinanceiro, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
+import { pecaNoTexto } from "@/lib/chavinha-estoque";
+import EstoqueLivre from "./EstoqueLivre";
+import { consultarCliente, consultarEstoque, consultarFinanceiro, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
 import { entenderFinanceiro, type ConsultaFin } from "@/lib/chavinha-financeiro";
 import { hojeManaus } from "@/lib/atendimento";
 import { SUGESTOES, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
@@ -335,6 +337,11 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     falar(novaFala({ de: "chavinha", texto: r.texto, fin: r.ok ? { linhas: r.linhas, resumo: r.resumo } : undefined, ia }));
   }, [falar]);
 
+  const mostrarEstoque = useCallback(async (peca: string, ia?: boolean) => {
+    const r = await consultarEstoque(peca);
+    falar(novaFala({ de: "chavinha", texto: r.texto, pecas: r.pecas, ia }));
+  }, [falar]);
+
   /** antes: frase que abre a resposta. pergunta: quando a IA deve responder com o que está no cartão. */
   const mostrarOs = useCallback(async (numeros: string[], extra: { antes?: string; sobraram?: number; pergunta?: string; ia?: boolean } = {}) => {
     const r = extra.pergunta ? await perguntarSobreOs(extra.pergunta, numeros) : { ...(await consultarOs(numeros)), frase: null };
@@ -368,11 +375,14 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
       if (i.tipo === "fala") falar(novaFala({ de: "chavinha", texto: i.texto, ia: true }));
       else if (i.tipo === "lista") await mostrarLista(i.consulta, { ia: true });
       else if (i.tipo === "cliente") await mostrarCliente(i.nome, { ia: true });
+      else if (i.tipo === "estoque") await mostrarEstoque(i.peca, true);
       else if (i.tipo === "financeiro") await mostrarFinanceiro(i.consulta, true);
       else await mostrarOs(i.numeros, { pergunta: texto, ia: true });
       return true;
     };
+    const peca = pecaNoTexto(texto);
     await comEspera(async () => {
+      if (peca) return mostrarEstoque(peca);
       if (historico.length > 0 && dependeDoAnterior(texto) && pedido.tipo !== "os" && await pelaIA()) return;
       // Sobrou um nome na frase: a IA confere se é nome mesmo.
       if (fin) { if (!fin.nome || !(await pelaIA())) await mostrarFinanceiro(fin); return; }
@@ -397,7 +407,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
           }));
       }
     }, "Não consegui procurar agora. Tente de novo.");
-  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarFinanceiro, mostrarLista, mostrarOs]);
+  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarEstoque, mostrarFinanceiro, mostrarLista, mostrarOs]);
 
   const escolherOpcao = useCallback((o: Opcao) => {
     if (!o.consulta) { void perguntar(o.texto); return; }
@@ -607,6 +617,17 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }
           {!todas && f.lista.length > OS_NA_LISTA && (
             <div className="chv-fala-botoes"><button type="button" className="secundario" onClick={() => setTodas(true)} data-teste="chavinha-lista-mais">Mostrar mais {f.lista.length - OS_NA_LISTA}</button></div>
           )}
+        </div>
+      )}
+      {f.pecas && f.pecas.length > 0 && (
+        <div className="chv-pecas" data-teste="chavinha-estoque">
+          {f.pecas.map((p) => (
+            <div key={p.codigo}>
+              <strong>{p.nome}</strong>
+              <small>{[p.codigo, p.local || "sem localização"].join(" · ")}</small>
+              <EstoqueLivre codigo={p.codigo} saldo={p.saldo} rotulo="Estoque" />
+            </div>
+          ))}
         </div>
       )}
       {f.fin && f.fin.linhas.length > 0 && (

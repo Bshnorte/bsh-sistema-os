@@ -3,6 +3,7 @@
 // (chavinha-consultas.ts) ou pergunta de volta; quem busca, conta e lista é o sistema. Só leitura.
 // Puro, sem banco, para testar (testes/chavinha-ia.mts).
 import { lerConsulta, SITUACOES, type Consulta } from "./chavinha-consultas.ts";
+import { palavrasDaPeca } from "./chavinha-estoque.ts";
 import { lerConsultaFin, PERIODOS, type ConsultaFin } from "./chavinha-financeiro.ts";
 
 /** Limite próprio da Chavinha no mês, dentro do teto geral: a conversa não pode parar a revisão das OS orçadas. */
@@ -15,6 +16,8 @@ export type Interpretacao =
   | { tipo: "lista"; consulta: Consulta }
   | { tipo: "os"; numeros: string[] }
   | { tipo: "cliente"; nome: string }
+  /** Peça no estoque: quem lê saldo e sacola é o sistema. */
+  | { tipo: "estoque"; peca: string }
   /** Só o pedido. Quem confere a permissão, busca e soma é o servidor. */
   | { tipo: "financeiro"; consulta: ConsultaFin }
   /** Pergunta de volta, conversa solta ou "ainda não sei": só texto, sem nenhum dado. */
@@ -47,11 +50,12 @@ export const INSTRUCOES_CHAVINHA = [
   '   - situacao, só para pagar e receber: "aberto", "atrasado" (já venceu) ou "quitado" (já foi pago ou recebido).',
   `   - periodo: null, ${PERIODOS.map((p) => `"${p}"`).join(", ")} ou {"de":"aaaa-mm-dd","ate":"aaaa-mm-dd"}, no máximo um ano.`,
   "   - nome: fornecedor, cliente ou tipo de conta, como \"aluguel\". Lucro, margem, saldo da conta no banco, comparação e meta ainda não existem aqui: use \"fala\".",
-  '5. {"tipo":"fala","texto":"..."} quando falta informação (faça UMA pergunta curta), quando é só conversa (responda em uma frase simpática) ou quando nenhuma consulta responde.',
+  '5. {"tipo":"estoque","peca":"escova 4100"} para saber se tem uma peça, acessório ou máquina para vender ou usar, quanto está livre e em qual sacola. peca: só o nome ou o código, no singular, sem inventar palavra. Preço não.',
+  '6. {"tipo":"fala","texto":"..."} quando falta informação (faça UMA pergunta curta), quando é só conversa (responda em uma frase simpática) ou quando nenhuma consulta responde.',
   "",
   "Regras:",
   "- Use a conversa anterior para entender \"e dessas?\", \"e a do João?\", \"e amanhã?\": repita os filtros que continuam valendo.",
-  "- Se um pedaço do pedido não cabe em nenhum campo (valor de uma OS na lista, dia em que foi aprovada, quem abriu, OS já finalizada, estoque, preço), NÃO finja: use \"fala\", diga em uma frase o que ainda não sabe e ofereça o que dá.",
+  "- Se um pedaço do pedido não cabe em nenhum campo (valor de uma OS na lista, dia em que foi aprovada, quem abriu, OS já finalizada, preço), NÃO finja: use \"fala\", diga em uma frase o que ainda não sabe e ofereça o que dá.",
   "- Se houver duas leituras razoáveis, pergunte qual.",
   "- Você só consulta. Pedido para mudar a OS, avisar depois, cobrar, imprimir, aprovar ou mandar mensagem a cliente: \"fala\" dizendo que ainda não sabe fazer isso.",
   "- Em \"fala\", nunca cite número, valor, data, nome de cliente nem situação de uma OS. Português simples, como um colega, no máximo 2 frases, sem travessão e sem emoji.",
@@ -91,6 +95,10 @@ export function lerInterpretacao(bruto: string, citado: string): Interpretacao |
   if (j.tipo === "financeiro") {
     const consulta = lerConsultaFin(j);
     return consulta ? { tipo: "financeiro", consulta } : null;
+  }
+  if (j.tipo === "estoque") {
+    const peca = typeof j.peca === "string" ? palavrasDaPeca(j.peca).join(" ") : "";
+    return peca ? { tipo: "estoque", peca } : null;
   }
   if (j.tipo === "fala" && typeof j.texto === "string") {
     const texto = j.texto.replace(/\s+/g, " ").trim().slice(0, 400);

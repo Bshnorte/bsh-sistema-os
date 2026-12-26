@@ -10,6 +10,9 @@ import { entraNaConsulta, fraseDaLista, lerConsulta, situacaoParecida, situacaoP
 import { INSTRUCOES_CHAVINHA, INSTRUCOES_SOBRE_OS, lerInterpretacao, LIMITE_CHAVINHA_USD, PADRAO_CHAVINHA, textoDaPergunta, type Interpretacao, type Turno } from "@/lib/chavinha-ia";
 import { combinaNome, dataCurta, fraseDasContas, intervaloDaConsulta, lerConsultaFin, pedidoEmPalavras, textoDoIntervalo, type ConsultaFin, type LinhaFin } from "@/lib/chavinha-financeiro";
 import { darNomes, lerCaixa, lerContas, lerDetalhes, lerVendas, MuitasLinhas } from "@/lib/financeiro-bling";
+import { filtroSemAcento, MAX_PECAS, palavrasDaPeca, servePeca, type RespostaEstoque } from "@/lib/chavinha-estoque";
+import { produtosPorCodigo } from "@/lib/cotacao-servidor";
+import { chaveCodigo } from "@/lib/makita";
 import { podeVerFinanceiro } from "@/lib/financeiro-acesso";
 import { ErroBling } from "@/lib/bling";
 import { travarNumeros } from "@/lib/assistente-gerencia";
@@ -243,6 +246,32 @@ export async function consultarLista(pedido: Consulta): Promise<RespostaLista> {
   const estimadas = c.minDias || c.ordem === "tempo" ? achadas.filter(({ i }) => i.p?.estimado).length : 0;
   const nota = estimadas ? ` Em ${estimadas} delas não há registro de quando mudou de situação: contei da entrada na loja.` : "";
   return { tipo: "lista", texto: fraseDaLista(achadas.length, c, hoje, de, os.length).replace(/:$/, nota ? `.${nota}` : ":"), os };
+}
+
+/** Peça pelo código ou pelo nome: a cópia do cadastro acha, o Bling diz o saldo de agora. Só leitura, sem preço. */
+export async function consultarEstoque(peca: string): Promise<RespostaEstoque> {
+  await usuarioAtual();
+  const palavras = palavrasDaPeca(String(peca ?? "").slice(0, 120)), codigo = palavras.length === 1 && /\d/.test(palavras[0]) ? palavras[0].toUpperCase() : null;
+  if (!palavras.length) return { texto: "Qual peça? Escreva o nome ou o código.", pecas: [] };
+  let q = clienteAdmin().from("estoque_pecas").select("codigo, nome, saldo, local").neq("codigo", "");
+  for (const p of palavras) q = codigo ? q.or(`codigo.ilike.${filtroSemAcento(p)},nome.ilike.${filtroSemAcento(p)}`) : q.ilike("nome", filtroSemAcento(p));
+  const { data, error } = await q.order("saldo", { ascending: false }).limit(400);
+  if (error && !codigo) return { texto: "Não consegui procurar no estoque agora. Tente de novo.", pecas: [] };
+  const achadas = (data ?? []).map((x) => ({ codigo: String(x.codigo), nome: String(x.nome), saldo: Number(x.saldo), local: String(x.local ?? "").trim() }))
+    .filter((x) => servePeca(x, palavras) || (codigo && chaveCodigo(x.codigo) === chaveCodigo(codigo)))
+    .sort((a, b) => Number(b.saldo > 0) - Number(a.saldo > 0) || a.nome.length - b.nome.length);
+  const pecas = achadas.slice(0, MAX_PECAS), nomes = `"${palavras.join(" ")}"`;
+  let aviso = "";
+  try {
+    const agora = await produtosPorCodigo(pecas.length ? pecas.map((p) => p.codigo) : codigo ? [codigo] : []);
+    // Cadastrada hoje no Bling: ainda não está na cópia.
+    if (!pecas.length) for (const p of agora.values()) pecas.push({ codigo: p.codigo, nome: p.nome, saldo: p.saldo, local: "" });
+    else for (const p of pecas) p.saldo = agora.get(chaveCodigo(p.codigo))?.saldo ?? p.saldo;
+  } catch {
+    aviso = " O Bling não respondeu: o saldo é o da última leitura do dia.";
+  }
+  if (!pecas.length) return { texto: `Não achei ${nomes} no cadastro do Bling. Tente o código ou menos palavras.`, pecas };
+  return { texto: `${achadas.length > pecas.length ? `Achei ${achadas.length === 400 ? "muitas peças" : `${achadas.length} peças`} com ${nomes}. Mostro ${pecas.length}, primeiro as que têm saldo.` : `Achei ${pecas.length === 1 ? "esta peça" : `${pecas.length} peças`} com ${nomes}:`}${aviso}`, pecas };
 }
 
 // ---------- Financeiro: só o gestor e quem ele liberou (gestor, 25/12/2026) ----------
