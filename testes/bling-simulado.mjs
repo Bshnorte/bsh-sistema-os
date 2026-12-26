@@ -12,6 +12,8 @@ let pedidos = 0;
 const ESCRITAS = [];
 let semEscopo = false;
 let semEscopoContatos = false;
+// Estoque (26/12/2026): "alerta" = aviso que a troca de situação devolve; "falha" = status com que POST /estoques responde.
+let alerta = "", falhaEstoque = 0;
 
 const hoje = new Date();
 const diasAtras = (d) => new Date(hoje.getTime() - d * 86400e3).toISOString().slice(0, 10);
@@ -46,7 +48,8 @@ const PRODUTOS = [
   // Cadastrado no Bling sem o traço.
   { id: 6003, codigo: "ZT00022", nome: "Escova teste", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 5, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }, { id: 2, saldoFisico: 1, saldoVirtual: 1 }] },
 ];
-const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1 }, { id: 2, descricao: "Oficina", situacao: 1 }];
+const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }];
+const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1, padrao: true }, { id: 2, descricao: "Oficina", situacao: 1 }];
 
 function json(res, status, corpo) {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -84,6 +87,13 @@ const servidor = http.createServer((req, res) => {
       const nova = JSON.parse(corpo);
       if (!OS.some((x) => x.id === nova.id)) OS.unshift({ servicos: [], pecas: [], total: 0, ...nova });
       return json(res, 201, { ok: true });
+    }
+    if (req.method === "POST" && u.pathname === "/__teste/estoque") {
+      const b = JSON.parse(corpo);
+      if ("alerta" in b) alerta = b.alerta;
+      if ("falha" in b) falhaEstoque = b.falha;
+      for (const [id, saldo] of Object.entries(b.saldos ?? {})) { const p = PRODUTOS.find((x) => x.id === Number(id)); p.depositos = [{ id: 1, saldoFisico: saldo, saldoVirtual: saldo }]; p.estoque.saldoVirtualTotal = saldo; }
+      return json(res, 200, { ok: true, saldos: Object.fromEntries(PRODUTOS.map((p) => [p.id, p.depositos[0].saldoFisico])) });
     }
     if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
     if (req.method === "POST" && u.pathname === "/oauth/token") {
@@ -127,6 +137,17 @@ const servidor = http.createServer((req, res) => {
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
     }
+    // Lançamento direto no estoque, como a API v3: 201 com o id.
+    if (req.method === "POST" && u.pathname === "/estoques") {
+      if (falhaEstoque) return json(res, falhaEstoque, { error: { type: "FORBIDDEN" } });
+      const b = JSON.parse(corpo || "{}"), p = PRODUTOS.find((x) => x.id === b.produto?.id), d = p?.depositos.find((x) => x.id === b.deposito?.id);
+      if (!d || !["S", "E", "B"].includes(b.operacao) || !(b.quantidade > 0)) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "Lançamento inválido." } });
+      const antes = d.saldoFisico;
+      d.saldoFisico = b.operacao === "B" ? b.quantidade : d.saldoFisico + (b.operacao === "E" ? b.quantidade : -b.quantidade);
+      d.saldoVirtual = d.saldoFisico; p.estoque.saldoVirtualTotal += d.saldoFisico - antes;
+      ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
+      return json(res, 201, { data: { id: 40000 + ESCRITAS.length } });
+    }
     // Criar contato (cliente novo pelo sistema, 16/12/2026): precisa do escopo "Gerenciar Contatos".
     if (req.method === "POST" && u.pathname === "/contatos") {
       if (semEscopoContatos) return json(res, 403, { error: { type: "FORBIDDEN", message: "insufficient scope" } });
@@ -149,8 +170,10 @@ const servidor = http.createServer((req, res) => {
       const mm = u.pathname.match(/^\/ordens\/servico\/(\d+)\/situacoes\/(\d+)$/);
       const o = mm && OS.find((x) => x.id === Number(mm[1]));
       if (!o) return json(res, 404, {});
-      o.situacao = { id: Number(mm[2]), valor: 0 };
+      o.situacao = { id: Number(mm[2]), valor: 0, nome: SITUACOES.find((x) => x.id === Number(mm[2]))?.nome };
       ESCRITAS.push({ metodo: "PATCH", caminho: u.pathname });
+      // Como o Bling real (25/12/2026): muda a situação e responde 200 com o aviso quando a baixa automática falha.
+      if (alerta) return json(res, 200, { data: { alertas: [alerta] } });
       res.writeHead(204); return res.end();
     }
     if (req.method !== "GET") return json(res, 405, {});
@@ -159,7 +182,7 @@ const servidor = http.createServer((req, res) => {
     const limite = Number(q.get("limite") || 100);
     const paginar = (l) => l.slice((pagina - 1) * limite, pagina * limite);
     if (u.pathname === "/situacoes/modulos") return json(res, 200, { data: [{ id: 1, nome: "Vendas" }, { id: 8696976, nome: "OrdemServico" }] });
-    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }] });
+    if (u.pathname === "/situacoes/modulos/8696976") return json(res, 200, { data: SITUACOES });
     if (u.pathname === "/contatos") {
       // Como o Bling real (conferido 07/12/2026): pesquisa acha pelo COMEÇO do nome;
       // telefone só pelo parâmetro "telefone".

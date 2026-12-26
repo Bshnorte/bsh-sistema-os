@@ -7,10 +7,12 @@ import { chaveCodigo } from "@/lib/makita";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
+import { baixaRecusada, lancaEstoque } from "@/lib/estoque-os";
+import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -221,9 +223,57 @@ export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n
   }
   // Traz a situação nova para o nosso banco na hora; se falhar, a releitura de sempre traz.
   await relerUmaOs(o.id).catch(() => false);
+  if (lancaEstoque(regras, o.n)) {
+    const doSistema = mesmaSituacao(nome, CONSERTAR) && baixaRecusada(alertas) ? "saida" : mesmaSituacao(nome, IMPEDIDA) ? "volta" : null;
+    const recado = doSistema ? await moverEstoque(o, doSistema) : null;
+    if (recado != null) return recado;
+  }
   if (!alertas) return "";
   await registrar(clienteAdmin(), "Bling", `Mudou para "${nome}", com aviso: ${alertas}`, { id: o.id }).catch(() => {});
   return `Mudou para "${nome}" no Bling, mas ele avisou: ${alertas} Confira o estoque desta OS lá.`;
+}
+
+/**
+ * O Bling não baixa pela API: o sistema lança a saída das peças, ou devolve as que ele mesmo tirou. Devolve o
+ * recado para a tela, ou null quando não havia nada do sistema para devolver. O que ficou pendente vai para a Patricia.
+ */
+async function moverEstoque(o: Pick<Os, "id" | "n">, tipo: "saida" | "volta"): Promise<string | null> {
+  const admin = clienteAdmin(), verbo = tipo === "saida" ? "Saiu do estoque" : "Voltou ao estoque";
+  let r: Awaited<ReturnType<typeof darSaida>>;
+  try {
+    r = await (tipo === "saida" ? darSaida : devolverSaida)(o, "BSH Flow");
+  } catch (e) {
+    console.error("oficina estoque", o.id, e instanceof Error ? e.message : e);
+    r = { feitos: [], pendentes: ["não consegui ler ou lançar o estoque"] };
+  }
+  if (!r.feitos.length && !r.pendentes.length) return tipo === "volta" ? null : "Nenhuma peça nova para baixar no estoque.";
+  const partes = [r.feitos.length ? `${verbo}: ${r.feitos.join(", ")}.` : "", r.pendentes.length ? `Estoque a conferir no Bling: ${r.pendentes.join("; ")}.` : ""].filter(Boolean).join(" ");
+  await registrar(admin, "BSH Flow", partes, { id: o.id }).catch(() => {});
+  if (r.pendentes.length) await avisarEquipe("patricia", `OS ${o.n}: ${partes}`, { os: o.n, id: o.id });
+  return partes;
+}
+
+/** Depois de cada leitura do Bling: peça que o sistema tirou e a OS voltou por lá. Avisa uma vez por situação. */
+export async function avisarEstoqueNaoBate(): Promise<number> {
+  try {
+    const admin = clienteAdmin();
+    const { data: p } = await admin.from("parametros_loja").select("valor").eq("chave", "oficina").maybeSingle();
+    if (!lerRegras(p?.valor).bling_estoque) return 0;
+    let avisadas = 0;
+    for (const d of await desencontros()) {
+      const { data: minha } = await admin.from("oficina_sugestoes").upsert({ chave: d.chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+      if (!minha?.length) continue; // já avisada
+      const texto = `OS ${d.n}: está em "${d.situacao}" no Bling, mas a peça que o sistema tirou do estoque não voltou (${d.pecas.join(", ")}). Confira antes de mudar a OS para "${CONSERTAR}" na tela do Bling, para não baixar duas vezes.`;
+      const quem = [...await avisarEquipe("pcp", texto, { os: d.n, id: d.id }), ...await avisarEquipe("patricia", texto, { os: d.n, id: d.id })];
+      if (!quem.length) { await admin.from("oficina_sugestoes").delete().eq("chave", d.chave); continue; }
+      await registrar(admin, "BSH Flow", `Estoque não bate com a situação "${d.situacao}", avisado: ${[...new Set(quem)].join(", ")}`, { id: d.id });
+      avisadas++;
+    }
+    return avisadas;
+  } catch (e) {
+    console.error("oficina estoque nao bate", e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
 
 /**
