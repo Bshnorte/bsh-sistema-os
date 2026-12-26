@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { lerLocais } from "@/lib/local-maquina";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { classeTensao, tensaoNoTexto } from "@/lib/biblioteca";
 import { montarCatalogo } from "@/lib/catalogo-maquinas";
@@ -67,18 +68,6 @@ export const carregarParadas = cache(async (): Promise<{ paradas: Parada[]; nome
   }));
   return { paradas: classificar(paradas), nomes };
 });
-
-/** Prateleira de cada máquina (campo Localização do Bling, copiado: a API não envia). Falha aqui não derruba o Hunter. */
-async function lerLocais(admin: ReturnType<typeof clienteAdmin>, ids: number[]): Promise<Map<number, string>> {
-  try {
-    const l = await emLotes<{ os_bling_id: number; local: string }>(ids, (lote) =>
-      admin.from("os_bling_localizacao").select("os_bling_id, local").in("os_bling_id", lote));
-    return new Map(l.map((x) => [x.os_bling_id, x.local]));
-  } catch (e) {
-    console.error("os_bling_localizacao", e instanceof Error ? e.message : e);
-    return new Map();
-  }
-}
 
 /** O nome para a busca: o que o texto da OS contradiz com certeza é corrigido; o só provável fica marcado. */
 function nomeCerto(o: OS, p: Pick<Padrao, "funcao" | "modelo" | "tensao" | "marca" | "origem">, nomes: Map<string, string>) {
