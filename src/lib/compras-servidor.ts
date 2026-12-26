@@ -1,6 +1,7 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { marcarInicial, montarLinhas, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
 // Lotes de compra do PCP no banco. Quem chama já conferiu o perfil (gestor ou PCP; aprovar, só gestor).
@@ -116,4 +117,12 @@ export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], p
 export async function fecharSeAcabou(admin: Admin, lote: number): Promise<void> {
   const { count } = await admin.from("compras_itens").select("id", { count: "exact", head: true }).eq("lote_id", lote).in("situacao", ["cotando", "marcus", "comprada"]);
   if (!count) await admin.from("compras_lotes").update({ situacao: "fim" }).eq("id", lote).neq("situacao", "cotando");
+}
+
+/** Fornecedores que já receberam pedido hoje (dia de Manaus), em qualquer lote: não levam outro "bom dia". */
+export async function pediuHoje(admin: Admin): Promise<string[]> {
+  const inicio = new Date(diaDe(minutoManaus(new Date())) * 86400000 + 4 * 3600000).toISOString();
+  const { data, error } = await admin.from("compras_cotacoes").select("fornecedor").gte("enviado_em", inicio).limit(2000);
+  if (error) throw new Error(error.message);
+  return [...new Set((data ?? []).map((c) => String(c.fornecedor)))];
 }

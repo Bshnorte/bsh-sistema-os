@@ -99,10 +99,12 @@ export function marcarInicial(l: Pick<Linha, "marca" | "itens">, r: Regra): stri
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const valorDaLinha = (l: Linha, r: Regra): number => l.itens.reduce((s, i) => s + (i.hunterOs ? 0 : (melhor(l, r)?.preco ?? 0) * i.qtd), 0);
 
-/** Pedido de preço para mandar (hora de Manaus na saudação). No portal da Makita: só código e quantidade. */
-export function textoPedido(fornecedor: string, itens: { codigo: string; nome: string; qtd: number }[], hora = new Date(Date.now() - 4 * 3600000).getUTCHours()): string {
+/** Pedido de preço para mandar: simples, só código e quantidade, chamando pelo nome. A saudação vai só no
+ *  primeiro pedido do dia a cada fornecedor (gestor, 26/12/2026). No portal da Makita: só código e quantidade. */
+export function textoPedido(fornecedor: string, itens: { codigo: string; qtd: number }[], { contato, primeiro, hora = new Date(Date.now() - 4 * 3600000).getUTCHours() }: { contato?: string | null; primeiro: boolean; hora?: number }): string {
   if (fornecedor === "Makita") return itens.map((i) => `${i.codigo}\t${i.qtd}`).join("\n");
-  return [`${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! Aqui é da BSH Norte. Vocês têm estas peças? Por favor, me passe o preço e quando chega:`, ...itens.map((i) => `${i.codigo}, ${i.nome}, ${i.qtd} un.`)].join("\n");
+  const nome = (contato ?? "").trim().split(" ")[0], oi = primeiro ? `${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! ` : "";
+  return [`${oi}${nome ? `${nome}, preciso` : "Preciso"} das peças abaixo:`, ...itens.map((i) => `${i.codigo}, ${String(i.qtd).replace(".", ",")} un.`)].join("\n");
 }
 
 export type Retorno = { naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null };

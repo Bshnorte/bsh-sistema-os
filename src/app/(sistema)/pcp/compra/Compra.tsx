@@ -27,9 +27,9 @@ async function ler<T>(lote?: number): Promise<T> {
 const osDaLinha = (l: Linha) => l.estoque ? "Estoque" : [...new Set(l.itens.map((i) => i.n))].join(", ");
 const comHunter = (l: Linha) => l.itens.find((i) => i.hunterOs) ?? null;
 
-export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }: {
+export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
   lotes: { id: number; situacao: SitLote; urgente: boolean; os: string[] }[]; lote: LoteVista | null; linhas: LinhaVista[]; fornecedores: Fornecedor[];
-  os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[]; atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean;
+  os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[]; atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean; pediuHoje: string[];
 }) {
   const acao = useAcao(), router = useRouter(), { rodar, ocupado } = acao;
   return (
@@ -45,7 +45,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
         <button type="button" className="of-lt nl" disabled={ocupado} onClick={() => rodar(novoLote, (r: { lote?: number }) => router.push(`/pcp/compra?lote=${r.lote}`))} data-teste="novo-lote">+ Novo lote</button>
       </div>
       {!lote && <section className="of-cx"><p>Ainda não há lote de compra. A peça que você marcar como “Não tem” na separação abre um lote sozinha.</p></section>}
-      {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }} />}
+      {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }} />}
       {lote?.situacao === "marcus" && (
         <section className="of-cx"><h2>Lote {lote.id} enviado para o Marcus pela Chavinha</h2>
           {gestor ? <AprovarCompra lote={lote.id} /> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
@@ -59,9 +59,9 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
 
 type Acao = ReturnType<typeof useAcao>;
 
-function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor }: {
+function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
   acao: Acao; lote: LoteVista; linhas: LinhaVista[]; fornecedores: Fornecedor[]; os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[];
-  atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean;
+  atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean; pediuHoje: string[];
 }) {
   const { rodar, ocupado } = acao;
   const [ajuda, setAjuda] = useState<Ajuda | null>(null), [falhou, setFalhou] = useState(false), [vez, setVez] = useState(0);
@@ -175,7 +175,7 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
         </section>
       )}
 
-      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f))} fechar={() => setJanela(null)} />}
+      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} pediuHoje={pediuHoje} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f))} fechar={() => setJanela(null)} />}
       {janela?.tipo === "retorno" && quadros.filter((q) => q.f === janela.f[0]).map((q) => <JanelaRetorno key={q.f} acao={acao} lote={lote.id} f={q.f} linhas={q.l} fechar={() => setJanela(null)} />)}
     </>
   );
@@ -216,21 +216,21 @@ function Estoque({ acao, lote, valorOs, valorEstoque, limite, jaTem }: { acao: A
 type QuadroF = { f: string; l: LinhaVista[]; cot: Linha["cotacoes"]; sit: string; info?: Fornecedor };
 
 /** O texto sai pronto. Vai pelo Kommo com um toque ou a pessoa copia e manda. */
-function JanelaPedido({ acao, lote, quadros, gestor, fechar }: { acao: Acao; lote: number; quadros: QuadroF[]; gestor: boolean; fechar: () => void }) {
+function JanelaPedido({ acao, lote, quadros, gestor, pediuHoje, fechar }: { acao: Acao; lote: number; quadros: QuadroF[]; gestor: boolean; pediuHoje: string[]; fechar: () => void }) {
   return (
     <Janela titulo={quadros.length === 1 ? `Pedido para ${quadros[0].f}` : "Pedidos de preço"} fechar={fechar}>
       <p className="of-s">{!PEDIDO_EM_TESTE ? "Confira o texto antes de mandar. Se preferir, copie, mande por fora e toque em “Já mandei”."
         : `Copie o texto, mande ao fornecedor e toque em “Já mandei”.${gestor ? " O envio pelo Kommo está em teste: vai só para o seu celular e o fornecedor não recebe." : ""}`}</p>
-      {quadros.map((q) => <Pedido key={q.f} acao={acao} lote={lote} q={q} gestor={gestor} />)}
+      {quadros.map((q) => <Pedido key={q.f} acao={acao} lote={lote} q={q} gestor={gestor} primeiro={!pediuHoje.includes(q.f)} />)}
     </Janela>
   );
 }
-function Pedido({ acao, lote, q, gestor }: { acao: Acao; lote: number; q: QuadroF; gestor: boolean }) {
+function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number; q: QuadroF; gestor: boolean; primeiro: boolean }) {
   const [qtd, setQtd] = useState<Record<string, string>>(Object.fromEntries(q.l.map((l, i) => [l.grupo, String(q.cot[i].qtdPedida ?? l.qtd)])));
   // Peça que entrou depois do pedido: pede só ela, não repete as que já foram.
   const linhas = q.sit ? q.l : q.l.filter((_, i) => !q.cot[i].enviado && !q.cot[i].respondido);
   const quanto = (l: LinhaVista) => numero(qtd[l.grupo] ?? "") ?? l.qtd, quantidades = () => Object.fromEntries(linhas.map((l) => [l.grupo, quanto(l)]));
-  const texto = textoPedido(q.f, linhas.map((l) => ({ codigo: l.codigo, nome: l.nome, qtd: quanto(l) })));
+  const texto = textoPedido(q.f, linhas.map((l) => ({ codigo: l.codigo, qtd: quanto(l) })), { contato: q.info?.contato, primeiro });
   const pelo = Boolean(CONTATO_FORNECEDOR[q.f]) && (PEDIDO_EM_TESTE ? gestor : !q.sit);
   const copiar = async () => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
   return (

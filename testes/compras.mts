@@ -44,7 +44,7 @@ const t = lerRetorno("Bom dia! 515611-3 tenho 2, R$ 1.189,90 cada, chega em 2 ho
 ok(t.get("515611-3")!.preco === 1189.9 && t.get("515611-3")!.qtd === 2 && t.get("515611-3")!.prazo === "2 horas", "lê preço, quantidade e prazo", t.get("515611-3"));
 ok(t.get("2607200EX1")!.naoTem && t.get("N398EX")!.preco === 48 && !t.has("999"), "lê não tem, código espaçado e ignora o que não veio", [...t]);
 ok(lerRetorno("CB-3250 R$ 10,00", ["CB-325"]).size === 0, "não confunde código parecido");
-ok(textoPedido("Makita", [{ codigo: "515611-3", nome: "Induzido", qtd: 2 }]) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", nome: "B", qtd: 1 }]).includes("A, B, 1 un."), "texto do pedido");
+ok(textoPedido("Makita", [{ codigo: "515611-3", qtd: 2 }], { primeiro: true }) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", qtd: 1 }], { primeiro: false }) === "Preciso das peças abaixo:\nA, 1 un.", "texto do pedido");
 const s = sugerirEstoque([
   { codigo: "CB-325", nome: "Escova", marca: "Makita", saiu: 14, saldo: 3, custo: 7 }, { codigo: "CARO", nome: "Induzido", marca: "Makita", saiu: 14, saldo: 0, custo: 300 },
   { codigo: "CHEIO", nome: "Rolamento", marca: "Bosch", saiu: 5, saldo: 20, custo: 5 }, { codigo: "SEM", nome: "?", marca: "", saiu: 9, saldo: null, custo: 5 },

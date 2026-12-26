@@ -8,7 +8,7 @@ import { chaveCodigo } from "@/lib/makita";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
   atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, textoPedido, valorDaLinha, type Linha, type Regra,
@@ -174,7 +174,8 @@ export async function enviarPedidoKommo(id: number, fornecedor: string, quantida
       .map((x) => ({ x, qtd: Number(quantidades[x.grupo]) }));
     if (!linhas.length || linhas.length !== Object.keys(quantidades).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
     if (linhas.some((y) => !(y.qtd > 0 && y.qtd <= 999))) throw new Aviso("Confira as quantidades.");
-    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, nome: x.nome, qtd })));
+    const [hoje, { data: f }] = await Promise.all([pediuHoje(admin), admin.from("fornecedores").select("contato").eq("nome", fornecedor).maybeSingle()]);
+    const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, qtd })), { contato: f?.contato, primeiro: !hoje.includes(fornecedor) });
     if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
     if (PEDIDO_EM_TESTE) {
       const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
