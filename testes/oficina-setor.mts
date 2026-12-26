@@ -7,7 +7,7 @@ let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
 const cal: Calendario = { feriados: new Set(["2027-01-01"]), ausencias: new Map() }, D = diaDoIso, T = (s: string) => minutoManaus(`${s}:00-04:00`);
 const equipe: Pessoa[] = [{ id: "janderson", nome: "Janderson", papel: "tecnico", coordenador: true }, { id: "adayan", nome: "Adayan", papel: "tecnico", coordenador: false }, { id: "gabriel", nome: "Gabriel", papel: "auxiliar", coordenador: false }];
-const peca = (sit: Peca["sit"], nome = "Rolamento"): Peca => ({ chave: "X1", codigo: "X1", nome, qtd: 1, sit, origem: null, usado: null, lote: null, chega: null });
+const peca = (sit: Peca["sit"], nome = "Rolamento"): Peca => ({ chave: "X1", codigo: "X1", nome, qtd: 1, tem: sit === "ok" ? 1 : 0, sit, origem: null, usado: null, lote: null, chega: null });
 let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({ id: ++id, n: String(96000 + id), maq: "Esmerilhadeira", cli: "Cliente", marca: "Makita", modelo: "", tensao: "", bling: "", st, entrada: "2027-01-13", saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null,
   pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false, obs: 0, parou: null, prazoDecidido: false, novaEm: null, taxaOk: true, mudarNoBling: null, ...m });

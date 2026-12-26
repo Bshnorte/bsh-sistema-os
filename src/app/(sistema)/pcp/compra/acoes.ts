@@ -15,7 +15,7 @@ import {
 import {
   atende, melhor, passaDoLimite, pronta, proximoNivel, reais, respostas, sugerirEstoque, valorDaLinha, type Giro, type Linha, type Regra,
 } from "@/lib/compras";
-import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
+import { dentroDoCorte, falta, porSaida, textoSaida } from "@/lib/oficina";
 import { buscarPeca } from "../../hunter/dados";
 import type { R } from "../acoes";
 
@@ -60,7 +60,7 @@ export async function novoLote(): Promise<R & { lote?: number }> {
 }
 
 const paraItem = (o: Oficina["entrada"]["os"][number]) => o.pecas.filter((p) => p.sit === "falta")
-  .map((p) => ({ bling_id: o.id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: p.qtd }));
+  .map((p) => ({ bling_id: o.id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) }));
 
 export async function osNoLote(id: number, osId: number, sim: boolean): Promise<R> {
   return agir(async ({ admin, of, r, lote }) => {
