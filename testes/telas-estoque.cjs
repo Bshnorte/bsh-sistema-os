@@ -26,6 +26,7 @@ const ESCOVA = 6003, ROTOR = 6002;
   const criar = async (n, pecas) => {
     await sim('/__teste/os', { id: 793000 + n, numero: String(79300 + n), data: hoje, dataPrevista: hoje, situacao: APROV, contato: { id: 9001 }, equipamento: 'FURADEIRA GSB 13 RE 220V BOSCH', servicos: [], pecas: pecas.map(([id, codigo, quantidade]) => ({ produto: { id, codigo, nome: codigo }, quantidade, valorUnitario: 10 })) });
     await sim('/__teste/os-situacao', { id: 793000 + n, situacao: APROV }); // o simulador guarda a OS da vez anterior
+    psql(`delete from public.os_bling where bling_id = ${793000 + n}`); // a leitura do Bling pode ter trazido a OS antes
     let r = await admin.from('os_bling').insert({ bling_id: 793000 + n, numero: String(79300 + n), situacao_nome: 'Aprovada', situacao_id: 9002, data: hoje, data_prevista: hoje, equipamento: 'FURADEIRA GSB 13 RE 220V BOSCH', bruto: {}, origem: 'importacao' }); if (r.error) throw r.error;
     r = await admin.from('os_bling_itens').insert(pecas.map(([, codigo, quantidade], i) => ({ os_bling_id: 793000 + n, tipo: 'peca', ordem: i + 1, codigo, nome: codigo, quantidade }))); if (r.error) throw r.error;
     r = await admin.from('oficina_os').upsert({ bling_id: 793000 + n, liberada_sem_peca_em: new Date().toISOString() }); if (r.error) throw r.error;
