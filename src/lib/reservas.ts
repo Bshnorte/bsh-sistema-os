@@ -9,6 +9,8 @@ export type Reserva = {
   n: string; maq: string; saida: string | null; qtd: number; origem: string;
   /** A peça ainda está dentro do saldo do Bling: desconta do livre. */
   conta: boolean;
+  /** Peça comprada: o que falta para ela entrar no saldo. undefined = compra de antes deste controle. */
+  entrada?: "nota" | "falta" | "feita";
 };
 export type Reservas = Record<string, Reserva[]>;
 
@@ -28,8 +30,9 @@ export function livre(saldo: number, l: Reserva[] | undefined, n?: string): numb
 export const maisPrazoAntes = (a: Reserva, b: Reserva): number =>
   Number(a.sacola == null) - Number(b.sacola == null) || (b.saida ?? "").localeCompare(a.saida ?? "") || (a.sacola ?? 0) - (b.sacola ?? 0);
 /** "S4/1": sacola 4, uma unidade (formato do gestor). */
-export const nomeReserva = (r: Pick<Reserva, "sacola" | "qtd">): string => `${r.sacola == null ? "oficina" : `S${r.sacola}`}/${numero(r.qtd)}`;
-export const textoReservas = (l: Reserva[]): string => l.map(nomeReserva).join(" ");
+export const nomeReserva = (r: Pick<Reserva, "sacola" | "qtd" | "entrada">): string =>
+  `${r.sacola == null ? "oficina" : `S${r.sacola}`}/${numero(r.qtd)}${r.entrada === "nota" ? " sem nota" : r.entrada === "falta" ? " sem entrada" : ""}`;
+export const textoReservas = (l: Reserva[]): string => l.map(nomeReserva).join(l.some((r) => r.entrada === "nota" || r.entrada === "falta") ? ", " : " ");
 export const textoLivre = (q: number): string => (q <= 0 ? "nenhuma livre" : `${numero(q)} ${q === 1 ? "livre" : "livres"}`);
 /** "1, nenhuma livre, S4/1". Sem sacola, só o saldo. */
 export function textoEstoqueLivre(saldo: number | null, l: Reserva[] | undefined, n?: string): string {
