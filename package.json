@@ -14,6 +14,7 @@
     "teste:compras": "node --experimental-strip-types testes/compras.mts && node --experimental-strip-types testes/pedido-kommo.mts",
     "teste:etiqueta": "node --experimental-strip-types testes/etiqueta.mts",
     "teste:picking-termica": "node --experimental-strip-types testes/picking-termica.mts",
+    "teste:otimizacao-estoque": "node --experimental-strip-types testes/otimizacao-estoque.mts",
     "teste:orcamento": "node --experimental-strip-types testes/orcamento.mts",
     "teste:biblioteca": "node --experimental-strip-types testes/biblioteca.mts",
     "teste:visor": "node --experimental-strip-types testes/visor-zoom.mts",
@@ -51,12 +52,14 @@
     "pdf-lib": "^1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "^0.0.1"
+    "server-only": "^0.0.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.188.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "typescript": "^5"

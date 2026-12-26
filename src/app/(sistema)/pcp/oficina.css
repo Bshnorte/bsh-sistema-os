@@ -73,6 +73,15 @@ main:has(.of) { max-width: 1380px; }
 .of-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
 .of-comb { background: var(--ab); border: 1px solid #e0a100; border-radius: 12px; padding: 9px 13px; margin: 10px 0; } .of-comb b { color: var(--am); } .of-comb p { font-size: 14.5px; margin: 2px 0; }
 
+/* otimização de estoque */
+.ot-g { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.ot-cena { position: relative; height: min(64vh, 640px); min-height: 380px; border: 1px solid var(--li); border-radius: 12px; overflow: hidden; background: #e4ebf1; } .ot-cena canvas { display: block; touch-action: none; cursor: grab; } .ot-cena p { position: absolute; inset: 0; margin: 0; padding: 20px; }
+.ot-leg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; } .ot-leg i, .ot-li i { display: inline-block; width: 15px; height: 15px; border-radius: 4px; border: 1px solid #0003; } .ot-leg i { margin-right: 6px; vertical-align: -3px; }
+.of button.ot-li { display: grid; grid-template-columns: 15px 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 40px; padding: 6px 2px; text-align: left; border: 0; border-top: 1px solid var(--li); border-radius: 0; background: none; color: var(--ink); font-size: 14px; font-weight: 400; } .of button.ot-li.t { display: block; } .of button.ot-li:hover, .of button.ot-h:hover { background: #f3f7fb; } .ot-li span { color: var(--su); font-size: 12.5px; overflow-wrap: anywhere; } .ot-li em { font-style: normal; font-weight: 600; }
+.of button.ot-h { display: grid; grid-template-columns: 74px minmax(0, 1fr) 100px; gap: 10px; align-items: center; width: 100%; min-height: 36px; padding: 4px 2px; border: 0; border-top: 1px solid var(--li); border-radius: 0; background: none; color: var(--ink); font-size: 13.5px; font-weight: 400; text-align: left; } .of button.ot-h[aria-pressed="true"] { background: var(--cl); } .ot-h small { display: block; } .ot-b i { display: block; height: 14px; border-radius: 4px; background: #c3ced9; overflow: hidden; } .ot-b u { display: block; height: 100%; background: var(--ok); }
+.of .ot-n { display: grid; gap: 2px; } .of .ot-n input { width: 104px; }
+@media (max-width: 900px) { .ot-g { grid-template-columns: minmax(0, 1fr); } .ot-cena { height: 54vh; } }
+
 /* separação e papel */
 .of-sep { border: 1px solid var(--li); border-radius: 12px; padding: 8px 13px; margin-bottom: 10px; }
 .of-sep-p { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border-top: 1px solid var(--li); padding: 7px 0; } .of-sep-p small { display: block; } .of-outra { grid-column: 2 / 4; justify-self: start; }
