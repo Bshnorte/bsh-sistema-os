@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
+import { juntarColeta, type TipoPapel } from "@/lib/picking-termica";
+import { useTermica } from "./Termica";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
   type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
@@ -116,19 +118,10 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
 
 // ───────────── separar e imprimir ─────────────
 
-type Impresso = "tudo" | "coleta" | "pickings";
 const un = (q: number) => `${String(q).replace(".", ",")} un.`;
 
 function FolhaColeta({ d }: { d: Separacao }) {
-  // A mesma peça de várias OS é pega de uma vez só.
-  const m = new Map<string, { local: string; nome: string; codigo: string; qtd: number; saldo: number | null }>();
-  for (const f of d.folhas) for (const p of f.pecas) {
-    if (p.sit === "ok" || p.sit === "marcus" || p.sit === "comprada") continue;
-    const x = m.get(p.chave) ?? { local: p.local, nome: p.nome, codigo: p.codigo, qtd: 0, saldo: p.saldo };
-    x.qtd += p.qtd;
-    m.set(p.chave, x);
-  }
-  const l = [...m.values()].sort((a, b) => Number(!a.local) - Number(!b.local) || a.local.localeCompare(b.local, "pt-BR", { numeric: true }));
+  const l = juntarColeta(d.folhas);
   return (
     <div className="of-a4">
       <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
@@ -148,11 +141,11 @@ function Picking({ f, ordem, lote }: { f: FolhaOs; ordem: number; lote: number |
     </div>
   );
 }
-function Papelada({ d, o }: { d: Separacao; o: Impresso }) {
+function Papelada({ d, o }: { d: Separacao; o: TipoPapel }) {
   return <>{o !== "pickings" && <FolhaColeta d={d} />}{o !== "coleta" && <div className="of-picks">{d.folhas.map((f, i) => <Picking key={f.id} f={f} ordem={i + 1} lote={d.lote} />)}</div>}</>;
 }
 /** Imprime só o que foi pedido: a tela some no papel. */
-function Impressao({ d, o, fim }: { d: Separacao; o: Impresso; fim: () => void }) {
+function Impressao({ d, o, fim }: { d: Separacao; o: TipoPapel; fim: () => void }) {
   useEffect(() => {
     const t = setTimeout(() => window.print(), 50);
     window.addEventListener("afterprint", fim);
@@ -165,7 +158,8 @@ function Impressao({ d, o, fim }: { d: Separacao; o: Impresso; fim: () => void }
 export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: () => void; acao: Acao }) {
   const [d, setD] = useState<Separacao | null>(null);
   const [erro, setErro] = useState("");
-  const [imprimir, setImprimir] = useState<Impresso | null>(null);
+  const [imprimir, setImprimir] = useState<TipoPapel | null>(null);
+  const termica = useTermica();
   const chave = ids.join(",");
   useEffect(() => {
     let vivo = true;
@@ -187,10 +181,12 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
       {d && (
         <>
           <div className="of-acoes">
-            <button type="button" className="of-b p" onClick={() => setImprimir(varias ? "tudo" : "pickings")} data-teste="imprimir-tudo">{varias ? "Imprimir tudo" : "Imprimir o picking"}</button>
-            <button type="button" className="of-b" onClick={() => setImprimir("coleta")}>Só a folha de coleta</button>
-            {varias && <button type="button" className="of-b" onClick={() => setImprimir("pickings")}>Só os pickings</button>}
+            <button type="button" className="of-b p" disabled={termica.ocupado} onClick={() => termica.imprimir(d, varias ? "tudo" : "pickings")} data-teste="imprimir-tudo">{varias ? "Imprimir tudo" : "Imprimir o picking"}</button>
+            <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "coleta")} data-teste="imprimir-coleta">Só a folha de coleta</button>
+            {varias && <button type="button" className="of-b" disabled={termica.ocupado} onClick={() => termica.imprimir(d, "pickings")}>Só os pickings</button>}
+            <button type="button" className="of-ln" onClick={() => setImprimir(varias ? "tudo" : "pickings")} data-teste="imprimir-outra">Usar outra impressora</button>
           </div>
+          {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
           {d.semBling && <p className="of-r">O Bling não respondeu: o papel sai sem o local e sem o saldo. Feche e abra de novo para tentar.</p>}
           <h3>{varias ? "Depois de coletar, marque as peças de cada OS" : "Marque cada peça"}</h3>
