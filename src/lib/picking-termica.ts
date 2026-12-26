@@ -3,6 +3,8 @@
 // Manual: ESC @ volta ao modo gravado na impressora; GS F9 20 01 põe ESC/POS só neste trabalho
 // (não grava nada nela) e GS F9 1F 31 devolve o modo de antes.
 
+import { ordemRota, porParada } from "./rota-estoque.ts";
+
 export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; tem?: number; sit: string; local: string; saldo: number | null; outras?: string };
 export type FolhaTermica = { n: string; maq: string; sacola: number; saida: string; pecas: PecaTermica[] };
 export type PapelTermica = { folhas: FolhaTermica[]; lote: number | null };
@@ -49,12 +51,12 @@ export const textoEstoque = (p: { saldo: number | null; outras?: string }): stri
 function picking(f: FolhaTermica, ordem: number, lote: number | null): string {
   return linha(`S${f.sacola}`, 8, true) + linha(`OS ${f.n}`, 4, true) + (lote ? RISCO + linha(`${ordem}º / LOTE ${lote}`, 3, true) + RISCO : "")
     + linha(f.maq, 1, true) + linha(f.saida.charAt(0).toUpperCase() + f.saida.slice(1))
-    + (f.pecas.length ? f.pecas.map((p) => RISCO + linha(p.local || "sem local", 2, true) + linha(p.nome) + linha(`${p.codigo ? `${p.codigo}, ` : ""}${un(p.qtd)} un.`, 1, true) + linha(textoEstoque(p))).join("") : RISCO + linha("Sem peça para trocar."))
+    + (f.pecas.length ? [...f.pecas].sort(ordemRota).map((p) => RISCO + linha(p.local || "sem local", 2, true) + linha(p.nome) + linha(`${p.codigo ? `${p.codigo}, ` : ""}${un(p.qtd)} un.`, 1, true) + linha(textoEstoque(p))).join("") : RISCO + linha("Sem peça para trocar."))
     + CORTE;
 }
 
 export type LinhaColeta = { local: string; nome: string; codigo: string; qtd: number; saldo: number | null; outras?: string };
-/** A mesma peça de várias OS é pega de uma vez só; quem não tem local vai para o fim. */
+/** A mesma peça de várias OS é pega de uma vez só, na ordem do caminho pelo estoque; quem não tem local vai para o fim. */
 export function juntarColeta(folhas: Pick<FolhaTermica, "pecas">[]): LinhaColeta[] {
   const m = new Map<string, LinhaColeta>();
   for (const f of folhas) for (const p of f.pecas) {
@@ -64,13 +66,13 @@ export function juntarColeta(folhas: Pick<FolhaTermica, "pecas">[]): LinhaColeta
     if (p.outras) x.outras = [...new Set([...(x.outras ?? "").split(" "), ...p.outras.split(" ")])].filter(Boolean).join(" ");
     m.set(p.chave, x);
   }
-  return [...m.values()].sort((a, b) => Number(!a.local) - Number(!b.local) || a.local.localeCompare(b.local, "pt-BR", { numeric: true }));
+  return [...m.values()].sort(ordemRota);
 }
 
 function coleta(d: PapelTermica): string {
   const l = juntarColeta(d.folhas);
   return linha(d.lote ? "SUPERMERCADO" : "SEPARAR", 3, true) + linha(d.lote ? `LOTE ${d.lote}` : `OS ${d.folhas[0]?.n ?? ""}`, 3, true)
-    + (l.length ? l.map((p) => RISCO + linha(p.local || "sem local", 2, true) + linha(p.nome) + linha(p.codigo) + linha(`Pegar ${un(p.qtd)}`, 2, true) + linha(p.saldo == null ? `estoque ? ${p.outras ?? ""}` : textoEstoque(p))).join("") : RISCO + linha("Nada para pegar."))
+    + (l.length ? porParada(l).map((g) => RISCO + linha(g.titulo.toUpperCase(), 1, true) + g.itens.map((p) => RISCO + linha(p.local || "sem local", 2, true) + linha(p.nome) + linha(p.codigo) + linha(`Pegar ${un(p.qtd)}`, 2, true) + linha(p.saldo == null ? `estoque ? ${p.outras ?? ""}` : textoEstoque(p))).join("")).join("") : RISCO + linha("Nada para pegar."))
     + CORTE;
 }
 
@@ -90,15 +92,15 @@ export function impressoraErrada(nome: string): boolean {
 export const PAPEL_TESTE: PapelTermica = {
   lote: null,
   folhas: [{ n: "00000", maq: "TESTE DA IMPRESSORA DO PICKING", sacola: 7, saida: "sai seg 28/12, 10h", pecas: [
-    { chave: "a", codigo: "643563-9", nome: "ESCOVA DE CARVÃO, PEÇA DE EXEMPLO", qtd: 2, sit: "", local: "A-12", saldo: 8, outras: "S5/2 S9/1" },
+    { chave: "a", codigo: "643563-9", nome: "ESCOVA DE CARVÃO, PEÇA DE EXEMPLO", qtd: 2, sit: "", local: "G3 PT98", saldo: 8, outras: "S5/2 S9/1" },
     { chave: "b", codigo: "F000605097", nome: "INDUZIDO 127V, NOME COMPRIDO PARA CONFERIR A QUEBRA DE LINHA NA BOBINA", qtd: 1, sit: "", local: "", saldo: 0 },
   ] }],
 };
 
 const EXEMPLO: [string, string, number, string][] = [
-  ["515547-6", "ROTOR COMPLETO 127V", 1, "A-03"], ["6292RSF", "ROLAMENTO 629 2RS (210125-4*/210042-8/160090005F/F000615004)", 2, "A-12"],
-  ["6072RSF", "ROLAMENTO 607 2RS", 1, "A-12"], ["195001-2", "ESCOVA DE CARVÃO CB-325", 2, "B-07"], ["F000607062", "ESTATOR 127V", 1, "B-15"],
-  ["1610202024", "BUCHA DE AÇO", 1, "C-01"], ["F016F04460", "VÁLVULA DE RETENÇÃO RVR", 1, "C-22"], ["1607000C5K", "GRUPO MOTOR ET - 19F7", 1, "GAVETA 7"],
+  ["515547-6", "ROTOR COMPLETO 127V", 1, "D5"], ["6292RSF", "ROLAMENTO 629 2RS (210125-4*/210042-8/160090005F/F000615004)", 2, "H5 PT16"],
+  ["6072RSF", "ROLAMENTO 607 2RS", 1, "H5 PT23"], ["195001-2", "ESCOVA DE CARVÃO CB-325", 2, "G3 PT98"], ["F000607062", "ESTATOR 127V", 1, "D3"],
+  ["1610202024", "BUCHA DE AÇO", 1, "H4 PT93"], ["F016F04460", "VÁLVULA DE RETENÇÃO RVR", 1, "PRAT 3 PT58"], ["1607000C5K", "GRUPO MOTOR ET - 19F7", 1, "LOC 38"],
   ["D-34182-UNI", "PONTEIRO SDS-MAX 400 MM UNITÁRIO", 1, ""], ["1607200", "INTERRUPTOR COM TRAVA E CABO DE LIGAÇÃO 127V", 1, ""],
 ];
 /** O mesmo teste com 10 peças, para ver o tamanho do papel (gestor, 26/12). */

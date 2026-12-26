@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { juntarColeta, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
+import { lerLocal, porParada, ROTA } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
@@ -121,13 +122,29 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
 
 const un = (q: number) => `${String(q).replace(".", ",")} un.`;
 
+/** Mapa do estoque visto da porta, só na tela: quantas peças faltam pegar em cada estante, na ordem do caminho. */
+function MapaColeta({ d }: { d: Separacao }) {
+  const l = juntarColeta(d.folhas), paradas = l.map((p) => lerLocal(p.local)?.parada), usadas = [...new Set(paradas)].filter((x) => x !== undefined);
+  const fora = paradas.filter((x) => x === undefined).length;
+  if (!l.length || !usadas.length) return null;
+  const quadro = (id: string) => {
+    const i = ROTA.findIndex((r) => r.id === id), n = paradas.filter((x) => x === i).length;
+    return <div key={id} className={`of-est${n ? " tem" : ""}${id === "PRAT" ? " fundo" : ""}`}><b>{id === "LOC" ? "Escaninhos" : id}</b><span>{n ? `${usadas.indexOf(i) + 1}ª parada, ${n} ${n > 1 ? "peças" : "peça"}` : "nada"}</span></div>;
+  };
+  return (
+    <details open data-teste="mapa-coleta"><summary>Caminho no estoque</summary>
+      <div className="of-mapa">{["PRAT", "A", "C", "B", "D", "H", "E", "G", "LOC"].map(quadro)}<div className="of-porta">Porta</div></div>
+      {fora > 0 && <p className="of-s">{fora} {fora > 1 ? "peças sem local que dê para achar no mapa ficam" : "peça sem local que dê para achar no mapa fica"} no fim da folha.</p>}
+    </details>
+  );
+}
 function FolhaColeta({ d }: { d: Separacao }) {
   const l = juntarColeta(d.folhas);
   return (
     <div className="of-a4">
       <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
       <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Estoque</th></tr></thead>
-        <tbody>{l.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small><br />{p.outras}</small>}</td></tr>)}</tbody>
+        <tbody>{porParada(l).map((g) => <Fragment key={g.titulo}><tr className="of-parada"><th colSpan={5}>{g.titulo}</th></tr>{g.itens.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small><br />{p.outras}</small>}</td></tr>)}</Fragment>)}</tbody>
       </table>
     </div>
   );
@@ -212,6 +229,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
           {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
           {d.semBling && <p className="of-r">O Bling não respondeu: o papel sai sem o local e sem o saldo. Feche e abra de novo para tentar.</p>}
+          <MapaColeta d={d} />
           <h3>{varias ? "Depois de coletar, marque as peças de cada OS" : "Marque cada peça"}</h3>
           {d.folhas.map((f) => (
             <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
