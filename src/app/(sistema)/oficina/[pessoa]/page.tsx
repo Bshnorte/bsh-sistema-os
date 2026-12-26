@@ -4,7 +4,7 @@ import { critica, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo 
 import { verOs } from "@/lib/oficina-visao";
 import { dadosDoSetor, Tela } from "../../pcp/comum";
 import { Sugere, Vivo } from "../../pcp/ui";
-import { Trabalho, type Bloco, type Item } from "./Trabalho";
+import { Trabalho, type Bloco, type Fora, type Item } from "./Trabalho";
 
 export const metadata: Metadata = { title: "Oficina" };
 const BLOCO: Record<Tipo, string> = { o: "Orçamentos", m: "Montagens", l: "Lavagem", r: "Remontagem" };
@@ -31,6 +31,13 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     const j = fila.find((y) => y.k === it.k)!, dia = diaDe(j.s), ult = blocos.at(-1);
     if (ult && ult.t === it.t && ult.dia === dia) { ult.itens.push(it); ult.fim = hora(j.e); } else blocos.push({ chave: `${i}`, t: it.t, dia, titulo: `${tituloDia(dia, hoje)}: ${BLOCO[it.t]}`, ini: hora(j.s), fim: hora(j.e), itens: [it] });
   }
+  // Busca por OS (gestor, 26/12/2026): a que não está na sequência desta pessoa também é achada, com onde ela está.
+  const naFila = new Set(itens.map((i) => i.id));
+  const fora = x.os.filter((o) => !naFila.has(o.id)).map((o): Fora => {
+    const v = verOs(o, q), lavar = o.st === "separar" && !o.limpa;
+    const partes = [v.sit.texto, o.st === "separar" || o.st === "oficina" ? (o.limpa ? "já está limpa" : v.lavagem === "–" ? "falta lavar" : `lavagem ${v.lavagem}`) : "", v.trabalho.texto !== "–" && !v.trabalho.prevista ? `${v.trabalho.rotulo.toLowerCase()} ${v.trabalho.texto}` : ""];
+    return { id: o.id, n: o.n, maq: o.maq, marca: o.marca, onde: partes.filter(Boolean).join(" · "), lavar };
+  });
   const orcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
   const atrasada = monta && prim?.k === monta.k && (limite(x.os.find((o) => o.id === monta.id)!, x.cal) ?? Infinity) <= x.agora;
   const frases = p.papel === "auxiliar"
@@ -41,7 +48,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : "O trabalho de hoje, em sequência"} dados={d}>
       <Vivo />
       <Sugere frases={frases} />
-      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`) ?? null} />
+      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`) ?? null} />
     </Tela>
   );
 }

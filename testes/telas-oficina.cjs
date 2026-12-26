@@ -90,11 +90,11 @@ const PECAS = [
     await h.click(t('separar-lote')); await h.waitForSelector(t('separar-79001'));
     ok(/Supermercado do lote \d+/.test(await h.locator(`${t('of-janela')} h2`).first().innerText()), 'supermercado com número do lote');
     ok(/GAVETA 7/.test(await h.locator(t('separar-79001')).innerText()), 'local da peça veio do Bling');
-    await h.click(t('imprimir-tudo')); await h.waitForFunction(() => window.__imp === 1);
+    await h.click(t('imprimir-outra')); await h.waitForFunction(() => window.__imp === 1);
     ok(await h.locator('.of-papel .of-pick').count() === 3, 'imprime um picking por sacola');
     if (shots) { await h.emulateMedia({ media: 'print' }); await foto(h, 'impressao'); await h.emulateMedia({ media: null }); }
     await h.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-    const marcar = async (n, i, q) => { await h.locator(`${t('separar-' + n)} .of-sep-p`).nth(i).locator(t(q)).click(); return aviso(h); };
+    const marcar = async (n, i, q) => { await h.locator(`${t('separar-' + n)} .of-sep-p`).nth(i).locator(q === 'tem' ? `${t('tem')}, ${t('separar-qtd')}` : t(q)).click(); return aviso(h); };
     await marcar(79001, 0, 'tem'); await marcar(79001, 1, 'tem'); await marcar(79002, 0, 'tem');
     ok(/lote de compra \d+/.test(await marcar(79002, 1, 'nao-tem')), 'peça que falta vai para o lote de compra');
     await marcar(79003, 0, 'nao-tem'); await foto(h, 'separar'); await h.keyboard.press('Escape');
@@ -108,7 +108,13 @@ const PECAS = [
 
     // ── Gabriel ──
     await h.goto(B + '/oficina/gabriel'); await h.waitForSelector('.of-seq.pisca'); ok(/79001/.test(await h.locator('.of-seq').first().innerText()), 'a que só falta lavar é a primeira e pisca'); await foto(h, 'gabriel');
+    // Busca por OS (gestor, 26/12/2026): acha na sequência, limpa o campo ao terminar e diz onde está a que saiu dela.
+    await h.fill(t('busca-os'), '79001'); await h.waitForFunction(() => document.querySelectorAll('.of-seq').length === 1); ok(await h.locator(t('seq-79001')).isVisible(), 'busca mostra só a OS digitada'); await foto(h, 'gabriel-busca');
     await h.click(t('limpa-79001')); ok(/entrou na montagem/.test(await aviso(h)), 'lavou, entrou na montagem');
+    ok(await h.inputValue(t('busca-os')) === '', 'depois de "Está limpa" o campo fica pronto para a próxima');
+    await h.waitForFunction(() => !document.querySelector('[data-teste="seq-79001"]')); await h.fill(t('busca-os'), '79001'); ok(/já está limpa/.test(await h.locator(t('fora-79001')).innerText()) && !await h.locator(t('limpa-79001')).count(), 'fora da sequência: diz que já está limpa, sem botão'); await foto(h, 'gabriel-busca-fora');
+    await h.fill(t('busca-os'), '99999'); ok(/Não achei a OS 99999/.test(await h.locator(t('busca-nada')).innerText()), 'número que não existe: avisa');
+    ok(!/R\$/.test(await h.locator('.of').first().innerText()), 'a tela do Gabriel não mostra valores');
 
     // ── programação ──
     await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); await foto(h, 'programacao');

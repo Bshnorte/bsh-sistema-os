@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MOTIVO_COM_PECA, MOTIVOS_PARADA, type Tipo } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
 import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorida";
@@ -9,12 +9,14 @@ import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalt
 
 export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[] };
 export type Bloco = { chave: string; t: Tipo; dia: number; titulo: string; ini: string; fim: string; itens: Item[] };
+/** OS que não está na sequência desta pessoa: só aparece na busca, dizendo onde está. */
+export type Fora = { id: number; n: string; maq: string; marca: string; onde: string; lavar: boolean };
 type Acao = ReturnType<typeof useAcao>;
 type Pessoa = { id: string; nome: string; auxiliar: boolean };
 const NOME: Record<Tipo, string> = { o: "Orçamento", m: "Montagem", l: "Lavagem", r: "Remontagem" };
 
 /** Tela de quem trabalha na oficina: a máquina de agora e a sequência. Sem valores. */
-export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pessoa; blocos: Bloco[]; atual: Item | null; hojeIso: string; falta: string | null }) {
+export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta }: { pessoa: Pessoa; blocos: Bloco[]; fora: Fora[]; atual: Item | null; hojeIso: string; falta: string | null }) {
   const acao = useAcao(), { rodar, ocupado } = acao;
   const [janela, setJanela] = useState<{ tipo: "vista" | "terminar" | "parar" | "guardar"; item: Item } | null>(null);
   const [indisponivel, setIndisponivel] = useState(false);
@@ -23,6 +25,12 @@ export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pe
   // Sábado de manhã o Gabriel monta: a máquina dele abre como a dos técnicos.
   const tec = !pessoa.auxiliar, monta = tec || (atual ?? proxima)?.t === "m";
   const fechar = () => setJanela(null);
+  // Busca pelo número da OS: filtra a sequência e, com 3 números ou mais, procura também fora dela.
+  const [busca, setBusca] = useState(""), campo = useRef<HTMLInputElement>(null);
+  const num = busca.replace(/\D/g, ""), limpar = () => { setBusca(""); campo.current?.focus(); };
+  const vistos = num ? blocos.map((b) => ({ ...b, itens: b.itens.filter((i) => i.os.n.includes(num)) })).filter((b) => b.itens.length) : blocos;
+  const outras = num.length >= 3 ? fora.filter((o) => o.n.includes(num)).slice(0, 8) : [];
+  const limpa = (id: number, n: string) => <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(id, "l", pessoa.id), () => { if (num) limpar(); })} data-teste={`limpa-${n}`}>Está limpa</button>;
   return (
     <>
       {falta != null ? (
@@ -43,20 +51,24 @@ export function Trabalho({ pessoa, blocos, atual, hojeIso, falta }: { pessoa: Pe
       )}
       <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar. Montagem, só no sábado de manhã.</p>}
-        {!blocos.length && <p>Nada programado. Quando o PCP mandar, aparece aqui.</p>}
-        {blocos.map((b) => (
+        <div className="of-form of-buscaos" role="search"><input ref={campo} type="search" inputMode="numeric" autoComplete="off" aria-label="Buscar OS pelo número" placeholder="Buscar OS pelo número" value={busca} onChange={(e) => setBusca(e.target.value)} data-teste="busca-os" />{busca && <button type="button" className="of-b" onClick={limpar}>Limpar busca</button>}</div>
+        {num && !vistos.length && !outras.length && <p data-teste="busca-nada">{num.length < 3 ? "Não está na sua sequência. Digite mais números para procurar nas outras." : `Não achei a OS ${num} entre as que estão em trabalho.`}</p>}
+        {!blocos.length && !num && <p>Nada programado. Quando o PCP mandar, aparece aqui.</p>}
+        {vistos.map((b) => (
           <div key={b.chave}><div className={`of-bl t-${b.t}`}>{b.titulo}, {b.ini} às {b.fim}</div>
             {b.itens.map((i) => (
               <div key={i.k} className={`of-seq${i.t === "l" && i.os.esperaLavar ? " pisca" : ""}`} data-teste={`seq-${i.os.n}`}>
                 <b>OS {i.os.n}</b><Maquina maq={i.os.maq} marca={i.os.marca} />
                 <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
                 {tec || i.t === "m" ? <span>{i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
-                  : i.t === "l" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(i.id, "l", pessoa.id))} data-teste={`limpa-${i.os.n}`}>Está limpa</button>
+                  : i.t === "l" ? limpa(i.id, i.os.n)
                     : <button type="button" className="of-b ok" onClick={() => setJanela({ tipo: "guardar", item: i })}>Terminei</button>}
               </div>
             ))}
           </div>
         ))}
+        {outras.length > 0 && <div data-teste="busca-fora"><h3>Fora da sua sequência</h3>
+          {outras.map((o) => <div key={o.id} className="of-seq" data-teste={`fora-${o.n}`}><b>OS {o.n}</b><Maquina maq={o.maq} marca={o.marca} /><span>{o.maq}<br /><span className="of-s">{o.onde}</span></span>{!tec && o.lavar ? limpa(o.id, o.n) : <span />}</div>)}</div>}
       </section>
       {janela?.tipo === "vista" && <Janela titulo={`OS ${janela.item.os.n}, vista explodida`} fechar={fechar} larga><VistaDaOs item={janela.item} acao={acao} /></Janela>}
       {janela?.tipo === "terminar" && <JanelaTerminar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}

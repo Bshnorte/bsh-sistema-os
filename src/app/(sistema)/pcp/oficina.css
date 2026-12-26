@@ -151,5 +151,8 @@ main:has(.of) { max-width: 1380px; }
 .of-volta { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr) 56px minmax(0, 160px); gap: 4px 12px; align-items: center; width: 100%; font-size: 13px; cursor: pointer; }
 span.of-sq { display: inline-flex; } .of-volta-f input { flex: 1 1 260px; max-width: 440px; }
 @media (max-width: 640px) { .of-volta { grid-template-columns: 24px minmax(0, 1fr) auto; } .of-volta span:nth-of-type(1), .of-volta .of-s { grid-column: 2 / 4; } .of-volta span:nth-of-type(2) { grid-area: 1 / 3; } }
+.of-buscaos { margin: 4px 0 12px; } .of-buscaos input { min-height: 44px; font-size: 16px; max-width: 420px; }
+/* Lembretes da Chavinha não cobrem os botões do PCP e da Oficina: um por vez, e nenhum com janela aberta. O contador do boneco continua; as críticas travam a tela como sempre. */
+body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) { display: none; }
 .of-f li small { display: block; } .of-atd { list-style: none; margin: 6px 0; padding: 0; } .of-atd li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; border-top: 1px solid var(--li); padding: 7px 0; overflow-wrap: anywhere; } .of-atd small { margin-left: auto; }
 .of-apr .of-forn { margin-bottom: 12px; }
