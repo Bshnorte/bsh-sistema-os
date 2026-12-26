@@ -28,7 +28,7 @@ function kommo({ conversas = [{ entity_type: "lead", entity_id: 5, updated_at: 1
   };
   return { pedido, chamadas, bots, campos: () => campos };
 }
-const texto = textoPedido("TV Lar", [{ codigo: "1610202024", nome: "Anel", qtd: 1 }], 9);
+const texto = textoPedido("TV Lar", [{ codigo: "1610202024", qtd: 1 }], { contato: "Jairo", primeiro: true, hora: 9 });
 {
   const k = kommo();
   igual("manda", await enviarPedidoPeloKommo(k.pedido, 1, texto), { ok: true });
@@ -42,7 +42,9 @@ for (const [nome, op, incerto] of [["sem conversa não manda", { conversas: [] }
   if (op.bot === undefined) igual(`${nome}: robô parado`, k.bots.length, 0);
 }
 igual("frase do cliente é recusada antes de tudo", await (async () => { const k = kommo(); const r = await enviarPedidoPeloKommo(k.pedido, 1, "*Problema relatado:* x"); return [r.ok, k.chamadas.length]; })(), [false, 0]);
-igual("saudação pela hora", [9, 12, 18].map((h) => textoPedido("Xavier", [], h).split("!")[0]), ["Bom dia", "Boa tarde", "Boa noite"]);
+igual("saudação pela hora", [9, 12, 18].map((hora) => textoPedido("Xavier", [], { primeiro: true, hora }).split("!")[0]), ["Bom dia", "Boa tarde", "Boa noite"]);
+igual("primeiro do dia", texto, "Bom dia! Jairo, preciso das peças abaixo:\n1610202024, 1 un.");
+igual("do segundo em diante, sem saudação", textoPedido("TV Lar", [{ codigo: "A", qtd: 2 }], { contato: "Jairo", primeiro: false }), "Jairo, preciso das peças abaixo:\nA, 2 un.");
 igual("portal e internet ficam fora", [CONTATO_FORNECEDOR.Makita, CONTATO_FORNECEDOR.Internet], [undefined, undefined]);
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

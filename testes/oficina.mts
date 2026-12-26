@@ -237,7 +237,7 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   ok(unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 2 }, 1) === 1, "a OS baixou a quantidade no Bling: não passa do pedido");
   const l = [o({ id: 1, n: "1", sacola: 1 }), o({ id: 2, n: "2", sacola: 5 }), o({ id: 3, n: "3", sacola: 6, pecas: [{ ...peca("ok"), origem: "Hunter OS 9" }] }), o({ id: 4, n: "4", sacola: null })];
   const outras = outrasSacolas(l, [{ id: 9, n: "9", sacola: 2, pecas: [{ chave: "X1", qtd: 2, origem: "Estoque" }] }], 1, "X1");
-  ok(textoOutras(outras) === "2 na S2, 1 na S5", "outras sacolas: conta as a desfazer; não conta a própria, a sem sacola nem a do Hunter");
+  ok(textoOutras(outras) === "S2/2 S5/1", "outras sacolas: conta as a desfazer; não conta a própria, a sem sacola nem a do Hunter");
   const div = (saldo: number, achou = 0) => textoDivergencia({ n: "1", quem: "Henrique", codigo: "X1", nome: "Rolamento", pede: 2, achou, saldo, outras });
   ok(/Bling mostra 4.*pede 2, Henrique achou 0/.test(div(4)) && /S2, OS 9: 2 un/.test(div(4)) && /Sem explicação: 1 un/.test(div(4)), "divergência: mostra as sacolas e o que sobra sem explicação");
   ok(/explicam a diferença/.test(div(3)) && div(0) === "" && div(-1) === "" && div(1, 1) === "" && div(5, 2) === "", "saldo todo em sacolas; sem saldo ou tudo achado não avisa");

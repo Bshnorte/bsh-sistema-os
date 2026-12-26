@@ -154,3 +154,5 @@ span.of-sq { display: inline-flex; } .of-volta-f input { flex: 1 1 260px; max-wi
 .of-buscaos { margin: 4px 0 12px; } .of-buscaos input { min-height: 44px; font-size: 16px; max-width: 420px; }
 /* Lembretes da Chavinha não cobrem os botões do PCP e da Oficina: um por vez, e nenhum com janela aberta. O contador do boneco continua; as críticas travam a tela como sempre. */
 body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) { display: none; }
+.of-f li small { display: block; } .of-atd { list-style: none; margin: 6px 0; padding: 0; } .of-atd li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; border-top: 1px solid var(--li); padding: 7px 0; overflow-wrap: anywhere; } .of-atd small { margin-left: auto; }
+.of-apr .of-forn { margin-bottom: 12px; }

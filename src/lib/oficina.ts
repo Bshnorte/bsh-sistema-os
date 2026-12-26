@@ -252,8 +252,8 @@ export function outrasSacolas(os: Pick<Os, "id" | "n" | "sacola" | "pecas">[], p
   for (const s of paradas) for (const p of s.pecas) if (p.chave === chave) por(s, p.qtd, p.origem);
   return l.sort((a, b) => a.sacola - b.sacola);
 }
-/** "1 na S5, 2 na S8" */
-export const textoOutras = (l: NaOutra[]) => l.map((x) => `${numero(x.qtd)} na S${x.sacola}`).join(", ");
+/** "S5/1 S8/2": número da sacola / quantidade da peça nela (formato do gestor, 26/12). */
+export const textoOutras = (l: NaOutra[]) => l.map((x) => `S${x.sacola}/${numero(x.qtd)}`).join(" ");
 /** Aviso à Patricia: o Bling mostra saldo e o PCP não achou (gestor, 26/12). Vazio = não há divergência. */
 export function textoDivergencia(d: { n: string; quem: string; codigo: string; nome: string; pede: number; achou: number; saldo: number; outras: NaOutra[] }): string {
   if (d.achou >= d.pede || d.saldo <= d.achou) return "";
