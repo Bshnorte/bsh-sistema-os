@@ -76,6 +76,7 @@ main:has(.of) { max-width: 1380px; }
 /* separação e papel */
 .of-sep { border: 1px solid var(--li); border-radius: 12px; padding: 8px 13px; margin-bottom: 10px; }
 .of-sep-p { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; border-top: 1px solid var(--li); padding: 7px 0; } .of-sep-p small { display: block; } .of-outra { grid-column: 2 / 4; justify-self: start; }
+.of input.of-quantas { width: 52px; text-align: center; }
 .of-local { font-size: 15px; font-weight: 700; }
 .of-a4 { border: 1px solid #8795a4; padding: 16px 18px; background: #fff; margin: 10px 0; } .of-a4 h3 { margin-top: 0; } .of table { font-size: 13px; } .of th { font-size: 12.5px; font-weight: 500; } .of th, .of td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--li); } .of .n { text-align: right; font-variant-numeric: tabular-nums; }
 .of-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }

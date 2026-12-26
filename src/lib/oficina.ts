@@ -201,6 +201,8 @@ export function filaDaSituacao(nome: string | null | undefined): Fila {
 export type SitPeca = "" | "ok" | "falta" | "cotando" | "marcus" | "comprada";
 export type Peca = {
   chave: string; codigo: string; nome: string; qtd: number; sit: SitPeca;
+  /** Unidades que já estão na sacola. Menos que `qtd` = falta comprar o resto (gestor, 26/12). */
+  tem: number;
   /** De onde veio a peça que está na sacola. */
   origem: string | null;
   usado: string | null;
@@ -224,6 +226,15 @@ export type Os = {
   mudarNoBling: string | null;
 };
 
+/** Unidades na sacola pela linha gravada. `guardada` vale para a parte do estoque; quando a compra chega, completa. */
+export function unidadesNaSacola(x: { situacao?: unknown; origem?: unknown; guardada?: unknown } | null | undefined, qtd: number): number {
+  if (x?.situacao !== "ok") return 0;
+  return x.origem === "Estoque" && x.guardada != null ? Math.min(qtd, Number(x.guardada)) : qtd;
+}
+/** 1 un. (a quantidade do Bling pode ter vírgula). */
+export const numero = (q: number) => String(Math.round(q * 1000) / 1000).replace(".", ",");
+export const falta = (p: Pick<Peca, "qtd" | "tem">) => Math.round((p.qtd - p.tem) * 1000) / 1000;
+export const textoParcial = (p: Pick<Peca, "qtd" | "tem" | "sit">) => (p.sit !== "ok" && p.tem > 0 ? `${numero(p.tem)} de ${numero(p.qtd)} na sacola, ` : "");
 export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
 export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
 export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;

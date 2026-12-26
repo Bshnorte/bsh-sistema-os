@@ -3,7 +3,7 @@
 // Manual: ESC @ volta ao modo gravado na impressora; GS F9 20 01 põe ESC/POS só neste trabalho
 // (não grava nada nela) e GS F9 1F 31 devolve o modo de antes.
 
-export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; sit: string; local: string; saldo: number | null };
+export type PecaTermica = { chave: string; codigo: string; nome: string; qtd: number; tem?: number; sit: string; local: string; saldo: number | null };
 export type FolhaTermica = { id?: number; n: string; maq: string; sacola: number; saida: string; pecas: PecaTermica[] };
 export type PapelTermica = { folhas: FolhaTermica[]; lote: number | null };
 export type TipoPapel = "tudo" | "coleta" | "pickings";
@@ -58,7 +58,7 @@ export function juntarColeta(folhas: Pick<FolhaTermica, "pecas">[]): LinhaColeta
   for (const f of folhas) for (const p of f.pecas) {
     if (p.sit === "ok" || p.sit === "marcus" || p.sit === "comprada") continue;
     const x = m.get(p.chave) ?? { local: p.local, nome: p.nome, codigo: p.codigo, qtd: 0, saldo: p.saldo };
-    x.qtd += p.qtd;
+    x.qtd += p.qtd - (p.tem ?? 0);
     m.set(p.chave, x);
   }
   return [...m.values()].sort((a, b) => Number(!a.local) - Number(!b.local) || a.local.localeCompare(b.local, "pt-BR", { numeric: true }));

@@ -10,7 +10,7 @@ import { blingEscrever } from "@/lib/bling";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, sacolaSemUso, semDataPrevista,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, sacolaSemUso, unidadesNaSacola, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -79,7 +79,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const [nosso, pecasR, estados, compras, padrao, hist, obs, paradas, avisos, ...nomes] = await Promise.all([
       emLotes<Linha>(ids, (l) => admin.from("oficina_os").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, ordem, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l).order("ordem").limit(5000)),
-      emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("bling_id, chave, situacao, origem, codigo_usado").in("bling_id", l)),
+      emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_padrao").select("os_bling_id, modelo, tensao, marca").in("os_bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
@@ -109,10 +109,15 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       const e = mEstado.get(`${id}|${chave}`), c = mCompra.get(`${id}|${chave}`);
       m.set(chave, {
         chave, codigo: String(i.codigo ?? "").trim(), nome: String(i.nome ?? "").trim() || "Peça sem nome", qtd: Number(i.quantidade ?? 1) || 1,
-        sit: e?.situacao === "ok" ? "ok" : c ? (c.situacao as Peca["sit"]) : e ? "falta" : "",
+        tem: 0, sit: c ? (c.situacao as Peca["sit"]) : e ? "falta" : "",
         origem: (e?.origem as string) ?? null, usado: ((e?.codigo_usado ?? c?.codigo_usado) as string) ?? null,
         lote: c ? Number(c.lote_id) : null, chega: c?.situacao === "comprada" ? ((c.prazo as string) ?? null) : null,
       });
+    }
+    // Só depois de somar as linhas repetidas se sabe se a quantidade na sacola basta.
+    for (const [id, m] of pecasDe) for (const p of m.values()) {
+      p.tem = unidadesNaSacola(mEstado.get(`${id}|${p.chave}`), p.qtd);
+      if (p.tem >= p.qtd) { p.sit = "ok"; p.lote = null; p.chega = null; }
     }
     const equipe = (eq.data ?? []) as Pessoa[];
     const nomePessoa = new Map(equipe.map((p) => [p.id, p.nome]));

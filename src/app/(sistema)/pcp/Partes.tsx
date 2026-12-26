@@ -156,6 +156,24 @@ function Impressao({ d, o, fim }: { d: Separacao; o: TipoPapel; fim: () => void 
   return createPortal(<div className="folha-impressao of of-papel"><Papelada d={d} o={o} /></div>, document.body);
 }
 
+/** A OS pede mais de uma: diz quantas há; o resto vai para a compra (gestor, 26/12). */
+function QuantasSeparar({ qtd, ocupado, separar }: { qtd: number; ocupado: boolean; separar: (q: number) => void }) {
+  const [v, setV] = useState(String(qtd).replace(".", ","));
+  const q = Number(v.replace(",", ".")), vale = v.trim() !== "" && q > 0 && q <= qtd, br = (x: number) => String(Math.round(x * 1000) / 1000).replace(".", ",");
+  const mudar = (x: number) => setV(br(Math.min(qtd, Math.max(1, x))));
+  return (
+    <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); if (vale) separar(q); }}>
+      <span className="of-qt">
+        <button type="button" className="of-b" aria-label="Menos uma" disabled={ocupado || !(q > 1)} onClick={() => mudar(q - 1)}>−</button>
+        <input className="of-quantas" aria-label={`Quantidade a separar, de ${br(qtd)}`} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} data-teste="quantas" />
+        <button type="button" className="of-b" aria-label="Mais uma" disabled={ocupado || !(q < qtd)} onClick={() => mudar(q + 1)}>+</button>
+        <span>de {br(qtd)}</span>
+      </span>
+      <button className="of-b ok" disabled={ocupado || !vale} data-teste="separar-qtd">{vale && q < qtd ? `Separar ${br(q)}, comprar ${br(qtd - q)}` : `Separar ${vale ? br(q) : ""}`}</button>
+    </form>
+  );
+}
+
 export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: () => void; acao: Acao }) {
   const [d, setD] = useState<Separacao | null>(null);
   const [erro, setErro] = useState("");
@@ -167,12 +185,12 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
     abrirSeparacao(chave.split(",").map(Number)).then((r) => { if (vivo) { if (r.dados) setD(r.dados); else setErro(r.erro ?? "Não consegui abrir."); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
     return () => { vivo = false; };
   }, [chave]);
-  const responder = (f: FolhaOs, p: FolhaOs["pecas"][number], r: "tem" | "nao" | "desfazer" | { de: number; n: string }) =>
-    acao.rodar(() => (typeof r === "string" ? marcarPeca(f.id, p.chave, r) : usarDeOutra(f.id, p.chave, r.de)), (res) => {
-      const sit = r === "nao" ? "falta" : r === "desfazer" ? "" : "ok";
-      const texto = r === "nao" ? (res.ok ?? "falta, a comprar") : r === "desfazer" ? "a separar" : r === "tem" ? "Estoque, na sacola" : `Veio da OS ${r.n}, na sacola`;
+  const responder = (f: FolhaOs, p: FolhaOs["pecas"][number], r: "tem" | "nao" | "desfazer" | number | { de: number; n: string }) =>
+    acao.rodar(() => (typeof r !== "object" ? marcarPeca(f.id, p.chave, r) : usarDeOutra(f.id, p.chave, r.de)), (res) => {
+      const parte = typeof r === "number" && r < p.qtd, sit = r === "nao" || parte ? "falta" : r === "desfazer" ? "" : "ok";
+      const texto = r === "nao" || parte ? (res.ok ?? "falta, a comprar") : r === "desfazer" ? "a separar" : typeof r !== "object" ? "Estoque, na sacola" : `Veio da OS ${r.n}, na sacola`;
       // Muda na hora, sem ler o Bling de novo.
-      setD((x) => x && { ...x, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, outra: sit === "ok" ? null : z.outra } : z)) })) });
+      setD((x) => x && { ...x, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, tem: r === "nao" || r === "desfazer" ? 0 : typeof r === "number" ? r : z.qtd, outra: sit === "ok" ? null : z.outra } : z)) })) });
     });
   const varias = (d?.folhas.length ?? ids.length) > 1, f0 = d?.folhas[0];
   return (
@@ -201,7 +219,8 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
                   <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{p.saldo != null ? `, Bling: ${p.saldo}` : ""}</small></span>
                   {p.sit === "" ? (
                     <span className="of-acoes">
-                      <button type="button" className="of-b ok" disabled={acao.ocupado} onClick={() => responder(f, p, "tem")} data-teste="tem">Na sacola</button>
+                      {p.qtd > 1 ? <QuantasSeparar qtd={p.qtd} ocupado={acao.ocupado} separar={(q) => responder(f, p, q)} />
+                        : <button type="button" className="of-b ok" disabled={acao.ocupado} onClick={() => responder(f, p, "tem")} data-teste="tem">Na sacola</button>}
                       <button type="button" className="of-b v" disabled={acao.ocupado} onClick={() => responder(f, p, "nao")} data-teste="nao-tem">Não tem</button>
                     </span>
                   ) : (

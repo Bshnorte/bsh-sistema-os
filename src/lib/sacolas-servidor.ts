@@ -3,7 +3,7 @@ import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { primeiraLinha } from "@/lib/padronizacao";
 import { chaveDaPeca, type Oficina } from "@/lib/oficina-servidor";
-import { ATIVA_NA_OFICINA, sacolaADesfazer, saiuSemUsar } from "@/lib/oficina";
+import { ATIVA_NA_OFICINA, sacolaADesfazer, saiuSemUsar, unidadesNaSacola } from "@/lib/oficina";
 
 // Sacolas a desfazer (gestor, 25/12/2026): a sacola é um segundo estoque físico. Quando a OS sai da fila,
 // as peças voltam ao estoque principal e o PCP confirma uma por uma. Nada é liberado sozinho.
@@ -42,7 +42,7 @@ export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]
 
   const clientes = [...new Set([...os.values()].map((x) => x.l.cliente_id).filter((x): x is string => Boolean(x)))];
   const [guardadas, itens, hist, nomes] = await Promise.all([
-    admin.from("oficina_pecas").select("bling_id, chave, origem, em").eq("situacao", "ok").in("bling_id", ids).limit(3000),
+    admin.from("oficina_pecas").select("*").eq("situacao", "ok").in("bling_id", ids).limit(3000),
     admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", ids).limit(3000),
     admin.from("os_bling_situacoes").select("bling_id, visto_em").in("bling_id", ids).order("visto_em", { ascending: false }).limit(3000),
     admin.from("clientes").select("id, nome").in("id", clientes),
@@ -59,7 +59,7 @@ export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]
       const iguais = doBling.filter((i) => chaveDaPeca(i.codigo as string, i.nome as string) === g.chave);
       return {
         chave: String(g.chave), codigo: String(iguais[0]?.codigo ?? "").trim() || String(g.chave), nome: String(iguais[0]?.nome ?? "").trim() || "Peça que saiu da OS no Bling",
-        qtd: iguais.reduce((s, i) => s + (Number(i.quantidade ?? 1) || 1), 0) || 1, origem: String(g.origem ?? "Estoque"),
+        qtd: unidadesNaSacola(g, iguais.reduce((s, i) => s + (Number(i.quantidade ?? 1) || 1), 0) || Number(g.guardada ?? 1)), origem: String(g.origem ?? "Estoque"),
       };
     });
     // Conta desde a saída da fila; sem histórico, desde a última mexida na sacola.
