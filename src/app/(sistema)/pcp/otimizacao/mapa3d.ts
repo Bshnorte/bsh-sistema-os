@@ -111,8 +111,9 @@ export function criarMapa(caixa: HTMLElement, tocou: (prateleira: string, num: s
         potes.add(a);
       };
       if (e.id === "L") {
-        const [a, z, q] = arrumacao.L, alt = ALTURA / Math.ceil((z - a + 1) / q), w = larg / q;
-        for (let k = 0; k <= z - a; k++) por("L", String(k + a), [w - 0.015, alt - 0.03, FUNDO - 0.04], [-larg / 2 + ((k % q) + 0.5) * w, Math.floor(k / q) * alt + alt / 2 + 0.01, 0]);
+        // Ao contrário dos potes, o 1 fica em cima, à esquerda, e as fileiras vêm descendo (gestor, 26/12/2026).
+        const [a, z, q] = arrumacao.L, fil = Math.ceil((z - a + 1) / q), alt = ALTURA / fil, w = larg / q;
+        for (let k = 0; k <= z - a; k++) por("L", String(k + a), [w - 0.015, alt - 0.03, FUNDO - 0.04], [-larg / 2 + ((k % q) + 0.5) * w, (fil - 1 - Math.floor(k / q)) * alt + alt / 2 + 0.01, 0]);
         continue;
       }
       for (let p = 1; p <= e.n; p++) {

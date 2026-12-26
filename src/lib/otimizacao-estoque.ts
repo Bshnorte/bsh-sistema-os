@@ -11,7 +11,7 @@ export type Giro = {
   primeiraFoto: string | null; ultimaFoto: string | null; produtos: number; semLer: number;
 };
 
-/** Potes da esquerda para a direita de quem olha de frente; a fileira seguinte vai por cima. */
+/** Potes da esquerda para a direita de quem olha de frente; a fileira seguinte vai por cima. Nos escaninhos (L) o 1 fica em cima e as fileiras descem. */
 export const ARRUMACAO_PADRAO: Record<string, Arrumacao> = {
   G1: [1, 48, 16], G2: [49, 91, 16], G3: [92, 138, 16], H1: [1, 30, 15], H2: [31, 60, 15], H3: [61, 90, 15], H4: [91, 120, 15], H5: [1, 30, 15],
   P1: [1, 24, 12], P2: [25, 48, 12], P3: [49, 72, 12], P4: [73, 96, 12], P5: [97, 120, 12], L: [1, 65, 10],

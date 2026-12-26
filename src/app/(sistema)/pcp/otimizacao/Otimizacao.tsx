@@ -143,7 +143,7 @@ function Arrumar({ g, arrumacao, acao, ler, sugerida, frente }: { g: Giro; arrum
   const mudar = (x: string) => { setK(x); frente(x); };
   return (
     <section className="of-cx" data-teste="arrumar"><h2>Corrigir a arrumação dos potes</h2>
-      <p className="of-s">Potes da esquerda para a direita, de frente, e a fileira seguinte por cima. Conferiu na estante? Acerte os números: o desenho muda para todos.</p>
+      <p className="of-s">{k === "L" ? "Escaninhos da esquerda para a direita, de frente: o primeiro em cima e as fileiras descendo." : "Potes da esquerda para a direita, de frente, e a fileira seguinte por cima."} Conferiu na estante? Acerte os números: o desenho muda para todos.</p>
       <div className="of-acoes"><label htmlFor="ot-pra">Prateleira</label><select id="ot-pra" value={k} onChange={(e) => mudar(e.target.value)}>{PRATELEIRAS.map((p) => <option key={p} value={p}>{nomePrateleira(p)}{g.arrumacao[p] ? " (conferida)" : ""}</option>)}</select>
         {sugerida && sugerida !== k && PRATELEIRAS.includes(sugerida) && <button type="button" className="of-ln" onClick={() => mudar(sugerida)}>Usar {nomePrateleira(sugerida)}, a do pote escolhido</button>}</div>
       <Numeros key={`${k}-${arrumacao[k]?.join()}`} inicial={arrumacao[k]} ocupado={acao.ocupado} salvar={(v) => acao.rodar(() => salvarArrumacao(k, v), () => { void ler().then(() => frente(k)); })} />
@@ -154,7 +154,7 @@ function Numeros({ inicial, ocupado, salvar }: { inicial?: Arrumacao; ocupado: b
   const [v, setV] = useState<string[]>(inicial ? inicial.map(String) : ["", "", ""]);
   return (
     <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); salvar(v.map(Number)); }}>
-      {["Primeiro pote", "Último pote", "Por fileira"].map((t, i) => <label key={t} className="ot-n">{t}<input inputMode="numeric" value={v[i]} onChange={(e) => setV(v.map((x, j) => (j === i ? e.target.value : x)))} /></label>)}
+      {["Primeiro número", "Último número", "Por fileira"].map((t, i) => <label key={t} className="ot-n">{t}<input inputMode="numeric" value={v[i]} onChange={(e) => setV(v.map((x, j) => (j === i ? e.target.value : x)))} /></label>)}
       <button className="of-b p" disabled={ocupado || v.some((x) => !/^\d+$/.test(x.trim()))}>Salvar para todos</button>
       {!inicial && <span className="of-s">Hoje está como peça solta.</span>}
     </form>
