@@ -251,6 +251,16 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   const med = await p.evaluate(() => { const l = document.querySelector('[data-teste=chavinha-lista]'); const e = document.querySelector('[data-teste=chavinha-texto]').getBoundingClientRect(); return { lado: document.querySelector('.chv-painel').scrollWidth <= document.querySelector('.chv-painel').clientWidth, lista: l.scrollWidth <= l.clientWidth, alt: l.clientHeight, campo: e.bottom <= innerHeight }; });
   ok(med.lado && med.lista && med.campo && med.alt > 200, 'celular 360: sem corte, campo à vista, lista com espaço ' + JSON.stringify(med));
   await foto('12-celular');
+  // Horário comercial (26/12/2026): loja fechada não lembra; quando abre, lembra.
+  const loja = (aberto) => p.evaluate((x) => { const d = JSON.parse(localStorage.getItem('chv_falso')); d.par.aberto = x;
+    if (!d.msgs.some((m) => m.id === 'hc')) d.msgs.push({ id: 'hc', fio_id: null, autor_id: 'G', para_usuario_id: 'P', para_setor_id: null, nivel: 'normal', texto: 'Aviso fora de hora', anexos: [], criado_em: new Date().toISOString(), recebido_em: null, resolvido_em: null });
+    localStorage.setItem('chv_falso', JSON.stringify(d)); sessionStorage.clear(); }, aberto);
+  await p.setViewportSize({ width: 1366, height: 800 });
+  await loja(false); await como('P');
+  ok(!(await p.isVisible('[data-teste=chavinha-lembretes]')), 'loja fechada: sem lembrete');
+  ok(await p.isVisible('[data-teste=chavinha-contador]'), 'loja fechada: a mensagem continua no contador');
+  await loja(true); await como('P');
+  ok(await p.isVisible('[data-teste=chavinha-lembretes]'), 'loja aberta: o lembrete aparece');
   ok(erros.length === 0, 'sem erro na página' + (erros.length ? ': ' + erros.join(' | ') : ''));
   await b.close();
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK');
