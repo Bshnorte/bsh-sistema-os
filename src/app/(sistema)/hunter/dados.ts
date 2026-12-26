@@ -163,7 +163,15 @@ type LinhaItem = { codigo: string | null; nome: string | null; valor_unitario: n
 const tensaoDaVista = (t: string) => (["127V", "220V"].includes(classeTensao(t)) ? classeTensao(t) : "");
 
 /** Máquinas paradas que usam a peça: vistas explodidas da Biblioteca + OS em que ela já foi orçada. */
-export async function buscarPeca(codigo: string): Promise<BuscaPeca> {
+const lerVersoes = () => lerTudo<VersaoVista>((de, ate) => clienteAdmin().from("biblioteca_versoes").select("id, modelo, tensao, apelidos").eq("ativa", true).order("id").range(de, ate));
+type BaseDoHunter = { paradas: Parada[]; versoes: VersaoVista[] };
+/** O que não muda de uma peça para outra: quem busca várias lê uma vez só. */
+export async function baseDoHunter(): Promise<BaseDoHunter> {
+  const [{ paradas }, versoes] = await Promise.all([carregarParadas(), lerVersoes()]);
+  return { paradas, versoes };
+}
+
+export async function buscarPeca(codigo: string, base?: BaseDoHunter): Promise<BuscaPeca> {
   const digitado = codigo.trim().slice(0, 60);
   const chave = chavePeca(digitado);
   if (chave.length < 4) return { resultado: null, sugestoes: [] };
@@ -179,9 +187,8 @@ export async function buscarPeca(codigo: string): Promise<BuscaPeca> {
   }
   const chaves = new Set(textos.keys());
 
-  const [{ paradas }, versoes, vista, itens] = await Promise.all([
-    carregarParadas(),
-    lerTudo<VersaoVista>((de, ate) => admin.from("biblioteca_versoes").select("id, modelo, tensao, apelidos").eq("ativa", true).order("id").range(de, ate)),
+  const [{ paradas, versoes }, vista, itens] = await Promise.all([
+    base ?? baseDoHunter(),
     lerTudo<LinhaVista>((de, ate) =>
       admin.from("biblioteca_pecas").select("versao_id, codigo, codigo_formatado, nome").in("codigo", [...chaves])
         .order("versao_id").order("pagina").order("ordem").range(de, ate)),
