@@ -1,6 +1,6 @@
 // Picking na térmica MP-4200 TH (comandos ESC/POS). Nada é impresso.
 // Uso: node --experimental-strip-types testes/picking-termica.mts
-import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, pickingBase64, quebrar, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
+import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -31,6 +31,8 @@ for (const m of tudo.matchAll(/\x1d!([\s\S])|\x1bE[\s\S]|\x1d\xf9\x1f1|\x1b[@i]|
 }
 ok(larga > 0 && larga <= 40, `cabe na bobina (linha mais larga: ${larga} de 40)`);
 ok(Buffer.from(pickingBase64(lote, "tudo"), "base64").toString("latin1") === tudo, "base64 guarda os bytes dos comandos");
+const dez = comandosPicking(PAPEL_TESTE_10, "pickings");
+ok(cortes(dez) === 1 && PAPEL_TESTE_10.folhas[0].pecas.every((x) => dez.includes(x.codigo)) && PAPEL_TESTE_10.folhas[0].pecas.length === 10, "teste com 10 peças: todas no papel, um corte só");
 ok(impressoraErrada("Microsoft Print to PDF") && impressoraErrada("Argox OS-214 plus series PPLA") && !impressoraErrada("MP-4200 TH"), "recusa impressora que não é a térmica");
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");

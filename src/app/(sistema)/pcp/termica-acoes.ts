@@ -2,7 +2,7 @@
 
 import { exigirOficina } from "@/lib/usuario";
 import { estadoDoTrabalho, type EstadoEtiqueta } from "@/lib/etiqueta";
-import { impressoraErrada, PAPEL_TESTE, pickingBase64, type PapelTermica, type TipoPapel } from "@/lib/picking-termica";
+import { impressoraErrada, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, type PapelTermica, type TipoPapel } from "@/lib/picking-termica";
 import { enviarCru, estadoImpressora, estadoNoPrintnode, impressoraPicking, printnodeConfigurado } from "@/lib/printnode";
 
 // Picking direto na térmica do PCP, sem a janela de imprimir do navegador. Não grava nada: o papel é o
@@ -27,9 +27,9 @@ export async function imprimirNaTermica(d: PapelTermica, tipo: TipoPapel): Promi
   return mandar(d.lote ? `Picking lote ${d.lote}` : `Picking OS ${d.folhas[0].n}`, d, tipo);
 }
 
-export async function testarTermica(): Promise<Impressao> {
+export async function testarTermica(dez = false): Promise<Impressao> {
   await exigirOficina();
-  return mandar("Teste do picking", PAPEL_TESTE, "pickings");
+  return mandar("Teste do picking", dez === true ? PAPEL_TESTE_10 : PAPEL_TESTE, "pickings");
 }
 
 export async function acompanharTermica(trabalho: number): Promise<Impressao> {
