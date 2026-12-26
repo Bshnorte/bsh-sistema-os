@@ -8,14 +8,21 @@ import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { AprovarCompra } from "./AprovarCompra";
 import {
-  ajudaDoLote, chegouCompra, clienteAceitou, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedirAceite, porEstoque,
-  salvarRetorno, sugestoesEstoque, usarCompativel, usarHunter, type Ajuda,
+  chegouCompra, clienteAceitou, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedirAceite, porEstoque,
+  salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
+import type { Ajuda } from "./ajuda-servidor";
 
 export type LinhaVista = Linha & { ordem: string[]; melhor: string | null; pronta: boolean; ninguemTem: boolean; valor: number; avisos: Record<string, { tarde: string[]; soTem: number | null }> };
 type LoteVista = { id: number; situacao: SitLote; urgente: boolean; itens: ItemCompra[] };
 const NOME_LOTE: Record<SitLote, [string, string]> = { cotando: ["cotando", "a"], marcus: ["com o Marcus", "a"], comprado: ["comprado, a caminho", ""], fim: ["tudo chegou", "o"] };
 const numero = (t: string) => { const n = Number(t.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
+/** Leitura demorada por fora das ações, para não segurar os botões. Desiste em 30 segundos. */
+async function ler<T>(lote?: number): Promise<T> {
+  const r = await fetch(`/pcp/compra/ajuda${lote ? `?lote=${lote}` : ""}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json() as Promise<T>;
+}
 const osDaLinha = (l: Linha) => l.estoque ? "Estoque" : [...new Set(l.itens.map((i) => i.n))].join(", ");
 const comHunter = (l: Linha) => l.itens.find((i) => i.hunterOs) ?? null;
 
@@ -56,14 +63,14 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
   atende: { n: string; tudo: boolean; falta: string[] }[]; valorOs: number; valorEstoque: number; limite: number;
 }) {
   const { rodar, ocupado } = acao;
-  const [ajuda, setAjuda] = useState<Ajuda | null>(null);
+  const [ajuda, setAjuda] = useState<Ajuda | null>(null), [falhou, setFalhou] = useState(false), [vez, setVez] = useState(0);
   const [janela, setJanela] = useState<{ tipo: "pedido" | "retorno"; f: string[] } | null>(null);
   const chave = linhas.map((l) => l.grupo).join("|");
   useEffect(() => {
     let vivo = true;
-    ajudaDoLote(lote.id).then((a) => vivo && setAjuda(a)).catch(() => {});
+    ler<Ajuda>(lote.id).then((a) => { if (vivo) { setAjuda(a); setFalhou(false); } }).catch(() => vivo && setFalhou(true));
     return () => { vivo = false; };
-  }, [lote.id, chave]);
+  }, [lote.id, chave, vez]);
 
   const daCompra = linhas.filter((l) => !comHunter(l));
   // Na ordem em que aparecem na lista: A, B, C...
@@ -96,7 +103,8 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
                   {[0, 1, 2, 3].map((i) => l.ordem[i] ? caixa(l.ordem[i]) : <span key={i} className="vz" />)}
                   {l.estoque ? <span className="vz" /> : h || doadoras.length ? (
                     <label className="of-ch hu"><input type="checkbox" checked={Boolean(h)} disabled={ocupado} onChange={(e) => { const sim = e.target.checked; rodar(() => usarHunter(lote.id, l.grupo, sim ? doadoras[0].id : null)); }} /><span>Hunter<small>OS {h ? h.hunterN : doadoras.map((x) => x.n).join(" e ")}</small></span></label>
-                  ) : <span className="of-ch hn">{ajuda ? "nenhuma máquina" : "procurando…"}</span>}
+                  ) : falhou || ajuda?.semBusca.includes(l.grupo) ? <button type="button" className="of-ch hn" onClick={() => { setAjuda(null); setFalhou(false); setVez((x) => x + 1); }} data-teste="hunter-de-novo">não consegui, procurar de novo</button>
+                    : <span className="of-ch hn">{ajuda ? "nenhuma máquina" : "procurando…"}</span>}
                   <select aria-label={`Outro fornecedor para ${l.codigo}`} value="" disabled={ocupado || Boolean(h)} onChange={(e) => { const f = e.target.value; if (f) rodar(() => marcarFornecedor(lote.id, l.grupo, f, true)); }}>
                     <option value="">+ outro</option>{fornecedores.filter((f) => !l.ordem.includes(f.nome) && !extras.some((c) => c.fornecedor === f.nome)).map((f) => <option key={f.nome}>{f.nome}</option>)}
                   </select>
@@ -180,7 +188,7 @@ function Estoque({ acao, lote, valorOs, valorEstoque, limite, jaTem }: { acao: A
   const { rodar, ocupado } = acao;
   const [sug, setSug] = useState<{ lista: (Giro & { qtd: number })[]; erro?: string } | null>(null);
   const [f, setF] = useState({ codigo: "", nome: "", marca: "Makita", qtd: "1" });
-  useEffect(() => { let vivo = true; sugestoesEstoque().then((s) => vivo && setSug(s)).catch(() => vivo && setSug({ lista: [], erro: "Não consegui ler agora." })); return () => { vivo = false; }; }, []);
+  useEffect(() => { let vivo = true; ler<NonNullable<typeof sug>>().then((s) => vivo && setSug(s)).catch(() => vivo && setSug({ lista: [], erro: "Não consegui ler agora." })); return () => { vivo = false; }; }, []);
   const teto = valorOs * limite;
   return (
     <section className="of-cx"><h2>Sugestões para o estoque</h2><p className="of-s">Peças baratas e que saem bastante. A que você escolher entra na lista acima.</p>
