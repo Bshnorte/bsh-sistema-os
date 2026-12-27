@@ -13,7 +13,7 @@ const os = (saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Furadeira", cli: "Cliente", marca: "Bosch", modelo: "", tensao: "", bling: "Aprovada", st: "separar", entrada: "2027-01-10", saida, minuto: null, proposta: null, limpa: true, prioridade: false, sacola: null, pecas: [peca("ROTOR", "")],
   esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false, obs: 0, parou: null, prazoDecidido: true, novaEm: null, taxaOk: true, mudarNoBling: null, ...m,
 });
-const quadro = (l: Os[], em = agora) => montarQuadro({ os: l, emCurso: [], equipe: [J, G], cal, regras: REGRAS_INICIAIS, agora: em, manual: { ordem: null, minimos: {} } });
+const quadro = (l: Os[], em = agora) => montarQuadro({ os: l, emCurso: [], equipe: [J, G], cal, regras: REGRAS_INICIAIS, agora: em });
 let it = 0;
 const item = (o: Os, nome: string, m: Partial<ItemCompra> = {}): ItemCompra => ({ id: ++it, os: o.id, n: o.n, chave: nome, codigo: nome, nome, marca: "Bosch", qtd: 1, usado: null, situacao: "cotando", fornecedor: null, preco: null, prazo: null, hunterOs: null, hunterN: null, clienteAceitou: false, origem: "pcp", ...m });
 const cot = (fornecedor: string, m: Partial<Cotacao> = {}): Cotacao => ({ fornecedor, marcado: true, escolhido: false, qtdPedida: null, enviado: false, respondido: false, naoTem: false, preco: null, qtdTem: null, prazo: null, ...m });

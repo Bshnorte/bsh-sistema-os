@@ -12,7 +12,7 @@ let id = 0;
 const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({ id: ++id, n: String(96000 + id), maq: "Esmerilhadeira", cli: "Cliente", marca: "Makita", modelo: "", tensao: "", bling: "", st, entrada: "2027-01-13", saida, minuto: 600, proposta: null, limpa: st !== "separar", prioridade: false, sacola: null,
   pecas: [peca(st === "oficina" ? "ok" : "")], esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false, obs: 0, parou: null, prazoDecidido: false, novaEm: null, taxaOk: true, mudarNoBling: null, ...m });
 const agora = T("2027-01-13T10:20"), hoje = D("2027-01-13"); // quarta
-const quadro = (l: Os[], m: Partial<Entrada> = {}) => montarQuadro({ os: l, emCurso: [], equipe, cal, regras: REGRAS_INICIAIS, agora, manual: { ordem: null, minimos: {} }, ...m });
+const quadro = (l: Os[], m: Partial<Entrada> = {}) => montarQuadro({ os: l, emCurso: [], equipe, cal, regras: REGRAS_INICIAIS, agora, ...m });
 
 // Horas do gestor: 4h, 12h40, 5h e 3h20
 const h = (d: string, c = cal) => (["o", "m", "l", "r"] as const).map((t) => horasDoProcesso(t, D(d), equipe, c)).join();

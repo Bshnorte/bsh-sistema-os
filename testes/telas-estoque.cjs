@@ -43,7 +43,7 @@ const ESCOVA = 6003, ROTOR = 6002;
     await criar(1, [[ESCOVA, 'ZT00022', 2], [ROTOR, 'ZT-0001-1', 1]]); await criar(2, [[ESCOVA, 'ZT00022', 1]]); await criar(3, [[ESCOVA, 'ZT00022', 1]]); await criar(4, [[ESCOVA, 'ZT00022', 1]]); await criar(5, [[ESCOVA, 'ZT00022', 1]]); await criar(6, [[ESCOVA, 'ZT00022', 1]]);
     await sim('/__teste/estoque', { alerta: PERMISSAO, falha: 0, saldos: { [ESCOVA]: 5, [ROTOR]: 0 } });
     const h = await entrar(conta.pcp);
-    const mandar = async (n) => { await h.goto(B + '/pcp/programacao'); await h.fill(t('mandar-numero'), String(79300 + n)); await h.click(t('mandar')); return aviso(h); };
+    const mandar = async (n) => { await h.goto(B + '/pcp'); await h.fill(t('mandar-numero'), String(79300 + n)); await h.click(t('mandar')); return aviso(h); };
     const impedir = async (n) => {
       await h.goto(B + '/pcp'); await h.click(`${t('os-' + (79300 + n))} .of-hh button`); const d = h.locator(t('impedida')); await d.locator('summary').click();
       await d.locator('select').selectOption({ index: 1 });

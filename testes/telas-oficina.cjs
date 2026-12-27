@@ -38,7 +38,7 @@ const PECAS = [
     await admin.from('usuarios').update({ perfil, nome }).eq('id', data.user.id);
   }
   const feriados = psql("select valor from public.parametros_loja where chave = 'feriados'");
-  const limpar = () => psql(`delete from public.compras_cotacoes; delete from public.compras_itens; delete from public.compras_lotes; delete from public.oficina_sugestoes; delete from public.oficina_ausencias;
+  const limpar = () => psql(`delete from public.compras_cotacoes; delete from public.compras_itens; delete from public.compras_lotes; delete from public.oficina_sugestoes; delete from public.oficina_ausencias; delete from public.oficina_travas; delete from public.programacao_pedidos;
     delete from public.oficina_anotacoes; delete from public.pecas_compativeis; update public.oficina_plano set ordem = null, minimos = '{}'; delete from public.os_bling where bling_id between 791000 and 791999;`);
   limpar();
   // Sábado entra na conta de "próximos dias" só para o auxiliar; feriado de verdade atrapalharia o teste.
@@ -57,7 +57,7 @@ const PECAS = [
   const entrar = async (c, width = 1366) => {
     const p = await (await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1 })).newPage();
     p.setDefaultTimeout(12000);
-    p.on('pageerror', (e) => erros.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
+    p.on('pageerror', (e) => erros.push(`${p.url()} ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error') erros.push(m.text()); });
     await p.goto(B + '/login'); await p.fill('#email', c[0]); await p.fill('#senha', c[1]); await p.click('button[type=submit]'); await p.waitForURL(B + '/');
     return p;
   };
@@ -120,14 +120,14 @@ const PECAS = [
 
     // ── programação ──
     await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); await h.click('.of-mudou button:has-text("Entendi")'); await h.waitForSelector('.of-mudou', { state: 'detached' }); await foto(h, 'programacao');
-    const zona = async (p, pessoa) => { const b = await p.locator(`[data-zona][data-coluna=m][data-pessoa=${pessoa}] h4`).first().boundingBox(); return [b.x + 40, b.y + b.height + 12]; };
-    const arrastar = async (p, sel, [x, y]) => { const b = await p.locator(sel).first().boundingBox(); await p.mouse.move(b.x + b.width - 20, b.y + b.height - 6); await p.mouse.down(); await p.mouse.move(x, y, { steps: 8 }); await p.mouse.up(); };
-    await arrastar(h, t('bandeja-79003'), await zona(h, 'adayan')); ok(/não foi lavada/.test(await aviso(h)), 'sem lavar não entra na montagem');
-    const deOnde = await h.locator('[data-k=m791001]').evaluate((e) => e.closest('[data-pessoa]').dataset.pessoa), para = deOnde === 'adayan' ? 'janderson' : 'adayan';
-    await arrastar(h, '[data-k=m791001]', await zona(h, para)); ok(/^Pode/.test(await aviso(h)), 'arrastar para o outro técnico funciona');
-    await h.waitForSelector(`[data-pessoa=${para}] [data-k=m791001]`); ok(true, 'o card mudou de coluna');
-    await h.click(t('faltas')); await h.click(`${t('of-janela')} button:has-text("Adayan")`); await h.click(t('marcar-falta')); ok(/redistribuído/.test(await aviso(h)), 'falta marcada');
-    await h.click(`${t('of-janela')} button:has-text("Desfazer")`); await aviso(h); await h.keyboard.press('Escape');
+    // O arraste e o efeito têm teste próprio (telas-programacao). Aqui: trocar de técnico pela OS e marcar falta.
+    ok(/Falta lavar|Separar|Liberar/.test(await h.locator(t('linha-os-79003')).innerText()) && !await h.locator('[data-k=m791003]').count(), 'sem lavar não entra na montagem');
+    const abrirOs = async (n) => { await h.fill(t('busca-campo'), String(n)); await h.click(`${t('ficha')} button:has-text("Abrir a OS")`); await h.waitForSelector(t('horario')); }, valeu = async () => { await h.waitForSelector(`${t('efeito')}, ${t('of-aviso')}`); if (await h.locator(t('efeito')).count()) await h.click(t('confirmar')); return aviso(h); };
+    await abrirOs(79001); const para = /Adayan/.test(await h.locator(`${t('horario')} p`).first().innerText()) ? 'janderson' : 'adayan';
+    await h.click(`${t('horario')} button:has-text("${para === 'adayan' ? 'Adayan' : 'Janderson'}")`); ok(/79001/.test(await valeu()), 'trocar de técnico pela OS');
+    ok(psql("select pessoa from public.oficina_travas where chave = 'm791001'") === para, 'ficou com o outro técnico, com cadeado');
+    await h.click(t('faltas')); await h.click(`${t('of-janela')} button:has-text("Gabriel")`); await h.waitForSelector(t('efeito-numeros')); await h.click(`${t('of-janela')} [aria-label=Dia] button >> nth=1`); await h.waitForSelector(t('efeito-numeros')); await h.click(t('marcar-falta')); ok(/redistribuído/.test(await aviso(h)), 'falta marcada');
+    await h.click(t('desfazer')); await valeu(); ok(psql('select count(*) from public.oficina_ausencias') === '0', 'desfazer tira a falta');
 
     // ── compra ──
     await h.goto(B + '/pcp/compra'); await h.waitForSelector(t('linha-ZT-9990-9')); await h.waitForTimeout(1500); await foto(h, 'compra');
@@ -158,7 +158,7 @@ const PECAS = [
     psql("insert into public.oficina_anotacoes (modelo, posicao, texto, autor) values ('X', '1', 'x', 'x')");
     await h.goto(B + `/oficina/${para}`); await h.waitForSelector(t('sequencia')); await foto(h, 'tecnico');
     ok(/B-04/.test(await h.locator(`${t('seq-79001')} ${t('local')}`).innerText()), 'na montagem também mostra a prateleira da máquina');
-    psql("update public.oficina_plano set ordem = null, minimos = '{}'"); await h.goto(B + `/oficina/${para}`);
+    psql('delete from public.oficina_travas'); await h.goto(B + `/oficina/${para}`);
     const comecou = await admin.from('oficina_trabalhos').insert({ bling_id: 791004, tipo: 'm', pessoa: para }); if (comecou.error) throw comecou.error;
     await h.reload(); await h.waitForSelector(t('maquina-atual')); await h.waitForSelector(t('nota-pos')); ok(/C-02/.test(await h.locator(`${t('maquina-atual')} ${t('local')}`).innerText()), 'a máquina em andamento mostra a prateleira'); ok(!/R\$/.test(await h.locator('main').innerText()), 'técnico não vê valores'); ok(await h.locator('.of-pos >> text=Posição 41').count() === 1, 'peça pela posição no desenho');
     await h.fill(t('nota-pos'), '41'); await h.fill(t('nota-texto'), 'Encaixar a mola antes da tampa'); await h.click('.of-form button'); await aviso(h); await h.waitForSelector('.of-nota >> text=Peça 41'); ok(true, 'anotação na peça'); await foto(h, 'servico');

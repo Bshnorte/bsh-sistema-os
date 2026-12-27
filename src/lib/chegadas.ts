@@ -3,28 +3,13 @@
 // mexe nas outras OS: espera a decisão do gestor. Só contas, sem banco.
 // Teste: node --experimental-strip-types testes/chegadas.mts
 import {
-  dataNaFila, ddmm, diaDe, diaDoIso, filaDaSituacao, primeiraSaida, programar, quando, semana, textoSaida,
+  ddmm, diaDe, diaDoIso, filaDaSituacao, fimDe, primeiraSaida, programar, quando, semana, textoSaida, vaiEsperar,
   type Entrada, type Os, type Plano, type Quadro,
 } from "./oficina.ts";
 
-/** A máquina precisa estar pronta 2 horas antes de o cliente chegar (gestor, 26/12). */
-export const FOLGA_MIN = 120;
-/** Sem hora marcada, conta como se o cliente viesse na abertura da loja; se é hoje, ele pode vir até ela fechar. */
-const ABRE = 480, FECHA = 1020, DIA = 1440;
 /** Depois disto, sem decisão, a OS entra na fila comum com a data do Bling. */
 export const DIAS_DECIDIR = 3;
 const MAX_CHEGADAS = 8;
-
-export function clienteVem(o: Pick<Os, "saida" | "dataFila" | "minuto">, hoje?: number): number | null {
-  const d = dataNaFila(o);
-  return d ? diaDoIso(d) * DIA + (o.minuto ?? (diaDoIso(d) === hoje ? FECHA : ABRE)) : null;
-}
-export const vaiEsperar = (o: Pick<Os, "saida" | "dataFila" | "minuto">, fim: number | null | undefined, hoje?: number): boolean => {
-  const vem = clienteVem(o, hoje);
-  return vem != null && fim != null && fim > vem - FOLGA_MIN;
-};
-/** Quando a máquina fica pronta (montagem ou remontagem). */
-export const fimDe = (p: Plano, id: number): number | null => { const s = p.os.get(id); return s?.m?.e ?? s?.r?.e ?? null; };
 
 export type Chegada = {
   /** Quando ficaria pronta se passasse a valer agora. */

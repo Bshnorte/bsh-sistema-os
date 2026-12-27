@@ -2,174 +2,326 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Alvo, Tipo } from "@/lib/oficina";
+import { achar } from "@/lib/busca-pcp";
+import { duracao, hora, NOME_TIPO, type Tipo } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
-import { desfazerFalta, fecharSeparacao, marcarFalta, moverCard, organizarSozinho, type RMover } from "../acoes";
-import { CampoMandar, JanelaOs, JanelaSeparar } from "../Partes";
-import { Janela, Maquina, useAcao, Vivo } from "../ui";
+import { FILTROS, type Barra, type DiaPessoa, type Filtro, type Intencao, type LinhaOs, type LinhaPessoa, type Sinal, type Vencida } from "@/lib/programacao";
+import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "../acoes";
+import { Cadeado, CorpoEfeito, useMudar } from "../Efeito";
+import { JanelaOs, JanelaSeparar } from "../Partes";
+import { Janela, useAcao, Vivo } from "../ui";
+import { encerrarPedido, mandarDatas, mudar, type Janela as DadosEfeito } from "./acoes";
+import { Busca, Selo } from "./Busca";
 
-type Card = { k: string; id: number; n: string; hora: string; maq: string; tipo: Tipo; fazendo: boolean; critica: boolean; direita: string };
-export type Coluna = { chave: "l" | "m" | "r"; pessoa: string; nome: string; titulo: string; dias: { dia: number; titulo: string; nota: string; cards: Card[] }[]; depois: number };
-export type Agora = { pessoa: string; faz: string; os: { n: string; maq: string; marca: string; texto: string; saida: string; fazendo: boolean; critica: boolean } | null };
-type Solta = { k: string; coluna: string; alvo: Alvo };
+// Programação nova (gestor, 26/12/2026, protótipo final v2): linha do tempo por pessoa, três sinais, cadeado, efeito
+// antes de valer, lista de OS e busca. Arrastar é só com o mouse; no toque, abra a OS e escolha o dia.
 
-const Tique = ({ ok, nome }: { ok: boolean; nome: string }) => <span><i className={`of-tk${ok ? " ok" : ""}`} aria-hidden="true">{ok ? "✓" : ""}</i>{nome}<span className="of-oculto">{ok ? " sim" : " não"}</span></span>;
+export type AgoraPessoa = { id: string; nome: string; faz: string; os: { id: number; n: string; maq: string; texto: string; pct: number } | null; depois: string; livre: string };
+export type Pendencia = {
+  chave: string; os: { id: number; n: string } | null; titulo: string; texto: string; urgente: boolean; botao: string;
+  acao: { tipo: "ver" | "encerrar"; id: number } | { tipo: "ir"; href: string } | { tipo: "mudar"; i: Intencao } | { tipo: "datas" } | { tipo: "filtro"; f: Filtro };
+};
+type DiaTela = { dia: number; iso: string; nome: string };
 
-export function Programacao({ colunas, agora, bandeja, semData, vistas, equipe, faltas, hoje, hojeIso, aMao, gestor }: {
-  colunas: Coluna[]; agora: Agora[]; bandeja: OsVista[]; semData: OsVista[]; vistas: Record<number, OsVista>; equipe: { id: string; nome: string }[];
-  faltas: { pessoa: string; dia: string; motivo: string; nome: string; quando: string }[]; hoje: number; hojeIso: string; aMao: boolean; gestor: boolean;
+const INI = 460, ALMOCO = 720, VOLTA = 780, FIM = 1020;
+const X = (m: number) => ((m - INI) / (FIM - INI)) * 100, larg = (a: number, b: number) => ((b - a) / (FIM - INI)) * 100;
+const classe = (s: Sinal, velha: boolean) => (velha ? " dv" : s === "espera" ? " cr" : s === "folga" ? " fo" : "");
+const mai = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
+const TIPOS: Tipo[] = ["m", "o", "l", "r"];
+
+export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias, tempo, dias, hoje, agora, vencidas, cadeados, abrirDatas }: {
+  linhas: LinhaOs[]; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
 }) {
-  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
-  const [aberta, setAberta] = useState<OsVista | null>(null);
-  const [separando, setSeparando] = useState<number | null>(null);
-  const [faltando, setFaltando] = useState(false);
-  const [conflito, setConflito] = useState<{ s: Solta; r: RMover } | null>(null);
-  const [arrasta, setArrasta] = useState<{ k: string; n: string; maq: string } | null>(null);
-  const [alvo, setAlvo] = useState<Omit<Solta, "k"> | null>(null);
-  const fantasma = useRef<HTMLDivElement>(null);
-  const parar = useRef<(() => void) | null>(null);
-  useEffect(() => () => parar.current?.(), []);
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao);
+  const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
+  const [dia, setDia] = useState<number | "semana">(dias[0]?.dia ?? hoje), [filtro, setFiltro] = useState<Filtro>("todas"), [texto, setTexto] = useState(""), [tudo, setTudo] = useState(false), [todasPend, setTodasPend] = useState(false);
+  const lista = useRef<HTMLElement>(null);
+  // Veio da tarefa do Painel: tira o pedido do endereço, para atualizar a página não abrir a janela de novo.
+  useEffect(() => { if (window.location.search.includes("abrir=")) window.history.replaceState(null, "", "/pcp/programacao"); }, []);
 
-  const soltar = (s: Solta, modo: "conferir" | "melhor" | "assim" = "conferir") => rodar(() => moverCard(s.k, s.coluna, s.alvo, modo), (r: RMover) => setConflito(r.atrasa ? { s, r } : null));
+  const acha = texto.trim() ? achar(linhas, texto) : [], daBusca = acha.length ? new Set(acha.map((l) => l.id)) : null;
+  const passa = (id: number) => { const l = linhas.find((x) => x.id === id); return Boolean(l && l.filtros.includes(filtro) && (!daBusca || daBusca.has(id))); };
+  const apagado = filtro !== "todas" || daBusca ? (id: number) => (passa(id) ? "" : " fora") : () => "";
+  const vis = linhas.filter((l) => l.filtros.includes(filtro) && (!daBusca || daBusca.has(l.id)));
+  const diaAtual = dia === "semana" || dias.some((d) => d.dia === dia) ? dia : dias[0]?.dia ?? hoje;
 
-  /** Arrasta com o mouse pelo card inteiro; no toque, pela alça, para não atrapalhar a rolagem. */
-  const pegar = (e: React.PointerEvent, c: { k: string; n: string; maq: string }) => {
-    if (e.button !== 0 || ocupado || (e.pointerType !== "mouse" && !(e.target as Element).closest(".of-gp"))) return;
-    const x0 = e.clientX, y0 = e.clientY;
-    let andando = false, ultimo: Omit<Solta, "k"> | null = null;
-    const achar = (x: number, y: number): Omit<Solta, "k"> | null => {
-      const el = document.elementFromPoint(x, y), zona = el?.closest<HTMLElement>("[data-zona]");
-      if (!zona) return null;
-      const cards = [...zona.querySelectorAll<HTMLElement>("[data-k]")].filter((z) => z.dataset.k !== c.k && z.dataset.fazendo !== "1");
-      const antes = cards.find((z) => { const r = z.getBoundingClientRect(); return y < r.top + r.height / 2; });
-      return { coluna: zona.dataset.coluna!, alvo: { pessoa: zona.dataset.pessoa!, dia: Number(zona.dataset.dia), antesDe: antes?.dataset.k ?? null } };
-    };
-    const mexer = (ev: PointerEvent) => {
-      if (!andando) {
-        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
-        andando = true;
-        setArrasta(c);
-      }
-      ev.preventDefault();
-      if (fantasma.current) fantasma.current.style.transform = `translate(${ev.clientX + 8}px, ${ev.clientY - 16}px)`;
-      if (ev.clientY < 70) window.scrollBy(0, -14); else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
-      const novo = achar(ev.clientX, ev.clientY);
-      if (JSON.stringify(novo) !== JSON.stringify(ultimo)) { ultimo = novo; setAlvo(novo); }
-    };
-    const fim = () => {
-      document.removeEventListener("pointermove", mexer); document.removeEventListener("pointerup", largar); document.removeEventListener("pointercancel", fim); document.removeEventListener("keydown", tecla);
-      parar.current = null;
-      setArrasta(null); setAlvo(null);
-    };
-    const largar = () => { const s = andando ? ultimo : null; fim(); if (s) soltar({ k: c.k, ...s }); };
-    const tecla = (ev: KeyboardEvent) => { if (ev.key === "Escape") fim(); };
-    document.addEventListener("pointermove", mexer, { passive: false }); document.addEventListener("pointerup", largar); document.addEventListener("pointercancel", fim); document.addEventListener("keydown", tecla);
-    parar.current = fim;
+  const irLista = (f: Filtro) => { setFiltro(f); setTexto(""); setTudo(false); lista.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const mandar = (id: number) => { const l = linhas.find((x) => x.id === id); if (l) rodar(() => mandarParaOficina(l.n)); };
+  const fazer = (l: LinhaOs) => {
+    if (l.acao?.tipo === "mandar") mandar(l.id);
+    else if (l.acao?.tipo === "separar") setSeparando(l.id);
+    else if (l.acao?.tipo === "liberar") rodar(() => liberarSemPeca(l.id));
+    else if (l.acao?.tipo === "datas") setDatas(l.id);
+    else if (l.acao) mud.pedir({ tipo: "frente", id: l.id, sim: true });
   };
-  const marca = (c: Coluna, dia: number, antesDe: string | null) => alvo && alvo.coluna === c.chave && alvo.alvo.pessoa === c.pessoa && alvo.alvo.dia === dia && alvo.alvo.antesDe === antesDe ? <div className="of-ln0" /> : null;
+  const atender = ({ acao: a }: Pendencia) => {
+    if (a.tipo === "ver") mud.abrirPedido(a.id);
+    else if (a.tipo === "encerrar") rodar(() => encerrarPedido(a.id));
+    else if (a.tipo === "ir") router.push(a.href);
+    else if (a.tipo === "mudar") mud.pedir(a.i);
+    else if (a.tipo === "datas") setDatas("todas");
+    else if (a.tipo === "filtro") irLista(a.f);
+  };
+  const { pegar, arrastando, dica } = useArrastar({ tempo, hoje, agora, ocupado, avisar, soltar: mud.pedir });
+  const vista = aberta != null ? vistas[aberta] : undefined, linha = aberta != null ? linhas.find((l) => l.id === aberta) : undefined;
+  const pend = todasPend ? pendencias : pendencias.slice(0, 4);
 
   return (
     <>
       <Vivo />
-      <CampoMandar acao={acao} prontas={bandeja.filter((o) => o.acao === "mandar").map((o) => ({ n: o.n, sacola: o.sacola }))} />
-      <section className="of-cx of-agr"><h2>Sendo montado agora</h2>
-        <div>{agora.map((a) => (
-          <div key={a.pessoa} className={a.os?.fazendo ? (a.os.critica ? "on cr" : "on") : ""}>
-            {a.os && <Maquina maq={a.os.maq} marca={a.os.marca} />}
-            <p><b>{a.pessoa}: {a.faz}</b>{a.os && <><br />OS {a.os.n} {a.os.maq}<br />{a.os.texto} · {a.os.saida}</>}</p>
-          </div>
-        ))}</div>
-      </section>
-      <div className="of-entre">
-        <p><b>Arraste os cards</b> para mudar o horário, o dia ou o técnico. O sistema confere as regras antes de aceitar.</p>
-        <span className="of-acoes">
-          {aMao && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(organizarSozinho)}>Deixar o sistema organizar de novo</button>}
-          <button type="button" className="of-b" onClick={() => setFaltando(true)} data-teste="faltas">Marcar quem não veio ou não vem</button>
-        </span>
-      </div>
-      {faltas.length > 0 && <p className="of-am">{faltas.map((f) => `${f.nome}: ${f.pessoa === "loja" ? "" : "não vem "}${f.quando}`).join(" · ")}</p>}
-      <div className={`of-qd${arrasta ? " of-arrastando" : ""}`} data-teste="quadro">
-        <div className="of-col bandeja"><div className="of-cb"><h3>Aprovado/Cliente</h3><span>ainda não liberadas</span></div>
-          <div className="of-lg"><span>tem folga</span><span className="n1">atenção</span><span className="n2">urgente</span><span className="cr">crítica</span></div>
-          {!bandeja.length && <p className="of-s">Nenhuma OS esperando.</p>}
-          {bandeja.map((o) => (
-            <div key={o.id} className={`of-cd ${o.nivel}`} onPointerDown={(e) => pegar(e, { k: `m${o.id}`, n: o.n, maq: o.maq })} data-teste={`bandeja-${o.n}`}>
-              <span className="of-gp" aria-hidden="true">⠿</span>
-              <span className="l1"><button type="button" className="of-num" onClick={() => setAberta(o)}>{o.n}</button><i>{o.saida}</i></span>
-              <span className="l2">{o.maq}</span><span className="l2"><b>{o.cli}</b></span>
-              <span className="tks"><Tique ok={o.limpa} nome="Lavada" /><Tique ok={o.completa} nome="Peças" /></span>
-              {o.esperaLavar ? <span className="l3">só falta lavar</span> : o.acao === "mandar" ? <span className="l3 o">pronta para a oficina</span> : null}
-            </div>
-          ))}
-        </div>
-        {colunas.map((c) => (
-          <div key={c.chave + c.pessoa} className={`of-col c-${c.chave}`}>
-            <div className="of-cb"><h3>{c.titulo}</h3><span>{c.nome}</span></div>
-            {c.dias.map((d) => (
-              <div key={d.dia} className="of-zn" data-zona="1" data-coluna={c.chave} data-pessoa={c.pessoa} data-dia={d.dia}>
-                <h4>{d.titulo} {d.nota && <small>{d.nota}</small>}</h4>
-                {d.cards.map((k) => (
-                  <div key={k.k}>
-                    {marca(c, d.dia, k.k)}
-                    <div className={`of-cd t-${k.tipo}${k.critica ? " cr" : ""}${arrasta?.k === k.k ? " indo" : ""}`} data-k={k.k} data-fazendo={k.fazendo ? "1" : undefined} onPointerDown={k.fazendo ? undefined : (e) => pegar(e, k)}>
-                      {!k.fazendo && <span className="of-gp" aria-hidden="true">⠿</span>}
-                      <span className="l1"><button type="button" className="of-num" onClick={() => vistas[k.id] && setAberta(vistas[k.id])}>{k.n}</button> {k.hora}<i>{k.direita}</i></span>
-                      <span className="l2">{k.maq}</span>
-                    </div>
-                  </div>
-                ))}
-                {marca(c, d.dia, null)}
-                {!d.cards.length && !d.nota && <p className="of-s">livre</p>}
-              </div>
-            ))}
-            {c.depois > 0 && <p className="of-s">e mais {c.depois} depois desta semana</p>}
-            {c.chave === "r" && semData.length > 0 && (
-              <div className="of-semdata" data-teste="sem-data">
-                <h4>Não remontar: {semData.length} <small>espera a taxa no Bling e a data do cliente</small></h4>
-                {semData.map((o) => (
-                  <button key={o.id} type="button" className="of-cd" onClick={() => setAberta(o)}><span className="l1"><b>{o.n}</b></span><span className="l2">{o.maq}</span><span className="l2">{o.sit.texto.replace("Desmontada, ", "")}</span></button>
-                ))}
-              </div>
-            )}
+      <Busca linhas={linhas} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
+      <section className="of-cx of-ago" aria-label="Oficina agora" data-teste="agora">
+        {agoraPessoas.map((a) => (
+          <div key={a.id}><small>{a.nome}, {a.faz}</small>
+            {a.os && <><p><button type="button" className="of-num" onClick={() => setAberta(a.os!.id)}>{a.os.n}</button> {a.os.maq}</p><small>{a.os.texto}</small><Fio p={a.os.pct} /></>}
+            {a.depois && <small>{a.depois}</small>}{a.livre && <small>{a.livre}</small>}
           </div>
         ))}
+        <div><small>Prontas para montar</small><p><b>{duracao(prontas.min)}</b> em {prontas.n} OS</p><small>lavadas e com peça, ou liberadas</small></div>
+      </section>
+      <div className={`of-duas${pendencias.length ? "" : " so"}`}>
+        <div>
+          <section className={`of-cx${arrastando ? " of-arrastando" : ""}`} data-teste="quadro">
+            <div className="of-entre">
+              <span className="of-dias" role="group" aria-label="Dia">{dias.map((d) => <button key={d.dia} type="button" className={`of-b${diaAtual === d.dia ? " on" : ""}`} aria-pressed={diaAtual === d.dia} data-dia={d.dia} onClick={() => setDia(d.dia)}>{mai(d.nome)}</button>)}<button type="button" className={`of-b${diaAtual === "semana" ? " on" : ""}`} aria-pressed={diaAtual === "semana"} onClick={() => setDia("semana")} data-teste="semana">Semana</button></span>
+              <span className="of-acoes">
+                {cadeados.length > 0 && <span className="of-s"><Cadeado /> {cadeados.length === 1 ? "1 cadeado" : `${cadeados.length} cadeados`} <button type="button" className="of-ln" disabled={ocupado} onClick={() => mud.pedir({ tipo: "soltar", ks: cadeados })} data-teste="soltar-todos">Soltar{cadeados.length > 1 ? " todos" : ""}</button></span>}
+                <button type="button" className="of-b" disabled={ocupado || !mud.desfazer} onClick={() => mud.desfazer?.()} data-teste="desfazer">Desfazer</button>
+                <button type="button" className="of-b" onClick={() => setFalta(true)} data-teste="faltas">Marcar falta</button>
+              </span>
+            </div>
+            {diaAtual === "semana" ? <Semana tempo={tempo} dias={dias} abrir={setAberta} pegar={pegar} apagado={apagado} desfazer={(chave) => mud.pedir({ tipo: "desfalta", chave })} />
+              : <UmDia tempo={tempo} dia={diaAtual} hoje={hoje} agora={agora} abrir={setAberta} pegar={pegar} apagado={apagado} desfazer={(chave) => mud.pedir({ tipo: "desfalta", chave })} />}
+            <p className="of-leg">{TIPOS.map((t) => <span key={t}><i className={`t-${t}`} />{NOME_TIPO[t]}</span>)}<span className="of-r">contorno vermelho: cliente vai esperar</span><span className="of-am">contorno laranja: sem folga</span><span>pontilhada: prevista</span><span>cinza: data vencida</span><span className="of-soMouse">Arraste para mudar. A OS arrastada fica com cadeado até as 17h do dia; as outras se ajustam.</span></p>
+          </section>
+          <section className="of-cx" ref={lista} data-teste="lista">
+            <div className="of-fls" role="group" aria-label="Filtrar as OS">{FILTROS.map(([f, nome]) => { const n = linhas.filter((l) => l.filtros.includes(f)).length; return <button key={f} type="button" className={`of-b${filtro === f ? " on" : ""}${n && f === "espera" ? " ve" : n && f === "folga" ? " am" : ""}`} aria-pressed={filtro === f} onClick={() => { setFiltro(f); setTudo(false); }} data-teste={`filtro-${f}`}>{nome}<i>{n}</i></button>; })}</div>
+            {filtro === "velha" && <p className="of-s">Ficam no fim da fila e fora de Cliente vai esperar e Sem folga até o cliente aceitar uma nova data. {vencidas.length > 0 && <button type="button" className="of-ln" onClick={() => setDatas("todas")}>Escolher as datas</button>}</p>}
+            {!vis.length ? <p>Nenhuma OS aqui.</p> : <Tabela l={tudo ? vis : vis.slice(0, 10)} abrir={setAberta} fazer={fazer} ocupado={ocupado} />}
+            {vis.length > 10 && <button type="button" className="of-ln" onClick={() => setTudo(!tudo)} data-teste="mostrar-todas">{tudo ? "Mostrar menos" : `Mostrar as ${vis.length}`}</button>}
+          </section>
+        </div>
+        {pendencias.length > 0 && (
+          <aside className="of-cx of-pend" aria-label="Pendências da programação" data-teste="pendencias">
+            <h2>Pendências <span className="of-tg">{pendencias.length}</span></h2>
+            {pend.map((p) => (
+              <div key={p.chave} className={p.urgente ? "ur" : ""}><p>{p.os && <button type="button" className="of-num" onClick={() => setAberta(p.os!.id)}>{p.os.n}</button>}{p.titulo && <b>{p.titulo}</b>} {p.texto}</p><button type="button" className={`of-b${p.urgente ? " p" : ""}`} disabled={ocupado} onClick={() => atender(p)}>{p.botao}</button></div>
+            ))}
+            {pendencias.length > 4 && <button type="button" className="of-ln" onClick={() => setTodasPend(!todasPend)}>{todasPend ? "Mostrar só 4" : `Ver mais ${pendencias.length - 4}`}</button>}
+          </aside>
+        )}
       </div>
-      {arrasta && <div ref={fantasma} className="of-cd of-gh"><span className="l1"><b>{arrasta.n}</b></span><span className="l2">{arrasta.maq}</span></div>}
-      {aberta && <JanelaOs os={aberta} acao={acao} fechar={() => setAberta(null)} mudar={aberta.st !== "orcar"} impedir separar={() => { setSeparando(aberta.id); setAberta(null); }} />}
+      {arrastando && <div className="of-fant" ref={dica} />}
+      {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir separar={() => { setSeparando(vista.id); setAberta(null); }} extra={linha && <Horario l={linha} tempo={tempo} dias={dias} pedir={mud.pedir} fechar={() => setAberta(null)} ocupado={ocupado} />} /> : mud.janela}
       {separando != null && <JanelaSeparar ids={[separando]} acao={acao} fechar={() => { const id = separando; setSeparando(null); router.refresh(); rodar(() => fecharSeparacao([id])); }} />}
-      {conflito && (
-        <Janela titulo="Essa mudança atrasa outra OS" fechar={() => setConflito(null)}>
-          <ul className="of-lista">{conflito.r.atrasa!.map((a) => <li key={a.n}><span><b>OS {a.n}</b> {a.maq}<small>{a.texto}</small></span></li>)}</ul>
-          {conflito.r.melhor ? <p>O horário mais perto que não atrasa ninguém é <b>{conflito.r.melhor}</b>.</p> : <p>Não achei outro horário que não atrase ninguém.</p>}
-          <div className="of-acoes">
-            {conflito.r.melhor && <button type="button" className="of-b p" disabled={ocupado} onClick={() => soltar(conflito.s, "melhor")}>Usar {conflito.r.melhor}</button>}
-            <button type="button" className="of-b" disabled={ocupado} onClick={() => soltar(conflito.s, "assim")}>{gestor ? "Mudar assim mesmo" : "Pedir ao Marcus"}</button>
-            <button type="button" className="of-b" onClick={() => setConflito(null)}>Deixar como estava</button>
-          </div>
-        </Janela>
-      )}
-      {faltando && <JanelaFaltas acao={acao} equipe={equipe} faltas={faltas} hojeIso={hojeIso} hoje={hoje} fechar={() => setFaltando(false)} />}
+      {falta && <Falta tempo={tempo} dias={dias} hoje={hoje} agora={agora} fechar={() => setFalta(false)} acao={acao} registrar={mud.valer} />}
+      {datas != null && vencidas.length > 0 && <Datas l={datas === "todas" ? vencidas : vencidas.filter((v) => v.id === datas)} hojeIso={new Date(hoje * 86400000).toISOString().slice(0, 10)} acao={acao} fechar={() => setDatas(null)} />}
       {acao.balao}
     </>
   );
 }
 
-function JanelaFaltas({ acao, equipe, faltas, hojeIso, hoje, fechar }: {
-  acao: ReturnType<typeof useAcao>; equipe: { id: string; nome: string }[]; faltas: { pessoa: string; dia: string; motivo: string; nome: string; quando: string }[]; hojeIso: string; hoje: number; fechar: () => void;
-}) {
-  const [quem, setQuem] = useState(""), [dia, setDia] = useState(hojeIso), [motivo, setMotivo] = useState("");
+const Fio = ({ p }: { p: number }) => <span className={`of-fio${p > 90 ? " lot" : ""}`}><i style={{ width: `${p}%` }} /></span>;
+type Pegar = (e: React.PointerEvent, b: Barra) => void;
+type Ver = { tempo: LinhaPessoa[]; abrir: (id: number) => void; pegar: Pegar; apagado: (id: number) => string; desfazer: (chave: string) => void };
+const Fora = ({ d, desfazer }: { d: DiaPessoa; desfazer: Ver["desfazer"] }) => (d.falta ? <small className="of-r">{d.falta.texto} <button type="button" className="of-ln" onClick={() => desfazer(d.falta!.chave)}>desfazer</button></small> : null);
+const Prevista = ({ p, abrir, apagado }: { p: DiaPessoa["previstas"][number]; abrir: Ver["abrir"]; apagado: Ver["apagado"] }) => <button type="button" className={`of-gh${classe(p.sinal, p.velha)}${apagado(p.id)}`} title={p.maq} onClick={() => abrir(p.id)}>{p.n} {p.texto}</button>;
+
+function UmDia({ tempo, dia, hoje, agora, abrir, pegar, apagado, desfazer }: Ver & { dia: number; hoje: number; agora: number }) {
   return (
-    <Janela titulo="Quem não veio ou não vem" fechar={fechar}>
-      <p className="of-s">O normal é todos virem. Marque só a falta: o trabalho é redistribuído na hora.</p>
-      <div className="of-acoes" role="group" aria-label="Quem">
-        {[...equipe, { id: "loja", nome: "Loja fechada" }].map((p) => <button key={p.id} type="button" className={`of-b${quem === p.id ? " p" : ""}`} aria-pressed={quem === p.id} onClick={() => setQuem(p.id)}>{p.nome}</button>)}
+    <div className="of-grade" data-teste="um-dia">
+      <div className="of-eixo" aria-hidden="true"><span /><div>{[8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((h) => <span key={h} style={{ left: `${Math.min(98.5, X(h * 60))}%` }}>{h}h</span>)}</div></div>
+      {tempo.map((p) => {
+        const d = p.dias.find((y) => y.dia === dia);
+        return d && (
+          <div key={p.id} className="of-lin" data-teste={`linha-${p.id}`}>
+            <div className="q"><b>{p.nome}</b><small>{d.cap ? `${d.usado ? duracao(d.usado) : "livre"} de ${duracao(d.cap)}` : d.falta ? "" : d.folga ? "folga" : "não trabalha"}</small><Fora d={d} desfazer={desfazer} />{d.cap > 0 && <Fio p={d.pct} />}</div>
+            <div>
+              <div className="of-pista" data-pista={p.id} data-d={dia}>
+                {d.cap > 0 && <i className="alm" style={{ left: `${X(ALMOCO)}%`, width: `${larg(ALMOCO, VOLTA)}%` }} />}
+                {d.falta && <i className="aus" style={{ left: `${X(Math.max(d.falta.de, INI))}%`, width: `${larg(Math.max(d.falta.de, INI), Math.min(d.falta.ate, FIM))}%` }} />}
+                {d.feitas.map((f, i) => <span key={i} className={`of-br ft t-${f.t}`} style={{ left: `${X(f.de)}%`, width: `${larg(f.de, f.ate)}%` }} title={`${f.n}, ${NOME_TIPO[f.t]} feita`}><b>{f.n}</b><small>feita</small></span>)}
+                {d.barras.map((b) => (
+                  <button key={b.k} type="button" className={`of-br t-${b.t}${classe(b.sinal, b.velha)}${b.fazendo ? " fz" : ""}${apagado(b.id)}`} style={{ left: `${X(b.de)}%`, width: `${Math.max(1.2, larg(b.de, b.ate))}%` }} title={b.dica} onPointerDown={(e) => pegar(e, b)} onClick={() => abrir(b.id)} data-k={b.k} data-teste={`barra-${b.n}`}>
+                    <b>{b.n}</b><span className="h">{b.fazendo ? "agora" : hora(b.de)}</span><small>{b.maq}</small>{b.preso && <Cadeado />}
+                  </button>
+                ))}
+                {!d.barras.length && !d.feitas.length && d.cap > 0 && <span className="vz">livre</span>}
+                {dia === hoje && agora > INI && agora < FIM && <i className="ag" style={{ left: `${X(agora)}%` }} />}
+              </div>
+              {d.previstas.length > 0 && <div className="of-prv"><small>previstas, falta lavar ou peça:</small>{d.previstas.map((y) => <Prevista key={y.id} p={y} abrir={abrir} apagado={apagado} />)}</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Semana({ tempo, dias, abrir, pegar, apagado, desfazer }: Ver & { dias: DiaTela[] }) {
+  return (
+    <div className="of-sem" style={{ gridTemplateColumns: `92px repeat(${dias.length}, minmax(0, 1fr))` }} data-teste="visao-semana">
+      <div className="h" />{dias.map((d) => <div key={d.dia} className="h">{mai(d.nome)}</div>)}
+      {tempo.map((p) => [
+        <div key={p.id} className="n"><b>{p.nome}</b></div>,
+        ...p.dias.map((d) => (
+          <div key={`${p.id}${d.dia}`} className="c" data-cel={p.id} data-d={d.dia} data-nome={mai(dias.find((y) => y.dia === d.dia)?.nome ?? "")}>
+            {d.cap > 0 ? <Fio p={d.pct} /> : !d.falta && <small>{d.folga ? "folga" : "não trabalha"}</small>}<Fora d={d} desfazer={desfazer} />
+            {d.barras.map((b) => <button key={b.k} type="button" className={`of-cs t-${b.t}${classe(b.sinal, b.velha)}${apagado(b.id)}`} title={b.dica} onPointerDown={(e) => pegar(e, b)} onClick={() => abrir(b.id)} data-k={b.k}>{b.n}{b.preso && <Cadeado />}</button>)}
+            {d.previstas.map((y) => <Prevista key={y.id} p={y} abrir={abrir} apagado={apagado} />)}
+          </div>
+        )),
+      ])}
+    </div>
+  );
+}
+
+function Tabela({ l, abrir, fazer, ocupado }: { l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean }) {
+  const nada = <span className="of-s">–</span>;
+  return (
+    <table className="of-tb">
+      <thead><tr><th>OS</th><th>Máquina</th><th>Local e sacola</th><th>Lavada</th><th>Peças</th><th>Cliente vem</th><th>Fica pronta</th><th><span className="of-oculto">O que fazer</span></th></tr></thead>
+      <tbody>{l.map((o) => (
+        <tr key={o.id} className={classe(o.sinal, Boolean(o.velha)).trim()} data-teste={`linha-os-${o.n}`}>
+          <td><button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></td>
+          <td>{o.maq}<small>{o.cli}</small></td>
+          <td data-l="Local">{o.local ? <b>{o.local}</b> : <span className="of-s">sem local</span>}{o.sacola != null && <span className="of-sac">S{o.sacola}</span>}</td>
+          <td data-l="Lavada">{o.lavada == null ? nada : o.lavada ? <span className="of-o">✓<span className="of-oculto"> sim</span></span> : <span className="of-s">não</span>}</td>
+          <td data-l="Peças">{!o.pecas ? nada : o.pecas[0] >= o.pecas[1] ? <span className="of-o">✓<span className="of-oculto"> completas</span></span> : `${o.pecas[0]} de ${o.pecas[1]}`}</td>
+          <td data-l="Cliente vem">{o.velha ? (o.velha.proposta ? <>proposta {o.velha.proposta}<small>esperando o consultor</small></> : <>venceu há {o.velha.dias} dias<small>era {o.velha.era}</small></>) : o.vem || nada}</td>
+          <td data-l="Fica pronta">{o.pronta ? <span className={o.prevista ? "of-s" : ""}>{o.pronta}</span> : nada} <Selo l={o} /></td>
+          <td>{o.acao ? <button type="button" className="of-b" disabled={ocupado} onClick={() => fazer(o)}>{o.acao.texto}</button> : <span className="of-s">{o.situacao}</span>}{o.sit && o.acao && <small>{o.sit}</small>}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
+/** Dentro da OS: o horário dela, o cadeado, quem faz e o dia. */
+function Horario({ l, tempo, dias, pedir, fechar, ocupado }: { l: LinhaOs; tempo: LinhaPessoa[]; dias: DiaTela[]; pedir: (i: Intencao, depois?: () => void) => void; fechar: () => void; ocupado: boolean }) {
+  const s = l.slot;
+  if (!s) return l.servicos.length ? <p className="of-s">{l.servicos.join(". ")}.</p> : null;
+  const t = s.k[0] as Tipo, pode = (q: string, d: number) => Boolean(tempo.find((p) => p.id === q)?.dias.find((y) => y.dia === d)?.aceita.includes(t)), ir = (i: Intencao) => pedir(i, fechar);
+  const quem = tempo.filter((p) => p.id === s.q || pode(p.id, s.dia));
+  return (
+    <section className="of-hor" data-teste="horario">
+      <h3>Horário</h3>
+      <p>{l.servicos.join(". ")}. <Selo l={l} /></p>
+      <div className="of-acoes"><span className="of-s"><Cadeado /> {s.preso ? (s.ate ? `Veio do arraste. Solta sozinho ${s.ate} às 17h.` : "Fixo até alguém soltar.") : "Sem cadeado: o sistema ajusta o horário."}</span>
+        {(!s.preso || s.ate) && <button type="button" className="of-b" disabled={ocupado} onClick={() => ir({ tipo: "fixar", k: s.k })} data-teste="fixar">{s.preso ? "Manter fixo" : "Fixar neste horário"}</button>}
+        {s.preso && <button type="button" className="of-b" disabled={ocupado} onClick={() => ir({ tipo: "soltar", ks: [s.k] })} data-teste="soltar">Soltar</button>}
       </div>
-      <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => marcarFalta(quem, dia, motivo), () => { setQuem(""); setMotivo(""); }); }}>
-        <label htmlFor="of-dia">Dia</label><input id="of-dia" type="date" value={dia} min={hojeIso} max={new Date((hoje + 90) * 86400000).toISOString().slice(0, 10)} onChange={(e) => setDia(e.target.value)} />
-        <input aria-label="Motivo" placeholder="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
-        <button className="of-b p" disabled={!quem || !dia || acao.ocupado} data-teste="marcar-falta">Marcar</button>
-      </form>
-      <ul className="of-lista">{faltas.map((f) => <li key={f.pessoa + f.dia}><span><b>{f.nome}</b>, {f.quando}<small>{f.motivo}</small></span><button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => desfazerFalta(f.pessoa, f.dia))}>Desfazer</button></li>)}</ul>
+      {quem.length > 1 && <div className="of-acoes"><span className="of-s">Quem faz</span>{quem.map((p) => <button key={p.id} type="button" className={`of-b${p.id === s.q ? " on" : ""}`} aria-pressed={p.id === s.q} disabled={ocupado} onClick={() => p.id !== s.q && ir({ tipo: "dia", k: s.k, q: p.id, d: s.dia })}>{p.nome}</button>)}</div>}
+      <div className="of-acoes"><span className="of-s">Dia</span>{dias.flatMap((d) => { const q = pode(s.q, d.dia) ? s.q : tempo.find((p) => pode(p.id, d.dia))?.id; return q ? [<button key={d.dia} type="button" className={`of-b${d.dia === s.dia ? " on" : ""}`} aria-pressed={d.dia === s.dia} disabled={ocupado} onClick={() => d.dia !== s.dia && ir({ tipo: "dia", k: s.k, q, d: d.dia })} data-teste={`para-${d.iso}`}>{mai(d.nome)}</button>] : []; })}</div>
+    </section>
+  );
+}
+
+// ───────────── falta ─────────────
+
+const hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, mh = (v: string) => { const [h, m] = v.split(":").map(Number); return h * 60 + (m || 0); };
+type Periodo = "todo" | "agora" | "manha" | "tarde" | "outro";
+/** Escolheu a pessoa, o efeito já aparece embaixo. A falta se registra sem pedir a ninguém. */
+function Falta({ tempo, dias, hoje, agora, fechar, acao, registrar }: { tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; fechar: () => void; acao: ReturnType<typeof useAcao>; registrar: (i: Intencao, vistos: number[], depois?: () => void) => void }) {
+  const [q, setQ] = useState(""), [d, setD] = useState(dias[0]), [per, setPer] = useState<Periodo>("todo"), [de, setDe] = useState(VOLTA), [ate, setAte] = useState(FIM), [r, setR] = useState<{ chave: string; e?: DadosEfeito; erro?: string } | null>(null);
+  const eHoje = d.dia === hoje, periodos: [Periodo, string][] = q === "loja" ? [["todo", "Dia todo"]] : [["todo", "Dia todo"], ...(eHoje ? [["agora", "A partir de agora"]] : [["manha", "De manhã"]]) as [Periodo, string][], ["tarde", "À tarde"], ["outro", "Outro horário"]];
+  const p = periodos.some(([k]) => k === per) ? per : "todo", [a, b] = ({ todo: [INI, FIM], agora: [Math.max(INI, agora), FIM], manha: [INI, ALMOCO], tarde: [VOLTA, FIM], outro: [de, ate] } as Record<Periodo, [number, number]>)[p];
+  const vale = Boolean(q) && b > a && (!eHoje || b > agora), chave = `${q}|${d.iso}|${a}|${b}`;
+  useEffect(() => {
+    if (!vale) return;
+    let vivo = true;
+    const [quem, dia, x, y] = chave.split("|"), t = setTimeout(() => {
+      mudar({ tipo: "falta", q: quem, dia, de: Number(x), ate: Number(y) }, "ver").then((z) => { if (vivo) setR({ chave, e: z.janela, erro: z.erro }); }).catch(() => vivo && setR({ chave, erro: "Sem resposta do sistema. Tente de novo." }));
+    }, 250);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [chave, vale]);
+  const e = r?.chave === chave ? r : null;
+  return (
+    <Janela titulo="Marcar falta" fechar={fechar}>
+      <div className="of-acoes" role="group" aria-label="Quem">{[...tempo, { id: "loja", nome: "Loja fechada" }].map((y) => <button key={y.id} type="button" className={`of-b${q === y.id ? " on" : ""}`} aria-pressed={q === y.id} onClick={() => setQ(y.id)}>{y.nome}</button>)}</div>
+      <div className="of-acoes" role="group" aria-label="Dia">{dias.map((y) => <button key={y.dia} type="button" className={`of-b${d.dia === y.dia ? " on" : ""}`} aria-pressed={d.dia === y.dia} onClick={() => setD(y)}>{mai(y.nome)}</button>)}
+        <label>Outro dia <input type="date" min={new Date(hoje * 86400000).toISOString().slice(0, 10)} max={new Date((hoje + 90) * 86400000).toISOString().slice(0, 10)} value={dias.some((y) => y.iso === d.iso) ? "" : d.iso} onChange={(ev) => { const v = ev.target.value, n = Math.floor(Date.parse(`${v}T00:00:00Z`) / 86400000); if (n >= hoje) setD({ dia: n, iso: v, nome: "" }); }} /></label></div>
+      <div className="of-acoes" role="group" aria-label="Período">{periodos.map(([k, n]) => <button key={k} type="button" className={`of-b${p === k ? " on" : ""}`} aria-pressed={p === k} onClick={() => setPer(k)}>{n}</button>)}
+        {p === "outro" && <><label>das <input type="time" value={hm(de)} onChange={(ev) => ev.target.value && setDe(mh(ev.target.value))} /></label><label>às <input type="time" value={hm(ate)} onChange={(ev) => ev.target.value && setAte(mh(ev.target.value))} /></label></>}</div>
+      {!q ? <p className="of-s">Escolha quem faltou para ver o efeito.</p> : !vale ? <p className="of-r">Confira os horários.</p> : !e ? <p className="of-s">Calculando o efeito…</p> : e.erro ? <p className="of-r">{e.erro}</p> : e.e && <CorpoEfeito r={e.e.resumo} />}
+      {Boolean(e?.e?.resumo.espera.length) && <p>A falta é registrada sem pedir a ninguém. O Marcus recebe um aviso, e os clientes que vão esperar entram nas tarefas.</p>}
+      <div className="of-acoes of-pe"><button type="button" className="of-b p" disabled={!e?.e || acao.ocupado} onClick={() => registrar({ tipo: "falta", q, dia: d.iso, de: a, ate: b }, e!.e!.vistos, fechar)} data-teste="marcar-falta">Registrar falta</button><button type="button" className="of-b" onClick={fechar}>Cancelar</button></div>
     </Janela>
   );
+}
+
+// ───────────── datas vencidas ─────────────
+
+/** Uma janela para todas: a data possível já vem preenchida; o PCP só confere e manda. */
+function Datas({ l, hojeIso, acao, fechar }: { l: Vencida[]; hojeIso: string; acao: ReturnType<typeof useAcao>; fechar: () => void }) {
+  const [v, setV] = useState<Record<number, string>>(() => Object.fromEntries(l.map((o) => [o.id, o.sugerida ?? ""])));
+  const cedo = (o: Vencida) => Boolean(v[o.id] && o.sugerida && v[o.id] < o.sugerida), ruim = (o: Vencida) => (!v[o.id] ? "" : v[o.id] < hojeIso ? "essa data já passou" : cedo(o) ? (o.esperaPeca ? "a peça não chega a tempo" : "mais cedo que o sugerido, confira") : "");
+  const boas = l.filter((o) => v[o.id] && v[o.id] >= hojeIso && !(cedo(o) && o.esperaPeca));
+  return (
+    <Janela titulo={l.length === 1 ? `Nova data para a OS ${l[0].n}` : "Novas datas"} fechar={fechar}>
+      <p>É a primeira data que a oficina consegue cumprir. O consultor recebe na Chavinha, combina com o cliente e muda no Bling. Só então a OS volta para a fila normal.</p>
+      <ul className="of-dts" data-teste="datas">{l.map((o) => (
+        <li key={o.id}><span><b>{o.n}</b> {o.maq}<small>{o.cli}, venceu há {o.dias} dias{o.nota && `. ${mai(o.nota)}`}</small></span><span><input type="date" aria-label={`Nova data da OS ${o.n}`} min={hojeIso} value={v[o.id]} onChange={(e) => setV({ ...v, [o.id]: e.target.value })} />{ruim(o) && <small className="of-r">{ruim(o)}</small>}</span></li>
+      ))}</ul>
+      <div className="of-acoes of-pe"><button type="button" className="of-b p" disabled={!boas.length || acao.ocupado} onClick={() => acao.rodar(() => mandarDatas(boas.map((o) => ({ id: o.id, dia: v[o.id] }))), fechar)} data-teste="mandar-datas">{boas.length ? `Mandar ${l.length === 1 ? "" : `${boas.length} `}para o consultor` : "Escolha uma data"}</button><button type="button" className="of-b" onClick={fechar}>Cancelar</button></div>
+    </Janela>
+  );
+}
+
+// ───────────── arrastar, com o mouse ─────────────
+
+function useArrastar({ tempo, hoje, agora, ocupado, avisar, soltar }: { tempo: LinhaPessoa[]; hoje: number; agora: number; ocupado: boolean; avisar: (t: string, erro?: boolean) => void; soltar: (i: Intencao) => void }) {
+  const [arrastando, setArrastando] = useState(false), dica = useRef<HTMLDivElement>(null), parar = useRef<(() => void) | null>(null);
+  useEffect(() => () => parar.current?.(), []);
+  const pegar: Pegar = (e, b) => {
+    if (e.button !== 0 || b.fazendo || ocupado || e.pointerType !== "mouse") return;
+    const alvoEl = e.currentTarget as HTMLElement, x0 = e.clientX, y0 = e.clientY, folga = e.clientX - alvoEl.getBoundingClientRect().left;
+    const dono = tempo.find((p) => p.dias.some((d) => d.barras.some((y) => y.k === b.k))), deDia = dono?.dias.find((d) => d.barras.some((y) => y.k === b.k))?.dia;
+    let anda = false, i: Intencao | null = null, recusa = "", marca: HTMLElement | null = null, realce: Element | null = null;
+    const limpa = () => { marca?.remove(); marca = null; realce?.classList.remove("alvo"); realce = null; };
+    const aceita = (q: string, d: number) => tempo.find((p) => p.id === q)?.dias.find((y) => y.dia === d)?.aceita.includes(b.t);
+    const nao = (q: string) => `${tempo.find((p) => p.id === q)?.nome} não faz ${NOME_TIPO[b.t]} nesse dia.`;
+    const mexer = (v: PointerEvent) => {
+      if (!anda) { if (Math.hypot(v.clientX - x0, v.clientY - y0) < 6) return; anda = true; setArrastando(true); alvoEl.classList.add("indo"); }
+      v.preventDefault(); limpa(); i = null; recusa = "";
+      const el = document.elementFromPoint(v.clientX, v.clientY), pista = el?.closest<HTMLElement>("[data-pista]"), cel = el?.closest<HTMLElement>("[data-cel]"), botao = el?.closest<HTMLElement>("[data-dia]");
+      let tx = b.n;
+      if (pista) {
+        const q = pista.dataset.pista!, d = Number(pista.dataset.d), r = pista.getBoundingClientRect(), l = tempo.find((p) => p.id === q)!;
+        if (!aceita(q, d)) recusa = nao(q);
+        else {
+          let m = Math.round((INI + ((v.clientX - folga - r.left) / r.width) * (FIM - INI)) / 10) * 10;
+          // Encosta no vizinho quando passa perto.
+          const viz = l.dias.find((y) => y.dia === d)!.barras.filter((y) => y.k !== b.k).flatMap((y) => [y.de, y.ate]).sort((p, z) => Math.abs(p - m) - Math.abs(z - m))[0];
+          if (viz != null && Math.abs(viz - m) <= 15) m = viz;
+          m = Math.min(FIM - 10, Math.max(m, d === hoje ? agora : INI, INI));
+          if (q !== dono?.id || d !== deDia || m !== b.de) i = { tipo: "hora", k: b.k, q, s: d * 1440 + m };
+          marca = document.createElement("i"); marca.className = "mk"; marca.style.left = `${X(m)}%`; pista.append(marca);
+          tx += `, ${hora(m)}, ${l.nome}`;
+        }
+      } else if (cel || botao) {
+        const q = cel ? cel.dataset.cel! : dono?.id ?? "", d = Number(cel ? cel.dataset.d : botao!.dataset.dia);
+        realce = cel ?? botao!; realce.classList.add("alvo");
+        const quem = aceita(q, d) ? q : cel ? "" : tempo.find((p) => aceita(p.id, d))?.id ?? "";
+        if (!quem) recusa = nao(q); else if (quem !== dono?.id || d !== deDia) i = { tipo: "dia", k: b.k, q: quem, d };
+      }
+      if (dica.current) { dica.current.textContent = recusa ? `${b.n}: ${recusa}` : tx; dica.current.style.transform = `translate(${v.clientX + 12}px, ${v.clientY - 34}px)`; }
+    };
+    const fim = () => {
+      document.removeEventListener("pointermove", mexer); document.removeEventListener("pointerup", largar); document.removeEventListener("pointercancel", fim); document.removeEventListener("keydown", tecla);
+      parar.current = null; alvoEl.classList.remove("indo"); limpa(); setArrastando(false);
+    };
+    const largar = () => {
+      const foi = anda; fim();
+      if (!foi) return;
+      // O clique que vem depois de soltar não abre a OS.
+      const engole = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener("click", engole, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", engole, true), 50);
+      if (i) soltar(i); else if (recusa) avisar(`Não dá. ${recusa}`, true);
+    };
+    const tecla = (v: KeyboardEvent) => { if (v.key === "Escape") { anda = false; fim(); } };
+    document.addEventListener("pointermove", mexer, { passive: false }); document.addEventListener("pointerup", largar); document.addEventListener("pointercancel", fim); document.addEventListener("keydown", tecla);
+    parar.current = fim;
+  };
+  return { pegar, arrastando, dica };
 }
