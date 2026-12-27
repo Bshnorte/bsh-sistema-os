@@ -73,7 +73,7 @@ export function Registrar({ o, feriados, salvou, onFechar, ...lista }: PropsList
     <Janela titulo={`O que ${o.cliente_id ? o.cliente : "o cliente"} respondeu?`} sobre={`OS ${o.numero} · ${o.maquina}`} onFechar={onFechar}>
       <input type="text" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={MAX_OBS} placeholder="Observação, se precisar" aria-label="Observação" data-teste="contato-obs" />
       <div className="pn-ops" role="group" aria-label="Resposta do cliente">
-        {OPCOES[fila].map((k) => (
+        {OPCOES[fila].filter((k) => k !== "gestor" || !lista.gestor).map((k) => (
           <button type="button" key={k} disabled={salvando} className={escolha === k ? "on" : ""} aria-pressed={escolha === k} data-op={k}
             onClick={() => { setErro(""); if (RESPOSTAS[k].pede) setEscolha(k); else { setEscolha(""); void gravar(k); } }}>
             <strong>{RESPOSTAS[k].titulo}</strong><small>{RESPOSTAS[k].explica}</small>

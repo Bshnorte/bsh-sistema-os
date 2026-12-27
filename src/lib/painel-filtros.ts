@@ -244,10 +244,12 @@ export function filtro(f: FiltrosPainel, c: Contexto): (o: OsFiltravel, semSitua
 }
 
 const PESO_CHANCE: Record<string, number> = { alta: 0.8, media: 0.5, baixa: 0.2 };
+/** Dinheiro × chance, com a atrasada na frente. Também ordena a lista diária do Neto. */
+export const pesoDaOs = (o: OsFiltravel, valor = aReceber(o)): number => valor * (PESO_CHANCE[norm(o.chance?.rotulo ?? "")] ?? 1) * (o.faixa === "vermelho" ? 1.5 : 1);
 /** "Mais urgentes": quem está no "Fazer hoje" (compromisso em risco primeiro), depois dinheiro × chance, atrasada na frente. */
 function urgencia(o: OsFiltravel, d: Datas): number {
   const fila = filaDe(o, d);
-  return (fila ? 1e6 : 0) + (fila === "ri" ? 2e5 : 0) + aReceber(o) * (PESO_CHANCE[norm(o.chance?.rotulo ?? "")] ?? 1) * (o.faixa === "vermelho" ? 1.5 : 1) - (ehAntiga(o, d.hoje) ? 1e5 : 0);
+  return (fila ? 1e6 : 0) + (fila === "ri" ? 2e5 : 0) + pesoDaOs(o) - (ehAntiga(o, d.hoje) ? 1e5 : 0);
 }
 export function ordenarPainel<T extends OsFiltravel>(l: T[], ordem: Ordem, d: Datas): T[] {
   const recente = (a: T, b: T) => (b.data ?? "").localeCompare(a.data ?? "") || b.bling_id - a.bling_id;

@@ -20,14 +20,15 @@ export const RESPOSTAS: Record<string, Opcao> = {
   entrega: { titulo: "Pediu entrega", explica: "Volta no próximo dia de loja para combinar", pede: "", volta: "amanha" },
   nova_proposta: { titulo: "Aceita com nova proposta", explica: "Consultor revê o orçamento", pede: "", volta: "amanha" },
   outra_maquina: { titulo: "Quer máquina usada ou nova", explica: "Volta no próximo dia de loja com uma oferta", pede: "", volta: "amanha" },
+  gestor: { titulo: "Preciso do gestor", explica: "Escreva acima o que precisa; avisa o Marcus na Chavinha", pede: "", volta: "amanha" },
   nao_quer: { titulo: "Não quer mesmo", explica: "Sai da recuperação", pede: "", volta: "nunca" },
 };
-const PRONTAS = ["vem_buscar", "nao_respondeu", "entrega", "retorno"];
+const PRONTAS = ["vem_buscar", "nao_respondeu", "entrega", "retorno", "gestor"];
 export const OPCOES: Record<string, string[]> = {
-  ap: ["aceitou", "retorno", "nao_respondeu", "caro", "autorizacao", "nao_vai"],
-  ri: ["nova_data", "nao_respondeu", "nao_espera"],
+  ap: ["aceitou", "retorno", "nao_respondeu", "caro", "autorizacao", "nao_vai", "gestor"],
+  ri: ["nova_data", "nao_respondeu", "nao_espera", "gestor"],
   pr: PRONTAS,
-  re: ["nova_proposta", "outra_maquina", "nao_respondeu", "nao_quer"],
+  re: ["nova_proposta", "outra_maquina", "nao_respondeu", "nao_quer", "gestor"],
   tx: PRONTAS,
 };
 export const MOTIVOS = ["Preço", "Comprou outra", "Não precisa agora", "Outro"];
@@ -65,6 +66,7 @@ export function conferirContato(p: Pedido, hoje: string, feriados: ReadonlySet<s
   const r = Object.hasOwn(OPCOES, p.fila) && OPCOES[p.fila].includes(p.resultado) ? RESPOSTAS[p.resultado] : null;
   if (!r) return { ok: false, erro: "Essa resposta não serve para a situação da OS. Atualize a tela." };
   const obs = String(p.obs ?? "").trim().replace(/\s+/g, " ").slice(0, MAX_OBS) || null;
+  if (p.resultado === "gestor" && !obs) return { ok: false, erro: "Escreva na observação o que você precisa do gestor." };
   let dia: string | null = null, motivo: string | null = null;
   if (r.pede === "dia") {
     dia = String(p.dia ?? "");
@@ -123,7 +125,7 @@ export function faltaNoBling(o: OsFiltravel): string {
 }
 const AO_VOLTAR: Record<string, string> = {
   retorno: "Retornar ao cliente", nao_respondeu: "Tentar de novo", caro: "Ligar com a nova condição", autorizacao: "Perguntar pela autorização",
-  nao_espera: "Resolver com o Marcus", vem_buscar: "Conferir se veio buscar", entrega: "Combinar a entrega", nova_proposta: "Rever o orçamento", outra_maquina: "Oferecer outra máquina",
+  nao_espera: "Resolver com o Marcus", vem_buscar: "Conferir se veio buscar", entrega: "Combinar a entrega", nova_proposta: "Rever o orçamento", outra_maquina: "Oferecer outra máquina", gestor: "Ver a resposta do Marcus",
 };
 /** Próxima ação depois de um contato; null = vale a de sempre. */
 export function acaoDoContato(o: OsFiltravel, hoje: string): { titulo: string; nota: string; alerta: boolean } | null {

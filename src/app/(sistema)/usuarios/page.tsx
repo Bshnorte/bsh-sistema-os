@@ -3,7 +3,9 @@ import { exigirGestor, NOME_PERFIL, type Perfil } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { pessoasDoFinanceiro } from "@/lib/financeiro-acesso";
-import { alternarAtivo, alternarFinanceiro, mudarPerfil } from "./acoes";
+import { ETAPAS } from "@/lib/lista-comercial";
+import { etapaDaLista } from "@/lib/lista-comercial-servidor";
+import { alternarAtivo, alternarFinanceiro, mudarListaDiaria, mudarPerfil } from "./acoes";
 import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
 import { ChavinhaAjustes } from "./ChavinhaAjustes";
 import type { Parametros } from "@/lib/chavinha";
@@ -45,6 +47,7 @@ export default async function PaginaUsuarios({
   const chavinhaPronta = !setoresR.error;
   const membros = (membrosR.data ?? []) as { setor_id: number; usuario_id: string }[];
   const podeAlterar = chaveSecretaPresente();
+  const etapa = podeAlterar ? await etapaDaLista().catch(() => null) : null;
   const financeiro = new Set(podeAlterar ? await pessoasDoFinanceiro().catch(() => []) : []);
 
   return (
@@ -123,6 +126,21 @@ export default async function PaginaUsuarios({
           </table>
         </div>
       </div>
+
+      {etapa != null && (
+        <div className="cartao" id="lista-diaria">
+          <h2>Lista diária do Neto</h2>
+          <p className="suave pequeno">Sai pela Chavinha às 7h30, com lembrete às 14h e fechamento às 17h (sábado, 12h, sem lembrete). O seu resumo do dia sai no fechamento, menos em &quot;Desligada&quot;. Nada vai ao cliente nem ao Bling.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+            {([1, 2, 3, 0] as const).map((n) => (
+              <form key={n} action={mudarListaDiaria}>
+                <input type="hidden" name="etapa" value={n} />
+                <button type="submit" className={etapa === n ? "pequeno" : "secundario pequeno"} aria-pressed={etapa === n} data-teste={`lista-${n}`}>{etapa === n ? "✓ " : ""}{ETAPAS[n]}</button>
+              </form>
+            ))}
+          </div>
+        </div>
+      )}
 
       {chavinhaPronta ? (
         <ChavinhaAjustes
