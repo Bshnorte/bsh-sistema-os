@@ -44,7 +44,7 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
     porPartes(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l)),
     porPartes(ids, (l) => admin.from("oficina_os").select("bling_id, sacola").in("bling_id", l)),
     // Sem a tabela (SQL ainda não rodado), a busca segue como antes.
-    semSaida.error ? [] : porPartes(ids, (l) => admin.from("compras_itens").select("bling_id, chave, compras_entradas!inner(situacao, saida)").eq("situacao", "chegou").in("bling_id", l)),
+    semSaida.error ? [] : porPartes(ids, (l) => admin.from("compras_itens").select("bling_id, chave, qtd, fornecedor, compras_entradas!inner(situacao, saida)").eq("situacao", "chegou").in("bling_id", l).order("id")),
   ]);
   const sacola = new Map(nossas.map((x) => [Number(x.bling_id), x.sacola == null ? null : Number(x.sacola)]));
   const pedida = new Map<string, number>();
@@ -52,21 +52,32 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
     const k = `${i.os_bling_id}|${chaveDaPeca(i.codigo as string, i.nome as string)}`;
     pedida.set(k, (pedida.get(k) ?? 0) + (Number(i.quantidade ?? 1) || 1));
   }
-  const entrada = new Map(compradas.map((c) => [`${c.bling_id}|${c.chave}`, (Array.isArray(c.compras_entradas) ? c.compras_entradas[0] : c.compras_entradas) as { situacao: string; saida: string | null }]));
+  // Comprada em partes: cada parte tem a sua nota e a sua entrada. A mais nova primeiro.
+  type Entrada = { situacao: string; saida: string | null; qtd: number; origem: string };
+  const entradas = new Map<string, Entrada[]>();
+  for (const c of [...compradas].reverse()) {
+    const k = `${c.bling_id}|${c.chave}`, e = (Array.isArray(c.compras_entradas) ? c.compras_entradas[0] : c.compras_entradas) as { situacao: string; saida: string | null };
+    entradas.set(k, [...(entradas.get(k) ?? []), { ...e, qtd: Number(c.qtd), origem: `Compra ${c.fornecedor}` }]);
+  }
   const r: Reservas = {};
   for (const p of pecas) {
     const id = Number(p.bling_id), l = os.get(id)!, origem = String(p.origem ?? "Estoque");
-    const qtd = unidadesNaSacola(p, pedida.get(`${id}|${p.chave}`) ?? Number(p.guardada ?? 1));
-    if (!(qtd > 0)) continue;
-    const e = origem.startsWith("Compra") ? entrada.get(`${id}|${p.chave}`) : undefined;
+    const total = unidadesNaSacola(p, pedida.get(`${id}|${p.chave}`) ?? Number(p.guardada ?? 1));
+    if (!(total > 0)) continue;
     const chave = chaveCodigo(String(p.codigo_usado ?? "")) || String(p.chave), data = String(l.data_prevista ?? "");
-    (r[chave] ??= []).push({
+    const por = (qtd: number, origem: string, e?: Entrada) => (r[chave] ??= []).push({
       sacola: sacola.get(id) ?? null, n: String(l.numero), maq: primeiraLinha(l.equipamento as string) || "Máquina sem nome",
       saida: data && !data.startsWith("0000") ? data.slice(0, 10) : null, qtd, origem,
       // Sem entrada no Bling, a peça ainda não está no saldo: aparece, mas não desconta.
       conta: e && e.situacao !== "feita" ? false : e?.saida === "falta" || noSaldo(String(l.situacao_nome ?? ""), origem),
       ...(e ? { entrada: e.situacao === "sem_nota" ? "nota" as const : e.situacao === "falta" ? "falta" as const : "feita" as const } : {}),
     });
+    const lista = origem.startsWith("Compra") ? entradas.get(`${id}|${p.chave}`) ?? [] : [];
+    // Uma compra só, inteira: como sempre foi. Dividida, ou parte do estoque: uma linha para cada parte.
+    if (!lista.length || lista[0].qtd >= total) { por(total, origem, lista[0]); continue; }
+    let resto = total;
+    for (const e of lista) { const q = Math.min(resto, e.qtd); if (q > 0) por(q, e.origem, e); resto = Math.round((resto - q) * 1000) / 1000; }
+    if (resto > 0) por(resto, "Estoque");
   }
   for (const l of Object.values(r)) l.sort(maisPrazoAntes);
   return r;

@@ -208,6 +208,7 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
     const o = os(id), p = o.pecas.find((x) => x.chave === chave);
     if (!p) throw new Aviso("Esta peça saiu da OS no Bling. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}. Resolva pela Lista de compra.`);
+    if (p.dividida) throw new Aviso("Parte desta peça já foi comprada. O resto vem pela Lista de compra.");
     if (typeof pedido === "number" && !(pedido >= 0 && pedido <= p.qtd)) throw new Aviso(`Diga uma quantidade de 0 a ${numero(p.qtd)}.`);
     const tem = pedido === "tem" ? p.qtd : typeof pedido === "number" ? Math.round(pedido * 1000) / 1000 : 0, resto = falta({ qtd: p.qtd, tem });
     const resposta = pedido === "desfazer" ? pedido : tem >= p.qtd ? "tem" : tem > 0 ? "parte" : "nao";
@@ -240,6 +241,7 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
     const o = os(id), outra = os(outraId), p = o.pecas.find((x) => x.chave === chave), q = outra.pecas.find((x) => x.chave === chave && x.sit === "ok");
     if (!p || !q || q.qtd < falta(p) || outra.st !== "separar" || p.sit === "ok") throw new Aviso("Essa peça não está mais livre. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}.`);
+    if (p.dividida) throw new Aviso("Parte desta peça já foi comprada. O resto vem pela Lista de compra.");
     if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
     if (o.sacola == null) await darSacola(admin, id);
     const { data: linha } = await admin.from("oficina_pecas").select("origem, codigo_usado, preco, sem_nota").eq("bling_id", outraId).eq("chave", chave).maybeSingle();
@@ -292,23 +294,32 @@ async function resumoParaPatricia(o: Os): Promise<void> {
   const admin = clienteAdmin();
   const { data } = await admin.from("oficina_pecas").select("*").eq("bling_id", o.id).eq("situacao", "ok");
   const m = new Map((data ?? []).map((x) => [x.chave as string, x]));
-  const { data: compradas } = await admin.from("compras_itens").select("chave, compras_entradas!inner(situacao)").eq("bling_id", o.id).eq("situacao", "chegou");
-  const entrada = new Map(((compradas ?? []) as unknown as { chave: string; compras_entradas: { situacao: string } | { situacao: string }[] }[]).map((c) => [c.chave, [c.compras_entradas].flat()[0]?.situacao]));
+  const { data: compradas } = await admin.from("compras_itens").select("chave, qtd, preco, fornecedor, compras_entradas!inner(situacao)").eq("bling_id", o.id).eq("situacao", "chegou").order("chegou_em", { ascending: false });
+type Comprada = { chave: string; qtd: number; preco: number | null; fornecedor: string | null; compras_entradas: { situacao: string } | { situacao: string }[] };
+  const compras = new Map<string, Comprada[]>();
+  for (const c of (compradas ?? []) as unknown as Comprada[]) compras.set(c.chave, [...(compras.get(c.chave) ?? []), c]);
+  const entradaDe = (c: Comprada | undefined) => c && [c.compras_entradas].flat()[0]?.situacao;
   const prod = await produtosPorCodigo([...new Set(o.pecas.flatMap((p) => [p.usado, p.codigo]).filter((c): c is string => Boolean(c)))]).catch(() => null);
   let total = 0;
   // Parte do estoque e parte comprada: uma linha para cada origem.
   const partes = o.pecas.filter((p) => m.has(p.chave)).flatMap((p) => {
     const x = m.get(p.chave)!, estoque = x.guardada == null ? 0 : Math.min(p.qtd, Number(x.guardada));
-    if (!estoque) return [{ p, x, qtd: p.qtd, saldo: p.qtd }];
-    const doEstoque = { p: { ...p, usado: null }, x: { ...x, origem: "Estoque", preco: null }, qtd: estoque, saldo: estoque }, resto = falta({ qtd: p.qtd, tem: estoque });
-    return x.origem === "Estoque" || !resto ? [doEstoque] : [doEstoque, { p, x, qtd: resto, saldo: p.qtd }];
+    // Comprada em mais de um fornecedor: uma linha para cada um.
+    const deCompra = (qtd: number) => {
+      const l = String(x.origem ?? "").startsWith("Compra") ? compras.get(p.chave) ?? [] : [];
+      if (l.length < 2) return [{ p, x, qtd, saldo: p.qtd, e: entradaDe(l[0]) }];
+      let resto = qtd;
+      return l.flatMap((c) => { const q = Math.min(resto, Number(c.qtd)); resto = falta({ qtd: resto, tem: q }); return q > 0 ? [{ p, x: { ...x, origem: `Compra ${c.fornecedor}`, preco: c.preco }, qtd: q, saldo: p.qtd, e: entradaDe(c) }] : []; });
+    };
+    if (!estoque) return deCompra(p.tem);
+    const doEstoque = { p: { ...p, usado: null }, x: { ...x, origem: "Estoque", preco: null }, qtd: estoque, saldo: estoque, e: undefined }, resto = falta({ qtd: p.tem, tem: estoque });
+    return x.origem === "Estoque" || !resto ? [doEstoque] : [doEstoque, ...deCompra(resto)];
   });
-  const linhas = partes.map(({ p, x, qtd, saldo }) => {
+  const linhas = partes.map(({ p, x, qtd, saldo, e }) => {
     const b = prod?.get(chaveCodigo(p.usado || p.codigo)), hunter = String(x.origem ?? "").startsWith("Hunter");
     const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
     total += (unit ?? 0) * qtd;
     // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
-    const e = String(x.origem ?? "").startsWith("Compra") ? entrada.get(p.chave) : undefined;
     // A entrada da compra tem aviso próprio, que se encerra sozinho: aqui só informa (gestor, 26/12).
     if (e) return `${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem}${e === "sem_nota" ? ": sem nota, o PCP está cobrando" : e === "falta" ? ": nota na loja, falta a entrada" : ""}`;
     const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < saldo ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
