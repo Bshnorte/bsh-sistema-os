@@ -35,7 +35,15 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
   await admin.from('os_bling_localizacao').upsert([{ os_bling_id: 796001, local: 'b-04' }]);
   for (const o of L) await fetch(process.env.BLING_API_SIMULADO_LOCAL + '/__teste/os', { method: 'POST', body: JSON.stringify({ id: o.bling_id, numero: Number(o.numero), data: o.data, dataPrevista: o.data_prevista, situacao: { id: o.situacao_id, nome: o.situacao_nome }, contato: { id: 1, nome: 'x' } }) });
 
-  const srv = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(PORTA)], { env: { ...process.env, RELOGIO: '2026-12-28T10:40:00-04:00', NODE_OPTIONS: '--require ./testes/relogio.cjs' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  // IA simulada, na mesma máquina: nada sai daqui e nada custa. Guarda o que recebeu.
+  const recebido = []; let modo = 'pronta';
+  const ia = require('http').createServer((req, res) => { let c = ''; req.on('data', (d) => { c += d; }); req.on('end', async () => {
+    const j = JSON.parse(c), sis = typeof j.system === 'string' ? j.system : JSON.stringify(j.system), msg = JSON.stringify(j.messages); recebido.push(msg);
+    if (modo === 'cai') { res.writeHead(500); return res.end('{}'); }
+    const r = /classificar/.test(sis) ? (modo === 'pronta' ? { tipo: 'pronta', pergunta: 'Quem fica sem serviço primeiro?' } : { tipo: 'investigar' }) : { resposta: 'Comece pela 79601, que sai hoje às 13h15. Ela está com 88 parafusos. Depois separe a peça da 79608.', os: ['79601', '79608', '12345'] };
+    await dorme(600); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id: 'x', type: 'message', role: 'assistant', model: j.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(r) }], usage: { input_tokens: 9000, output_tokens: 150 } }));
+  }); }).listen(3105, '127.0.0.1');
+  const srv = spawn('node', ['node_modules/next/dist/bin/next', 'start', '-p', String(PORTA)], { env: { ...process.env, RELOGIO: '2026-12-28T10:40:00-04:00', ANTHROPIC_API_KEY: 'chave-de-teste', ANTHROPIC_BASE_URL: 'http://127.0.0.1:3105', NODE_OPTIONS: '--require ./testes/relogio.cjs' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 40 && !(await fetch(B + '/login').then((r) => r.ok, () => false)); i++) await dorme(500);
   const browser = await chromium.launch(), erros = [];
   const entrar = async (c, width = 1366) => {
@@ -71,7 +79,17 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
     await h.fill(t('busca-campo'), 'furadeira'); ok(await h.locator('.of-rl li').count() >= 3 && await h.locator(`${t('lista')} tbody tr`).count() >= 3, 'máquina: acha na busca e filtra a lista');
     await h.fill(t('busca-campo'), 'S17'); ok(/79607/.test(await h.locator(t('resposta')).innerText()), 'sacola S17');
     await h.fill(t('busca-campo'), 'o que posso mandar para a oficina?'); await h.keyboard.press('Enter'); await h.waitForSelector('.of-fr'); ok(/79607/.test(await h.locator(t('resposta')).innerText()) && await h.locator(`${t('resposta')} button:has-text("Mandar")`).count() === 1, 'pergunta respondida com o botão ao lado'); await foto(h, 'busca-pergunta', false);
-    await h.fill(t('busca-campo'), 'qual a capital da França?'); await h.click(t('perguntar')); await h.waitForSelector('text=Não encontrei isso'); ok(true, 'o que não sabe, diz que não sabe'); await h.click('.of-bsc button:has-text("Limpar")');
+    // ── o que as regras não entendem vai para a IA ──
+    const perg = async (x) => { await h.fill(t('busca-campo'), x); await h.keyboard.press('Enter'); };
+    await perg('qual dos meninos vai ficar à toa antes?'); await h.waitForSelector('text=é quem fica sem serviço primeiro'); ok(recebido.length === 1 && !/79601/.test(recebido[0]), 'dita de outro jeito: a IA só escolhe a pergunta, sem ver dados, e a regra responde');
+    modo = 'investigar'; await perg('o que eu faria primeiro para não deixar o Programa Teste Ana na mão?'); await h.waitForSelector('text=Lendo os registros'); await foto(h, 'ia-lendo', false); await h.waitForSelector(t('resposta-ia'));
+    const ri = await h.locator(t('resposta')).innerText(); ok(/Comece pela 79601/.test(ri) && !/88 parafusos/.test(ri) && /79608/.test(ri) && !/12345/.test(ri) && /Escrito por IA/.test(ri), 'investiga: responde, apaga o número inventado e mostra as OS', ri); await foto(h, 'ia-resposta', false);
+    ok(recebido.length === 3 && /OS 79601/.test(recebido[2]) && !recebido.some((r) => /Programa Teste Ana|R\$/.test(r)), 'a IA recebe os registros sem nome de cliente e sem valores');
+    ok(Number(psql("select count(*) from public.ia_chamadas where tarefa = 'chavinha' and modelo = 'claude-sonnet-5-5' and tokens_entrada = 9000")) >= 3, 'cada chamada entra no limite da Chavinha');
+    await perg('quais prazos estão em risco?'); await h.waitForSelector('text=com prazo em risco'); ok(recebido.length === 3, 'pergunta comum não gasta IA'); await h.click(t('perguntar-ia')); await h.waitForSelector(t('resposta-ia')); ok(recebido.length === 4, '"Não era isso?" vai direto investigar');
+    psql("insert into public.ia_chamadas (tarefa, provedor, modelo, origem, tokens_entrada, tokens_saida, custo_usd, ms, ok) values ('chavinha', 'anthropic', 'teste-limite', 'uso', 1, 1, 10, 1, true)");
+    await perg('me conta uma coisa da oficina?'); await h.waitForSelector('text=limite de gasto com IA'); ok(recebido.length === 4, 'no limite de US$ 10 a IA para e a tela diz'); psql("delete from public.ia_chamadas where modelo = 'teste-limite'");
+    modo = 'cai'; await perg('por que está tudo atrasando assim?'); await h.waitForSelector('text=A IA não respondeu agora'); ok(true, 'IA fora do ar: a tela avisa e continua'); await h.click('.of-bsc button:has-text("Limpar")');
 
     // ── arrastar: ninguém perde, vale na hora ──
     await arrastar(h, 79605, 'adayan', 900); let s = await aviso(h).catch(async () => (await h.locator(t('efeito')).count()) ? 'janela' : 'nada'); ok(/79605: hoje 15h/.test(s), 'arrastar com o mouse: vale na hora se ninguém perde', s);
@@ -126,7 +144,7 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
   } catch (e) {
     ok(false, `parou: ${e.stack.split('\n').filter((l) => /Error|telas-programacao|waiting for/.test(l)).slice(0, 5).join(' ')}`);
     for (const c of browser.contexts()) for (const p of c.pages()) await foto(p, `erro-${browser.contexts().indexOf(c)}`).catch(() => {});
-  } finally { srv.kill(); if (!process.env.MANTER) limpar(); await browser.close(); }
+  } finally { srv.kill(); ia.close(); psql("delete from public.ia_chamadas where tokens_entrada = 9000 or modelo = 'teste-limite' or (tarefa = 'chavinha' and not ok)"); if (!process.env.MANTER) limpar(); await browser.close(); }
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo');
   process.exit(falhas ? 1 : 0);
 })();

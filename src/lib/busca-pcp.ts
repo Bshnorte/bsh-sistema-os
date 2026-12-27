@@ -8,7 +8,7 @@ import {
 import { aplicar, carga, dependePeca, efeito, ficaLivre, ficaPronta, maiuscula, NOME_SINAL, plural, segura, semAcento, sinal, situacaoCurta, slotDe, slotsDe, textoPronta, textoSlot, vemTx, type LinhaOs } from "./programacao.ts";
 
 export type ItemResposta = { id: number | null; n: string; titulo: string; texto: string; /** Pergunta pronta deste item. */ pergunta?: string; mandar?: boolean };
-export type Resposta = { titulo: string; itens: ItemResposta[]; nota: string; simulacao: boolean; /** Mostra a ficha desta OS embaixo da frase. */ ficha: number | null; liberar: number | null };
+export type Resposta = { titulo: string; itens: ItemResposta[]; nota: string; simulacao: boolean; /** Mostra a ficha desta OS embaixo da frase. */ ficha: number | null; liberar: number | null; /** Escrita pela IA a partir dos registros. */ ia?: boolean; texto?: string };
 /** Pronta e testada, esperando o cliente retirar. */
 export type Pronta = { id: number; n: string; maq: string; cli: string; local: string; dias: number | null };
 export const SUGESTOES = ["O que posso mandar para a oficina?", "Quais prazos estão em risco?", "Quais OS têm impedimento?", "Quem fica sem serviço primeiro?", "Qual peça segura mais consertos?", "Se a peça chegar hoje às 15h, dá tempo?"];

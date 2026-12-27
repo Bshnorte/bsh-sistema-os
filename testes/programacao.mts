@@ -1,5 +1,6 @@
 // Programação nova do PCP: efeito antes de valer, cadeado, falta parcial, vencidas, linhas da lista e busca.
 // Dados inventados. Uso: npm run teste:programacao
+import { CONHECIDAS, lerEntendida, lerInvestigada, registros, semCliente, semNomes, textoEntender } from "../src/lib/pcp-ia.ts";
 import { achar, ehPergunta, responder, SUGESTOES } from "../src/lib/busca-pcp.ts";
 import { cadeados, diaDoIso, minutoManaus, montarQuadro, REGRAS_INICIAIS, type Calendario, type Entrada, type Os, type Peca, type Pessoa } from "../src/lib/oficina.ts";
 import { aplicar, cadeadosSoltos, diasDaTela, efeito, fixarEm, inversa, lerIntencao, lerMudanca, linhaDoTempo, linhaOs, melhorHorario, montar, naoPode, recusaData, resumir, sinal, slotDe, slotsDe, textoFalta, vencidas, type Montada } from "../src/lib/programacao.ts";
@@ -95,6 +96,23 @@ const certo = (r: Montada | string): Montada => { if (typeof r === "string") thr
   for (const t of [`se liberar a ${b.n} sem a peça, quem atrasa?`, `se a peça da ${b.n} chegar amanhã às 10h, dá tempo?`]) ok(Boolean(resp(t)?.simulacao), `simulação: ${t}`, resp(t));
   ok(resp("qual o sentido da vida?") === null, "não inventa resposta");
   ok(!/R\$/.test(JSON.stringify(SUGESTOES.map(resp))), "sem valores");
+}
+// ── IA nas perguntas (sem chamar a IA) ──
+{
+  const a = os("separar", "2027-01-14", { sacola: 7, pecas: [peca("cotando", "Interruptor")], cli: "João Peçanha" }), b = os("oficina", "2027-01-13", { cli: "Construtora Rio Mar", minuto: 720 }), q = montarQuadro(ent([a, b])), ex = { prontas: [{ id: 9, n: "94001", maq: "Serra", cli: "Bia Lima", local: "A-01", dias: 2 }], locais: new Map([[b.id, "B-04"]]), ordem: [`Separar as peças da OS ${a.n}, João Peçanha`], mudou: [] };
+  for (const c of CONHECIDAS) { const p = c.replace("[pessoa da oficina]", "Adayan").replace("[número]", a.n).replace("[n]", "3").replace("[hora]", "15h"); ok(Boolean(responder(p, q, ex)?.titulo), `a regra responde: ${p}`, responder(p, q, ex)); }
+  const t1 = semCliente("o que falta na máquina do João Peçanha?", q), t2 = semCliente("a do joão vai atrasar?", q);
+  ok(!/peçanha|joão/i.test(t1) && t1.includes(a.n) && !/joão/i.test(t2) && t2.includes(a.n) && t2.includes("vai atrasar"), "nome do cliente vira o número da OS", [t1, t2]);
+  ok(semCliente("o que o Adayan faz de tarde na oficina?", q) === "o que o Adayan faz de tarde na oficina?" && semCliente("a peça do interruptor chega hoje?", q) === "a peça do interruptor chega hoje?", "palavra comum e gente da oficina ficam");
+  const d = semNomes(registros(q, ex), q);
+  ok(!/Peçanha|Construtora|Bia/.test(d) && !/R\$/.test(d) && d.includes(`OS ${a.n}`) && d.includes("B-04") && /interruptor \(em processo de compra\)/.test(d) && /94001/.test(d), "registros: tem o que precisa, sem nome de cliente e sem valores", d);
+  ok(lerEntendida('{"tipo":"pronta","pergunta":"Quando a 95999 fica pronta?"}', "quando sai?").tipo === "investigar" && lerEntendida(`{"tipo":"pronta","pergunta":"Quando a ${a.n} fica pronta?"}`, `e a ${a.n}, sai quando`).tipo === "pronta", "OS que ninguém citou não passa");
+  ok(lerEntendida("não sei", "").tipo === "investigar" && lerEntendida('{"tipo":"fala","texto":"São 12."}', "").tipo === "investigar" && lerEntendida('{"tipo":"fala","texto":"Isso eu não faço aqui."}', "").tipo === "fala", "resposta torta vira investigar");
+  const r = lerInvestigada(`{"resposta":"A ${b.n} é a mais urgente. Ela fica pronta às 23h47. Comece por ela.","os":["${b.n}","99999"]}`, d, q);
+  ok(r?.ia === true && r.itens.length === 1 && r.itens[0].id === b.id && !r.texto!.includes("23h47") && r.texto!.includes("Comece por ela"), "número inventado é apagado e OS que não existe sai", r);
+  ok(lerInvestigada("oi", d, q) === null && lerInvestigada('{"resposta":"Custa R$ 5","os":[]}', d, q) === null, "sem JSON ou com valor: não mostra");
+  ok(textoEntender("e amanhã?", { pergunta: "o que o Adayan faz hoje?", resposta: "2 serviços" }, q).includes("Pergunta anterior"), "lembra a pergunta anterior");
+  const mil = montarQuadro(ent(Array.from({ length: 140 }, (_, i) => os(i % 3 ? "separar" : "oficina", `2027-01-${14 + (i % 12)}`)))), n = registros(mil, ex).length; ok(n < 60000, `140 OS cabem em ${n} letras`);
 }
 ok(diasDaTela(agora).length === 6 && !diasDaTela(agora).includes(D("2027-01-17")), "seis dias, sem domingo");
 { // Oficina cheia: a conta cabe na tela sem travar.
