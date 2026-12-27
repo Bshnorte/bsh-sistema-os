@@ -9,9 +9,10 @@ import { textoLivre } from "@/lib/reservas";
 import { lerLocal, porParada, ROTA } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, passarNaFrente, salvarHoraSaida, salvarObs, usarDeOutra,
+  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra,
   type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
+import { useMudar } from "./Efeito";
 import { Janela, PecasDaOs, useAcao } from "./ui";
 
 type Acao = ReturnType<typeof useAcao>;
@@ -69,7 +70,11 @@ export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string };
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar }: { os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void }) {
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar, mud, extra }: {
+  os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void;
+  /** Na Programação: a mesma janela do efeito da tela, e o horário com cadeado. */
+  mud?: ReturnType<typeof useMudar>; extra?: React.ReactNode;
+}) {
   const [d, setD] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState("");
   const [hora, setHora] = useState(os.hora);
@@ -79,6 +84,8 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
     abrirOs(os.id).then((r) => { if (vivo) { if (r.detalhe) setD(r.detalhe); else setErro(r.erro ?? ""); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
     return () => { vivo = false; };
   }, [os.id]);
+  const meu = useMudar(acao), { pedir, janela } = mud ?? meu;
+  if (janela) return <>{janela}</>;
   // Na oficina (mudar = false) o histórico sai sem as linhas de preço.
   const eventos = (d?.eventos ?? []).filter((e) => mudar || !e.texto.includes("R$"));
   return (
@@ -92,11 +99,12 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
             <label htmlFor="of-hora">Hora de saída</label><input id="of-hora" placeholder="10:30" value={hora} onChange={(e) => setHora(e.target.value)} />
             <button className="of-b" disabled={acao.ocupado}>Salvar</button>
           </form>
-          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => passarNaFrente(os.id, !os.prioridade))}>{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
+          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => pedir({ tipo: "frente", id: os.id, sim: !os.prioridade }, fechar)} data-teste="os-frente">{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
           {os.sacolaVazia && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSacola(os.id), fechar)} data-teste="os-liberar">Liberar a sacola S{os.sacola}</button>}
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>
       )}
+      {extra}
       {(mudar || impedir) && podeImpedir(os.st) && (
         <details data-teste="impedida"><summary>Não dá para executar este conserto</summary>
           <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => marcarImpedida(os.id, motivo, conta), fechar); }}>

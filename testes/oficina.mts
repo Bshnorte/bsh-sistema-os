@@ -1,7 +1,7 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
-  falta, outrasSacolas, textoDivergencia, textoOutras, textoParcial, unidadesNaSacola, alertasDoBling, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, podeLiberarSacola, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
-  montarQuadro, mover, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
+  falta, outrasSacolas, textoDivergencia, textoOutras, textoParcial, unidadesNaSacola, alertasDoBling, cadeados, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, podeLiberarSacola, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
+  montarQuadro, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
@@ -24,7 +24,7 @@ const os = (st: Os["st"], saida: string | null, m: Partial<Os> = {}): Os => ({
 });
 // Quarta, 13/01/2027, 10h20 (como no protótipo).
 const agora = T("2027-01-13T10:20");
-const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90, remontar_min: 60, orcar_media_min: 40 }, agora, manual: { ordem: null, minimos: {} }, ...m });
+const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, A, G], cal, regras: { ...REGRAS_INICIAIS, montar_media_min: 90, remontar_min: 60, orcar_media_min: 40 }, agora, ...m });
 
 // Situações do Bling
 ok(filaDaSituacao("Aprovada") === "aprovada" && filaDaSituacao("Aguardando peça") === "aprovada", "Aprovada e Aguardando peça = a separar");
@@ -123,6 +123,12 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(s.some((y) => y.acao === "separar") && s.every((y) => !/ainda hoje/.test(y.texto)), "atrasada não promete montar hoje", s);
 }
 
+// Data vencida há mais de 5 dias, fora da conta, não passa na frente
+{
+  const v = os("oficina", "2026-12-20", { dataFila: null }), n = os("oficina", "2027-01-18"), q = montarQuadro(ent([v, n], { equipe: [J, G] }));
+  ok(q.pl.os.get(n.id)!.m!.s < q.pl.os.get(v.id)!.m!.s && !critica(v, q) && !sugerir(q).length, "a vencida vai para o fim da fila e sai das críticas");
+}
+
 // A separar = todas as aprovadas, com ou sem sacola (gestor, 25/12 18:30)
 {
   const g = (m: Partial<Os>, saida: string | null = "2027-01-15") => { const o = os("separar", saida, { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
@@ -137,24 +143,22 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(semDataPrevista(null) && semDataPrevista("0000-00-00") && !semDataPrevista("2027-01-15"), "Bling: 0000-00-00 é sem data");
 }
 
-// Arrastar
+// Falta e cadeado
 {
-  const a = os("oficina", "2027-01-14"), b = os("oficina", "2027-01-20"), c = os("oficina", "2027-01-20"), sep = os("separar", "2027-01-20");
-  const x = ent([a, b, c, sep]), hoje = diaDe(agora);
-  const r1 = mover(x, `m${b.id}`, "l", { pessoa: "gabriel", dia: hoje, antesDe: null });
-  ok(r1.tipo === "recusa" && /coluna certa/.test(r1.texto), "montagem na coluna da lavagem = não");
-  ok(mover(x, `m${sep.id}`, "m", { pessoa: "adayan", dia: hoje, antesDe: null }).tipo === "recusa", "sem lavar não entra na montagem");
-  const r2 = mover(x, `m${b.id}`, "m", { pessoa: "janderson", dia: hoje + 1, antesDe: null });
-  ok(r2.tipo === "pode", "mudar para amanhã, com folga = pode", r2);
-  if (r2.tipo === "pode") {
-    const p = programar({ ...x, manual: { ordem: r2.ordem, minimos: r2.minimos } }).os.get(b.id)!.m!;
-    ok(p.q === "janderson" && diaDe(p.s) === hoje + 1, "ficou no dia e no técnico pedidos");
-  }
-  const r3 = mover(x, `m${a.id}`, "m", { pessoa: "adayan", dia: hoje + 1, antesDe: null });
-  ok(r3.tipo === "atrasa" && r3.os[0].id === a.id && r3.melhor !== null, "adiar a que sai amanhã = avisa que atrasa e sugere outro horário", r3.tipo);
-  ok(mover(x, `m${b.id}`, "m", { pessoa: "adayan", dia: diaDoIso("2027-01-16"), antesDe: null }).tipo === "recusa", "técnico não trabalha sábado");
+  const a = os("oficina", "2027-01-14"), b = os("oficina", "2027-01-20"), c = os("oficina", "2027-01-20"), hoje = diaDe(agora);
   const y = ent([a, b], { cal: { ...cal, ausencias: new Map([["janderson|2027-01-13", "não veio"]]) } });
   ok(programar(y).por.janderson.every((j) => diaDe(j.s) > hoje), "quem não veio não recebe trabalho hoje");
+  const meia = { ...cal, ausencias: new Map([["janderson|2027-01-13", [780, 1020] as const]]) };
+  ok(JSON.stringify(janelas(J, hoje, meia)) === JSON.stringify([[hoje * 1440 + 460, hoje * 1440 + 720]]) && !janelas(J, hoje, { ...cal, ausencias: new Map([["janderson|2027-01-13", [460, 1020] as const]]) }).length, "falta só à tarde: a manhã continua");
+  const s = T("2027-01-14T14:00"), k = `m${b.id}`, x = ent([a, b, c], { travas: { [k]: { q: "adayan", s, ate: hoje + 1 } } }), p = programar(x), tb = p.os.get(b.id)!.m!;
+  ok(tb.q === "adayan" && tb.s === s && tb.preso === true, "com cadeado fica na pessoa e na hora pedidas", tb);
+  ok(p.os.get(c.id)!.m!.s < s && Object.values(p.por).every((l) => l.every((j, i) => !i || l[i - 1].e <= j.s)), "as outras enchem os horários em volta, sem sobrepor");
+  const falta = { ...x, cal: { ...cal, ausencias: new Map([["adayan|2027-01-14", "não vem"]]) } };
+  ok(cadeados(falta).suspensos.join() === k && programar(falta).os.get(b.id)!.m!.s !== s, "a pessoa faltou: o cadeado fica suspenso e a OS volta para a fila");
+  ok(!cadeados({ ...x, agora: T("2027-01-14T17:00") }).suspensos.length && !programar({ ...x, agora: T("2027-01-14T17:00") }).os.get(b.id)!.m!.preso, "o cadeado do arraste solta às 17h do dia");
+  ok(cadeados({ ...x, agora: T("2027-01-14T14:10") }).ativos[k]?.s === T("2027-01-14T14:10") && cadeados({ ...x, agora: T("2027-01-14T12:20"), travas: { [k]: { q: "adayan", s: T("2027-01-14T11:50"), ate: null } } }).ativos[k]?.s === T("2027-01-14T13:00"), "passou da hora sem começar: vai para o primeiro horário");
+  ok(cadeados({ ...x, emCurso: [{ id: b.id, t: "m", pessoa: "adayan", inicio: agora }] }).suspensos.length === 0, "já começou: o cadeado some");
+  ok(cadeados({ ...x, travas: { [k]: x.travas![k], [`m${c.id}`]: { q: "adayan", s: s + 30, ate: null } } }).suspensos.join() === `m${c.id}`, "dois cadeados no mesmo horário: o segundo fica suspenso");
 }
 
 // Sábado do Gabriel: exceção para o que não coube até sexta
@@ -167,10 +171,6 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(critica(o, q) === "" && salvaNoSabado(o.saida, g[0].e), "pronta sábado para sair segunda = exceção, não crítica");
   const folgada = os("oficina", "2027-01-18"); ok(!programar(ent([folgada], { agora: sexta })).por.gabriel.length, "cabe na sexta: não vai para o sábado");
   const longe = os("oficina", "2027-01-25"); ok(!programar(ent([...l, longe], { agora: sexta })).por.gabriel.some((j) => j.id === longe.id), "a que tem folga espera a segunda");
-  const um = os("oficina", "2027-01-20"), y = ent([um]);
-  const m = mover(y, `m${um.id}`, "m", { pessoa: "gabriel", dia: sab, antesDe: null });
-  ok(m.tipo === "pode" && /exceção/.test(m.texto) && programar({ ...y, manual: { ordem: m.ordem, minimos: m.minimos } }).os.get(um.id)!.m!.q === "gabriel", "dá para pôr à mão no sábado", m);
-  ok(mover(y, `m${um.id}`, "m", { pessoa: "gabriel", dia: sab - 1, antesDe: null }).tipo === "recusa", "Gabriel não monta em dia de semana");
   ok(primeiraSaida(T("2027-01-16T10:00"), cal) === diaDoIso("2027-01-18"), "pronta sábado = sai segunda");
 }
 

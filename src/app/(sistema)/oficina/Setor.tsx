@@ -7,7 +7,9 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { duracao, hora, type Tipo } from "@/lib/oficina";
 import { NOME_PROCESSO, PROCESSOS, type Bloco, type DiaSetor, type Indicador, type ItemCritico, type Periodo } from "@/lib/oficina-setor";
 import type { OsVista } from "@/lib/oficina-visao";
-import { avisarConsultor, moverCard, pausaFaltaPeca, resolverParada, type RMover } from "../pcp/acoes";
+import type { Intencao } from "@/lib/programacao";
+import { avisarConsultor, pausaFaltaPeca, resolverParada } from "../pcp/acoes";
+import { useMudar } from "../pcp/Efeito";
 import { JanelaOs } from "../pcp/Partes";
 import { Janela, useAcao } from "../pcp/ui";
 
@@ -49,7 +51,7 @@ export function Setor({ periodo, indicadores, semHistorico, registro, criticas, 
         </section>
       )}
       <Agenda dias={dias} hoje={hoje} agora={agora} equipe={equipe} abrir={setAberta} />
-      {aberta && vistas[aberta.id] && <Resolver key={aberta.k} alvo={aberta} v={vistas[aberta.id]} bloco={bloco} critica={criticas.find((c) => c.k === aberta.k) ?? null} dias={dias} hoje={hoje} equipe={equipe} acao={acao} fechar={() => setAberta(null)} abrirOs={() => { setInteira(vistas[aberta.id].os); setAberta(null); }} />}
+      {aberta && vistas[aberta.id] && <Resolver key={aberta.k} alvo={aberta} v={vistas[aberta.id]} bloco={bloco} critica={criticas.find((c) => c.k === aberta.k) ?? null} dias={dias} hoje={hoje} agora={agora} equipe={equipe} acao={acao} fechar={() => setAberta(null)} abrirOs={() => { setInteira(vistas[aberta.id].os); setAberta(null); }} />}
       {inteira && <JanelaOs os={inteira} acao={acao} mudar={false} fechar={() => setInteira(null)} />}
       {lista && (
         <Janela titulo={lista === "pecas" ? "Disponíveis para peças" : "O que vai chegar"} fechar={() => setLista(null)}>
@@ -257,18 +259,19 @@ function PorHora({ dias, quem, hoje, agora, equipe, abrir }: { dias: DiaSetor[];
 
 // ───────────── resolver ─────────────
 
-function Resolver({ alvo, v, bloco, critica, dias, hoje, equipe, acao, fechar, abrirOs }: {
-  alvo: Alvo; v: Vista; bloco: Bloco | null; critica: ItemCritico | null; dias: DiaSetor[]; hoje: number; equipe: Pessoa[]; acao: ReturnType<typeof useAcao>; fechar: () => void; abrirOs: () => void;
+function Resolver({ alvo, v, bloco, critica, dias, hoje, agora, equipe, acao, fechar, abrirOs }: {
+  alvo: Alvo; v: Vista; bloco: Bloco | null; critica: ItemCritico | null; dias: DiaSetor[]; hoje: number; agora: number; equipe: Pessoa[]; acao: ReturnType<typeof useAcao>; fechar: () => void; abrirOs: () => void;
 }) {
-  const [conflito, setConflito] = useState<{ para: { pessoa: string; dia: number; antesDe: string | null }; r: RMover } | null>(null), [peca, setPeca] = useState("");
-  const { os } = v, { t } = alvo, quem = equipe.find((p) => p.id === bloco?.q), doTipo = (p: Pessoa) => (t === "m" || t === "o") !== p.auxiliar, coluna = t === "o" ? "m" : t;
-  const mover = (para: { pessoa: string; dia: number; antesDe: string | null }, modo: "conferir" | "melhor" | "assim" = "conferir") => acao.rodar(() => moverCard(alvo.k, coluna, para, modo), (r) => (r.atrasa ? setConflito({ para, r }) : fechar()));
+  const [peca, setPeca] = useState(""), { pedir, janela } = useMudar(acao);
+  const { os } = v, { t } = alvo, quem = equipe.find((p) => p.id === bloco?.q), doTipo = (p: Pessoa) => (t === "m" || t === "o") !== p.auxiliar;
+  /** A mesma conta da Programação: mostra quem perde antes de valer. */
+  const mover = (i: Intencao) => pedir(i, fechar), noDiaDe = (q: string, d: number): Intencao => ({ tipo: "dia", k: alvo.k, q, d });
   const trabalha = (p: string, d: number) => dias.some((x) => x.dia === d && x.trabalha.includes(p));
-  const primeiro = (p: string, d: number) => dias.find((x) => x.dia === d)?.blocos.filter((b) => b.q === p && !b.fazendo && b.k !== alvo.k && (b.t === t || doTipo(equipe.find((y) => y.id === p)!))).sort((a, b) => a.s - b.s)[0]?.k ?? null;
   const dia = bloco ? Math.max(hoje, Math.floor(bloco.s / 1440)) : hoje;
   const seguinte = bloco && quem ? dias.find((x) => x.dia > dia && x.trabalha.includes(quem.id) && doTipo(quem)) : undefined;
   const sabado = t === "m" ? dias.find((x) => x.dia >= hoje && new Date(x.dia * 86400000).getUTCDay() === 6) : undefined, noSabado = sabado && equipe.find((p) => p.auxiliar && sabado.trabalha.includes(p.id));
   const parada = os.st === "parada";
+  if (janela) return <>{janela}</>;
   return (
     <Janela titulo={`OS ${os.n}, ${os.maq}`} fechar={fechar}>
       <dl className="of-v-dl">
@@ -277,40 +280,26 @@ function Resolver({ alvo, v, bloco, critica, dias, hoje, equipe, acao, fechar, a
         {(critica || bloco?.critica) && <><dt>Situação</dt><dd><b>{critica?.motivo ?? bloco?.critica}</b></dd></>}
         {v.busca && <><dt>Cliente busca</dt><dd>{v.busca}</dd></>}
       </dl>
-      {conflito ? (
-        <div data-teste="conflito"><h3>Essa mudança atrasa outra OS</h3>
-          <ul className="of-lista">{conflito.r.atrasa!.map((a) => <li key={a.n}><span><b>OS {a.n}</b> {a.maq}<small>{a.texto}</small></span></li>)}</ul>
+      {parada && (
+        <><h3>Decidir a pausa</h3>
+          <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => resolverParada(os.id, "voltar"), fechar)}>Pode continuar</button></div>
+          {os.pecas.length > 0 && <div className="of-acoes"><select aria-label="Peça que falta" value={peca} onChange={(e) => setPeca(e.target.value)}><option value="">Escolha a peça que falta</option>{os.pecas.map((p) => <option key={p.chave} value={p.chave}>{p.nome}</option>)}</select><button type="button" className="of-b" disabled={acao.ocupado || !peca} onClick={() => acao.rodar(() => pausaFaltaPeca(os.id, peca), fechar)}>Falta peça, mandar para o PCP</button></div>}</>
+      )}
+      {!bloco?.fazendo && (
+        <><h3>O que você quer fazer</h3>
           <div className="of-acoes">
-            {conflito.r.melhor && <button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => mover(conflito.para, "melhor")}>Usar {conflito.r.melhor}, sem atrasar ninguém</button>}
-            <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover(conflito.para, "assim")}>Mudar assim mesmo</button>
-            <button type="button" className="of-b" onClick={() => setConflito(null)}>Voltar</button>
-          </div>
-          <p className="of-s">Atrasar outra OS é decisão do Marcus: se não for ele, o pedido vai pela Chavinha.</p>
-        </div>
-      ) : (
-        <>
-          {parada && (
-            <><h3>Decidir a pausa</h3>
-              <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => resolverParada(os.id, "voltar"), fechar)}>Pode continuar</button></div>
-              {os.pecas.length > 0 && <div className="of-acoes"><select aria-label="Peça que falta" value={peca} onChange={(e) => setPeca(e.target.value)}><option value="">Escolha a peça que falta</option>{os.pecas.map((p) => <option key={p.chave} value={p.chave}>{p.nome}</option>)}</select><button type="button" className="of-b" disabled={acao.ocupado || !peca} onClick={() => acao.rodar(() => pausaFaltaPeca(os.id, peca), fechar)}>Falta peça, mandar para o PCP</button></div>}</>
-          )}
-          {!bloco?.fazendo && (
-            <><h3>O que você quer fazer</h3>
-              <div className="of-acoes">
-                {bloco && quem && trabalha(quem.id, hoje) && <button type="button" className={`of-b${critica ? " p" : ""}`} disabled={acao.ocupado} onClick={() => mover({ pessoa: quem.id, dia: hoje, antesDe: primeiro(quem.id, hoje) })} data-teste="fazer-agora">Fazer agora, na frente das outras</button>}
-                {bloco && quem && seguinte && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover({ pessoa: quem.id, dia: seguinte.dia, antesDe: null })} data-teste="proximo-dia">Passar para {seguinte.titulo.split(",")[0].toLowerCase()}, {ddmm(seguinte.iso)}</button>}
-                {t !== "o" && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => avisarConsultor(os.id), fechar)} data-teste="avisar-consultor">Não vai dar: avisar o consultor</button>}
-                <button type="button" className="of-b" onClick={abrirOs}>Abrir a OS inteira</button>
-              </div></>
-          )}
-          {bloco && !bloco.fazendo && (
-            <><h3>Passar para</h3>
-              <div className="of-acoes">
-                {equipe.filter((p) => doTipo(p) && p.id !== bloco.q && trabalha(p.id, dia)).map((p) => <button key={p.id} type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover({ pessoa: p.id, dia, antesDe: null })}>{p.nome}</button>)}
-                {sabado && noSabado && noSabado.id !== bloco.q && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover({ pessoa: noSabado.id, dia: sabado.dia, antesDe: null })}>{noSabado.nome}, no sábado (exceção)</button>}
-              </div></>
-          )}
-        </>
+            {bloco && quem && trabalha(quem.id, hoje) && <button type="button" className={`of-b${critica ? " p" : ""}`} disabled={acao.ocupado} onClick={() => mover({ tipo: "hora", k: alvo.k, q: quem.id, s: agora })} data-teste="fazer-agora">Fazer agora, na frente das outras</button>}
+            {bloco && quem && seguinte && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover(noDiaDe(quem.id, seguinte.dia))} data-teste="proximo-dia">Passar para {seguinte.titulo.split(",")[0].toLowerCase()}, {ddmm(seguinte.iso)}</button>}
+            {t !== "o" && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => avisarConsultor(os.id), fechar)} data-teste="avisar-consultor">Não vai dar: avisar o consultor</button>}
+            <button type="button" className="of-b" onClick={abrirOs}>Abrir a OS inteira</button>
+          </div></>
+      )}
+      {bloco && !bloco.fazendo && (
+        <><h3>Passar para</h3>
+          <div className="of-acoes">
+            {equipe.filter((p) => doTipo(p) && p.id !== bloco.q && trabalha(p.id, dia)).map((p) => <button key={p.id} type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover(noDiaDe(p.id, dia))}>{p.nome}</button>)}
+            {sabado && noSabado && noSabado.id !== bloco.q && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mover(noDiaDe(noSabado.id, sabado.dia))}>{noSabado.nome}, no sábado (exceção)</button>}
+          </div></>
       )}
     </Janela>
   );

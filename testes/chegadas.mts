@@ -1,6 +1,6 @@
 // Venda nova, data mudada e "O que mudou". Uso: npm run teste:chegadas
-import { escreverNovidades, eventoDaSituacao, pecasQueMudaram, receberChegadas, vaiEsperar, type Evento } from "../src/lib/chegadas.ts";
-import { minutoManaus, dentroDoCorte, montarQuadro, REGRAS_INICIAIS, type Entrada, type Os, type Pessoa } from "../src/lib/oficina.ts";
+import { escreverNovidades, eventoDaSituacao, pecasQueMudaram, receberChegadas, type Evento } from "../src/lib/chegadas.ts";
+import { minutoManaus, dentroDoCorte, montarQuadro, REGRAS_INICIAIS, vaiEsperar, type Entrada, type Os, type Pessoa } from "../src/lib/oficina.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -11,7 +11,7 @@ const os = (saida: string | null, m: Partial<Os> = {}): Os => ({
   id: ++id, n: String(95000 + id), maq: "Esmerilhadeira", cli: "Cliente", marca: "", modelo: "", tensao: "", bling: "Aprovada", st: "oficina", entrada: "2027-01-10", saida, minuto: null, proposta: null, limpa: true, prioridade: false, sacola: null, pecas: [],
   esperaLavar: false, semPecaOk: false, porte: "media", demolidor: false, obs: 0, parou: null, prazoDecidido: false, novaEm: null, taxaOk: true, mudarNoBling: null, ...m,
 });
-const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, G], cal: { feriados: new Set(), ausencias: new Map() }, regras: { ...REGRAS_INICIAIS, montar_media_min: 120 }, agora, manual: { ordem: null, minimos: {} }, ...m });
+const ent = (l: Os[], m: Partial<Entrada> = {}): Entrada => ({ os: l, emCurso: [], equipe: [J, G], cal: { feriados: new Set(), ausencias: new Map() }, regras: { ...REGRAS_INICIAIS, montar_media_min: 120 }, agora, ...m });
 const venda = (em = "2027-01-13T14:00:00Z"): Os["mudou"] => ({ tipo: "venda", em, de: null });
 
 ok(!vaiEsperar({ saida: "2027-01-14", minuto: 600 }, T("2027-01-14T08:00")) && vaiEsperar({ saida: "2027-01-14", minuto: 600 }, T("2027-01-14T08:01")), "pronta 2h antes do cliente = não espera");

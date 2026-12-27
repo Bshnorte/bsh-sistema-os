@@ -21,8 +21,8 @@ import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mover, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
-  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoParcial, textoSaida, type Alvo, type Os, type Tipo,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
+  outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoParcial, textoSaida, type Os, type Tipo,
 } from "@/lib/oficina";
 
 // Ações do PCP e da Oficina (gestor, 25/12/2026). Só gestor e PCP. No Bling, só muda a situação, e só as
@@ -446,14 +446,6 @@ export async function salvarHoraSaida(id: number, texto: string): Promise<R> {
     return { ok: `Hora de saída da OS ${o.n} salva.` };
   });
 }
-export async function passarNaFrente(id: number, sim: boolean): Promise<R> {
-  return agir(async ({ eu, admin, os }) => {
-    const o = os(id);
-    await gravarOs(admin, id, { prioridade: sim });
-    await registrar(admin, primeiro(eu.nome), sim ? "Passou na frente" : "Voltou à ordem normal", { id });
-    return { ok: sim ? `OS ${o.n} passou na frente.` : `OS ${o.n} voltou à ordem normal.` };
-  });
-}
 
 export type Obs = { id: number; texto: string; autor: string; em: string };
 export async function lerObs(id: number): Promise<Obs[]> {
@@ -595,51 +587,14 @@ export async function entendiNovidades(ate: string): Promise<R> {
   return {};
 }
 
-// ───────────── programação ─────────────
-
-export type RMover = R & { atrasa?: { n: string; maq: string; texto: string }[]; melhor?: string | null };
-const gravarPlano = async (c: Ctx, ordem: Record<string, string[]> | null, minimos: Record<string, number>) => {
-  const { error } = await c.admin.from("oficina_plano").upsert({ id: 1, ordem, minimos, em: new Date().toISOString(), por: c.eu.id }, { onConflict: "id" });
-  if (error) throw new Error(error.message);
-};
-/** Solta um card. `modo`: conferir (só aplica se ninguém atrasa), melhor (usa o horário sugerido) ou assim (gestor decide atrasar). */
-export async function moverCard(k: string, coluna: string, alvo: Alvo, modo: "conferir" | "melhor" | "assim" = "conferir"): Promise<RMover> {
-  return agir<RMover>(async (c) => {
-    if (!/^[omlr]\d+$/.test(k) || !Number.isInteger(alvo?.dia)) throw new Aviso("Movimento inválido.");
-    const x = c.of.entrada, r = mover(x, k, coluna, alvo);
-    const o = c.os(Number(k.slice(1))), nome = (id: string) => x.equipe.find((p) => p.id === id)?.nome ?? id;
-    if (r.tipo === "recusa") throw new Aviso(r.texto);
-    if (r.tipo === "pode") {
-      await gravarPlano(c, r.ordem, r.minimos);
-      return { ok: r.texto };
-    }
-    if (modo === "melhor" && r.melhor) {
-      await gravarPlano(c, r.melhor.ordem, r.melhor.minimos);
-      return { ok: `OS ${o.n}: ${quando(r.melhor.slot.s, x.agora)}, ${nome(r.melhor.slot.q)}. Nenhuma OS atrasa.` };
-    }
-    if (modo === "assim") {
-      const nums = [...new Set(r.os.map((y) => y.n))].join(", ");
-      if (c.eu.perfil !== "gestor") {
-        await avisarEquipe("gestores", `${primeiro(c.eu.nome)} pede para mudar a OS ${o.n} para ${quando(r.pedido.slot.s, x.agora)}, ${nome(r.pedido.slot.q)}. Assim atrasa a OS ${nums}. Se concordar, faça a mudança na Programação do PCP.`, { os: o.n, tela: "/pcp/programacao" });
-        return { ok: "Pedido enviado ao Marcus pela Chavinha. Nada mudou ainda." };
-      }
-      await gravarPlano(c, r.pedido.ordem, r.pedido.minimos);
-      await registrar(c.admin, primeiro(c.eu.nome), `Mudança de horário autorizada, atrasa ${nums}`, { id: o.id });
-      return { ok: `OS ${o.n}: ${quando(r.pedido.slot.s, x.agora)}, ${nome(r.pedido.slot.q)}.` };
-    }
-    return { atrasa: r.os, melhor: r.melhor ? `${quando(r.melhor.slot.s, x.agora)}, ${nome(r.melhor.slot.q)}` : null };
-  });
-}
-export async function organizarSozinho(): Promise<R> {
-  return agir(async (c) => { await gravarPlano(c, null, {}); return { ok: "O sistema organizou de novo." }; });
-}
+// ───────────── falta (tela do técnico; na Programação, programacao/acoes.ts) ─────────────
 
 export async function marcarFalta(pessoa: string, dia: string, motivo: string): Promise<R> {
   return agir(async ({ eu, admin, of }) => {
     const p = of.entrada.equipe.find((x) => x.id === pessoa);
     if (!p && pessoa !== "loja") throw new Aviso("Escolha quem não vem.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || diaDoIso(dia) < diaDe(of.entrada.agora) || diaDoIso(dia) > diaDe(of.entrada.agora) + 90) throw new Aviso("Escolha um dia de hoje em diante.");
-    const { error } = await admin.from("oficina_ausencias").upsert({ pessoa, dia, motivo: motivo.trim().slice(0, 200) || "não informado", por: eu.id }, { onConflict: "pessoa,dia" });
+    const { error } = await admin.from("oficina_ausencias").upsert({ pessoa, dia, motivo: motivo.trim().slice(0, 200) || "não informado", por: eu.id, ...(of.semProgramacao ? {} : { de_min: null, ate_min: null }) }, { onConflict: "pessoa,dia" });
     if (error) throw new Error(error.message);
     const nome = p?.nome ?? "Loja fechada", d = nomeDia(diaDoIso(dia), diaDe(of.entrada.agora));
     await registrar(admin, primeiro(eu.nome), `${nome}: ${p ? "não vem" : ""} ${d}. ${motivo}`.trim());

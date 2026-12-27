@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { critica, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo } from "@/lib/oficina";
 import { lerLocais } from "@/lib/local-maquina";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { maiuscula, textoFalta } from "@/lib/programacao";
 import { verOs } from "@/lib/oficina-visao";
 import { dadosDoSetor, Tela } from "../../pcp/comum";
 import { Sugere, Vivo } from "../../pcp/ui";
@@ -10,6 +11,9 @@ import { Trabalho, type Bloco, type Fora, type Item } from "./Trabalho";
 
 export const metadata: Metadata = { title: "Oficina" };
 const BLOCO: Record<Tipo, string> = { o: "Orçamentos", m: "Montagens", l: "Lavagem", r: "Remontagem" };
+
+/** Falta de parte do dia só fecha a tela enquanto a pessoa está fora. */
+const faltaAgora = (f: string | readonly [number, number] | undefined, m: number): string | null => (f == null ? null : typeof f === "string" ? f : m >= f[0] && m < f[1] ? maiuscula(`${textoFalta(f)}.`) : null);
 
 export default async function PaginaPessoa({ params }: { params: Promise<{ pessoa: string }> }) {
   const { pessoa } = await params, d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
@@ -52,7 +56,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : "O trabalho de hoje, em sequência"} dados={d}>
       <Vivo />
       <Sugere frases={frases} />
-      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`) ?? null} />
+      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={faltaAgora(x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), x.agora - hoje * 1440)} />
     </Tela>
   );
 }

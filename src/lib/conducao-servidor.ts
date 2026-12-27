@@ -2,7 +2,7 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarLotes, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  equipeHoje, ESPERA_RESPOSTA, listaDoDia, MANHA, MANHA_ATE, perguntas, proximaRodada, resumoPosicao, rodadaDe, RODADAS, tarefas, textoManha,
+  equipeHoje, ESPERA_RESPOSTA, listaDoDia, MANHA, MANHA_ATE, perguntas, porPrevisao, proximaRodada, resumoPosicao, rodadaDe, RODADAS, tarefas, textoManha,
   type Compras, type Passo, type Pergunta, type Tarefa,
 } from "@/lib/conducao";
 import { diaDe, diaIso, hora, minutoManaus, paraIso, util, type Quadro } from "@/lib/oficina";
@@ -38,6 +38,7 @@ export async function lerConducao(of: Oficina, q: Quadro): Promise<Conducao | nu
   try {
     const [passos, c] = await Promise.all([lerPassos(), lerCompras(of)]);
     if (!passos) return null;
+    porPrevisao(q, c, passos);
     const { agora, cal } = q.x, hoje = diaDe(agora), m = agora - hoje * 1440, r = rodadaDe(agora, cal), p = r == null ? [] : perguntas(q, c, passos, r), todas = tarefas(q, c, passos, new Set(of.avisadas));
     // A entrega que já está na posição não aparece duas vezes.
     const t = todas.filter((x) => !p.some((y) => y.tipo === "via" && x.chave === `receber${y.chave.slice(3)}`));
@@ -80,6 +81,7 @@ export async function rodadaDaConducao(): Promise<string | null> {
     if (of.semSql || of.erro || !util(diaDe(q.x.agora), q.x.cal)) return null;
     const [passos, c] = await Promise.all([lerPassos(), lerCompras(of)]);
     if (!passos || !(await minha(x.chave))) return null;
+    porPrevisao(q, c, passos);
     const hoje = diaDe(q.x.agora), r = rodadaDe(q.x.agora, q.x.cal);
     let foi: string[] | null = null;
     if (x.tipo === "manha") {

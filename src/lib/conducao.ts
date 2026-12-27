@@ -1,12 +1,12 @@
 // O sistema conduz o PCP (gestor, 26/12/2026): lista da manhã com as mais críticas primeiro, "Faça agora" com uma
 // tarefa por vez e a posição de separação e compra em horário certo. Regras fixas, sem custo de IA. Só contas.
 // Teste: npm run teste:conducao
-import { fimDe, vaiEsperar } from "./chegadas.ts";
 import { melhor, minutosDoPrazo, pronta, type ItemCompra, type Linha, type Regra } from "./compras.ts";
 import {
-  aguardaNoBling, dentroDoCorte, diaDe, hora, limite, lojaAbre, minutoManaus, porSaida, quando, semVer, sugerir, tempoMontar, textoSaida, util, vencida,
+  aguardaNoBling, dentroDoCorte, diaDe, diaIso, fimDe, hora, limite, lojaAbre, minutoManaus, porSaida, quando, semVer, sugerir, tempoMontar, textoSaida, util, vaiEsperar, vencida,
   type AcaoSugerida, type Calendario, type Os, type Quadro,
 } from "./oficina.ts";
+import { cadeadosSoltos, plural, textoFalta, vencidas } from "./programacao.ts";
 
 const DIA = 1440;
 /** Posição de separação e compra: 10h30, 13h30 e fim da tarde. Só pergunta o que o sistema não consegue ver. */
@@ -36,7 +36,6 @@ export function ultimas(passos: Passo[]): Map<string, Passo> {
   return m;
 }
 const minus = (t: string) => t.toLowerCase();
-const plural = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`;
 const nomes = (l: string[], max = 4) => { const u = [...new Set(l)]; return u.length > max ? `${u.slice(0, max).join(", ")} e mais ${u.length - max}` : u.length > 1 ? `${u.slice(0, -1).join(", ")} e ${u.at(-1)}` : u[0] ?? ""; };
 
 /** Uma compra liberada, por fornecedor, com a previsão que vale: a dita pelo fornecedor ou a do prazo dele. */
@@ -58,6 +57,20 @@ export function aCaminho(c: Compras, u: Map<string, Passo>): Caminho[] {
     x.previsto = u.get(x.chave)?.previsto ?? x.previsto;
   }
   return [...m.values()];
+}
+
+/**
+ * Põe em cada peça comprada a hora em que ela deve chegar: é o que segura a previsão da montagem.
+ * Compra em partes: enquanto falta comprar o resto não há previsão; com tudo comprado, vale a parte que chega por último.
+ */
+export function porPrevisao(q: Quadro, c: Compras, passos: Passo[]): void {
+  const os = new Map(q.x.os.map((o) => [o.id, o])), vistas = new Set<string>();
+  for (const via of aCaminho(c, ultimas(passos))) for (const i of via.itens) {
+    const p = i.os == null ? undefined : os.get(i.os)?.pecas.find((y) => y.chave === i.chave), k = `${i.os}|${i.chave}`;
+    if (!p || p.sit !== "comprada") continue;
+    p.previsto = !vistas.has(k) ? via.previsto : p.previsto == null || via.previsto == null ? null : Math.max(p.previsto, via.previsto);
+    vistas.add(k);
+  }
 }
 
 export type Resposta = "terminei" | "agora" | "respondeu" | "esperando" | "semfalar" | "chegou" | "confirma" | "hoje" | "amanha" | "dia";
@@ -168,6 +181,11 @@ export function tarefas(q: Quadro, c: Compras, passos: Passo[], avisadas: Readon
     por([o], s.acao === "avisar" ? 1 : 2, { chave: `${s.acao}:${s.id}`, titulo: TITULO[s.acao]!(s.n), porque: `${o.maq}, ${o.cli}. ${cap(vem(o))}.`, botao: s.botao, abre: { tipo: "acao", acao: s.acao, id: s.id, n: s.n, lote: s.lote } });
   }
 
+  // ── data vencida e cadeado ──
+  const velhas = vencidas(q);
+  if (velhas.some((v) => v.sugerida)) por([], 3, { chave: "datas", titulo: `Escolher nova data para ${velhas.length} OS`, porque: `${velhas.length === 1 ? "Venceu" : "Venceram"} há mais de 5 dias. A data que a oficina consegue já vem preenchida: o consultor combina com o cliente.`, botao: "Escolher as datas", abre: { tipo: "ir", href: "/pcp/programacao?abrir=datas" } });
+  for (const c of cadeadosSoltos(q)) por([porId.get(c.id)!], 2, { chave: `cadeado:${c.k}`, titulo: `Conferir a ${c.n}: o horário fixado não cabe mais`, porque: `Era ${c.era}. Ficou ${c.ficou}.`, botao: "Ver na Programação", abre: { tipo: "ir", href: "/pcp/programacao" } });
+
   const adiada = (k: string) => { const p = u.get(k); return p?.resposta === "depois" && diaDe(p.em) === hoje ? p.em : 0; };
   return l.sort((a, b) => adiada(a.chave) - adiada(b.chave) || a.grupo - b.grupo || a.s - b.s || a.r - b.r)
     .map((t): Tarefa => ({ chave: t.chave, titulo: t.titulo, porque: t.porque, botao: t.botao, grupo: t.grupo, abre: t.abre, itens: t.itens }));
@@ -185,7 +203,8 @@ export function equipeHoje(q: Quadro): string[] {
   const hoje = diaDe(q.x.agora);
   return q.x.equipe.map((p) => {
     const s = (q.pl.por[p.id] ?? [])[0], o = s && q.x.os.find((x) => x.id === s.id);
-    return q.x.cal.ausencias.has(`${p.id}|${new Date(hoje * 86400000).toISOString().slice(0, 10)}`) ? `${p.nome} não vem hoje` : s && o && diaDe(s.s) === hoje ? `${p.nome} começa pela ${o.n}, ${o.maq}` : `${p.nome} está sem serviço para hoje`;
+    const f = q.x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), parte = f != null && typeof f !== "string" ? ` (${textoFalta(f)})` : "";
+    return f != null && !parte ? `${p.nome} não vem hoje` : s && o && diaDe(s.s) === hoje ? `${p.nome} começa pela ${o.n}, ${o.maq}${parte}` : `${p.nome} está sem serviço para hoje`;
   });
 }
 export function textoManha(nome: string, l: ReturnType<typeof listaDoDia>): string {

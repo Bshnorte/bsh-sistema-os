@@ -74,11 +74,11 @@ const os = (sit, data, saida, m = {}) => { n++; return { bling_id: 792000 + n, n
     ok(/Montagem/.test(await texto(h, t('visao-dia'))), 'o dia abre com os horários');
     await h.locator('.of-v-bl.t-m').last().click(); await h.waitForSelector(t('of-janela')); await foto(h, 'resolver');
     ok(await h.locator(t('avisar-consultor')).count() === 1, 'resolver: avisar o consultor'); await h.click(t('proximo-dia'));
-    const fim = await Promise.race([aviso(h), h.waitForSelector(t('conflito')).then(() => 'conflito')]); ok(/^Pode|conflito/.test(fim), `passar para o próximo dia: ${fim}`); await foto(h, 'mudou'); await h.keyboard.press('Escape');
+    const fim = await Promise.race([aviso(h), h.waitForSelector(t('efeito')).then(() => 'efeito')]); ok(/^OS \d+: |efeito/.test(fim), `passar para o próximo dia: ${fim}`); await foto(h, 'mudou'); await h.keyboard.press('Escape');
     await h.click('.of-v-sg >> text=Semana por horário'); await h.waitForSelector(t('visao-hora')); await foto(h, 'hora'); ok(true, 'semana por horário');
     await h.click(t('disponiveis')); ok((await h.locator(`${t('consulta')} li`).count()) === 4 && !(await h.locator('text=Ver no Hunter').count()), 'disponíveis para peças: 4 sem data ou sem taxa'); await foto(h, 'pecas'); await h.keyboard.press('Escape');
     await h.click(t('vai-chegar')); ok(/esperando o cliente/.test(await texto(h, t('consulta'))), 'o que vai chegar'); await h.keyboard.press('Escape');
-    await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); ok(/Montagem de sábado/.test(await texto(h, t('quadro'))), 'programação tem a coluna do sábado'); await foto(h, 'programacao');
+    await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); ok(await h.locator(`${t('quadro')} .of-dias button:has-text("Sáb")`).count() === 1, 'programação tem o sábado'); await foto(h, 'programacao');
     await h.goto(B + '/agenda-oficina'); await h.waitForSelector(t('montagem-comercial')); ok(!(await h.locator('text=Colocar data').count()), 'PCP vê a agenda do comercial, sem colocar data');
     for (const w of [1024, 768, 390]) { await h.setViewportSize({ width: w, height: 800 }); for (const tela of ['/oficina', '/agenda-oficina', '/pcp/programacao']) { await h.goto(B + tela); await h.waitForSelector('.of'); await h.waitForTimeout(300); ok(await lateral(h), `${w}: ${tela} cabe na largura`); await foto(h, `${w}${tela.replace(/\//g, '-')}`); if (tela === '/oficina') { await h.click('.of-v-sg >> text="Dia"'); await h.waitForTimeout(200); ok(await lateral(h), `${w}: visão do dia cabe`); await foto(h, `${w}-dia`); } } }
   };
