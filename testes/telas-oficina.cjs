@@ -119,7 +119,7 @@ const PECAS = [
     ok(!/R\$/.test(await h.locator('.of').first().innerText()), 'a tela do Gabriel não mostra valores');
 
     // ── programação ──
-    await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); await foto(h, 'programacao');
+    await h.goto(B + '/pcp/programacao'); await h.waitForSelector(t('quadro')); await h.click('.of-mudou button:has-text("Entendi")'); await h.waitForSelector('.of-mudou', { state: 'detached' }); await foto(h, 'programacao');
     const zona = async (p, pessoa) => { const b = await p.locator(`[data-zona][data-coluna=m][data-pessoa=${pessoa}] h4`).first().boundingBox(); return [b.x + 40, b.y + b.height + 12]; };
     const arrastar = async (p, sel, [x, y]) => { const b = await p.locator(sel).first().boundingBox(); await p.mouse.move(b.x + b.width - 20, b.y + b.height - 6); await p.mouse.down(); await p.mouse.move(x, y, { steps: 8 }); await p.mouse.up(); };
     await arrastar(h, t('bandeja-79003'), await zona(h, 'adayan')); ok(/não foi lavada/.test(await aviso(h)), 'sem lavar não entra na montagem');

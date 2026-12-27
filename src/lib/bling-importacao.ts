@@ -81,8 +81,12 @@ async function contarOsNoBling(): Promise<{ total: number; chamadas: number }> {
 
 /** Lê o detalhe de uma OS do Bling e guarda em os_bling (origem "importacao"). */
 export async function importarUmaOs(admin: ReturnType<typeof clienteAdmin>, o: OsLista): Promise<number | null> {
-  const d = (await blingGet<{ data?: OsDetalhe }>(`/ordens/servico/${o.id}`)).data;
-  if (!d) return null;
+  const d = await lerDetalhe(o.id);
+  return d ? guardarOs(admin, d, o) : null;
+}
+export const lerDetalhe = async (id: number): Promise<OsDetalhe | undefined> => (await blingGet<{ data?: OsDetalhe }>(`/ordens/servico/${id}`)).data;
+/** Guarda o detalhe já lido. */
+export async function guardarOs(admin: ReturnType<typeof clienteAdmin>, d: OsDetalhe, o: OsLista = d): Promise<number> {
   const contato = d.contato?.id ?? null;
   const agora = new Date().toISOString();
   const { error } = await admin.from("os_bling").upsert({

@@ -484,20 +484,17 @@ export async function avisarConsultor(id: number): Promise<R> {
   });
 }
 
+/** Venda nova ou data mudada que faria um cliente esperar: quem decide é o gestor (26/12). */
 export async function decidirPrazo(id: number, decisao: "seguir" | "alterar"): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
-    const o = os(id), q = montarQuadro(of.entrada), c = conferirPrazo(o, q);
-    if (!c || c.possivel) { await gravarOs(admin, id, { prazo_decidido_em: new Date().toISOString() }); return { ok: `A OS ${o.n} já cabe no prazo.` }; }
+    if (eu.perfil !== "gestor") throw new Aviso("Com cliente esperando, quem decide é o Marcus. Ele já recebeu o aviso.");
+    const o = os(id), c = of.chegadas.get(id);
+    if (!c) return { ok: `A OS ${o.n} já está na programação. Não precisa decidir.` };
     if (decisao === "seguir") {
-      // Atrasar outra OS é decisão do gestor.
-      if (c.atrasadas.length && eu.perfil !== "gestor") {
-        await avisarEquipe("gestores", `${primeiro(eu.nome)} pede para passar a OS ${o.n} na frente (${textoSaida(o, of.entrada.agora)}). Atrasa a OS ${c.atrasadas.map((a) => a.n).join(", ")}. Se concordar, toque em Seguir no Painel de OS do PCP.`, { os: o.n, tela: "/pcp" });
-        return { ok: "Pedido enviado ao Marcus pela Chavinha." };
-      }
       await gravarOs(admin, id, { prazo_decidido_em: new Date().toISOString(), prioridade: true });
-      await registrar(admin, primeiro(eu.nome), `Seguir com a data${c.atrasadas.length ? `, atrasa ${c.atrasadas.map((a) => a.n).join(", ")}` : ""}`, { id });
-      for (const a of c.atrasadas.slice(0, 5)) await avisarEquipe("consultor", `OS ${a.n} vai atrasar, porque a OS ${o.n} passou na frente. Combine nova data com o cliente.`, { os: a.n, id: a.id });
-      return { ok: `OS ${o.n} segue na frente.${c.atrasadas.length ? " Os consultores foram avisados." : ""}` };
+      await registrar(admin, primeiro(eu.nome), `Aceitar a data mesmo assim${c.esperam.length ? `, espera o cliente da ${c.esperam.map((a) => a.n).join(", ")}` : ""}`, { id });
+      for (const a of c.esperam.slice(0, 5)) await avisarEquipe("consultor", `OS ${a.n} vai atrasar, porque a OS ${o.n} passou na frente. Combine nova data com o cliente.`, { os: a.n, id: a.id });
+      return { ok: `OS ${o.n} segue na frente.${c.esperam.length ? " Os consultores foram avisados." : ""}` };
     }
     const dia = nomeDia(c.dia, diaDe(of.entrada.agora));
     await gravarOs(admin, id, { prazo_decidido_em: new Date().toISOString(), prazo_proposto: paraIso(c.dia * 1440 + 540) });
@@ -573,6 +570,17 @@ export async function vigiarSugestoes(): Promise<void> {
   } catch (e) {
     console.error("oficina vigia", e instanceof Error ? e.message : e);
   }
+}
+
+/** "Entendi" em O que mudou: as novidades vistas saem da tela desta pessoa. */
+export async function entendiNovidades(ate: string): Promise<R> {
+  const eu = await exigirOficina(), t = Date.parse(ate);
+  if (!Number.isFinite(t) || t > Date.now() + 60_000) return { erro: "Atualize a tela e tente de novo." };
+  // 1 ms a mais: o banco guarda a hora com mais casas do que a tela.
+  const { error } = await clienteAdmin().from("programacao_visto").upsert({ usuario_id: eu.id, visto_em: new Date(t + 1).toISOString() }, { onConflict: "usuario_id" });
+  if (error) return { erro: "Não consegui guardar agora. Tente de novo." };
+  revalidatePath("/pcp", "layout");
+  return {};
 }
 
 // ───────────── programação ─────────────

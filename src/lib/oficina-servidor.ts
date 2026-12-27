@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
 import { primeiraLinha, lerMarca } from "@/lib/padronizacao";
 import { chaveCodigo } from "@/lib/makita";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
@@ -12,7 +12,7 @@ import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDoIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, unidadesNaSacola, semDataPrevista,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, deveAguardar, diaDe, diaDoIso, diaIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, unidadesNaSacola, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Manual, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo,
 } from "@/lib/oficina";
 
@@ -30,6 +30,8 @@ export type Oficina = {
   ausencias: { pessoa: string; dia: string; motivo: string }[];
   avisadas: number[];
   organizadaAMao: boolean;
+  /** Venda nova ou data mudada que faria um cliente esperar: fora da conta até o gestor decidir. */
+  chegadas: Map<number, Chegada>;
 };
 
 const tabelaFaltando = (e: { code?: string; message?: string } | null | undefined) =>
@@ -43,7 +45,7 @@ async function emLotes<T>(ids: number[], ler: (lote: number[]) => PromiseLike<{ 
 }
 
 const vazia = (erro: string | null, semSql: boolean): Oficina => ({
-  semSql, erro, ausencias: [], avisadas: [], organizadaAMao: false,
+  semSql, erro, ausencias: [], avisadas: [], organizadaAMao: false, chegadas: new Map(),
   entrada: { os: [], emCurso: [], equipe: [], cal: { feriados: new Set(), ausencias: new Map() }, regras: REGRAS_INICIAIS, agora: minutoManaus(new Date()), manual: { ordem: null, minimos: {} } },
 });
 
@@ -74,27 +76,31 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
     const saidaDe = new Map(linhas.map((o) => [Number(o.bling_id), dataBoa(o.data_prevista)]));
     const clientes = [...new Set(linhas.map((o) => o.cliente_id as string | null).filter((x): x is string => Boolean(x)))];
-    const sessao = await clienteDaSessao();
     const partesCli: string[][] = [];
     for (let i = 0; i < clientes.length; i += 100) partesCli.push(clientes.slice(i, i + 100));
 
-    const [nosso, pecasR, estados, compras, padrao, hist, obs, paradas, avisos, ...nomes] = await Promise.all([
+    const [nosso, pecasR, estados, compras, padrao, hist, datas, obs, paradas, avisos, ...nomes] = await Promise.all([
       emLotes<Linha>(ids, (l) => admin.from("oficina_os").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, ordem, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l).order("ordem").limit(5000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_padrao").select("os_bling_id, modelo, tensao, marca").in("os_bling_id", l)),
-      emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
+      emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem, situacao_anterior_nome, situacao_nome").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
+      emLotes<Linha>(ids, (l) => admin.from("os_bling_mudancas").select("bling_id, antes, visto_em").eq("campo", "data_prevista").gte("visto_em", new Date(Date.now() - 7 * 86400_000).toISOString()).in("bling_id", l).order("visto_em", { ascending: false }).limit(1000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_obs_pcp").select("bling_id").is("apagada_em", null).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_trabalhos").select("id, bling_id, pessoa, motivo, texto, peca_chave, fim").eq("resultado", "parou").is("resolvido_em", null).in("bling_id", l).order("fim", { ascending: false })),
       emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => chaveAviso(i, saidaDe.get(i))))),
-      ...partesCli.map(async (l) => (await sessao.from("clientes").select("id, nome").in("id", l)).data ?? []),
+      // Pelo servidor: a rotina também monta a programação, sem ninguém logado. Quem chama já conferiu o perfil.
+      ...partesCli.map(async (l) => (await admin.from("clientes").select("id, nome").in("id", l)).data ?? []),
     ]);
     const nomeCli = new Map((nomes as { id: string; nome: string }[][]).flat().map((c) => [c.id, c.nome]));
     const porId = (l: Linha[], k = "bling_id") => new Map(l.map((x) => [Number(x[k]), x]));
     const mNosso = porId(nosso), mPadrao = porId(padrao, "os_bling_id");
     const ultima = new Map<number, Linha>();
     for (const h of hist) if (!ultima.has(Number(h.bling_id))) ultima.set(Number(h.bling_id), h);
+    const venda = new Map<number, string>(), data = new Map<number, Linha>();
+    for (const h of hist) if (!venda.has(Number(h.bling_id)) && h.origem !== "inicio_registro" && eventoDaSituacao(h.situacao_anterior_nome as string, h.situacao_nome as string) === "venda") venda.set(Number(h.bling_id), String(h.visto_em));
+    for (const d of datas) if (!data.has(Number(d.bling_id))) data.set(Number(d.bling_id), d);
     const mEstado = new Map(estados.map((e) => [`${e.bling_id}|${e.chave}`, e]));
     const mCompra = new Map(compras.map((c) => [`${c.bling_id}|${c.chave}`, c]));
     const qtdObs = new Map<number, number>();
@@ -131,6 +137,12 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       if (x?.terminada_em && l.fila === "aprovada" && h && h.origem === "mudanca" && String(h.visto_em) > String(x.terminada_em)) x = { ...x, terminada_em: null, na_oficina_em: null, lavada_em: null };
       const par = mParada.get(id);
       const mandada = Boolean(x?.na_oficina_em);
+      // A última novidade de prazo desta OS, e se a decisão registrada é depois dela.
+      const vendaEm = venda.get(id), d = data.get(id), deData = d && (!vendaEm || String(d.visto_em) > vendaEm);
+      const mudou: Os["mudou"] = deData ? { tipo: "data", em: String(d.visto_em), de: dataBoa(d.antes) } : vendaEm ? { tipo: "venda", em: vendaEm, de: null } : null;
+      const decidido = Boolean(x?.prazo_decidido_em) && (!mudou || Date.parse(String(x!.prazo_decidido_em)) > Date.parse(mudou.em));
+      // Nova data em conversa com o cliente: até o Bling mudar, a conta usa a proposta.
+      const proposta = decidido && x?.prazo_proposto && mudou && saidaDe.get(id) ? diaIso(diaDe(minutoManaus(String(x.prazo_proposto)))) : null;
       // Mandada por aqui sem lavar: o Bling já diz Consertar equipamento, mas ela ainda espera o Gabriel.
       const limpa = Boolean(x?.lavada_em) || (l.fila === "oficina" && !mandada) || l.fila === "remontar";
       const st: Os["st"] = l.fila === "orcar" || l.fila === "impedida" ? l.fila : x?.terminada_em ? "pronta" : par && l.fila !== "remontar" ? "parada"
@@ -145,7 +157,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
         obs: qtdObs.get(id) ?? 0,
         parou: par ? { trabalho: Number(par.id), quem: nomePessoa.get(par.pessoa as string) ?? "", motivo: String(par.motivo ?? ""), texto: String(par.texto ?? ""), peca: (par.peca_chave as string) ?? null } : null,
         taxaOk: l.fila !== "remontar" || taxaNoBling(l.observacoes_internas as string | null),
-        prazoDecidido: Boolean(x?.prazo_decidido_em), novaEm: l.fila === "aprovada" && h?.origem !== "inicio_registro" ? ((h?.visto_em as string) ?? null) : null,
+        prazoDecidido: decidido, mudou, ...(proposta && proposta !== saidaDe.get(id) ? { dataFila: proposta } : {}), novaEm: l.fila === "aprovada" && h?.origem !== "inicio_registro" ? ((h?.visto_em as string) ?? null) : null,
         mudarNoBling: st === "pronta" ? (l.fila === "remontar" ? "Remontado sem conserto" : "Serviço concluído") : mandada && l.fila === "aprovada" ? CONSERTAR : null,
       };
       if (!o.mudarNoBling && deveAguardar(o)) o.mudarNoBling = AGUARDANDO;
@@ -169,11 +181,13 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const vivos = new Set(ids);
     const emCurso: EmCurso[] = (abertos.data ?? []).filter((t) => vivos.has(Number(t.bling_id)))
       .map((t) => ({ id: Number(t.bling_id), t: t.tipo as Tipo, pessoa: String(t.pessoa), inicio: minutoManaus(String(t.inicio)) }));
+    const entrada: Entrada = { os, emCurso, equipe, cal, regras: lerRegras(p.get("oficina")), agora: hojeMin, manual };
+    const { os: osNaFila, chegadas } = receberChegadas(entrada, Date.now());
     return {
-      semSql: false, erro: null, organizadaAMao: Boolean(manual.ordem),
+      semSql: false, erro: null, chegadas, organizadaAMao: Boolean(manual.ordem),
       ausencias: (faltas.data ?? []).filter((a) => diaDoIso(String(a.dia)) >= Math.floor(hojeMin / 1440)).map((a) => ({ pessoa: String(a.pessoa), dia: String(a.dia), motivo: String(a.motivo) })),
       avisadas: avisos.map((a) => Number(String(a.chave).split(":")[1])),
-      entrada: { os, emCurso, equipe, cal, regras: lerRegras(p.get("oficina")), agora: hojeMin, manual },
+      entrada: { ...entrada, os: osNaFila },
     };
   } catch (e) {
     console.error("oficina", e instanceof Error ? e.message : e);
