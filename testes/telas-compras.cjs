@@ -68,6 +68,34 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     const margem = await m.locator(t('aprovacao')).first().innerText(); ok(/margem das peças 50%, fica 43%/.test(margem), 'margem só das peças para o gestor: 2 a R$ 40 e 3 a R$ 50, venda R$ 80', margem.match(/margem.*/)?.[0] ?? 'sem margem');
     await foto(m, 'aprovar');
     ok(!/margem/i.test(await h.locator('main').innerText()), 'o PCP não vê margem');
+
+    // ── parte 2: compra parcial, pedido feito e receber parte ──
+    await m.locator(t('aprovar')).first().click(); await m.waitForSelector(t('chegada-Makita'));
+    await h.goto(`${B}/pcp/compra?lote=${lote}`); ok(/Pode separar para a BSH Norte|ZT-0009-9\t3/.test(await h.locator(t('pedir-Makita')).innerText()), 'depois de aprovado, mostra o pedido a fazer');
+    await h.click(t('pedido-feito-Makita')); await aviso(h); await h.waitForSelector(t('feito-Makita')); ok(Boolean((await item(1))[0].pedido_em), 'pedido feito fica marcado, com hora');
+    const veio = (n) => h.fill(t('veio-ZT-0009-9-79401'), String(n)); await veio(1);
+    ok(await h.locator(t('chegou-Makita-com-nota')).isDisabled(), 'faltou: antes de receber, diz o que fazer com o resto'); await foto(h, 'faltou');
+    await h.click(t('depois-Makita')); await h.click(t('chegou-Makita-sem-nota')); ok(/continua a caminho/.test(await aviso(h)), 'chegou 1 de 3, o fornecedor manda o resto depois');
+    const sit = async () => (await item(1)).map((x) => `${x.situacao}:${Number(x.qtd)}`).join();
+    ok(await sit() === 'chegou:1,comprada:2', '1 recebida e 2 continuam compradas', await sit());
+    const naSacola = async () => { const x = certo(await admin.from('oficina_pecas').select('guardada, recebida').eq('bling_id', T + 1).single()); return `${Number(x.guardada)}+${x.recebida == null ? 'tudo' : Number(x.recebida)}`; };
+    ok(await naSacola() === '2+1', 'a sacola tem 3 de 5', await naSacola());
+    const avisos = certo(await admin.from('chavinha_mensagens').select('texto').ilike('texto', `Faltou peça na entrega da Makita, lote ${lote}:%`)); ok(avisos.length > 0, 'a Chavinha avisa o Marcus do que faltou', avisos);
+    await h.waitForSelector(t('ja-chegou')); await veio(1); await h.click(t('outro-Makita')); await h.click(t('chegou-Makita-sem-nota')); const lx = Number((await aviso(h)).match(/lote (\d+)/)?.[1]);
+    ok(await sit() === 'chegou:1,chegou:1,cotando:1' && lx > lote, 'mais 1 chegou e a última vai para outro fornecedor', await sit());
+    await h.goto(`${B}/pcp/compra?lote=${lx}`); await h.waitForSelector(t('linha-ZT-0009-9'));
+    ok(await h.locator(t('retorno-Makita')).count() === 0, 'a Makita não é consultada de novo');
+    // Dois fornecedores para a mesma peça: OS 2 pede 2 escovas, a Gama tem 1.
+    const j = (await item(1)).at(-1); certo(await admin.from('compras_itens').update({ qtd: 3 }).eq('id', j.id)); await h.reload();
+    if (!await h.locator(t('retorno-Gama')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'Gama' }).click(); }
+    if (!await h.locator(t('retorno-ATD')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'ATD' }).click(); } await h.waitForSelector(t('retorno-ATD'));
+    await responder('Gama', 'ZT-0009-9 tenho 1, R$ 40,00 2 horas'); await responder('ATD', 'ZT-0009-9 tenho 1, R$ 45,00 2 horas');
+    await h.waitForFunction((x) => /1 na Gama e 1 na ATD, falta 1/.test(document.querySelector(x)?.innerText ?? ''), t('divisao-ZT-0009-9')); ok(true, 'mostra 1 na Gama, 1 na ATD e 1 que falta'); await foto(h, 'dividida');
+    await h.click(t('liberar-lote')); await aviso(h);
+    const lz = (await item(1)).filter((x) => ['marcus', 'cotando'].includes(x.situacao)).map((x) => `${x.situacao}:${x.fornecedor}:${Number(x.qtd)}:${x.preco}`).sort().join();
+    ok(lz === 'cotando:null:1:null,marcus:ATD:1:45,marcus:Gama:1:40', 'cada parte com o seu fornecedor, quantidade e preço; a que sobra vai para o próximo lote', lz);
+    const prox = (await item(1)).find((x) => x.situacao === 'cotando').lote_id, qs = certo(await admin.from('compras_cotacoes').select('fornecedor, nao_tem').eq('lote_id', prox));
+    ok(qs.filter((x) => ['Gama', 'ATD'].includes(x.fornecedor)).every((x) => x.nao_tem), 'quem já vendeu tudo o que tinha não conta de novo', qs);
     ok(!erros.length, 'sem erro de tela', erros);
   } catch (e) { ok(false, `parou: ${e.message}`); }
   await nav.close(); await limpar();

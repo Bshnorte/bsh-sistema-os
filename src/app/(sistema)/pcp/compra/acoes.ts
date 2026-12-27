@@ -8,10 +8,10 @@ import { chaveCodigo } from "@/lib/makita";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, dividirItem, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, faltaQuantidade, margemDasPecas, melhor, passaDoLimite, pronta, proximoNivel, reais, resolvidas, respostas, textoPedido, valorDaLinha, type Atende, type Linha, type PecaComprada, type Regra,
+  atende, cobertura, dividir, grupoDoItem, margemDasPecas, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, textoPedido, valorDaLinha, type Atende, type Linha, type PecaComprada, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -267,27 +267,33 @@ export async function passarAgora(id: number, grupo: string): Promise<R> {
 
 // ───────────── liberar e aprovar ─────────────
 
-/** O PCP libera a lista completa. O que tem preço vai ao gestor; o resto passa para o próximo lote. */
+/** O PCP libera a lista completa. O que tem de quem comprar vai ao gestor, dividido entre os fornecedores quando um só
+ *  não tem tudo; o que ninguém tem ainda passa para o próximo lote. */
 export async function liberarLote(id: number): Promise<R> {
   return agir(async ({ eu, admin, of, r, lote }) => {
-    const l = await lote(id), vao = l.linhas.filter((x) => pronta(x, r)), ficam = l.linhas.filter((x) => !pronta(x, r));
+    const l = await lote(id), vao = l.linhas.filter((x) => pronta(x, r)), divisao = l.linhas.map((x) => dividir(x, r));
     const vOs = vao.filter((x) => !x.estoque).reduce((s, x) => s + valorDaLinha(x, r), 0), vEst = vao.filter((x) => x.estoque).reduce((s, x) => s + valorDaLinha(x, r), 0);
     if (!vao.some((x) => !x.estoque)) throw new Aviso("Ainda não há peça de OS com preço neste lote.");
     if (passaDoLimite(vOs, vEst)) throw new Aviso("As peças para o estoque passam de 10%. Tire uma ou diminua a quantidade.");
-    // Primeiro separa o que não vai: se algo falhar no meio, nada foi mandado ao gestor.
-    const semPreco = ficam.flatMap((x) => x.itens.map((i) => i.id));
-    const proximo = semPreco.length ? await passarParaProximo(admin, l, semPreco, eu.id, r) : null;
-    for (const x of vao) {
-      const c = melhor(x, r);
-      for (const i of x.itens) {
-        checar((await admin.from("compras_itens").update(i.hunterOs
-          ? { situacao: "marcus", fornecedor: "Hunter", preco: 0, prazo: null }
-          : { situacao: "marcus", fornecedor: c!.fornecedor, preco: c!.preco, prazo: c!.prazo }).eq("id", i.id).eq("situacao", "cotando")).error);
+    // Primeiro divide e separa o que não vai: se algo falhar no meio, nada foi mandado ao gestor.
+    const ficam: number[] = [], usado = new Map<string, number>(), gravar: { id: number; fornecedor: string; preco: number; prazo: string | null }[] = [];
+    for (const [n, d] of divisao.entries()) for (const i of l.linhas[n].itens) {
+      const partes = [...d.partes.filter((p) => p.item.id === i.id), ...d.sobra.filter((p) => p.item.id === i.id).map((p) => ({ ...p, fornecedor: null, preco: 0, prazo: null }))];
+      let resto = i.id;
+      for (const [k, p] of partes.entries()) {
+        // Tira do item só esta parte; o que ainda falta repartir fica no item novo.
+        const este = resto;
+        if (k < partes.length - 1) resto = await dividirItem(admin, este, p.qtd);
+        if (p.fornecedor == null) { ficam.push(este); continue; }
+        gravar.push({ id: este, fornecedor: p.fornecedor, preco: p.preco, prazo: p.prazo });
+        usado.set(`${l.linhas[n].grupo}|${p.fornecedor}`, (usado.get(`${l.linhas[n].grupo}|${p.fornecedor}`) ?? 0) + p.qtd);
       }
     }
+    const [agoraLote] = await carregarLotes(id), proximo = ficam.length ? await passarParaProximo(admin, agoraLote, ficam, eu.id, r, { usado }) : null;
+    for (const g of gravar) checar((await admin.from("compras_itens").update({ situacao: "marcus", fornecedor: g.fornecedor, preco: g.preco, prazo: g.prazo }).eq("id", g.id).eq("situacao", "cotando")).error);
     checar((await admin.from("compras_lotes").update({ situacao: "marcus", enviado_em: new Date().toISOString(), enviado_por: eu.id }).eq("id", id)).error);
     const nums = [...new Set(vao.flatMap((x) => x.itens.map((i) => i.n)).filter(Boolean))];
-    const chaves = resolvidas(vao, r, true), tudo = [...chaves].filter(([o, k]) => { const y = of.entrada.os.find((z) => z.id === o); return y && atende(y, k).tudo; }).length;
+    const chaves = cobertura(vao, r, true), tudo = [...chaves].filter(([o, k]) => { const y = of.entrada.os.find((z) => z.id === o); return y && atende(y, k).tudo; }).length;
     const quem = await avisarEquipe("gestores", `Compra do ${l.urgente ? "lote URGENTE" : "lote"} ${id}: ${reais(vOs + vEst)}, ${nums.length} OS (${nums.join(", ")}). Atende tudo em ${tudo} de ${nums.length}. ${primeiro(eu.nome)} pede a sua aprovação.`, { tela: `/pcp/compra?lote=${id}&aprovar=1` });
     return { ok: `Lote ${id} enviado para o Marcus${quem.length ? "" : ", mas a Chavinha não respondeu: avise à parte"}.${proximo ? ` O que ficou sem preço foi para o lote ${proximo}.` : ""}` };
   });
@@ -306,8 +312,8 @@ export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; err
     if (!l || of.semSql || of.erro) return { erro: "Não achei este lote de compra." };
     const itens = l.itens.filter((i) => l.situacao !== "marcus" || i.situacao === "marcus"), admin = clienteAdmin();
     const texto = (i: (typeof itens)[number]) => `${i.usado || i.codigo}, ${i.nome}, ${i.qtd} un., ${i.hunterOs ? `usada do Hunter, da OS ${i.hunterN ?? "?"}, sem custo` : `${i.fornecedor ?? "sem fornecedor"}, ${reais((i.preco ?? 0) * i.qtd)}${i.prazo ? `, chega em ${i.prazo}` : ""}`}${i.usado ? `. Compatível, no lugar de ${i.codigo}` : ""}`;
-    const peca = (i: (typeof itens)[number]): PecaComprada => { const f = i.hunterOs ? "Hunter" : i.fornecedor ?? "Sem fornecedor", l2 = l.linhas.find((x) => x.itens.some((y) => y.id === i.id)); return { fornecedor: f, codigo: i.usado || i.codigo, nome: i.nome, qtd: i.qtd, valor: (i.preco ?? 0) * i.qtd, os: i.os == null ? "para o estoque" : `OS ${i.n ?? "?"}`, soTem: l2 ? faltaQuantidade(l2, f) : null }; };
-    const chaves = resolvidas(l.linhas, regraDeCompra(of), false);
+    const peca = (i: (typeof itens)[number]): PecaComprada => ({ fornecedor: i.hunterOs ? "Hunter" : i.fornecedor ?? "Sem fornecedor", codigo: i.usado || i.codigo, nome: i.nome, qtd: i.qtd, valor: (i.preco ?? 0) * i.qtd, os: i.os == null ? "para o estoque" : `OS ${i.n ?? "?"}` });
+    const chaves = cobertura(l.linhas, regraDeCompra(of), false);
     const valor = (l2: typeof itens) => l2.reduce((s, i) => s + (i.preco ?? 0) * i.qtd, 0);
     const ids = [...new Set(itens.map((i) => i.os).filter((x): x is number => x != null))];
     // Margem das peças: preço de venda na OS x custo do Bling (antes) e x preço desta compra (depois). Só o gestor vê.
@@ -331,7 +337,7 @@ export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; err
     }
     const os = ids.map((o) => of.entrada.os.find((x) => x.id === o) ?? { id: o, n: itens.find((i) => i.os === o)?.n ?? "?", maq: "", saida: null, minuto: null, pecas: [] })
       .map((o) => {
-        const meus = itens.filter((i) => i.os === o.id), a = atende(o, chaves.get(o.id) ?? new Set());
+        const meus = itens.filter((i) => i.os === o.id), a = atende(o, chaves.get(o.id), l.situacao === "marcus");
         return { id: o.id, n: o.n, maq: o.maq, saida: textoSaida(o, of.entrada.agora), valor: valor(meus), itens: meus.map((i) => ({ id: i.id, texto: texto(i), peca: peca(i) })), ...a, margem: margens.get(o.id) ?? null };
       });
     return { dados: { lote: id, situacao: l.situacao, urgente: l.urgente, podeDecidir: eu.perfil === "gestor", os, estoque: itens.filter((i) => i.os == null).map((i) => ({ id: i.id, texto: texto(i), valor: valor([i]), peca: peca(i) })) } };
@@ -362,38 +368,81 @@ export async function decidirCompra(id: number, itensOk: number[] | "tudo" | "de
     if (!meu?.length) throw new Aviso("Este lote já foi decidido.");
     checar((await admin.from("compras_itens").update({ situacao: "comprada", decidido_em: agora }).in("id", sim.map((i) => i.id))).error);
     await comprou(sim.filter((i) => !i.hunterOs).map((i) => ({ id: i.id, codigo: i.usado || i.codigo })));
-    const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r) : null;
+    const usado = new Map<string, number>();
+    for (const i of sim) if (i.fornecedor) { const k = `${grupoDoItem(i)}|${i.fornecedor}`; usado.set(k, (usado.get(k) ?? 0) + i.qtd); }
+    const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r, { usado }) : null;
     for (const i of sim) if (i.os) await registrar(admin, primeiro(eu.nome), `Compra aprovada: ${i.nome}, ${i.hunterOs ? `Hunter, OS ${i.hunterN}` : `${i.fornecedor}, ${reais((i.preco ?? 0) * i.qtd)}`}`, { id: i.os, chave: i.chave, lote: id });
     const nums = [...new Set(sim.map((i) => i.n).filter(Boolean))];
-    await avisarEquipe("pcp", `Marcus liberou ${nao.length ? "parte do" : "o"} lote ${id}: OS ${nums.join(", ")}. Pode comprar.${proximo ? ` O resto foi para o lote ${proximo}.` : ""}`, { tela: `/pcp/compra?lote=${id}` });
+    await avisarEquipe("pcp", `Marcus liberou ${nao.length ? "parte do" : "o"} lote ${id}: OS ${nums.join(", ")}. Faça o pedido aos fornecedores.${proximo ? ` O resto foi para o lote ${proximo}.` : ""}`, { tela: `/pcp/compra?lote=${id}` });
     return { ok: `Liberado: ${reais(v(sim))}, OS ${nums.join(", ")}.${proximo ? ` O resto foi para o lote ${proximo}.` : ""}` };
   });
 }
 
-/** Chegou a compra do fornecedor: as marcadas vão para a sacola; as que não vieram passam para outro lote. Sem nota, o PCP cobra; com nota, a Patricia dá a entrada. */
-export async function chegouCompra(id: number, fornecedor: string, chegaram: number[], nota: boolean): Promise<R> {
+/** Depois da aprovação: o PCP pediu ao fornecedor e marca aqui. `sim` = false desfaz. */
+export async function pedidoFeito(id: number, fornecedor: string, sim: boolean): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor && !i.hunterOs && Boolean(i.pedidoEm) !== sim);
+    if (!dele.length) throw new Aviso(sim ? "Este pedido já foi marcado. Atualize a tela." : "Este pedido não estava marcado. Atualize a tela.");
+    checar((await admin.from("compras_itens").update({ pedido_em: sim ? new Date().toISOString() : null, pedido_por: sim ? eu.id : null }).in("id", dele.map((i) => i.id)).eq("situacao", "comprada")).error);
+    for (const o of new Set(dele.map((i) => i.os))) if (o) await registrar(admin, primeiro(eu.nome), sim ? `Pedido feito na ${fornecedor}` : `Pedido na ${fornecedor} desmarcado`, { id: o, lote: id });
+    return { ok: sim ? `Pedido na ${fornecedor} marcado como feito.` : "Desmarcado." };
+  });
+}
+
+const un = (q: number) => `${String(q).replace(".", ",")} un.`;
+/**
+ * Chegou a compra do fornecedor. `veio` = quantas de cada item: o que veio vai para a sacola. O que faltou vai para outro
+ * fornecedor, no próximo lote, ou continua a caminho quando ele manda depois; nos dois casos a Chavinha avisa o gestor.
+ * Sem nota, o PCP cobra; com nota, a Patricia dá a entrada.
+ */
+export async function chegouCompra(id: number, fornecedor: string, veio: Record<number, number>, nota: boolean, resto: "outro" | "depois" = "outro"): Promise<R> {
   return agir(async ({ eu, admin, of, r, lote }) => {
     const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor);
     if (!dele.length) throw new Aviso("Nada a receber deste fornecedor. Atualize a tela.");
-    const sim = dele.filter((i) => chegaram.includes(i.id)), nao = dele.filter((i) => !chegaram.includes(i.id)), agora = new Date().toISOString(), notas: string[] = [];
+    if (Object.keys(veio).some((k) => !dele.some((i) => i.id === Number(k)))) throw new Aviso("A lista mudou. Atualize a tela e confira.");
+    if (dele.some((i) => i.hunterOs && ![0, i.qtd].includes(Number(veio[i.id]) || 0))) throw new Aviso("Peça do Hunter: tire todas ou nenhuma.");
+    const contas = receber(dele, veio), agora = new Date().toISOString(), notas: string[] = [], faltou: { id: number; qtd: number; i: (typeof dele)[number] }[] = [], sim: (typeof dele) = [];
+    for (const c of contas) {
+      const i = dele.find((x) => x.id === c.id)!;
+      if (!(c.veio > 0)) faltou.push({ id: i.id, qtd: i.qtd, i });
+      else if (c.falta > 0) { faltou.push({ id: await dividirItem(admin, i.id, c.veio), qtd: c.falta, i }); sim.push({ ...i, qtd: c.veio }); }
+      else sim.push(i);
+    }
+    // Duas partes da mesma peça na mesma entrega somam na sacola.
+    const naSacola = new Map<string, number>();
     for (const i of sim) {
       if (i.os != null) {
         const origem = i.hunterOs ? `Hunter OS ${i.hunterN ?? ""}`.trim() : `Compra ${fornecedor}`;
-        const o = of.entrada.os.find((x) => x.id === i.os), impedida = o?.st === "impedida";
-        if (!impedida) checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
+        const o = of.entrada.os.find((x) => x.id === i.os), impedida = o?.st === "impedida", k = `${i.os}|${i.chave}`, p = o?.pecas.find((x) => x.chave === i.chave);
+        if (!impedida) {
+          const { data: antes, error } = await admin.from("oficina_pecas").select("situacao, guardada").eq("bling_id", i.os).eq("chave", i.chave).maybeSingle();
+          checar(error);
+          const doEstoque = antes?.situacao === "ok" ? Number(antes.guardada ?? 0) : 0, tem = Math.round(((naSacola.get(k) ?? p?.tem ?? 0) + i.qtd) * 1000) / 1000, completa = !p || tem >= p.qtd;
+          naSacola.set(k, tem);
+          checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, guardada: doEstoque || null, recebida: completa ? null : tem - doEstoque, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
+        }
         if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
         if (i.hunterOs) { const nota = await anotarDoacao({ doadora: i.hunterOs, codigo: i.usado || i.codigo, destino: i.os, quem: eu.nome }); if (nota) notas.push(nota); }
         if (impedida) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o!.n}, que está impedida. Guarde no estoque.`, { os: o!.n });
         else if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
         else if (o) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o.n}, que já está na oficina. Leve para a bancada.`, { os: o.n });
-        await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
+        await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${un(i.qtd)}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
       }
       checar((await admin.from("compras_itens").update({ situacao: "chegou", chegou_em: agora }).eq("id", i.id)).error);
     }
-    const comprei = sim.filter((i) => !i.hunterOs).map((i) => i.id), guardei = await chegou(comprei, nota === true, eu.id);
-    const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r, { sem: fornecedor }) : null;
-    if (nao.length && fornecedor === "Hunter") await admin.from("compras_itens").update({ hunter_os: null }).in("id", nao.map((i) => i.id));
+    const comprei = sim.filter((i) => !i.hunterOs).map((i) => i.id), guardei = await chegou(comprei, nota === true, eu.id), hunter = fornecedor === "Hunter", depois = resto === "depois" && !hunter;
+    let proximo: number | null = null;
+    if (faltou.length && !depois) {
+      const [agoraLote] = await carregarLotes(id);
+      proximo = await passarParaProximo(admin, agoraLote, faltou.map((x) => x.id), eu.id, r, { sem: fornecedor });
+      if (hunter) await admin.from("compras_itens").update({ hunter_os: null }).in("id", faltou.map((x) => x.id));
+    }
+    if (faltou.length && !hunter) {
+      for (const x of faltou) if (x.i.os) await registrar(admin, primeiro(eu.nome), `${fornecedor} não entregou ${x.i.nome}, ${un(x.qtd)}: ${depois ? "manda depois" : "procurar outro fornecedor"}`, { id: x.i.os, chave: x.i.chave, lote: id });
+      const lista = faltou.slice(0, 8).map((x) => `${x.i.usado || x.i.codigo}, ${un(x.qtd)}${x.i.n ? `, OS ${x.i.n}` : ", estoque"}`).join("; ");
+      await avisarEquipe("gestores", `Faltou peça na entrega da ${fornecedor}, lote ${id}: ${lista}${faltou.length > 8 ? ` e mais ${faltou.length - 8}` : ""}. ${depois ? "O fornecedor manda depois." : `${primeiro(eu.nome)} vai procurar outro fornecedor.`}`, { tela: `/pcp/compra?lote=${id}` });
+    }
     await fecharSeAcabou(admin, id);
-    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${!comprei.length ? "" : !guardei ? " Não consegui pôr na lista de entradas: avise a Patricia." : nota ? "" : " A nota fica para cobrar."}${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
+    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${!comprei.length ? "" : !guardei ? " Não consegui pôr na lista de entradas: avise a Patricia." : nota ? "" : " A nota fica para cobrar."}${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : faltou.length ? " O que faltou continua a caminho." : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
   });
 }

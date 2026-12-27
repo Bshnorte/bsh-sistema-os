@@ -7,7 +7,7 @@ export function PorFornecedor({ pecas, semPreco = [] }: { pecas: PecaComprada[];
       {porFornecedor(pecas).map((f) => (
         <div key={f.fornecedor} className="of-f ret" data-teste={`comprar-${f.fornecedor}`}>
           <div className="of-entre"><b>{f.fornecedor === "Hunter" ? "Hunter (usada)" : f.fornecedor}</b><b className="of-total">{f.fornecedor === "Hunter" ? "sem custo" : reais(f.total)}</b></div>
-          <ul>{f.pecas.map((p, i) => <li key={i}><span><b>{p.codigo}</b> · {p.qtd} un.<small>{p.nome}, {p.os}</small>{p.soTem != null && <small className="of-r">só tem {p.soTem}</small>}</span><span>{f.fornecedor === "Hunter" ? "" : reais(p.valor)}</span></li>)}</ul>
+          <ul>{f.pecas.map((p, i) => <li key={i}><span><b>{p.codigo}</b> · {p.qtd} un.<small>{p.nome}, {p.os}</small></span><span>{f.fornecedor === "Hunter" ? "" : reais(p.valor)}</span></li>)}</ul>
         </div>
       ))}
       {semPreco.length > 0 && (

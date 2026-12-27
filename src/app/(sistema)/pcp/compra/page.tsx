@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarLotes, pediuHoje, regraDeCompra, type Fornecedor, type Lote } from "@/lib/compras-servidor";
-import { atende, chegaTarde, LIMITE_ESTOQUE, melhor, ninguemTem, niveis, pronta, resolvidas, soTem, valorDaLinha } from "@/lib/compras";
+import { atende, chegaTarde, cobertura, dividir, LIMITE_ESTOQUE, melhor, ninguemTem, niveis, pronta, soTem, valorDaLinha } from "@/lib/compras";
 import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
 import { dadosDoSetor, Tela } from "../comum";
 import { Compra, type LinhaVista } from "./Compra";
@@ -16,16 +16,22 @@ export default async function PaginaCompra({ searchParams }: { searchParams: Pro
   ]);
   const lote = lotes.find((l) => l.id === pedido) ?? lotes.findLast((l) => l.situacao === "cotando") ?? lotes.at(-1) ?? null;
   const r = regraDeCompra(of), linhas = lote?.linhas ?? [];
+  // De quem comprar e quanto: a mesma peça pode vir de dois fornecedores.
+  const parcial = (l: (typeof linhas)[number]) => {
+    const d = dividir(l, r), m = new Map<string, { fornecedor: string; qtd: number; valor: number; os: string[] }>();
+    for (const p of d.partes) { const x = m.get(p.fornecedor) ?? { fornecedor: p.fornecedor, qtd: 0, valor: 0, os: [] }; m.set(p.fornecedor, { ...x, qtd: x.qtd + p.qtd, valor: x.valor + p.qtd * p.preco, os: [...new Set([...x.os, p.item.n ?? "estoque"])] }); }
+    return { partes: [...m.values()], sobra: d.sobra.reduce((s, x) => s + x.qtd, 0) };
+  };
   const vista: LinhaVista[] = linhas.map((l) => ({
-    ...l, ordem: niveis(l.marca).flat().slice(0, 4), melhor: melhor(l, r)?.fornecedor ?? null, pronta: pronta(l, r), ninguemTem: ninguemTem(l), valor: valorDaLinha(l, r),
+    ...l, ordem: niveis(l.marca).flat().slice(0, 4), melhor: melhor(l, r)?.fornecedor ?? null, pronta: pronta(l, r), ninguemTem: ninguemTem(l), valor: valorDaLinha(l, r), ...parcial(l),
     avisos: Object.fromEntries(l.cotacoes.map((c) => [c.fornecedor, { tarde: c.preco == null ? [] : chegaTarde(l, c.prazo, r), soTem: soTem(l, c) }])),
   }));
   const noLote = new Set((lote?.itens ?? []).map((i) => i.os));
   const os = x.os.filter((o) => noLote.has(o.id) || (["separar", "oficina", "parada"].includes(o.st) && o.pecas.some((p) => p.sit === "falta"))).sort(porSaida);
   // Cada lote: as OS dele e se a compra atende cada uma por completo.
   const atendidas = (l: Lote) => {
-    const ids = new Set(l.itens.map((i) => i.os)), chaves = resolvidas(l.linhas, r, l.situacao === "cotando");
-    return x.os.filter((o) => ids.has(o.id)).sort(porSaida).map((o) => ({ n: o.n, saida: textoSaida(o, x.agora), ...atende(o, chaves.get(o.id) ?? new Set()) }));
+    const ids = new Set(l.itens.map((i) => i.os)), chaves = cobertura(l.linhas, r, l.situacao === "cotando");
+    return x.os.filter((o) => ids.has(o.id)).sort(porSaida).map((o) => ({ n: o.n, saida: textoSaida(o, x.agora), ...atende(o, chaves.get(o.id), l.situacao === "cotando" || l.situacao === "marcus") }));
   };
   const soma = (e: boolean) => vista.filter((l) => l.estoque === e && l.pronta).reduce((s, l) => s + l.valor, 0);
   return (

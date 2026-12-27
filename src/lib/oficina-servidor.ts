@@ -83,7 +83,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       emLotes<Linha>(ids, (l) => admin.from("oficina_os").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, ordem, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l).order("ordem").limit(5000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("*").in("bling_id", l)),
-      emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
+      emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado, qtd").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_padrao").select("os_bling_id, modelo, tensao, marca").in("os_bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem, situacao_anterior_nome, situacao_nome").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_mudancas").select("bling_id, antes, visto_em").eq("campo", "data_prevista").gte("visto_em", new Date(Date.now() - 7 * 86400_000).toISOString()).in("bling_id", l).order("visto_em", { ascending: false }).limit(1000)),
@@ -102,7 +102,13 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     for (const h of hist) if (!venda.has(Number(h.bling_id)) && h.origem !== "inicio_registro" && eventoDaSituacao(h.situacao_anterior_nome as string, h.situacao_nome as string) === "venda") venda.set(Number(h.bling_id), String(h.visto_em));
     for (const d of datas) if (!data.has(Number(d.bling_id))) data.set(Number(d.bling_id), d);
     const mEstado = new Map(estados.map((e) => [`${e.bling_id}|${e.chave}`, e]));
-    const mCompra = new Map(compras.map((c) => [`${c.bling_id}|${c.chave}`, c]));
+    // Compra em partes: vale a que está mais atrás (cotando, depois com o Marcus), porque é ela que segura a peça.
+    const mCompra = new Map<string, Linha>(), caminho = new Map<string, number>(), FASE = ["cotando", "marcus", "comprada"];
+    for (const c of compras) {
+      const k = `${c.bling_id}|${c.chave}`, ja = mCompra.get(k);
+      if (!ja || FASE.indexOf(String(c.situacao)) < FASE.indexOf(String(ja.situacao))) mCompra.set(k, c);
+      if (c.situacao === "comprada") caminho.set(k, (caminho.get(k) ?? 0) + Number(c.qtd));
+    }
     const qtdObs = new Map<number, number>();
     for (const o of obs) qtdObs.set(Number(o.bling_id), (qtdObs.get(Number(o.bling_id)) ?? 0) + 1);
     const mParada = new Map<number, Linha>();
@@ -120,6 +126,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
         tem: 0, sit: c ? (c.situacao as Peca["sit"]) : e ? "falta" : "",
         origem: (e?.origem as string) ?? null, usado: ((e?.codigo_usado ?? c?.codigo_usado) as string) ?? null,
         lote: c ? Number(c.lote_id) : null, chega: c?.situacao === "comprada" ? ((c.prazo as string) ?? null) : null,
+        ...(caminho.has(`${id}|${chave}`) ? { caminho: caminho.get(`${id}|${chave}`) } : {}),
+        ...(e?.recebida != null || (caminho.has(`${id}|${chave}`) && c?.situacao !== "comprada") ? { dividida: true } : {}),
       });
     }
     // Só depois de somar as linhas repetidas se sabe se a quantidade na sacola basta.
