@@ -112,6 +112,12 @@ const certo = (r: Montada | string): Montada => { if (typeof r === "string") thr
   ok(r?.ia === true && r.itens.length === 1 && r.itens[0].id === b.id && !r.texto!.includes("23h47") && r.texto!.includes("Comece por ela"), "número inventado é apagado e OS que não existe sai", r);
   ok(lerInvestigada("oi", d, q) === null && lerInvestigada('{"resposta":"Custa R$ 5","os":[]}', d, q) === null, "sem JSON ou com valor: não mostra");
   ok(textoEntender("e amanhã?", { pergunta: "o que o Adayan faz hoje?", resposta: "2 serviços" }, q).includes("Pergunta anterior"), "lembra a pergunta anterior");
+  // Perguntas reais que saíram erradas no primeiro dia (27/12/2026).
+  ok(/para separar/.test(responder("o que o Henrique deveria separar primeiro na segunda para a oficina não parar?", montarQuadro(ent([os("separar", "2027-01-14", { pecas: [peca("", "Rotor")] }), b])), ex)?.titulo ?? ""), "o que separar primeiro é pergunta de separação");
+  { const rem = montarQuadro(ent([b, ...Array.from({ length: 90 }, () => os("remontar", null))])), t = registros(rem, ex); ok(t.length < 9000 && /a remontar, sem data \(90\)/.test(t) && /a remontar 90/.test(t), "as 90 a remontar vão só com o número", t.length); }
+  ok(responder("dá para encaixar mais uma montagem com o Adayan na terça?", q, ex) === null && responder("por que o Adayan está parado?", q, ex)?.titulo !== "Adayan não tem serviço programado hoje.", "encaixe em outro dia não vira o serviço de hoje");
+  ok(/Totais: .*na oficina 1/.test(d) && /separação encerrada/.test(d) && !d.split("\n").some((l) => l.startsWith(`OS ${b.n}`) && /na sacola|faltam:/.test(l)), "OS que já está na oficina não aparece como sem peça", d);
+  ok(lerInvestigada(`{"resposta":"São 47 máquinas sem lavar.","os":["${b.n}"]}`, d, q)?.itens.length === 1, "texto apagado, mas com OS: mostra a lista");
   const mil = montarQuadro(ent(Array.from({ length: 140 }, (_, i) => os(i % 3 ? "separar" : "oficina", `2027-01-${14 + (i % 12)}`)))), n = registros(mil, ex).length; ok(n < 60000, `140 OS cabem em ${n} letras`);
 }
 ok(diasDaTela(agora).length === 6 && !diasDaTela(agora).includes(D("2027-01-17")), "seis dias, sem domingo");
