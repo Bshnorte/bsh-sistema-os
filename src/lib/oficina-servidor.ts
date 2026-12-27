@@ -331,7 +331,7 @@ export async function avisarAprovadasSemData(): Promise<number> {
 
 // ───────────── Chavinha ─────────────
 
-export type Destino = "gestores" | "pcp" | "consultor" | "patricia";
+export type Destino = "gestores" | "pcp" | "consultor" | "patricia" | "neto";
 type Meta = { os?: string | null; id?: number; tela?: string; nivel?: "normal" | "critico" };
 /** Mensagem interna do sistema. Melhor esforço: nunca derruba a ação. Devolve quem recebeu. */
 export const avisarEquipe = async (para: Destino, texto: string, m: Meta = {}): Promise<string[]> => (await avisarEquipeIds(para, texto, m)).map((x) => x.nome);
@@ -342,7 +342,7 @@ export async function avisarEquipeIds(para: Destino, texto: string, m: Meta = {}
     const { data } = await admin.from("usuarios").select("id, nome, perfil").eq("ativo", true);
     const todos = (data ?? []) as { id: string; nome: string; perfil: string }[];
     const gestores = todos.filter((u) => u.perfil === "gestor");
-    let quem = para === "gestores" ? gestores : para === "pcp" ? todos.filter((u) => u.perfil === "pcp") : para === "patricia" ? todos.filter((u) => /^patr[ií]cia\b/i.test(u.nome.trim())) : [];
+    let quem = para === "gestores" ? gestores : para === "pcp" ? todos.filter((u) => u.perfil === "pcp") : para === "patricia" ? todos.filter((u) => /^patr[ií]cia\b/i.test(u.nome.trim())) : para === "neto" ? todos.filter((u) => /\bneto\b/i.test(u.nome)) : [];
     if (para === "consultor" && m.id) {
       // O vendedor da OS no Bling; sem ele, o Neto.
       const { data: o } = await admin.from("os_bling").select("vendedor:bruto->vendedor->id").eq("bling_id", m.id).maybeSingle();

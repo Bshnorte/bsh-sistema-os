@@ -36,21 +36,23 @@ export async function registrarContato(p: Pedido & { blingId: number }): Promise
     .insert({ bling_id: blingId, numero: os.numero, fila: p.fila, resultado: p.resultado, dia: c.dia, motivo: c.motivo, obs: c.obs, volta_em: c.volta, feito_por: usuario.id })
     .select(COLUNAS_CONTATO).single();
   if (e2 || !data) { console.error("[painel] registrar contato:", e2?.message); return { ok: false, erro: "Não consegui salvar. Tente de novo." }; }
-  const aviso = p.resultado === "nao_espera" ? await avisarGestor(String(os.numero), usuario, c.obs) : undefined;
+  const aviso = p.resultado === "nao_espera" || p.resultado === "gestor" ? await avisarGestor(String(os.numero), usuario, p.resultado, c.obs) : undefined;
   return { ok: true, contato: paraTela(data as LinhaContato, new Map([[usuario.id, usuario.nome]])), aviso };
 }
 
-/** "Não aceita esperar": o gestor recebe na Chavinha (aviso interno). O registro já está salvo, então só conta o que houve. */
-async function avisarGestor(numero: string, quem: { id: string; nome: string; perfil: string }, obs: string | null): Promise<string> {
+/** "Não aceita esperar" e "Preciso do gestor": o gestor recebe na Chavinha (aviso interno). O registro já está salvo, então só conta o que houve. */
+async function avisarGestor(numero: string, quem: { id: string; nome: string; perfil: string }, resultado: string, obs: string | null): Promise<string> {
   if (quem.perfil === "gestor") return "";
   try {
     const admin = clienteAdmin();
     const { data, error } = await admin.from("usuarios").select("id").eq("ativo", true).eq("perfil", "gestor");
     if (error || !data?.length) throw new Error(error?.message ?? "nenhum gestor ativo");
-    const robo = await roboId(admin);
+    // O pedido de ajuda vai em nome de quem pediu: a resposta do gestor volta para a pessoa, e não para o sistema.
+    const pedido = resultado === "gestor", autor = pedido ? quem.id : await roboId(admin);
+    const texto = pedido ? `OS ${numero}: preciso de você. ${obs}` : `OS ${numero}: o cliente não aceita esperar a nova data (registrado por ${quem.nome}).${obs ? ` ${obs}` : ""}`;
     for (const g of data) {
       const { error: e } = await admin.rpc("chavinha_aviso_sistema", {
-        p_robo: robo, p_para: g.id, p_texto: `OS ${numero}: o cliente não aceita esperar a nova data (registrado por ${quem.nome}).${obs ? ` ${obs}` : ""}`.slice(0, 1000), p_nivel: "normal", p_os: numero, p_tela: "/painel",
+        p_robo: autor, p_para: g.id, p_texto: texto.slice(0, 1000), p_nivel: "normal", p_os: numero, p_tela: "/painel",
       });
       if (e) throw new Error(e.message);
     }

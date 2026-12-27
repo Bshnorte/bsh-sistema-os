@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { exigirGestor, type Perfil } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { liberarFinanceiro } from "@/lib/financeiro-acesso";
+import { ETAPAS, type Etapa } from "@/lib/lista-comercial";
+import { gravarEtapa } from "@/lib/lista-comercial-servidor";
 
 export type EstadoForm = {
   erro?: string;
@@ -124,6 +126,15 @@ export async function alternarFinanceiro(form: FormData) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) voltar("erro", "Pedido inválido.");
   try { await liberarFinanceiro(id, liberar, gestor.id); } catch { voltar("erro", "Não foi possível mudar quem vê o financeiro. Tente de novo."); }
   voltar("ok", liberar ? "Financeiro liberado." : "Financeiro fechado para esta pessoa.");
+}
+
+/** Como a lista diária do Neto é enviada (gestor, 27/12/2026). */
+export async function mudarListaDiaria(form: FormData) {
+  const gestor = await exigirGestor();
+  const etapa = String(form.get("etapa") ?? "");
+  if (!Object.hasOwn(ETAPAS, etapa)) voltar("erro", "Pedido inválido.");
+  try { await gravarEtapa(Number(etapa) as Etapa, gestor.id); } catch { voltar("erro", "Não foi possível mudar a lista diária. Tente de novo."); }
+  voltar("ok", `Lista diária do Neto: ${ETAPAS[Number(etapa) as Etapa]}.`);
 }
 
 export async function definirSenhaNova(_a: EstadoForm, form: FormData): Promise<EstadoForm> {

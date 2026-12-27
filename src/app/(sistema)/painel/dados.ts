@@ -4,6 +4,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { ehGarantiaFabrica } from "@/lib/os-para-bling";
+import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { coresDasOs } from "@/lib/revisao-ia-servidor";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
@@ -67,7 +68,7 @@ export type DadosPainel = {
 
 type Linha = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; situacao_nome: string | null;
-  equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null; data_prevista: string | null;
+  equipamento: string | null; total: number | string | null; cliente_id: string | null; contato_bling_id?: number | null; vendedor: number | string | null; data_prevista: string | null;
   observacoes_internas: string | null; observacoes_servico: string | null; categoria?: number | string | null; totalServicos?: number | string | null;
 };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
@@ -205,9 +206,10 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
 }
 
 /** OS abertas (não finalizadas) com tempo, faixa, falta receber, chance e próxima ação. */
-export async function carregarPainel(): Promise<DadosPainel> {
+/** `rotina`: chamada pela rotina do banco, sem ninguém logado; a leitura é a do servidor. */
+export async function carregarPainel(rotina = false): Promise<DadosPainel> {
   const admin = clienteAdmin();
-  const sessao = await clienteDaSessao();
+  const sessao = rotina ? admin : await clienteDaSessao();
   const hoje = hojeManaus();
 
   const [{ data: params, error: eParams }, { data: vends, error: eVends }] = await Promise.all([
@@ -230,7 +232,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
     await lerTudo<Linha>((de, ate) =>
       admin
         .from("os_bling")
-        .select("bling_id, numero, data, data_conclusao, data_prevista, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
+        .select("bling_id, numero, data, data_conclusao, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
         .order("bling_id")
         .range(de, ate) as unknown as Resposta<Linha>,
@@ -263,7 +265,9 @@ export async function carregarPainel(): Promise<DadosPainel> {
   const comNf = new Set((ordens ?? []).map((x) => Number(x.bling_os_id)));
 
   // Cliente: nome e PF/PJ, com o login de quem está vendo (RLS dos clientes).
-  const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
+  // A rotina não tem login e o servidor pode não ler `clientes`: aí o nome vem de nomesDosClientes().
+  const clientesIds = rotina ? [] : [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
+  const nomeNaRotina = rotina ? await nomesDosClientes(admin, os) : null;
   const clientes = (await emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote))) ?? [];
   const cliente = new Map(clientes.map((c) => [c.id, c]));
 
@@ -297,7 +301,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
       numero: o.numero,
       data: o.data,
       cliente_id: o.cliente_id,
-      cliente: cli?.nome || "Cliente não ligado",
+      cliente: nomeNaRotina?.(o) || cli?.nome || "Cliente não ligado",
       pessoa: cli?.tipo_pessoa === "juridica" ? "juridica" : cli?.tipo_pessoa === "fisica" ? "fisica" : null,
       maquina: maquina || "—",
       marca: pd?.marca || lerMarca(o.equipamento ?? "") || "",
