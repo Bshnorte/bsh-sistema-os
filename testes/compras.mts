@@ -1,8 +1,8 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, resumir, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
-  atende, chegaTarde, cobertura, dividir, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
-  proximoNivel, receber, respostaAnterior, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
+  proximoNivel, receber, respostaAnterior, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
 
@@ -73,9 +73,23 @@ ok(cobertura([{ ...inteira, itens: l.itens.map((i) => ({ ...i, fornecedor: "Gama
 ok(receber([{ id: 1, qtd: 3 }, { id: 2, qtd: 1 }, { id: 3, qtd: 2 }], { 1: 2, 2: 9 }).map((x) => `${x.veio}/${x.falta}`).join() === "2/1,1/0,0/2", "recebe parte, nunca mais do que pediu");
 ok(textoCompra("Gama", [{ codigo: "A", qtd: 1, preco: 10 }, { codigo: "A", qtd: 2, preco: 10 }], "Bia Souza").replace(/\s/g, " ") === "Bia, pode separar para a BSH Norte: A, 3 un., R$ 10,00 cada" && textoCompra("Makita", [{ codigo: "A", qtd: 1, preco: 10 }]) === "A\t1", "texto do pedido de compra");
 ok(unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: 1, recebida: 2 }, 5) === 3 && unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: 1 }, 5) === 5 && unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 2 }, 5) === 2, "sacola soma estoque e a parte que chegou");
-const pc = (fornecedor: string, codigo: string, qtd: number, valor: number, os: string) => ({ fornecedor, codigo, nome: codigo, qtd, valor, os });
-const pf = porFornecedor([pc("Hunter", "Z", 1, 0, "OS 9"), pc("Xavier", "A", 1, 10, "OS 1"), pc("TV Lar", "B", 1, 50, "OS 1"), pc("Xavier", "A", 2, 20, "OS 2")]);
-ok(pf.map((f) => f.fornecedor).join() === "TV Lar,Xavier,Hunter" && pf[1].total === 30 && pf[1].pecas.length === 1 && pf[1].pecas[0].qtd === 3 && pf[1].pecas[0].os === "OS 1, OS 2", "compra por fornecedor soma a mesma peça e o valor");
+// Escolha do lote todo, contando a busca em cada fornecedor.
+const li = (codigo: string, os: number, qtd: number, cotacoes: Cotacao[]): Linha => ({ ...montarLinhas([item(os * 100 + codigo.charCodeAt(0), os, codigo, { qtd })], new Map())[0], cotacoes });
+const quemVende = (ls: Linha[], frete: number) => comFrete(ls, { ...r, frete }).map((x) => dividir(x, { ...r, frete }).partes.map((p) => `${p.fornecedor}${p.qtd}`).join("+")).join();
+const duas = [li("A", 2, 1, [resp("Gama", 100), resp("Xavier", 90)]), li("B", 2, 1, [resp("Gama", 50)])];
+ok(quemVende(duas, 25) === "Gama1,Gama1" && quemVende(duas, 5) === "Xavier1,Gama1", "R$ 10 a menos não paga outra busca de R$ 25, mas paga uma de R$ 5", [quemVende(duas, 25), quemVende(duas, 5)]);
+const f25 = { ...r, frete: 25 }, juntas = comFrete(duas, f25);
+ok(/Xavier cobra R\$\s10,00 a menos, mas seria mais uma busca \(R\$\s25,00\)/.test(porQueNao(juntas[0], f25) ?? "") && porQueNao(juntas[1], f25) === null, "diz por que não foi no mais barato", porQueNao(juntas[0], f25));
+ok(quemVende([{ ...duas[0], cotacoes: duas[0].cotacoes.map((c) => ({ ...c, escolhido: c.fornecedor === "Xavier" })) }, duas[1]], 25) === "Xavier1,Gama1", "o toque do Henrique vale mais que o frete");
+const pressa = [li("A", 1, 1, [resp("Gama", 100), resp("Xavier", 40, "3 dias")]), li("B", 1, 1, [resp("Xavier", 40, "3 dias"), resp("Gama", 90)])];
+ok(quemVende(pressa, 25) === "Gama1,Gama1" && /chega depois do prazo/.test(porQueNao(comFrete(pressa, f25)[0], f25) ?? ""), "chegar no prazo vale mais que preço e frete");
+ok(quemVende([li("A", 2, 5, [resp("Gama", 100, "2 horas", { qtdTem: 3 }), resp("Xavier", 200, "2 horas", { qtdTem: 2 })])], 500) === "Gama3+Xavier2", "cobrir a OS vale mais que o frete");
+const internet = [li("A", 2, 1, [resp("Internet", 10, "12 dias")]), li("B", 2, 1, [resp("Gama", 50), resp("Xavier", 40)])];
+ok(quemVende(internet, 25) === ",Xavier1" && porQueNao(internet[1], f25) === null, "internet não entra sem o cliente aceitar", quemVende(internet, 25));
+const muitos = Array.from({ length: 30 }, (_, k) => li(String.fromCharCode(65 + k), k % 2 ? 1 : 2, 2, Array.from({ length: 9 }, (_, f) => resp(`F${f}`, 50 + ((k * 7 + f * 13) % 40))))), t0 = performance.now();
+comFrete(muitos, f25); ok(performance.now() - t0 < 1500, "30 peças e 9 fornecedores em menos de 1,5 s", Math.round(performance.now() - t0));
+ok(lerFrete(null) === 12 && lerFrete({ frete: 0 }) === 0 && lerFrete({ frete: 18.5 }) === 18.5 && lerFrete({ frete: -1 }) === 12, "custo da busca: R$ 12 até o gestor mudar");
+ok(previsaoDeSaida({ saida: "2027-01-14", minuto: 900 }) === "qui 14/01, às 15h" && previsaoDeSaida({ saida: null, minuto: null }) === "sem data no Bling", "previsão de saída com data e hora", previsaoDeSaida({ saida: "2027-01-14", minuto: 900 }));
 
 const guardada = (fornecedor: string, preco: number | null, naoTem = false) => ({ grupo: "A", fornecedor, naoTem, preco });
 ok(respostaAnterior([guardada("Gama", 90), guardada("Xavier", 70), guardada("Gama", 90), guardada("Gama", 100)], "A", "Gama")?.preco === 100, "resposta nova não apaga a anterior");

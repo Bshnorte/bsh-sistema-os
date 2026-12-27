@@ -1,10 +1,10 @@
 import "server-only";
 import type { EstoqueAvaliado, OsAvaliada, ParteAvaliada, PecaAvaliada } from "@/lib/aprovacao";
-import { chegadaPrevista, chegaTarde, minutosDoPrazo, reais, type ItemCompra } from "@/lib/compras";
+import { chegadaPrevista, chegaTarde, minutosDoPrazo, previsaoDeSaida, reais, type ItemCompra } from "@/lib/compras";
 import { carregarLotes, regraDeCompra, type Lote } from "@/lib/compras-servidor";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { chaveCodigo } from "@/lib/makita";
-import { diaDe, limite, porSaida, quando, tempoMontar, textoSaida, type Os } from "@/lib/oficina";
+import { diaDe, limite, porSaida, quando, tempoMontar, type Os } from "@/lib/oficina";
 import { carregarOficina, chaveDaPeca } from "@/lib/oficina-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
@@ -80,7 +80,7 @@ async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "env
       return { chave: k, codigo: x[0].codigo, nome: x[0].nome, qtd: x.reduce((s, i) => s + i.qtd, 0), tem: 0, venda: 0, custo: null, partes: x.map(parte) };
     });
     pecas.push(...sumiram);
-    return { id: o.id, n: o.n, maq: o.maq, saida: textoSaida(o, agora).replace(/^sai /, "saída "), mao: dela.filter((x) => x.v.tipo !== "peca").reduce((s, x) => s + x.unit * x.qtd, 0) * fator, recusada: minhas.some((i) => i.recusadaEm), pecas, avisos: [...sumiram.map((p) => `${p.nome} não está mais nesta OS da programação. Confira a OS no Bling antes de comprar.`), ...avisosDe(l, minhas, r)] };
+    return { id: o.id, n: o.n, maq: o.maq, saida: `saída ${previsaoDeSaida(o)}`, mao: dela.filter((x) => x.v.tipo !== "peca").reduce((s, x) => s + x.unit * x.qtd, 0) * fator, recusada: minhas.some((i) => i.recusadaEm), pecas, avisos: [...sumiram.map((p) => `${p.nome} não está mais nesta OS da programação. Confira a OS no Bling antes de comprar.`), ...avisosDe(l, minhas, r)] };
   });
   // Até quando pedir para a OS mais apertada ainda ficar pronta no prazo.
   const horas = itens.flatMap((i) => {
@@ -108,7 +108,7 @@ function avisosDe(l: Lote, minhas: ItemCompra[], r: ReturnType<typeof regraDeCom
     if (quem.length > 1) a.push(`${x.nome}: ${daqui.map((i) => `${un(i.qtd)} da ${i.fornecedor}`).join(" e ")}, porque um só não tinha tudo.`);
     if (daqui.some((i) => chegaTarde({ itens: [i] }, i.prazo, r).length)) a.push(`${x.nome} chega depois do prazo do cliente. Se aprovar, a Chavinha pede ao consultor para combinar outra data.`);
     const pago = Math.max(...daqui.map((i) => i.preco ?? 0)), barato = x.cotacoes.filter((c) => c.respondido && !c.naoTem && c.preco != null && c.preco < pago && !quem.includes(c.fornecedor)).sort((p, q) => p.preco! - q.preco!)[0];
-    if (barato) a.push(`A ${barato.fornecedor} tem ${x.nome.toLowerCase()} por ${reais(barato.preco!)}, ${chegaTarde({ itens: daqui }, barato.prazo, r).length ? "mas chega depois do prazo" : barato.qtdTem != null && barato.qtdTem < x.qtd ? `mas só tem ${String(barato.qtdTem).replace(".", ",")}` : `chega em ${barato.prazo}`}.`);
+    if (barato) a.push(`A ${barato.fornecedor} tem ${x.nome.toLowerCase()} por ${reais(barato.preco!)}, ${chegaTarde({ itens: daqui }, barato.prazo, r).length ? "mas chega depois do prazo" : barato.qtdTem != null && barato.qtdTem < x.qtd ? `mas só tem ${String(barato.qtdTem).replace(".", ",")}` : `chega em ${barato.prazo}, mas seria mais uma busca`}.`);
   }
   return a;
 }
@@ -119,6 +119,6 @@ function acompanhar(l: Lote, of: Of, decidido: string | null): Acompanhar {
   return {
     lote: l.id, decidido, valor: v(itens), chegou: v(itens.filter((i) => i.situacao === "chegou")),
     fornecedores: [...new Set(itens.map((i) => i.fornecedor ?? "?"))].map((f) => { const x = itens.filter((i) => i.fornecedor === f); return { nome: f, valor: v(x), pecas: x.map((i) => `${i.nome}, ${un(i.qtd)}`).join("; "), situacao: situacao(x) }; }),
-    os: of.entrada.os.filter((o) => itens.some((i) => i.os === o.id)).sort(porSaida).map((o) => { const ok = o.pecas.filter((p) => p.sit === "ok").length; return { n: o.n, pronta: ok === o.pecas.length, texto: `${ok} de ${o.pecas.length} na sacola, ${textoSaida(o, of.entrada.agora).replace(/^sai /, "saída ")}` }; }),
+    os: of.entrada.os.filter((o) => itens.some((i) => i.os === o.id)).sort(porSaida).map((o) => { const ok = o.pecas.filter((p) => p.sit === "ok").length; return { n: o.n, pronta: ok === o.pecas.length, texto: `${ok} de ${o.pecas.length} na sacola, saída ${previsaoDeSaida(o)}` }; }),
   };
 }
