@@ -311,8 +311,11 @@ export async function avisarAprovadasSemData(): Promise<number> {
 // ───────────── Chavinha ─────────────
 
 export type Destino = "gestores" | "pcp" | "consultor" | "patricia";
+type Meta = { os?: string | null; id?: number; tela?: string; nivel?: "normal" | "critico" };
 /** Mensagem interna do sistema. Melhor esforço: nunca derruba a ação. Devolve quem recebeu. */
-export async function avisarEquipe(para: Destino, texto: string, m: { os?: string | null; id?: number; tela?: string; nivel?: "normal" | "critico" } = {}): Promise<string[]> {
+export const avisarEquipe = async (para: Destino, texto: string, m: Meta = {}): Promise<string[]> => (await avisarEquipeIds(para, texto, m)).map((x) => x.nome);
+/** O mesmo, com o id de cada mensagem, para o sistema poder encerrá-la depois. */
+export async function avisarEquipeIds(para: Destino, texto: string, m: Meta = {}): Promise<{ id: string; nome: string }[]> {
   try {
     const admin = clienteAdmin();
     const { data } = await admin.from("usuarios").select("id, nome, perfil").eq("ativo", true);
@@ -332,10 +335,10 @@ export async function avisarEquipe(para: Destino, texto: string, m: { os?: strin
     if (!quem.length) return [];
     const robo = await roboId(admin);
     const r = await Promise.all(quem.map(async (u) => {
-      const { error } = await admin.rpc("chavinha_aviso_sistema", { p_robo: robo, p_para: u.id, p_texto: texto.slice(0, 1000), p_nivel: m.nivel ?? "normal", p_os: m.os ?? null, p_tela: m.tela ?? (para === "gestores" || para === "pcp" ? "/pcp" : null) });
-      return error ? null : u.nome;
+      const { data: id, error } = await admin.rpc("chavinha_aviso_sistema", { p_robo: robo, p_para: u.id, p_texto: texto.slice(0, 1000), p_nivel: m.nivel ?? "normal", p_os: m.os ?? null, p_tela: m.tela ?? (para === "gestores" || para === "pcp" ? "/pcp" : null) });
+      return error ? null : { id: String(id), nome: u.nome };
     }));
-    return r.filter((n): n is string => Boolean(n));
+    return r.filter((x): x is { id: string; nome: string } => Boolean(x));
   } catch (e) {
     console.error("oficina aviso", e instanceof Error ? e.message : e);
     return [];

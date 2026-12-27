@@ -17,6 +17,7 @@ import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
 import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { dentroDoCorte, falta, porSaida, textoSaida } from "@/lib/oficina";
+import { chegou, comprou } from "@/lib/entradas-servidor";
 import type { R } from "../acoes";
 
 // Lista de compra do PCP (gestor, 25/12/2026). O pedido ao fornecedor NÃO sai sozinho: o sistema
@@ -354,6 +355,7 @@ export async function decidirCompra(id: number, itensOk: number[] | "tudo" | "de
     checar(error);
     if (!meu?.length) throw new Aviso("Este lote já foi decidido.");
     checar((await admin.from("compras_itens").update({ situacao: "comprada", decidido_em: agora }).in("id", sim.map((i) => i.id))).error);
+    await comprou(sim.filter((i) => !i.hunterOs).map((i) => ({ id: i.id, codigo: i.usado || i.codigo })));
     const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r) : null;
     for (const i of sim) if (i.os) await registrar(admin, primeiro(eu.nome), `Compra aprovada: ${i.nome}, ${i.hunterOs ? `Hunter, OS ${i.hunterN}` : `${i.fornecedor}, ${reais((i.preco ?? 0) * i.qtd)}`}`, { id: i.os, chave: i.chave, lote: id });
     const nums = [...new Set(sim.map((i) => i.n).filter(Boolean))];
@@ -362,8 +364,8 @@ export async function decidirCompra(id: number, itensOk: number[] | "tudo" | "de
   });
 }
 
-/** Chegou a compra do fornecedor: as marcadas vão para a sacola; as que não vieram passam para outro lote. */
-export async function chegouCompra(id: number, fornecedor: string, chegaram: number[]): Promise<R> {
+/** Chegou a compra do fornecedor: as marcadas vão para a sacola; as que não vieram passam para outro lote. Sem nota, o PCP cobra; com nota, a Patricia dá a entrada. */
+export async function chegouCompra(id: number, fornecedor: string, chegaram: number[], nota: boolean): Promise<R> {
   return agir(async ({ eu, admin, of, r, lote }) => {
     const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor);
     if (!dele.length) throw new Aviso("Nada a receber deste fornecedor. Atualize a tela.");
@@ -382,9 +384,10 @@ export async function chegouCompra(id: number, fornecedor: string, chegaram: num
       }
       checar((await admin.from("compras_itens").update({ situacao: "chegou", chegou_em: agora }).eq("id", i.id)).error);
     }
+    const comprei = sim.filter((i) => !i.hunterOs).map((i) => i.id), guardei = await chegou(comprei, nota === true, eu.id);
     const proximo = nao.length ? await passarParaProximo(admin, l, nao.map((i) => i.id), eu.id, r, { sem: fornecedor }) : null;
     if (nao.length && fornecedor === "Hunter") await admin.from("compras_itens").update({ hunter_os: null }).in("id", nao.map((i) => i.id));
     await fecharSeAcabou(admin, id);
-    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
+    return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${!comprei.length ? "" : !guardei ? " Não consegui pôr na lista de entradas: avise a Patricia." : nota ? "" : " A nota fica para cobrar."}${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
   });
 }

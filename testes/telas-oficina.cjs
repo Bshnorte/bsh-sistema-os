@@ -149,7 +149,9 @@ const PECAS = [
     ok(psql("select count(*) from public.compras_itens where bling_id = 791002 and situacao = 'comprada'") === '1', 'a peça da 79002 ficou comprada');
     ok(psql("select count(*) from public.compras_itens where bling_id = 791003 and situacao = 'cotando'") === '1', 'a da 79003 passou para o próximo lote');
     await h.reload(); await h.goto(B + '/pcp/compra?lote=' + psql("select lote_id from public.compras_itens where bling_id = 791002 and situacao = 'comprada'"));
-    await h.waitForSelector(t('chegou-' + forn[0])); await foto(h, 'comprado'); await h.click(t('chegou-' + forn[0])); await aviso(h);
+    await h.waitForSelector(t('chegou-' + forn[0] + '-com-nota')); await foto(h, 'comprado');
+    ok(psql("select count(*) from public.compras_entradas e join public.compras_itens i on i.id = e.item_id where i.bling_id = 791002 and e.situacao = 'a_caminho' and e.saldo_base is not null") === '1', 'compra liberada: guardou o saldo do Bling');
+    await h.click(t('chegou-' + forn[0] + '-sem-nota')); await aviso(h);
     ok(psql("select situacao from public.oficina_pecas where bling_id = 791002 and chave ilike '%9990%'") === 'ok', 'chegou: peça na sacola da 79002');
 
     // ── técnico ──

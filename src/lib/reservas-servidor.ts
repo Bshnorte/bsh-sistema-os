@@ -26,20 +26,25 @@ async function porPartes(ids: number[], ler: (l: number[]) => PromiseLike<{ data
 /** Todas as peças guardadas em sacola ou já entregues na oficina, por código. Só leitura; quem chama confere o acesso. */
 export const carregarReservas = cache(async (): Promise<Reservas> => {
   const admin = clienteAdmin();
-  const [comSacola, semBaixa] = await Promise.all([
+  const [comSacola, semBaixa, semSaida] = await Promise.all([
     admin.from("oficina_os").select(`bling_id, os_bling!inner(${COLUNAS})`).not("sacola", "is", null).limit(1000),
     admin.from("os_bling").select(`${COLUNAS}, oficina_pecas!inner(chave)`).eq("oficina_pecas.situacao", "ok").or(ANTES_DA_BAIXA).order("bling_id", { ascending: false }).limit(1000),
+    // Entrada lançada com a máquina já em conserto: a peça está no saldo até a saída.
+    admin.from("compras_itens").select(`os_bling!inner(${COLUNAS}), compras_entradas!inner(saida)`).eq("compras_entradas.saida", "falta").limit(500),
   ]);
   const erro = comSacola.error ?? semBaixa.error;
   if (erro) throw new Error(erro.message);
   const os = new Map<number, Linha>();
   for (const l of semBaixa.data as unknown as Linha[]) os.set(Number(l.bling_id), l);
   for (const l of comSacola.data as unknown as { bling_id: number; os_bling: Linha }[]) os.set(Number(l.bling_id), l.os_bling);
+  for (const l of (semSaida.data ?? []) as unknown as { os_bling: Linha }[]) os.set(Number(l.os_bling.bling_id), l.os_bling);
   const ids = [...os.keys()];
-  const [pecas, itens, nossas] = await Promise.all([
+  const [pecas, itens, nossas, compradas] = await Promise.all([
     porPartes(ids, (l) => admin.from("oficina_pecas").select("*").eq("situacao", "ok").in("bling_id", l)),
     porPartes(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l)),
     porPartes(ids, (l) => admin.from("oficina_os").select("bling_id, sacola").in("bling_id", l)),
+    // Sem a tabela (SQL ainda não rodado), a busca segue como antes.
+    semSaida.error ? [] : porPartes(ids, (l) => admin.from("compras_itens").select("bling_id, chave, compras_entradas!inner(situacao, saida)").eq("situacao", "chegou").in("bling_id", l)),
   ]);
   const sacola = new Map(nossas.map((x) => [Number(x.bling_id), x.sacola == null ? null : Number(x.sacola)]));
   const pedida = new Map<string, number>();
@@ -47,15 +52,20 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
     const k = `${i.os_bling_id}|${chaveDaPeca(i.codigo as string, i.nome as string)}`;
     pedida.set(k, (pedida.get(k) ?? 0) + (Number(i.quantidade ?? 1) || 1));
   }
+  const entrada = new Map(compradas.map((c) => [`${c.bling_id}|${c.chave}`, (Array.isArray(c.compras_entradas) ? c.compras_entradas[0] : c.compras_entradas) as { situacao: string; saida: string | null }]));
   const r: Reservas = {};
   for (const p of pecas) {
     const id = Number(p.bling_id), l = os.get(id)!, origem = String(p.origem ?? "Estoque");
     const qtd = unidadesNaSacola(p, pedida.get(`${id}|${p.chave}`) ?? Number(p.guardada ?? 1));
     if (!(qtd > 0)) continue;
+    const e = origem.startsWith("Compra") ? entrada.get(`${id}|${p.chave}`) : undefined;
     const chave = chaveCodigo(String(p.codigo_usado ?? "")) || String(p.chave), data = String(l.data_prevista ?? "");
     (r[chave] ??= []).push({
       sacola: sacola.get(id) ?? null, n: String(l.numero), maq: primeiraLinha(l.equipamento as string) || "Máquina sem nome",
-      saida: data && !data.startsWith("0000") ? data.slice(0, 10) : null, qtd, origem, conta: noSaldo(String(l.situacao_nome ?? ""), origem),
+      saida: data && !data.startsWith("0000") ? data.slice(0, 10) : null, qtd, origem,
+      // Sem entrada no Bling, a peça ainda não está no saldo: aparece, mas não desconta.
+      conta: e && e.situacao !== "feita" ? false : e?.saida === "falta" || noSaldo(String(l.situacao_nome ?? ""), origem),
+      ...(e ? { entrada: e.situacao === "sem_nota" ? "nota" as const : e.situacao === "falta" ? "falta" as const : "feita" as const } : {}),
     });
   }
   for (const l of Object.values(r)) l.sort(maisPrazoAntes);

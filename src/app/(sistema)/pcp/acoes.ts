@@ -292,6 +292,8 @@ async function resumoParaPatricia(o: Os): Promise<void> {
   const admin = clienteAdmin();
   const { data } = await admin.from("oficina_pecas").select("*").eq("bling_id", o.id).eq("situacao", "ok");
   const m = new Map((data ?? []).map((x) => [x.chave as string, x]));
+  const { data: compradas } = await admin.from("compras_itens").select("chave, compras_entradas!inner(situacao)").eq("bling_id", o.id).eq("situacao", "chegou");
+  const entrada = new Map(((compradas ?? []) as unknown as { chave: string; compras_entradas: { situacao: string } | { situacao: string }[] }[]).map((c) => [c.chave, [c.compras_entradas].flat()[0]?.situacao]));
   const prod = await produtosPorCodigo([...new Set(o.pecas.flatMap((p) => [p.usado, p.codigo]).filter((c): c is string => Boolean(c)))]).catch(() => null);
   let total = 0;
   // Parte do estoque e parte comprada: uma linha para cada origem.
@@ -306,6 +308,9 @@ async function resumoParaPatricia(o: Os): Promise<void> {
     const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
     total += (unit ?? 0) * qtd;
     // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
+    const e = String(x.origem ?? "").startsWith("Compra") ? entrada.get(p.chave) : undefined;
+    // A entrada da compra tem aviso próprio, que se encerra sozinho: aqui só informa (gestor, 26/12).
+    if (e) return `${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem}${e === "sem_nota" ? ": sem nota, o PCP está cobrando" : e === "falta" ? ": nota na loja, falta a entrada" : ""}`;
     const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < saldo ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
     return `${aviso ? "⚠ " : ""}${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem ?? "Estoque"}${aviso ? `: ${aviso}` : ""}`;
   });

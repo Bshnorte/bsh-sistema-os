@@ -13,6 +13,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
 import { pecaNoTexto } from "@/lib/chavinha-estoque";
+import Entradas, { EntradasDoAviso, useEntradas } from "./Entradas";
 import EstoqueLivre from "./EstoqueLivre";
 import { consultarCliente, consultarEstoque, consultarFinanceiro, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
 import { entenderFinanceiro, type ConsultaFin } from "@/lib/chavinha-financeiro";
@@ -69,7 +70,7 @@ function avisoDoComputador(titulo: string, corpo: string, tag: string) {
 
 const chaveBusca = (termo: string, pessoa: string | null) => `${termo.trim()}|${pessoa ?? ""}`;
 
-type Aba = "conversa" | Filtro;
+type Aba = "conversa" | "entradas" | Filtro;
 /** Conversa que está sendo respondida no campo de baixo. */
 type Respondendo = { id: string; nome: string; texto: string };
 
@@ -86,7 +87,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const [caixa, setCaixa] = useState<Caixa | null>(null);
   const [contatos, setContatos] = useState<Contatos | null>(null);
   const [aba, setAba] = useState<Aba>("conversa");
-  const filtro: Filtro = aba === "conversa" ? "abertas" : aba;
+  const filtro: Filtro = aba === "conversa" || aba === "entradas" ? "abertas" : aba;
   const [falas, setFalas] = useState<FalaChavinha[]>([]);
   const [pensando, setPensando] = useState(false);
   const [resolvidasHoje, setResolvidasHoje] = useState<Conversa[]>([]);
@@ -437,6 +438,9 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
   const contador = minhasPendentes.length || caixa?.nao_lidas || 0;
 
   const conversas = caixa?.conversas ?? [];
+  // Relê quando um aviso de entrada nasce ou se encerra.
+  const entradas = useEntradas(aberto, conversas.filter((c) => c.tela === "/entradas").map((c) => c.id).join("|"));
+  const aEntrar = entradas.dados.itens.filter((i) => i.estado !== "feita").length;
   const pronta = Boolean(caixa) && listaDe === filtro;
   const buscando = pronta && buscaDe !== chaveBusca(termo, pessoa); // a lista na tela ainda é da busca anterior
   const grupos = separarAbertas(filtro === "abertas" && pronta ? conversas : [], eu.id, undefined, recemLidas);
@@ -511,9 +515,10 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               {([
                 ["conversa", "Conversa"],
                 ["abertas", `Em aberto${totalAbertas ? ` (${totalAbertas})` : ""}`],
+                ...(entradas.dados.ve === "tudo" ? [["entradas", `Entradas${aEntrar ? ` (${aEntrar})` : ""}`]] : []),
                 ["historico", "Histórico"],
               ] as [Aba, string][]).map(([f, r]) => (
-                <button key={f} type="button" className={aba === f || (f === "historico" && aba === "todas") ? "ativo" : ""} aria-pressed={aba === f} onClick={() => irPara(f)} data-teste={`chavinha-aba-${f}`}>{r}</button>
+                <button key={f} type="button" className={aba === f || (f === "historico" && aba === "todas") ? "ativo" : ""} aria-pressed={aba === f} onClick={() => { irPara(f); if (f === "entradas") void entradas.reler(true); }} data-teste={`chavinha-aba-${f}`}>{r}</button>
               ))}
             </nav>
           </header>
@@ -534,7 +539,8 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                 <div ref={fimDaLista} />
               </div>
             )}
-            {aba !== "conversa" && (
+            {aba === "entradas" && (entradas.falhou ? <p className="suave">Não consegui ler as entradas agora. Toque em Entradas de novo.</p> : <Entradas dados={entradas.dados} reler={entradas.reler} />)}
+            {aba !== "conversa" && aba !== "entradas" && (
               <input type="search" className="chv-busca" placeholder="Buscar: palavra, pessoa, OS, máquina" value={termo}
                 onChange={(e) => { setTermo(e.target.value); setLimite(POR_PAGINA); }} aria-label="Buscar assuntos" data-teste="chavinha-busca" />
             )}
@@ -549,8 +555,8 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                 ))}
               </div>
             )}
-            {(!caixa || listaDe !== filtro) && !erro && <p className="suave pequeno">Carregando…</p>}
-            {buscando && aba !== "conversa" && !erro && <p className="suave pequeno" role="status" data-teste="chavinha-buscando">Buscando…</p>}
+            {(!caixa || listaDe !== filtro) && !erro && aba !== "entradas" && <p className="suave pequeno">Carregando…</p>}
+            {buscando && aba !== "conversa" && aba !== "entradas" && !erro && <p className="suave pequeno" role="status" data-teste="chavinha-buscando">Buscando…</p>}
             {pronta && aba === "abertas" && (
               <>
                 {grupo("Com você", grupos.comVoce, "comvoce")}
@@ -566,7 +572,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               </>
             )}
             {pronta && filtro !== "abertas" && conversas.map(cartao)}
-            {pronta && aba !== "conversa" && !buscando && conversas.length === 0 && (
+            {pronta && aba !== "conversa" && aba !== "entradas" && !buscando && conversas.length === 0 && (
               <p className="suave" data-teste="chavinha-vazio">
                 {termo.trim() || pessoa ? "Nada encontrado com essa busca." : filtro === "abertas" ? "Nada em aberto. Tudo resolvido." : filtro === "historico" ? "Nenhum assunto resolvido ainda." : "Nenhuma conversa ainda."}
               </p>
@@ -664,6 +670,7 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }
 
 /** Mensagem do PCP: aprovar a compra aqui mesmo, com todos os dados, ou abrir a tela do assunto. */
 function AcaoDoPcp({ c }: { c: Conversa }) {
+  if (c.para_mim && c.tela === "/entradas" && !c.resolvido_em) return <EntradasDoAviso aviso={c.id} versao={c.respostas.length} />;
   if (!c.para_mim || !c.tela?.startsWith("/pcp")) return null;
   const lote = c.tela.match(/^\/pcp\/compra\?lote=(\d+)&aprovar/);
   if (lote) return <AprovarCompra lote={Number(lote[1])} />;

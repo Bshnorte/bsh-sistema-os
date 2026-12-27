@@ -56,8 +56,8 @@ export default function EstoqueLivre({ codigo, saldo, rotulo = "", vazio = "–"
         <span className="est-detalhe">
           <b>{a.sacola == null ? "Na oficina" : `Sacola ${a.sacola}`}, OS {a.n}</b><br />
           {a.maq}. {a.saida ? `Sai ${dia(a.saida)}.` : "Sem data de saída."}
-          {a.conta && a.origem.startsWith("Compra") && <><br />{a.origem}. Se a entrada ainda não foi lançada no Bling, o livre é maior.</>}
-          {!a.conta && <><br />{a.origem.startsWith("Hunter") ? `Veio de outra máquina (${a.origem}), não entra no saldo.` : "O Bling já deu baixa, não entra no saldo."}</>}
+          {a.conta && a.origem.startsWith("Compra") && !a.entrada && <><br />{a.origem}. Se a entrada ainda não foi lançada no Bling, o livre é maior.</>}
+          {!a.conta && <><br />{a.entrada === "nota" ? `${a.origem}. Esperando a nota, ainda não entrou no saldo.` : a.entrada === "falta" ? `${a.origem}. Falta a entrada no Bling, ainda não está no saldo.` : a.origem.startsWith("Hunter") ? `Veio de outra máquina (${a.origem}), não entra no saldo.` : "O Bling já deu baixa, não entra no saldo."}</>}
         </span>
       )}
     </span>

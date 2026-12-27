@@ -7,6 +7,7 @@ import { lerRetorno, passaDoLimite, PRAZOS, reais, textoPedido, type Atende, typ
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
+import { NotasACobrar } from "@/componentes/Entradas";
 import { AprovarCompra } from "./AprovarCompra";
 import { OsAtendidas, PorFornecedor, seloAtende } from "./Resumo";
 import {
@@ -36,6 +37,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
   os: { id: number; n: string; saida: string; marcada: boolean; corte: boolean }[]; atende: OsVista[]; valorOs: number; valorEstoque: number; limite: number; gestor: boolean; pediuHoje: string[];
 }) {
   const acao = useAcao(), router = useRouter(), { rodar, ocupado } = acao;
+  const chegadas = lote?.itens.filter((i) => i.situacao === "chegou").length ?? 0;
   return (
     <>
       <Vivo />
@@ -51,6 +53,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
         ))}
         <button type="button" className="of-lt nl" disabled={ocupado} onClick={() => rodar(novoLote, (r: { lote?: number }) => router.push(`/pcp/compra?lote=${r.lote}`))} data-teste="novo-lote">+ Novo lote</button>
       </div>
+      <NotasACobrar key={chegadas} />
       {!lote && <section className="of-cx"><p>Ainda não há lote de compra. A peça que você marcar como “Não tem” na separação abre um lote sozinha.</p></section>}
       {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }} />}
       {lote?.situacao === "marcus" && (
@@ -299,7 +302,9 @@ function Comprado({ acao, lote }: { acao: Acao; lote: LoteVista }) {
         <section key={f} className="of-cx" data-teste={`chegada-${f}`}><h2>{f === "Hunter" ? "Pegar no Hunter" : `Comprado na ${f}`}</h2><p className="of-s">Desmarque o que não veio: passa sozinho para o próximo lote, com outro fornecedor.</p>
           {l.map((i) => <label key={i.id} className="of-ch lg"><input type="checkbox" checked={!fora.has(i.id)} onChange={(e) => setFora((x) => { const n = new Set(x); if (e.target.checked) n.delete(i.id); else n.add(i.id); return n; })} />
             <span><b>{i.usado || i.codigo}</b> {i.nome}, {i.qtd} un. <small>{i.n ? `OS ${i.n}` : "Estoque"}{i.hunterOs ? `, tirar da OS ${i.hunterN}` : `, ${reais((i.preco ?? 0) * i.qtd)}`}{i.prazo && `, chega em ${i.prazo}`}</small></span></label>)}
-          <div className="of-acoes"><button type="button" className="of-b ok" disabled={acao.ocupado} onClick={() => acao.rodar(() => chegouCompra(lote.id, f, sim.map((i) => i.id)))} data-teste={`chegou-${f}`}>{sim.length === l.length ? "Chegou tudo" : sim.length ? `Chegaram ${sim.length} de ${l.length}` : "Não veio nada"}</button></div>
+          <div className="of-acoes">{(f === "Hunter" || !sim.length ? [null] : [true, false]).map((nota) => (
+            <button key={String(nota)} type="button" className={`of-b${nota === false ? "" : " ok"}`} disabled={acao.ocupado} onClick={() => acao.rodar(() => chegouCompra(lote.id, f, sim.map((i) => i.id), nota === true))} data-teste={`chegou-${f}${nota == null ? "" : nota ? "-com-nota" : "-sem-nota"}`}>
+              {!sim.length ? "Não veio nada" : `${sim.length === l.length ? "Chegou tudo" : `Chegaram ${sim.length} de ${l.length}`}${nota == null ? "" : nota ? ", com nota" : ", sem nota"}`}</button>))}</div>
         </section>
       ); })}
       {chegaram.length > 0 && <section className="of-cx"><h2>Já chegou</h2><ul className="of-lista">{chegaram.map((i) => <li key={i.id}><span><b>{i.usado || i.codigo}</b> {i.nome}, {i.qtd} un.</span><span>{i.n ? `OS ${i.n}` : "Estoque"}, {i.fornecedor}</span></li>)}</ul></section>}
