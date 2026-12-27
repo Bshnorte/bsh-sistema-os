@@ -12,7 +12,11 @@ export type OsFiltravel = {
   maquina: string; marca: string; situacao: string; chave: string; grupo: GrupoOp; dias: number | null; faixa: Faixa;
   falta: number | null; chance: { rotulo: string } | null; vendedor: number | null; acao: string; textoBusca: string;
   dataPrevista: string | null; taxaReceber: number | null;
+  /** Último contato registrado com o cliente (parte 2). */
+  contato?: ContatoAtual | null;
 };
+/** O que o último contato diz sobre a OS. `fila`: em que assunto foi (aprovar, compromisso, prontas...). */
+export type ContatoAtual = { fila: string; resultado: string; dia: string | null; motivo: string | null; volta: string | null; vezes: number; texto: string };
 
 export type Ordem = "" | "valor" | "paradas" | "recentes";
 export type FiltrosPainel = {
@@ -65,7 +69,7 @@ export function situacoesDoCartao(g: string, nomes: { nome: string; chave: strin
 export function lerFiltros(p: Params, padrao: Padrao, nomes: { nome: string; chave: string; grupo: GrupoOp }[]): FiltrosPainel {
   const t = (k: string) => { const v = p[k]; return String((Array.isArray(v) ? v[0] : v) ?? "").trim(); };
   const f: FiltrosPainel = { ...VAZIO };
-  f.fila = partes(t("fila")).filter((x) => x in FILAS);
+  f.fila = partes(t("fila")).filter((x) => x in FILAS || x === VOLTAM);
   f.marca = partes(t("marca"));
   f.vend = "vend" in p && t("vend") ? partes(t("vend")).filter((x) => x === "sem" || /^\d+$/.test(x)) : padrao.meu ? [padrao.meu] : [];
   f.pf = partes(t("pf")).filter((x) => x === "pf" || x === "pj");
@@ -168,8 +172,28 @@ export const FILAS: Record<string, { rotulo: string; explica: string; regra: (o:
   re: { rotulo: "Recuperar orçamento", explica: "não aprovou, ainda na loja", regra: (o) => o.chave === "nao_aprovada" || o.chave === "montar" },
   tx: { rotulo: "Devolver sem conserto", explica: "receber a taxa de análise", regra: (o) => o.chave === "remontado" || o.chave === "inviavel" },
 };
+/** Filtro "Voltam outro dia": já falamos com o cliente e há um dia para voltar. */
+export const VOLTAM = "de";
+/** Assunto do contato com o cliente, pela situação da OS ("" = não há o que registrar). */
+export function assuntoDe(o: Pick<OsFiltravel, "chave">): string {
+  if (o.chave === "aguardando_aprovacao") return "ap";
+  if (A_ENTREGAR.has(o.chave)) return "ri";
+  if (o.chave === "servico_concluido") return "pr";
+  if (o.chave === "nao_aprovada" || o.chave === "montar") return "re";
+  return o.chave === "remontado" || o.chave === "inviavel" ? "tx" : "";
+}
+/** O contato só vale enquanto a OS está no mesmo assunto: mudou de situação no Bling, começa de novo. */
+export const contatoVale = (o: OsFiltravel): ContatoAtual | null => (o.contato && o.contato.fila === assuntoDe(o) ? o.contato : null);
+export const emEspera = (o: OsFiltravel, hoje: string): boolean => { const c = contatoVale(o); return Boolean(c?.volta && c.volta > hoje); };
+/** Não quer mesmo, ou já comprou outra: não insistir para recuperar. */
+const semRecuperacao = (o: OsFiltravel) => assuntoDe(o) === "re" && (o.contato?.resultado === "nao_quer" || o.contato?.motivo === "Comprou outra");
+
 /** Fila em que a OS está hoje ("" = nenhuma). */
 export function filaDe(o: OsFiltravel, d: Datas): string {
+  if (emEspera(o, d.hoje) || semRecuperacao(o)) return "";
+  // Chegou o dia combinado: volta para a fila, mesmo antiga. Nova data já lançada no Bling não precisa voltar.
+  const c = contatoVale(o);
+  if (c?.volta && c.resultado !== "nova_data") return c.fila;
   if (ehAntiga(o, d.hoje)) return "";
   return Object.keys(FILAS).find((k) => FILAS[k].regra(o, d)) ?? "";
 }
@@ -211,7 +235,7 @@ export function filtro(f: FiltrosPainel, c: Contexto): (o: OsFiltravel, semSitua
     if (f.pf.length && !f.pf.includes(o.pessoa === "fisica" ? "pf" : o.pessoa === "juridica" ? "pj" : "")) return false;
     if (f.chance.length && !f.chance.includes(norm(o.chance?.rotulo ?? ""))) return false;
     if (f.prazo.length && !f.prazo.some((p) => FAIXA_DO_PRAZO[p] === o.faixa)) return false;
-    if (f.fila.length && !f.fila.includes(filaDe(o, c))) return false;
+    if (f.fila.length && !f.fila.includes(filaDe(o, c)) && !(f.fila.includes(VOLTAM) && emEspera(o, c.hoje))) return false;
     if (f.g && !cartaoProprio(f.g, o, c)) return false;
     if (minimo > 0 && aReceber(o) < minimo) return false;
     if (periodo) { const d = (o.data ?? "").slice(0, 10); if (!d || d < periodo.de || d > periodo.ate) return false; }
@@ -244,7 +268,7 @@ export function chips(f: FiltrosPainel, x: { hoje: string; meu: string; nomeVend
   const l: Chip[] = [];
   const cada = (k: FiltroLista, rotulo: (v: string) => string) => { for (const v of f[k]) l.push({ texto: rotulo(v), tirar: { [k]: f[k].filter((y) => y !== v) } }); };
   cada("vend", (v) => (v === "sem" ? "Sem vendedor" : v === x.meu ? "Minhas" : x.nomeVendedor(Number(v))));
-  cada("fila", (v) => FILAS[v].rotulo);
+  cada("fila", (v) => (v === VOLTAM ? "Voltam outro dia" : FILAS[v].rotulo));
   if (f.g) l.push({ texto: CARTOES_ESCOLHA.find((c) => c.chave === f.g)?.rotulo ?? f.g, tirar: { g: "" } });
   cada("sits", (v) => v);
   cada("marca", (v) => (v === "outras" ? "Outras marcas" : v));

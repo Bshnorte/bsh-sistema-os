@@ -2,27 +2,30 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { reais } from "@/lib/atendimento";
 import { CARTOES_ESCOLHA, type GrupoOp } from "@/lib/painel";
 import {
-  alternar, aReceber, cartaoProprio, chaveDaSituacao, chips, diaBr, doVendedor, ehAntiga, emRisco, FILAS, filaDe, filtro, lerFiltros, limpar,
+  alternar, aReceber, assuntoDe, cartaoProprio, chaveDaSituacao, chips, diaBr, doVendedor, ehAntiga, emEspera, emRisco, FILAS, filaDe, filtro, lerFiltros, limpar,
   limitesDaMeta, metaDoPeriodo, norm, ordemDoCaminho, ordenarPainel, paraConsulta, periodoEntrada, proximoAberto, realizado, rotuloEntrada, seloDoRitmo,
-  situacoesDoCartao, FILA_MAX_DIAS, type Datas, type FiltroLista, type FiltrosPainel, type Ordem, type Padrao, type PeriodoMeta,
+  situacoesDoCartao, FILA_MAX_DIAS, VOLTAM, type Datas, type FiltroLista, type FiltrosPainel, type Ordem, type Padrao, type PeriodoMeta,
 } from "@/lib/painel-filtros";
+import { acaoDoContato, contatosPorOs, diaAnotado, faltaNoBling, textoDoContato, type Contato } from "@/lib/painel-contatos";
 import type { OsPainel, ResumoMes, SituacaoEncerrada } from "./dados";
 import type { ResultadoMes } from "./resultado";
 import { apagarVisao, lerEncerradas, salvarCartao, salvarVisao } from "./acoes";
+import { desfazerContato } from "./contatos-acoes";
+import { Historico, Registrar } from "./Contatos";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import Documentos from "./Documentos";
 import PeriodoEntrada from "./Periodo";
 import "./painel.css";
 
-// Painel de OS novo (protótipo V3 aprovado pelo gestor em 27/12/2026), parte 1: só leitura.
+// Painel de OS novo (protótipo V3 aprovado pelo gestor em 27/12/2026). Nada muda no Bling: a única
+// coisa gravada é o contato com o cliente (Contatos.tsx), na nossa tabela.
 // A lista vem inteira do servidor e os filtros agem aqui, na hora: um clique marca, outro
 // desmarca, várias opções ao mesmo tempo. Quem manda é a URL (dá para favoritar e salvar visão).
-// Reservado para a parte 2: registrar o contato, "Voltam outro dia" e "Feitos hoje" no resumo de
-// cada pessoa. O resumo também é o lugar da folha de trabalho (worksheet) que o gestor vai criar.
+// O resumo por pessoa é o lugar da folha de trabalho (worksheet) que o gestor vai criar.
 
 export type VendedorPainel = { codigo: number; nome: string; usuario_id: string | null };
 type Visao = { id: string; nome: string; filtros: string };
@@ -31,9 +34,11 @@ type Props = {
   lista: OsPainel[]; encerradas: SituacaoEncerrada[]; maxEncerradas: number;
   vendedores: VendedorPainel[]; mes: ResumoMes; resultado: ResultadoMes | null; estadiaDesde: number;
   cartoes: string[]; visoes: Visao[];
+  /** Quem está usando a tela. */ eu: string;
+  /** null = falta rodar o SQL dos contatos: sem Registrar. */ contatos: Contato[] | null;
 };
 
-const PASSO = 200;
+const PASSO = 100;
 const UM_ANO = 60 * 60 * 24 * 365;
 const SELO: Record<string, string> = { ok: "vd", amarelo: "am", vermelho: "vm", sem: "" };
 const COR_SITUACAO: Record<string, string> = { orcada: "rx", aguardando_aprovacao: "rx", aprovada: "az", em_andamento: "az", aguardando_componentes: "am", aguardando_peca: "am", servico_concluido: "vd" };
@@ -41,10 +46,43 @@ const curto = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
 const inteiro = (v: number) => Math.round(v).toLocaleString("pt-BR");
 /** As situações marcadas valem na próxima abertura do Painel, neste computador (gestor, 13/12/2026). */
 const lembrarSituacoes = (sits: string[]) => { document.cookie = `painel_sits=${encodeURIComponent(sits.join("|"))}; path=/; max-age=${UM_ANO}; samesite=lax`; };
+/** Troca a URL sem ir ao servidor e avisa a tela na hora (pelo Next, o clique demorava a aparecer). */
+const MUDOU = "painel-url";
+const trocarUrl = (url: string) => { window.history.replaceState(null, "", url); window.dispatchEvent(new Event(MUDOU)); };
+const ouvirUrl = (avisar: () => void) => {
+  for (const e of [MUDOU, "popstate"]) window.addEventListener(e, avisar);
+  return () => { for (const e of [MUDOU, "popstate"]) window.removeEventListener(e, avisar); };
+};
 const soma = (l: OsPainel[], f: (o: OsPainel) => number | null) => l.reduce((s, o) => s + (f(o) ?? 0), 0);
 
 export default function PainelNovo(x: Props) {
-  const { hoje, gestor, meu, lista } = x;
+  const { hoje, gestor, meu, eu } = x;
+  // ── Contatos com o cliente: o que veio do servidor mais o que se registra aqui.
+  const [contatos, setContatos] = useState(x.contatos ?? []);
+  const comContatos = x.contatos != null;
+  const lista = useMemo(() => {
+    const ultimo = contatosPorOs(contatos, hoje);
+    return ultimo.size ? x.lista.map((o) => (ultimo.has(o.bling_id) ? { ...o, contato: ultimo.get(o.bling_id) } : o)) : x.lista;
+  }, [x.lista, contatos, hoje]);
+  const [abertaId, setAbertaId] = useState<number | null>(null);
+  const [historico, setHistorico] = useState(false);
+  const [aviso, setAviso] = useState<{ texto: string; desfazer?: Contato } | null>(null);
+  useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), aviso.desfazer ? 12000 : 6000); return () => clearTimeout(t); }, [aviso]);
+  const registrar = useCallback((o: OsPainel) => setAbertaId(o.bling_id), []);
+  const aberta = abertaId == null ? undefined : lista.find((o) => o.bling_id === abertaId);
+  const salvou = (c: Contato, extra?: string) => {
+    setAbertaId(null);
+    setContatos((l) => [c, ...l]);
+    const o = x.lista.find((y) => y.bling_id === c.bling_id);
+    const bling = o ? faltaNoBling({ ...o, contato: contatosPorOs([c], hoje).get(c.bling_id) }) : "";
+    setAviso({ texto: [`OS ${c.numero}: ${textoDoContato(c, hoje)}.`, bling && `Agora falta: ${bling.toLowerCase().replace("bling", "Bling").replace("aprovada", "Aprovada")}.`, c.volta && `Volta à fila ${diaBr(c.volta, hoje)}.`, extra].filter(Boolean).join(" "), desfazer: c });
+  };
+  const desfazer = async (c: Contato) => {
+    const r = await desfazerContato(c.id).catch(() => ({ ok: false, erro: "Sem conexão: não desfiz." }));
+    if (r.ok) setContatos((l) => l.filter((y) => y.id !== c.id));
+    setAviso({ texto: r.ok ? `OS ${c.numero}: registro desfeito.` : ("erro" in r && r.erro) || "Não consegui desfazer." });
+  };
+
   const padrao: Padrao = useMemo(() => ({ meu: gestor ? "" : meu, sits: x.sitsGuardadas }), [gestor, meu, x.sitsGuardadas]);
   const feriados = useMemo(() => new Set(x.resultado?.feriados ?? []), [x.resultado]);
   const datas: Datas = useMemo(() => ({ hoje, proximo: proximoAberto(hoje, feriados) }), [hoje, feriados]);
@@ -56,13 +94,14 @@ export default function PainelNovo(x: Props) {
 
   // ── Filtros: a URL é a única fonte. O clique lê a URL de agora (não a da última tela
   // desenhada), então dois cliques seguidos nunca perdem a primeira marca.
-  const busca = useSearchParams().toString();
+  const doServidor = useSearchParams().toString();
+  const busca = useSyncExternalStore(ouvirUrl, () => new URLSearchParams(window.location.search).toString(), () => doServidor);
   const f = useMemo(() => lerFiltros(Object.fromEntries(new URLSearchParams(busca)), padrao, nomes), [busca, padrao, nomes]);
   const mudar = (como: (f: FiltrosPainel) => FiltrosPainel, guardarSituacoes = false) => {
     const novo = como(lerFiltros(Object.fromEntries(new URLSearchParams(window.location.search)), padrao, nomes));
     if (guardarSituacoes) lembrarSituacoes(novo.sits);
     const q = paraConsulta(novo, padrao);
-    window.history.replaceState(null, "", q ? `/painel?${q}` : "/painel");
+    trocarUrl(q ? `/painel?${q}` : "/painel");
   };
   const marcar = (k: FiltroLista, v: string) => mudar((a) => alternar(a, k, v), k === "sits");
   const consulta = paraConsulta(f, padrao);
@@ -95,7 +134,10 @@ export default function PainelNovo(x: Props) {
     return m;
   }, [doVend, datas]);
   const paraFazer = [...filas.values()].reduce((s, l) => s + l.length, 0);
-  const antigas = doVend.filter((o) => ehAntiga(o, hoje) && Object.values(FILAS).some((r) => r.regra(o, datas))).length;
+  const voltam = useMemo(() => doVend.filter((o) => emEspera(o, hoje)), [doVend, hoje]);
+  const proximaVolta = voltam.map((o) => o.contato!.volta!).sort()[0];
+  const historia = useMemo(() => { const minhas = new Set(lista.filter((o) => String(o.vendedor) === padrao.meu).map((o) => o.bling_id)); return padrao.meu ? contatos.filter((c) => c.por === eu || minhas.has(c.bling_id)) : contatos; }, [lista, contatos, padrao.meu, eu]);
+  const antigas = doVend.filter((o) => ehAntiga(o, hoje) && !filaDe(o, datas) && !emEspera(o, hoje) && Object.values(FILAS).some((r) => r.regra(o, datas))).length;
 
   const nomeVendedor = (c: number) => x.vendedores.find((v) => v.codigo === c)?.nome ?? `Vendedor ${c}`;
   const listaChips = chips(f, { hoje, meu: padrao.meu, nomeVendedor });
@@ -128,8 +170,9 @@ export default function PainelNovo(x: Props) {
           <h2>Fazer hoje</h2>
           <small>{paraFazer} OS para falar com o cliente</small>
           {antigas > 0 && <small className="pn-dir" title={`Entraram há mais de ${FILA_MAX_DIAS} dias. Continuam na lista abaixo e nos valores.`}>{antigas} OS com mais de {FILA_MAX_DIAS} dias de casa ficam fora desta fila</small>}
+          {comContatos && <button type="button" className={`pn-chip${antigas ? "" : " pn-dir"}`} onClick={() => setHistorico(true)} data-teste="historico">Contatos registrados</button>}
         </div>
-        <Pessoas lista={lista} datas={datas} vendedores={x.vendedores} meu={padrao.meu} vend={f.vend} marcar={(v) => marcar("vend", v)} />
+        <Pessoas lista={lista} datas={datas} vendedores={x.vendedores} meu={padrao.meu} vend={f.vend} marcar={(v) => marcar("vend", v)} contatos={comContatos ? contatos : null} eu={eu} />
         <div className="pn-fila">
           {Object.entries(FILAS).map(([k, r]) => {
             const l = filas.get(k)!, on = f.fila.includes(k);
@@ -140,6 +183,12 @@ export default function PainelNovo(x: Props) {
               </button>
             );
           })}
+          {comContatos && (
+            <button type="button" className={`f-de${f.fila.includes(VOLTAM) ? " on" : ""}`} aria-pressed={f.fila.includes(VOLTAM)} onClick={() => marcar("fila", VOLTAM)} data-teste="fila-de">
+              <b>{voltam.length}</b>
+              <span><strong>{f.fila.includes(VOLTAM) ? "✓ " : ""}Voltam outro dia</strong><small>{proximaVolta ? `próxima: ${diaBr(proximaVolta, hoje)}` : "já falamos, com dia para voltar"}</small></span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -204,14 +253,18 @@ export default function PainelNovo(x: Props) {
         )}
 
         <table className="pn-tabela" data-teste="lista-painel">
-          <thead><tr><th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th>Data combinada</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th></tr></thead>
+          <thead><tr><th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th>Data combinada</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>{comContatos && <th>Contato</th>}</tr></thead>
           <tbody>
-            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={10}>{buscandoEnc ? "Buscando…" : "Nenhuma OS com essa seleção."}</td></tr>}
-            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} />)}
+            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : "Nenhuma OS com essa seleção."}</td></tr>}
+            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} />)}
           </tbody>
         </table>
         {mostradas.length > quantas && <p className="pn-mais"><button type="button" onClick={() => setQuantas((q) => q + PASSO)} data-teste="mostrar-mais">Mostrar mais {Math.min(PASSO, mostradas.length - quantas)} de {mostradas.length - quantas}</button></p>}
       </section>
+
+      {aberta && assuntoDe(aberta) && <Registrar key={aberta.bling_id} o={aberta} feriados={feriados} hoje={hoje} eu={eu} gestor={gestor} contatos={contatos.filter((c) => c.bling_id === aberta.bling_id)} desfazer={desfazer} salvou={salvou} onFechar={() => setAbertaId(null)} />}
+      {historico && <Historico contatos={historia} hoje={hoje} eu={eu} gestor={gestor} desfazer={desfazer} onFechar={() => setHistorico(false)} />}
+      {aviso && <div className="pn-aviso" role="status" data-teste="aviso-contato"><span>{aviso.texto}</span>{aviso.desfazer && <button type="button" onClick={() => { const c = aviso.desfazer!; setAviso(null); void desfazer(c); }} data-teste="desfazer">Desfazer</button>}</div>}
     </div>
   );
 }
@@ -258,27 +311,34 @@ function Minimo({ valor, mudar }: { valor: string; mudar: (v: string) => void })
 }
 
 /** Resumo por pessoa. O vendedor vê o dele; o gestor vê o de cada vendedor (e, no futuro, a folha de cada um). */
-function Pessoas({ lista, datas, vendedores, meu, vend, marcar }: { lista: OsPainel[]; datas: Datas; vendedores: VendedorPainel[]; meu: string; vend: string[]; marcar: (v: string) => void }) {
+function Pessoas({ lista, datas, vendedores, meu, vend, marcar, contatos, eu }: { lista: OsPainel[]; datas: Datas; vendedores: VendedorPainel[]; meu: string; vend: string[]; marcar: (v: string) => void; contatos: Contato[] | null; eu: string }) {
   const resumos = useMemo(() => {
-    const m = new Map<string, { qtd: number; valor: number; risco: number }>();
+    const m = new Map<string, { qtd: number; valor: number; risco: number; voltam: number }>();
     for (const o of lista) {
-      const fila = o.vendedor == null ? "" : filaDe(o, datas);
-      if (!fila) continue;
-      const r = m.get(String(o.vendedor)) ?? { qtd: 0, valor: 0, risco: 0 };
-      r.qtd++; r.valor += aReceber(o); if (fila === "ri") r.risco++;
+      if (o.vendedor == null) continue;
+      const fila = filaDe(o, datas), volta = emEspera(o, datas.hoje) && o.contato!.volta === datas.proximo;
+      if (!fila && !volta) continue;
+      const r = m.get(String(o.vendedor)) ?? { qtd: 0, valor: 0, risco: 0, voltam: 0 };
       m.set(String(o.vendedor), r);
+      if (volta) { r.voltam++; continue; }
+      r.qtd++; r.valor += aReceber(o); if (fila === "ri") r.risco++;
     }
     return m;
   }, [lista, datas]);
-  const texto = (c: string) => { const r = resumos.get(c) ?? { qtd: 0, valor: 0, risco: 0 }; return `Para fazer: ${r.qtd} · ${curto(r.valor)}${r.risco ? ` · ${r.risco} em risco` : ""}`; };
-  if (meu) return <div className="pn-l pn-pes" data-teste="resumo-pessoas"><div><strong>Meu resumo</strong>{texto(meu)}</div></div>;
+  const feitos = (id: string | null) => (contatos && id ? contatos.filter((c) => c.por === id && c.quando === datas.hoje).length : 0);
+  const texto = (c: string, id: string | null) => {
+    const r = resumos.get(c) ?? { qtd: 0, valor: 0, risco: 0, voltam: 0 };
+    return <>Para fazer: {r.qtd} · {curto(r.valor)}{r.risco ? ` · ${r.risco} em risco` : ""}{contatos && <small>Feitos hoje: {feitos(id)} · Voltam {diaBr(datas.proximo, datas.hoje)}: {r.voltam}</small>}</>;
+  };
+  if (meu) return <div className="pn-l pn-pes" data-teste="resumo-pessoas"><div><strong>Meu resumo</strong>{texto(meu, eu)}</div></div>;
   const quem = vendedores.filter((v) => v.usuario_id || resumos.has(String(v.codigo)));
   if (!quem.length) return null;
   return (
     <div className="pn-l pn-pes" data-teste="resumo-pessoas">
+      {contatos && !vendedores.some((v) => v.usuario_id === eu) && <div><strong>Você</strong>Feitos hoje: {feitos(eu)}</div>}
       {quem.map((v) => {
         const c = String(v.codigo), on = vend.includes(c);
-        return <button type="button" key={c} className={on ? "on" : ""} aria-pressed={on} onClick={() => marcar(c)}><strong>{on ? "✓ " : ""}{v.nome}</strong>{texto(c)}</button>;
+        return <button type="button" key={c} className={on ? "on" : ""} aria-pressed={on} onClick={() => marcar(c)}><strong>{on ? "✓ " : ""}{v.nome}</strong>{texto(c, v.usuario_id)}</button>;
       })}
     </div>
   );
@@ -378,10 +438,11 @@ function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVe
   );
 }
 
-const LinhaOs = memo(function LinhaOs({ o, datas, gestor }: { o: OsPainel; datas: Datas; gestor: boolean }) {
+const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar }: { o: OsPainel; datas: Datas; gestor: boolean; registrar?: (o: OsPainel) => void }) {
   const fechada = o.grupo === "encerradas", recusada = o.grupo === "recusadas", receber = aReceber(o);
   const data = o.dataPrevista, vencida = !fechada && !recusada && data != null && (data < datas.hoje || emRisco(o, datas));
   const cor = COR_SITUACAO[chaveDaSituacao(o.situacao)] ?? "";
+  const falou = acaoDoContato(o, datas.hoje), anotado = diaAnotado(o);
   return (
     <tr data-teste="linha-os" data-os={o.numero}>
       <td className="c-os"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero /></td>
@@ -389,7 +450,7 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor }: { o: OsPainel; datas
       <td className="c-maq"><strong>{o.maquina}</strong>{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) && <small>{o.marca}</small>}</td>
       <td className="c-sit"><span className={`pn-tg ${cor}`}>{o.situacao.charAt(0).toUpperCase() + o.situacao.slice(1)}</span></td>
       <td className="c-tempo"><Tempo o={o} /></td>
-      <td className="c-data" data-teste="data-combinada">{data ? <span className={vencida ? "pn-tg vm" : ""}>{data === datas.hoje ? "Hoje" : diaBr(data, datas.hoje)}</span> : <small>sem data</small>}</td>
+      <td className="c-data" data-teste="data-combinada">{data ? <span className={vencida ? "pn-tg vm" : ""}>{data === datas.hoje ? "Hoje" : diaBr(data, datas.hoje)}</span> : <small>sem data</small>}{anotado && <small title="Dito pelo cliente e registrado aqui; ainda não é a Data prevista do Bling">cliente: {diaBr(anotado, datas.hoje)}</small>}</td>
       <td className="num c-valor" data-teste="valor">
         {fechada ? (o.total != null ? <span className="pn-sv">total {reais(o.total)}</span> : "—")
           : recusada ? <><strong>{receber ? reais(receber) : "—"}</strong><small>{receber ? "taxa de análise" : o.taxaReceber === 0 ? "sem taxa a receber" : ""}</small></>
@@ -399,11 +460,12 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor }: { o: OsPainel; datas
         {o.conferirPagamento && <small className="pn-tg am" title="As observações internas falam em pagamento sem um valor PG R$ / PAGOU R$ claro">conferir pagamento</small>}
       </td>
       <td className="c-chance">{o.chance && <span className={`chance pn-tg ${{ alta: "vd", media: "am", baixa: "vm" }[norm(o.chance.rotulo)] ?? ""}`} title={`${o.chance.pct}% de aprovação em OS parecidas (máquina, valor${o.cliente_id ? " e cliente" : ""})`}>{o.chance.rotulo}</span>}</td>
-      <td className="c-acao"><strong className={o.faixa === "vermelho" ? "pn-verm" : ""}>{emRisco(o, datas) ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>
-        {emRisco(o, datas) && <small>{o.acao}</small>}
+      <td className="c-acao">{falou ? <><strong className={falou.alerta ? "pn-verm" : ""}>{falou.titulo}</strong><small>{falou.nota}</small></> : <><strong className={o.faixa === "vermelho" ? "pn-verm" : ""}>{emRisco(o, datas) ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>
+        {emRisco(o, datas) && <small>{o.acao}</small>}</>}
         {gestor && o.chave === "aprovada" && <Link href={`/pcp?picking=${o.bling_id}`} prefetch={false} className="pn-pick" data-teste="picking">Picking</Link>}
       </td>
       <td className="c-doc"><Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} /></td>
+      {registrar && <td className="c-reg">{assuntoDe(o) && <button type="button" onClick={() => registrar(o)} data-teste="registrar" aria-label={`Registrar contato da OS ${o.numero}`}>Registrar</button>}</td>}
     </tr>
   );
 });

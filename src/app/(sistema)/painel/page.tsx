@@ -4,11 +4,12 @@ import { hojeManaus } from "@/lib/atendimento";
 import { nomeVendedorBling } from "@/lib/os-para-bling";
 import { carregarPainel, contarEncerradas, MAX_ENCERRADAS, preferenciasDoUsuario, usuariosDoSistema } from "./dados";
 import { carregarResultado } from "./resultado";
+import { carregarContatos } from "./contatos";
 import { salvarVendedor } from "./acoes";
 import PainelNovo from "./PainelNovo";
 
-// Painel de OS novo (protótipo V3 aprovado pelo gestor em 27/12/2026). Só leitura: nada muda no
-// Bling e nenhuma mensagem é enviada. Aqui só se lê; filtros, metas e lista ficam no PainelNovo.
+// Painel de OS novo (protótipo V3 aprovado pelo gestor em 27/12/2026). Nada muda no Bling e nenhuma
+// mensagem é enviada. Aqui só se lê; filtros, metas, lista e contatos ficam no PainelNovo.
 // O PCP não abre esta tela (tem valores): exigirComercial() confere no servidor.
 type Params = Record<string, string | string[] | undefined>;
 
@@ -23,6 +24,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     cookies(),
   ]);
   const { vendedores } = dados;
+  const contatos = await carregarContatos(new Set(dados.lista.map((o) => o.bling_id)), hoje).catch(() => null);
 
   // Vendedor ligado a um código abre já com as dele ("Minhas").
   const meu = [...vendedores.values()].find((v) => v.usuario_id === usuario.id)?.codigo ?? null;
@@ -38,6 +40,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           Os parâmetros da loja ainda não estão no banco: o painel usa os valores iniciais aprovados e os nomes dos vendedores não podem ser gravados.
         </p>
       )}
+      {gestor && !contatos && <p className="mensagem aviso pequeno" data-teste="sem-contatos">O botão Registrar aparece depois de rodar no banco o SQL dos contatos (painel_contatos).</p>}
       {p.ok === "vendedor" && <p className="mensagem ok pequeno">Vendedor salvo.</p>}
       {p.ok === "visao" && <p className="mensagem ok pequeno">Visão salva.</p>}
       {(p.erro === "vendedor" || p.erro === "visao") && <p className="mensagem erro pequeno" role="alert">Não consegui salvar.</p>}
@@ -47,15 +50,17 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         lista={dados.lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
         vendedores={codigos.map((c) => ({ codigo: c, nome: vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`, usuario_id: vendedores.get(c)?.usuario_id ?? null }))}
         mes={dados.mes} resultado={resultado} estadiaDesde={dados.estadia.a_partir_do_dia} cartoes={pref.cartoes} visoes={pref.visoes}
+        eu={usuario.id} contatos={contatos}
       />
 
       <details className="pn-ajuda">
         <summary>Como ler esta tela</summary>
         <p>
-          Situações do Bling conferidas a cada 5 minutos (a cada 20 das 17:30 às 21:00, sem leitura à noite) e cada OS aberta relida em até ~45 min. Só leitura: nada aqui muda o Bling nem manda mensagem.
+          Situações do Bling conferidas a cada 5 minutos (a cada 20 das 17:30 às 21:00, sem leitura à noite) e cada OS aberta relida em até ~45 min. Nada aqui muda o Bling nem manda mensagem ao cliente.
           Tempo em vermelho = atrasada; amarelo = vencendo; &quot;≥&quot; = a OS já estava na situação antes de o registro de mudanças começar (11/12), então conta desde a entrada.
           Data combinada = Data prevista da OS no Bling; em vermelho quando já passou ou chega até o próximo dia de loja e a máquina não está pronta.
           Falta receber = total da OS menos o que está escrito como &quot;PG R$&quot; ou &quot;PAGOU R$&quot; nas Observações internas; na recusada, só a taxa de análise.
+          Registrar = anota o que o cliente respondeu; a OS sai do &quot;Fazer hoje&quot; e volta no dia indicado. Se a situação mudar no Bling, vale a nova situação.
           Chance = aprovação de OS parecidas nos últimos 2 anos.
         </p>
       </details>

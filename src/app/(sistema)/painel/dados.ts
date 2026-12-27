@@ -13,6 +13,7 @@ import {
   situacaoDoPainel, valorDaOs, ehManutencaoInviavel, taxaAnalise, taxaAReceber, SITUACAO_INVIAVEL, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
   type MetricaMes, type Mudanca,
 } from "@/lib/painel";
+import type { ContatoAtual } from "@/lib/painel-filtros";
 
 export type OsPainel = {
   bling_id: number;
@@ -49,6 +50,8 @@ export type OsPainel = {
   dataPrevista: string | null;
   /** Recusadas: taxa de análise que ainda se recebe. Nas outras, null. */
   taxaReceber: number | null;
+  /** Último contato com o cliente; a tela preenche. */
+  contato?: ContatoAtual | null;
 };
 export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
 export type ResumoMes = { metrica: MetricaMes; aprovacao: number | null; ticket: number | null; hoje: number };

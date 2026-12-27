@@ -61,7 +61,7 @@ const itens = [
     ids[k] = u.id;
   }
   const psql = (sql) => require('child_process').execFileSync('psql', [DB, '-qc', sql]);
-  psql(`delete from public.painel_visoes; delete from public.painel_preferencias; delete from public.vendedores_bling where codigo in (${V1},${V2});
+  psql(`delete from public.painel_visoes; delete from public.painel_preferencias; delete from public.painel_contatos where bling_id between 770000 and 789999; delete from public.vendedores_bling where codigo in (${V1},${V2});
         delete from public.os_bling where bling_id between 770000 and 789999;`);
   // Clientes fictícios ficam no banco local (eventos imutáveis impedem apagar); criados só uma vez.
   const cliSql = (nome, cel, tipo) => `insert into public.clientes(nome, celular, tipo_pessoa) select '${nome}', '${cel}', '${tipo}'
@@ -96,7 +96,7 @@ const itens = [
   ok(!n.includes('97012') && !n.some((x) => x.startsWith('980')), 'finalizadas fora da lista');
   ok(n.includes('97010') && n.includes('97011') && n.length === 14, 'todas as abertas, com as recusadas: ' + n.length);
   const cab = await p.locator('[data-teste=lista-painel] th').allInnerTexts();
-  ok(cab.join('|') === 'OS|Cliente|Máquina|Situação|Tempo · prazo|Data combinada|Falta receber|Chance|Próxima ação|Documentos', 'as 9 colunas de sempre mais Data combinada: ' + cab.join('|'));
+  ok(cab.join('|') === 'OS|Cliente|Máquina|Situação|Tempo · prazo|Data combinada|Falta receber|Chance|Próxima ação|Documentos|Contato', 'as 9 colunas de sempre mais Data combinada: ' + cab.join('|'));
   const conc = await txt('[data-teste=cartao-concluidas]');
   ok(conc.includes('R$ 530') && conc.includes('2 OS'), 'Prontas: falta receber 280 + 250 (sinal sem valor não abate): ' + conc);
   const comp = await txt('[data-teste=cartao-componente]');
@@ -137,6 +137,65 @@ const itens = [
   ok((await nums()).join() === '97003,97006', 'duas filas marcadas juntas: ' + (await nums()).join());
   await p.click('[data-teste=limpar]'); await pronto();
   ok((await nums()).length === 14, 'Limpar tudo volta a lista inteira');
+
+  // Registrar o contato com o cliente
+  const psqlLer = (sql) => require('child_process').execFileSync('psql', [DB, '-Atc', sql]).toString().trim();
+  const reg = async (n, op) => { await linha(n).locator('[data-teste=registrar]').click(); await p.click(`.pn-jan [data-op=${op}]`); };
+  const salvo = async (n) => { await p.waitForFunction((n) => document.querySelector('[data-teste=aviso-contato]')?.innerText.includes(`OS ${n}`), n); await pronto(); return txt('[data-teste=aviso-contato]'); };
+  const noBanco = (n) => psqlLer(`select fila, resultado, dia is not null, volta_em > (now() at time zone 'America/Manaus')::date, coalesce(obs,''), desfeito_em is not null from public.painel_contatos where numero = '${n}' order by id desc limit 1`);
+  const copiaBling = () => psqlLer("select md5(string_agg(t::text, ',' order by bling_id)) from public.os_bling t where bling_id between 770000 and 779999");
+  const antes = copiaBling();
+  ok(await linha('97008').locator('[data-teste=registrar]').count() === 0 && await linha('97006').locator('[data-teste=registrar]').count() === 1, 'Registrar só onde há o que perguntar ao cliente');
+  await linha('97006').locator('[data-teste=registrar]').click();
+  ok(await p.locator('.pn-jan [data-op]').count() === 6, 'aguardando aprovação: 6 respostas');
+  await p.click('.pn-jan [data-op=aceitou]');
+  ok(await p.locator('.pn-jan [data-val]').count() === 3, 'aceitou pede o dia da retirada');
+  if (shots) await p.screenshot({ path: shots + '/contato-registrar.png' });
+  await p.click('.pn-jan [data-teste=usar-dia]');
+  ok((await txt('.pn-jan [role=alert]')).includes('Escolha o dia'), 'sem dia não salva');
+  await p.keyboard.press('Escape'); await pronto();
+  ok(await p.locator('.pn-jan').count() === 0 && noBanco('97006') === '', 'Esc fecha sem registrar');
+  await linha('97006').locator('[data-teste=registrar]').click(); await p.fill('[data-teste=contato-obs]', 'Ligar à tarde');
+  await p.evaluate(() => { const b = document.querySelector('.pn-jan [data-op=nao_respondeu]'); b.click(); b.click(); });
+  const av = await salvo('97006');
+  ok(av.includes('Não respondeu') && av.includes('Volta à fila'), 'aviso diz o que foi salvo e quando volta: ' + av);
+  ok(noBanco('97006') === 'ap|nao_respondeu|f|t|Ligar à tarde|f', 'gravou no banco com a observação: ' + noBanco('97006'));
+  ok(psqlLer('select count(*) from public.painel_contatos where bling_id between 770000 and 779999') === '1', 'clique duplo grava uma vez só');
+  ok((await fila('ap').innerText()).startsWith('0') && (await fila('de').innerText()).startsWith('1') && (await txt('[data-teste=resumo-pessoas]')).includes('Feitos hoje: 1'), 'saiu do Fazer hoje, entrou em Voltam outro dia e contou: ' + await txt('[data-teste=resumo-pessoas]'));
+  ok((await linha('97006').innerText()).includes('Volta à fila'), 'próxima ação mostra o dia da volta');
+  await fila('de').click(); await pronto();
+  ok((await nums()).join() === '97006', 'Voltam outro dia filtra a lista');
+  await abrir();
+  ok((await fila('de').innerText()).startsWith('1') && (await linha('97006').innerText()).includes('Não respondeu'), 'continua registrado ao reabrir');
+  await reg('97006', 'nao_respondeu'); await salvo('97006');
+  ok((await linha('97006').innerText()).includes('2ª vez'), 'segunda tentativa aparece contada');
+  await p.click('[data-teste=desfazer]'); await p.waitForFunction(() => document.querySelector('[data-teste=aviso-contato]')?.innerText.includes('desfeito'));
+  ok(noBanco('97006').endsWith('|t') && !(await linha('97006').innerText()).includes('2ª vez'), 'Desfazer tira o registro e guarda como desfeito');
+  await reg('97003', 'nova_data'); await p.locator('.pn-jan [data-val]').first().click(); const av3 = await salvo('97003');
+  ok(av3.includes('nova data no Bling') && (await linha('97003').innerText()).includes('Lançar a nova data no Bling') && (await linha('97003').locator('[data-teste=data-combinada]').innerText()).includes('cliente:'), 'nova data: lembra de lançar no Bling e mostra o dia dito: ' + av3);
+  if (shots) for (const w of [1536, 1280]) { await p.setViewportSize({ width: w, height: 900 }); await p.screenshot({ path: `${shots}/contato-lista-${w}.png`, fullPage: true }); } await p.setViewportSize({ width: 1440, height: 900 });
+  await reg('97010', 'nao_quer'); await salvo('97010');
+  ok((await fila('re').innerText()).startsWith('0') && (await nums()).includes('97010'), 'não quer mesmo: sai da recuperação e fica na lista');
+  await reg('97001', 'vem_buscar'); await p.locator('.pn-jan [data-val]').last().click(); await salvo('97001');
+  ok(noBanco('97001').startsWith('pr|vem_buscar|t|t'), 'vem buscar: guarda o dia');
+  await p.click('[data-teste=historico]');
+  ok(await p.locator('.pn-jan [data-teste=contato]').count() === 4, 'histórico com quem, quando e o quê');
+  if (shots) await p.screenshot({ path: shots + '/contato-historico.png' });
+  await p.keyboard.press('Escape');
+  ok(antes === copiaBling(), 'nenhum registro mexe na cópia das OS do Bling');
+  // Mudou de situação no Bling com a tela aberta: não grava resposta que não serve mais.
+  psql("update public.os_bling set situacao_nome = 'Aprovada', situacao_id = 9002 where bling_id = 770006");
+  await linha('97006').locator('[data-teste=registrar]').click(); await p.click('.pn-jan [data-op=caro]'); await p.waitForSelector('.pn-jan [role=alert]');
+  ok((await txt('.pn-jan [role=alert]')).includes('A OS mudou para'), 'situação mudou no Bling: avisa e não grava');
+  await p.setViewportSize({ width: 390, height: 844 }); if (shots) await p.screenshot({ path: shots + '/contato-390.png' });
+  ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.pn-jan').scrollWidth <= document.querySelector('.pn-jan').clientWidth), 'janela sem rolagem lateral no celular');
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.keyboard.press('Escape');
+  // Sem o SQL: a tela funciona como na parte 1.
+  psql("alter table public.painel_contatos rename to painel_contatos_x; notify pgrst, 'reload schema'"); await p.waitForTimeout(1500); await abrir();
+  ok(await p.locator('[data-teste=registrar]').count() === 0 && await p.locator('[data-teste=sem-contatos]').count() === 1 && (await nums()).length === 14, 'sem o SQL: sem Registrar, com aviso ao gestor, e a lista inteira');
+  psql("alter table public.painel_contatos_x rename to painel_contatos; notify pgrst, 'reload schema'"); await p.waitForTimeout(1500);
+  psql("delete from public.painel_contatos where bling_id between 770000 and 789999; delete from public.os_bling_situacoes where bling_id = 770006 and origem <> 'inicio_registro'; update public.os_bling set situacao_nome = 'Aguardando aprovação', situacao_id = 9005 where bling_id = 770006; delete from public.os_bling_situacoes where bling_id = 770006 and origem <> 'inicio_registro'");
+  await abrir();
 
   // Documentos
   await linha('97001').locator('[data-teste=doc-orcamento]').click();
@@ -281,6 +340,12 @@ const itens = [
   ok(!(await p2.locator('[data-teste=meta-valor]').innerText()).includes('Meta'), 'um vendedor só: número sem meta');
   ok(await p2.locator('[data-teste=picking]').count() === 0, 'vendedor não tem Picking');
   await p2.locator('[data-teste=seg-vend] button', { hasText: 'Todos' }).click(); await p2.waitForTimeout(400);
+  // "Não aceita esperar": a vendedora registra e o gestor recebe na Chavinha (aviso interno).
+  await p2.locator('[data-teste=linha-os][data-os="97003"] [data-teste=registrar]').click(); await p2.click('.pn-jan [data-op=nao_espera]');
+  await p2.waitForSelector('[data-teste=aviso-contato]');
+  const avv = await p2.innerText('[data-teste=aviso-contato]');
+  ok(avv.includes('Marcus avisado') && psqlLer("select count(*) from public.chavinha_mensagens where texto like 'OS 97003: o cliente não aceita esperar%'") !== '0', 'não aceita esperar avisa o gestor na Chavinha: ' + avv);
+  await p2.click('[data-teste=desfazer]'); await p2.waitForTimeout(800);
   ok((await deles()).split(',').length >= 14, 'Todos mostra as OS de todos');
   ok(await p2.locator('[data-teste=cartao-escolha-1]').innerText().then((t) => !t.toLowerCase().includes('em conserto')), 'cartões escolhidos são de cada usuário');
   ok(await p2.locator('#vendedores').count() === 0, 'vendedor não vê o cadastro de nomes');
@@ -296,7 +361,7 @@ const itens = [
     ok(r.status() === 307 && r.headers().location.endsWith('/pcp') || !/R\$|97001|INDUZIDO/.test(corpo), `PCP em ${t}: ${r.status()}, sem dados do Painel`);
   }
   await browser.close();
-  psql(`delete from public.painel_visoes; delete from public.painel_preferencias; delete from public.vendedores_bling where codigo in (${V1},${V2});
+  psql(`delete from public.painel_visoes; delete from public.painel_preferencias; delete from public.painel_contatos where bling_id between 770000 and 789999; delete from public.vendedores_bling where codigo in (${V1},${V2});
         delete from public.os_bling where bling_id between 770000 and 789999;`);
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);
