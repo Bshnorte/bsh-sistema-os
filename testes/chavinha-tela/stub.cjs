@@ -114,6 +114,6 @@ const interpretar = async (t, h) => { window.iaChamadas = [...(window.iaChamadas
 const perguntarSobreOs = async (t, n) => ({ ...(await consultarOs(n)), frase: window.iaFalsa ? "Ainda está esperando o rotor." : null });
 module.exports = {
   consultarLista, consultarFinanceiro, consultarEstoque: async () => ({ texto: "", pecas: [] }), lerReservas: async () => ({}), lerEntradas: async () => ({ ve: null, itens: [] }), marcarEntrada: async () => ({}), interpretar, perguntarSobreOs,
-  __esModule: true, AprovarCompra: () => null, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
+  __esModule: true, consultarOs, consultarCliente, default: Link, clienteNavegador: () => supabase, JanelaResumo,
   useRouter: () => ({ push() {}, replace() {}, refresh() {} }), usePathname: () => "/painel", useSearchParams: () => new URLSearchParams(),
 };

@@ -532,7 +532,7 @@ export async function compraUrgente(id: number): Promise<R & { lote?: number }> 
 
 export async function lembrarMarcus(lote: number): Promise<R> {
   return agir(async ({ eu }) => {
-    const quem = await avisarEquipe("gestores", `${primeiro(eu.nome)} lembra: o lote de compra ${lote} espera a sua aprovação.`, { tela: `/pcp/compra?lote=${lote}&aprovar=1` });
+    const quem = await avisarEquipe("gestores", `${primeiro(eu.nome)} lembra: a compra ${lote} espera a sua avaliação na Gerência.`, { tela: `/gerencia/compras?lote=${lote}` });
     return { ok: quem.length ? "Marcus lembrado pela Chavinha." : "Não consegui avisar agora." };
   });
 }

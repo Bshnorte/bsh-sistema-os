@@ -1,6 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
+import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, resumir, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
-  atende, chegaTarde, cobertura, dividir, grupoDoItem, lerRetorno, marcarInicial, margemDasPecas, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
+  atende, chegaTarde, cobertura, dividir, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
   proximoNivel, receber, respostaAnterior, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
@@ -79,13 +80,22 @@ ok(pf.map((f) => f.fornecedor).join() === "TV Lar,Xavier,Hunter" && pf[1].total 
 const guardada = (fornecedor: string, preco: number | null, naoTem = false) => ({ grupo: "A", fornecedor, naoTem, preco });
 ok(respostaAnterior([guardada("Gama", 90), guardada("Xavier", 70), guardada("Gama", 90), guardada("Gama", 100)], "A", "Gama")?.preco === 100, "resposta nova não apaga a anterior");
 ok(respostaAnterior([guardada("Gama", 90), guardada("Gama", null, true)], "A", "Gama")?.naoTem === true && respostaAnterior([guardada("Gama", 90)], "A", "Gama") === null && respostaAnterior([], "A", "Gama") === null, "antes não tinha, ou primeira resposta");
-const v = (chave: string, qtd: number, venda: number, custo: number | null) => ({ chave, qtd, venda, custo });
-const mg = margemDasPecas([v("A", 1, 100, 50), v("B", 2, 50, 25)], [{ chave: "A", qtd: 1, preco: 70 }]);
-ok(mg?.antes === 50 && mg.depois === 40, "margem só das peças, com o preço da compra", mg);
-const mp = margemDasPecas([v("A", 5, 100, 50)], [{ chave: "A", qtd: 3, preco: 80 }]);
-ok(mp?.antes === 50 && mp.depois === 32, "3 compradas agora e 2 do estoque: cada parte com o seu custo", mp);
-ok(margemDasPecas([v("A", 1, 100, null)], []) === null && margemDasPecas([v("A", 1, 0, 10)], []) === null && margemDasPecas([v("A", 1, 100, null)], [{ chave: "A", qtd: 1, preco: 60 }])?.depois === 40, "sem custo ou sem venda não inventa margem");
-ok(margemDasPecas([v("A", 1, 100, 50), v("A", 1, 100, 50)], [{ chave: "A", qtd: 2, preco: 60 }])?.depois === 40, "mesma peça em duas linhas da OS");
+// Aprovação na Gerência: tudo muda com o que o gestor marca.
+const pt = (id: number, qtd: number, preco: number, tarde = false): ParteAvaliada => ({ id, fornecedor: "Gama", qtd, preco, chega: "2 horas", tarde, ultima: null });
+const pa = (chave: string, qtd: number, tem: number, venda: number, custo: number | null, partes: ParteAvaliada[]): PecaAvaliada => ({ chave, codigo: chave, nome: chave, qtd, tem, venda, custo, partes });
+const oa = (id: number, mao: number, pecas: PecaAvaliada[]): OsAvaliada => ({ id, n: String(id), maq: "", saida: "", mao, recusada: false, pecas, avisos: [] });
+const O1 = oa(1, 100, [pa("A", 5, 2, 80, 40, [pt(1, 3, 50)])]), O2 = oa(2, 60, [pa("B", 1, 0, 100, null, [pt(2, 1, 70, true)]), pa("C", 1, 0, 30, null, [])]), est = [{ ...pt(3, 1, 30), codigo: "E", nome: "E" }];
+ok(marcacaoInicial([O1, O2], est).join() === "1,3", "a OS que não fica completa vem desmarcada");
+ok(margemDaOs(O1, new Set([1]))?.pct === 43 && margemDaOs(O1, new Set([1]))?.lucro === 170 && margemDaOs(O1, new Set()) === null, "margem da OS: 3 compradas a R$ 50 e 2 da sacola a R$ 40", margemDaOs(O1, new Set([1])));
+ok(margemDaOs(oa(3, 0, [pa("A", 5, 2, 80, null, [pt(1, 3, 50)])]), new Set([1])) === null && margemDaOs(oa(3, 0, [pa("A", 1, 0, 0, 40, [pt(1, 1, 50)])]), new Set([1])) === null, "sem custo ou sem venda não inventa margem");
+const ra = resumir([O1, O2], est, new Set([1, 3]));
+ok(ra.total === 180 && ra.estoque === 30 && ra.completas === 1 && ra.os === 2 && ra.faturamento === 500 && ra.incompletas === 0 && ra.margem === 38 && ra.passaEstoque, "números do alto só do que está marcado", ra);
+const rb = resumir([O1, O2], est, new Set([1, 2]));
+ok(rb.total === 220 && rb.completas === 1 && rb.incompletas === 70 && rb.estoque === 0 && !rb.passaEstoque, "comprar para OS que não completa aparece como dinheiro parado", rb);
+const O4 = oa(4, 50, [pa("B", 1, 0, 100, 60, [pt(4, 1, 70, true)])]), rt = resumir([O4], [], new Set([4]));
+ok(rt.completas === 1 && rt.tarde === 1 && rt.faturamento === 150, "completa, mas depois do prazo", rt);
+const r0 = resumir([O1], [], new Set());
+ok(r0.total === 0 && r0.margem === null && r0.completas === 0 && pecasFaltando(O1, new Set()).length === 1 && faltaDaPeca(O1.pecas[0], new Set()) === 3, "nada marcado");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

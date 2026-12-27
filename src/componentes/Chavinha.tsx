@@ -20,7 +20,6 @@ import { entenderFinanceiro, type ConsultaFin } from "@/lib/chavinha-financeiro"
 import { hojeManaus } from "@/lib/atendimento";
 import { SUGESTOES, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
 import type { Turno } from "@/lib/chavinha-ia";
-import { AprovarCompra } from "@/app/(sistema)/pcp/compra/AprovarCompra";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
   apelido, contextoDaTela, dependeDoAnterior, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, nomeQueSobra, osNoTexto, pessoaNoComeco, quando,
@@ -671,9 +670,10 @@ function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }
 /** Mensagem do PCP: aprovar a compra aqui mesmo, com todos os dados, ou abrir a tela do assunto. */
 function AcaoDoPcp({ c }: { c: Conversa }) {
   if (c.para_mim && c.tela === "/entradas" && !c.resolvido_em) return <EntradasDoAviso aviso={c.id} versao={c.respostas.length} />;
+  // A aprovação da compra é na Gerência: a Chavinha só avisa (gestor, 26/12/2026). O aviso antigo leva para lá também.
+  const lote = c.para_mim ? c.tela?.match(/^\/(?:gerencia\/compras\?lote=(\d+)$|pcp\/compra\?lote=(\d+)&aprovar)/) : null;
+  if (lote) return <Link href={`/gerencia/compras?lote=${lote[1] ?? lote[2]}`} className="botao" data-teste="chavinha-abrir-compra">Abrir na Gerência</Link>;
   if (!c.para_mim || !c.tela?.startsWith("/pcp")) return null;
-  const lote = c.tela.match(/^\/pcp\/compra\?lote=(\d+)&aprovar/);
-  if (lote) return <AprovarCompra lote={Number(lote[1])} />;
   return c.resolvido_em ? null : <Link href={c.tela} data-teste="chavinha-abrir-pcp">Abrir no PCP</Link>;
 }
 

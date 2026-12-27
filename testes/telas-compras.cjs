@@ -64,13 +64,28 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     ok(certo(await admin.from('compras_respostas').select('id').eq('lote_id', lote)).length === 2, 'as duas respostas ficam guardadas');
     await foto(h, 'cotando');
     await h.click(t('liberar-lote')); await aviso(h);
-    await m.goto(`${B}/pcp/compra?lote=${lote}`); await m.waitForSelector(t('aprovacao'));
-    const margem = await m.locator(t('aprovacao')).first().innerText(); ok(/margem das peças 50%, fica 43%/.test(margem), 'margem só das peças para o gestor: 2 a R$ 40 e 3 a R$ 50, venda R$ 80', margem.match(/margem.*/)?.[0] ?? 'sem margem');
-    await foto(m, 'aprovar');
+    // Parte 3: a Chavinha só avisa; quem decide é a tela da Gerência.
+    const recado = async (l) => certo(await admin.from('chavinha_mensagens').select('texto, tela, resolvido_em').eq('tela', `/gerencia/compras?lote=${l}`));
+    let av = await recado(lote); ok(av.length > 0 && av.every((x) => !/R\$|margem/i.test(x.texto)), 'a Chavinha avisa sem valores e aponta para a Gerência', av);
+    await m.goto(`${B}/gerencia`); await m.locator(t('aba-compras')).click(); await m.waitForURL(/gerencia\/compras/); await m.waitForSelector(t('aprovacao'));
+    ok(/Compras para aprovar \(\d+\)/.test(await m.locator(t('aba-compras')).innerText()), 'a aba mostra quantas esperam');
+    await m.goto(`${B}/gerencia/compras?lote=${lote}`); await m.waitForSelector(t('avaliar-79401'));
+    const linha = await m.locator(t('avaliar-79401')).innerText(), alto = await m.locator('.av-nums').innerText(), det = await m.locator(`.av-lado ${t('detalhe-os')}`).innerText();
+    ok(/43%/.test(linha) && /1 de 1/.test(linha) && /fica completa no prazo/.test(linha), 'margem só das peças: 2 a R$ 40 e 3 a R$ 50, venda R$ 80', linha);
+    ok(/R\$\s150,00/.test(alto) && /R\$\s500,00/.test(alto) && /38%/.test(alto), 'compra, faturamento e margem no alto', alto);
+    ok(/Makita, /.test(det) && /já na sacola/.test(det) && /lucro bruto de R\$\s170,00/.test(det), 'análise peça por peça', det);
+    await foto(m, 'aprovar'); await m.setViewportSize({ width: 390, height: 800 }); await foto(m, 'aprovar-celular');
+    ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cabe no celular'); await m.setViewportSize({ width: 1126, height: 900 });
+    await h.goto(`${B}/gerencia/compras?lote=${lote}`); ok(!await h.locator(t('aprovacao')).count(), 'o PCP não abre a tela da Gerência'); await h.goto(`${B}/pcp/compra?lote=${lote}`);
+    // Devolver com motivo, e o Henrique manda de novo.
+    await m.locator(t('devolver')).click(); await m.fill('#av-motivo', 'pedir desconto'); await m.click(t('confirmar-devolver')); await m.waitForSelector(t('aprovacao'), { state: 'detached' });
+    await h.reload(); ok(/pedir desconto/.test(await h.locator(t('motivo-devolucao')).innerText()), 'devolvida com o motivo para o PCP');
+    av = await recado(lote); ok(av.every((x) => x.resolvido_em), 'o aviso se encerra sozinho', av);
+    await h.click(t('liberar-lote')); await aviso(h); await m.goto(`${B}/gerencia/compras?lote=${lote}`); await m.waitForSelector(t('aprovacao'));
     ok(!/margem/i.test(await h.locator('main').innerText()), 'o PCP não vê margem');
 
     // ── parte 2: compra parcial, pedido feito e receber parte ──
-    await m.locator(t('aprovar')).first().click(); await m.waitForSelector(t('chegada-Makita'));
+    await m.locator(t('aprovar')).click(); await m.waitForSelector(t(`acompanhar-${lote}`)); ok(/falta o Henrique fazer o pedido/.test(await m.locator(t(`acompanhar-${lote}`)).innerText()), 'aprovada: o gestor acompanha na mesma tela');
     await h.goto(`${B}/pcp/compra?lote=${lote}`); ok(/Pode separar para a BSH Norte|ZT-0009-9\t3/.test(await h.locator(t('pedir-Makita')).innerText()), 'depois de aprovado, mostra o pedido a fazer');
     await h.click(t('pedido-feito-Makita')); await aviso(h); await h.waitForSelector(t('feito-Makita')); ok(Boolean((await item(1))[0].pedido_em), 'pedido feito fica marcado, com hora');
     const veio = (n) => h.fill(t('veio-ZT-0009-9-79401'), String(n)); await veio(1);
@@ -86,7 +101,7 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     await h.goto(`${B}/pcp/compra?lote=${lx}`); await h.waitForSelector(t('linha-ZT-0009-9'));
     ok(await h.locator(t('retorno-Makita')).count() === 0, 'a Makita não é consultada de novo');
     // Dois fornecedores para a mesma peça: OS 2 pede 2 escovas, a Gama tem 1.
-    const j = (await item(1)).at(-1); certo(await admin.from('compras_itens').update({ qtd: 3 }).eq('id', j.id)); await h.reload();
+    const j = (await item(1)).at(-1); certo(await admin.from('compras_itens').update({ qtd: 3 }).eq('id', j.id)); certo(await admin.from('os_bling_itens').update({ quantidade: 7 }).eq('os_bling_id', T + 1).eq('tipo', 'peca')); await h.reload();
     if (!await h.locator(t('retorno-Gama')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'Gama' }).click(); }
     if (!await h.locator(t('retorno-ATD')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'ATD' }).click(); } await h.waitForSelector(t('retorno-ATD'));
     await responder('Gama', 'ZT-0009-9 tenho 1, R$ 40,00 2 horas'); await responder('ATD', 'ZT-0009-9 tenho 1, R$ 45,00 2 horas');
@@ -96,6 +111,13 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     ok(lz === 'cotando:null:1:null,marcus:ATD:1:45,marcus:Gama:1:40', 'cada parte com o seu fornecedor, quantidade e preço; a que sobra vai para o próximo lote', lz);
     const prox = (await item(1)).find((x) => x.situacao === 'cotando').lote_id, qs = certo(await admin.from('compras_cotacoes').select('fornecedor, nao_tem').eq('lote_id', prox));
     ok(qs.filter((x) => ['Gama', 'ATD'].includes(x.fornecedor)).every((x) => x.nao_tem), 'quem já vendeu tudo o que tinha não conta de novo', qs);
+    // Aprovar só uma parte: a outra guarda o preço e só volta quando a OS puder ficar completa.
+    const lp = Number(new URL(h.url()).searchParams.get('lote')); await m.goto(`${B}/gerencia/compras?lote=${lp}`); await m.waitForSelector(t('avaliar-79401'));
+    ok(/vai faltar|fica pendente/.test(await m.locator(t('avaliar-79401')).innerText()) && await m.locator(t('aprovar')).isDisabled(), 'OS que não completa vem desmarcada');
+    await foto(m, 'incompleta'); await m.locator(`.av-lado ${t('peca-ZT-0009-9-Gama')}`).check(); await m.click(t('aprovar')); await m.waitForSelector(t(`acompanhar-${lp}`));
+    const rec = (await item(1)).filter((x) => x.recusada_em); ok(rec.length === 1 && rec[0].situacao === 'cotando' && Number(rec[0].qtd) === 1, 'a não aprovada volta para a lista, marcada', rec);
+    const guardou = certo(await admin.from('compras_cotacoes').select('preco').eq('lote_id', rec[0].lote_id).eq('fornecedor', 'ATD')); ok(Number(guardou[0]?.preco) === 45, 'e guarda o preço', guardou);
+    await h.goto(`${B}/pcp/compra?lote=${rec[0].lote_id}`); await h.click(t('liberar-lote')); const nega = await aviso(h); ok(/ainda não fica completa/.test(nega), 'não volta para o gestor enquanto a OS não completa', nega);
     ok(!erros.length, 'sem erro de tela', erros);
   } catch (e) { ok(false, `parou: ${e.message}`); }
   await nav.close(); await limpar();

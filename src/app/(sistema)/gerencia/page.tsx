@@ -7,6 +7,8 @@ import {
 } from "@/lib/gerencia";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import { carregarGerencia, type CaixaEstacao, type OsGerencia } from "./dados";
+import { AbasGerencia } from "./Abas";
+import { contarParaAprovar } from "./compras/dados";
 import { marcarPassivoConferida, salvarMetas } from "./acoes";
 
 // Central Gerencial (gestor, 17/12/2026): modelo "Ciclo do dinheiro", visual do protótipo v4.
@@ -94,7 +96,7 @@ function Estacao({ c, max, ativa }: { c: CaixaEstacao; max: number; ativa: boole
 export default async function PaginaGerencia({ searchParams }: { searchParams: Promise<Params> }) {
   await exigirGestor();
   const p = await searchParams;
-  const d = await carregarGerencia();
+  const [d, compras] = await Promise.all([carregarGerencia(), contarParaAprovar().catch(() => 0)]);
   const { metas, central: g } = d;
 
   const est = ESTACOES.find((e) => e.chave === p.est)?.chave ?? null;
@@ -135,6 +137,7 @@ export default async function PaginaGerencia({ searchParams }: { searchParams: P
 
   return (
     <div className="tela-gerencia central-gerencial">
+      <AbasGerencia aqui="ciclo" compras={compras} />
       <div className="cartao-titulo-linha">
         <div>
           <h1>Central Gerencial</h1>
