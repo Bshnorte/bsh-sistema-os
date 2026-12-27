@@ -1,5 +1,5 @@
 // Lista da manhã, "Faça agora" e posição. Uso: npm run teste:conducao
-import { aCaminho, efeitoDaChegada, listaDoDia, perguntas, proximaRodada, rodadaDe, tarefas, textoManha, ultimas, type Compras, type LoteAberto, type Passo } from "../src/lib/conducao.ts";
+import { aCaminho, efeitoDaChegada, listaDoDia, perguntas, porPrevisao, proximaRodada, rodadaDe, tarefas, textoManha, ultimas, type Compras, type LoteAberto, type Passo } from "../src/lib/conducao.ts";
 import { montarLinhas, type Cotacao, type ItemCompra } from "../src/lib/compras.ts";
 import { hora, minutoManaus, montarQuadro, REGRAS_INICIAIS, type Os, type Peca, type Pessoa } from "../src/lib/oficina.ts";
 
@@ -68,6 +68,13 @@ ok(proximaRodada(agora) === "às 13h30" && proximaRodada(T("2027-01-13T17:00")) 
   ok(dia.every((y, i) => !i || y.grupo >= dia[i - 1].grupo) && /^Bom dia, Henrique/.test(x) && !/Terminar a separação/.test(x) && dia.some((y) => y.titulo.startsWith("Separar") && y.porque.includes("96003")), "lista da manhã em ordem crítica", x);
   ok(textoManha("H", Array.from({ length: 80 }, (_, i) => ({ titulo: `Tarefa comprida número ${i}`, porque: "", grupo: 2 as const }))).length <= 960, "cabe na mensagem da Chavinha");
   ok(/Nenhuma tarefa/.test(textoManha("H", [])), "dia sem tarefa");
+}
+{
+  const prev = (sit: Peca["sit"], itens: Partial<ItemCompra>[]) => { const o = os("2027-01-20", { pecas: [peca("ROTOR", sit, 8)] }), l = [o], q = quadro(l); porPrevisao(q, compras(l, [lote(8, "comprado", itens.map((m) => item(o, "ROTOR", { decididoEm: iso("2027-01-13T09:00"), ...m })))]), []); return q.x.os[0].pecas[0].previsto; };
+  const a = { situacao: "comprada", fornecedor: "Gama", prazo: "24 horas" } as const, b = { situacao: "comprada", fornecedor: "Delta", prazo: "48 horas" } as const;
+  ok(prev("comprada", [a]) === T("2027-01-14T09:00") && prev("comprada", [b, a]) === T("2027-01-15T09:00") && prev("comprada", [a, b]) === T("2027-01-15T09:00"), "comprada em partes: vale a parte que chega por último");
+  ok(prev("comprada", [a, { ...b, prazo: null }]) === null, "uma parte sem prazo: sem previsão");
+  ok(prev("cotando", [a, { situacao: "cotando" }]) === undefined, "falta comprar o resto: a peça não tem previsão ainda");
 }
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

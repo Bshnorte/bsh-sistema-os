@@ -2,7 +2,7 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { chaveCodigo } from "@/lib/makita";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
-import { makitaPorCodigo } from "@/lib/revisao-ia-servidor";
+import { makitaPorCodigo, planilhaEstoqueMakita } from "@/lib/revisao-ia-servidor";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { carregarLotes } from "@/lib/compras-servidor";
 import { livre } from "@/lib/reservas";
@@ -17,17 +17,21 @@ import { baseDoHunter, buscarPeca } from "../../hunter/dados";
 export type Ajuda = {
   /** Peças em que a busca no Hunter falhou: não é o mesmo que "nenhuma máquina". */
   semBusca: string[];
-  hunter: Record<string, { id: number; n: string }[]>; manaus: Record<string, number>; compativeis: Record<string, { id: number; codigo: string }[]>;
+  hunter: Record<string, { id: number; n: string }[]>; manaus: Record<string, number>;
+  /** De quando é a planilha do estoque Makita: saldo velho engana. */
+  planilha: { data: string; dias: number } | null; compativeis: Record<string, { id: number; codigo: string }[]>;
 };
 export async function ajudaDoLote(id: number): Promise<Ajuda> {
-  const vazia: Ajuda = { semBusca: [], hunter: {}, manaus: {}, compativeis: {} };
+  const vazia: Ajuda = { semBusca: [], hunter: {}, manaus: {}, planilha: null, compativeis: {} };
   try {
     const [l] = await carregarLotes(id);
     if (!l || l.situacao !== "cotando") return vazia;
     const admin = clienteAdmin(), linhas = l.linhas.filter((x) => !x.estoque).slice(0, 40);
-    const [mk, comp] = await Promise.all([
+    const temMakita = linhas.some((x) => /makita/i.test(x.marca));
+    const [mk, comp, planilha] = await Promise.all([
       makitaPorCodigo(admin, linhas.filter((x) => /makita/i.test(x.marca)).map((x) => x.codigo)),
       admin.from("pecas_compativeis").select("id, original_chave, compativel").eq("situacao", "aprovada").in("original_chave", linhas.map((x) => chaveCodigo(x.original))),
+      temMakita ? planilhaEstoqueMakita().catch(() => null) : null,
     ]);
     const donos = new Set<number>();
     const achados: (readonly [string, number[]])[] = [], semBusca: string[] = [];
@@ -43,7 +47,7 @@ export async function ajudaDoLote(id: number): Promise<Ajuda> {
     const { data: nums } = donos.size ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", [...donos]) : { data: [] };
     const n = new Map((nums ?? []).map((x) => [Number(x.bling_id), String(x.numero)]));
     return {
-      semBusca,
+      semBusca, planilha: planilha && { data: planilha.data, dias: planilha.dias },
       hunter: Object.fromEntries(achados.map(([g, b]) => [g, b.map((x) => ({ id: x, n: n.get(x) ?? "?" }))])),
       manaus: Object.fromEntries(linhas.flatMap((x) => { const s = mk.get(chaveCodigo(x.codigo))?.saldo; return s == null ? [] : [[x.grupo, s]]; })),
       compativeis: Object.fromEntries(linhas.map((x) => [x.grupo, x.itens.some((i) => i.usado) ? [] : (comp.data ?? []).filter((c) => c.original_chave === chaveCodigo(x.original)).map((c) => ({ id: Number(c.id), codigo: String(c.compativel) }))])),

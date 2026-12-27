@@ -19,11 +19,13 @@ export const LIMITE_ESTOQUE = 0.1;
 export type Cotacao = {
   fornecedor: string; marcado: boolean; escolhido: boolean; qtdPedida: number | null; enviado: boolean; respondido: boolean;
   naoTem: boolean; preco: number | null; qtdTem: number | null; prazo: string | null; enviadoEm?: string | null;
+  /** A resposta anterior deste fornecedor neste lote, quando ele mudou de preço ou de ideia. */
+  antes?: { naoTem: boolean; preco: number | null } | null;
 };
 export type ItemCompra = {
   id: number; os: number | null; n: string | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; usado: string | null;
   situacao: "cotando" | "marcus" | "comprada" | "chegou" | "passou" | "tirada";
-  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null;
+  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null;
 };
 /** Uma linha da lista: a mesma peça de várias OS é comprada junta. */
 export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[] };
@@ -63,19 +65,42 @@ export function chegaTarde(l: Pick<Linha, "itens">, prazo: string | null, r: Reg
 export const respostas = (l: Linha) => l.cotacoes.filter((c) => c.marcado && c.respondido && !c.naoTem && c.preco != null);
 /** Só tem parte da quantidade pedida. */
 export const soTem = (l: Linha, c: Cotacao) => (c.qtdTem != null && c.qtdTem < l.qtd ? c.qtdTem : null);
+/** Os que têm preço, do melhor para o pior: a escolha do Henrique, quem chega a tempo, quem tem tudo, o menor preço. */
+export function emOrdem(l: Linha, r: Regra): Cotacao[] {
+  return respostas(l).sort((a, b) => Number(b.escolhido) - Number(a.escolhido) || Number(a.fornecedor === "Internet") - Number(b.fornecedor === "Internet")
+    || chegaTarde(l, a.prazo, r).length - chegaTarde(l, b.prazo, r).length
+    || Number(soTem(l, a) != null) - Number(soTem(l, b) != null) || a.preco! - b.preco!);
+}
 /** Menor preço que chega a tempo e tem tudo; o toque do Henrique vale mais. Internet só se escolhida. */
-export function melhor(l: Linha, r: Regra): Cotacao | null {
-  const v = respostas(l);
-  return v.find((c) => c.escolhido) ?? [...v].sort((a, b) =>
-    chegaTarde(l, a.prazo, r).length - chegaTarde(l, b.prazo, r).length
-    || Number(soTem(l, a) != null) - Number(soTem(l, b) != null) || a.preco! - b.preco!)[0] ?? null;
+export const melhor = (l: Linha, r: Regra): Cotacao | null => emOrdem(l, r)[0] ?? null;
+
+export type Parte = { item: ItemCompra; fornecedor: string; qtd: number; preco: number; prazo: string | null };
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+/**
+ * De quem comprar cada unidade (gestor, 26/12/2026). Quem só tem parte atende primeiro a OS que sai antes; o resto vai
+ * para o próximo fornecedor com preço. `sobra` = o que ninguém tem ainda. Internet só entra com o aceite do cliente.
+ */
+export function dividir(l: Linha, r: Regra): { partes: Parte[]; sobra: { item: ItemCompra; qtd: number }[] } {
+  const partes: Parte[] = [], sobra: { item: ItemCompra; qtd: number }[] = [], quem = emOrdem(l, r).map((c) => ({ c, tem: c.qtdTem ?? Infinity }));
+  // A compra pela internet nunca completa sozinha outra compra: demora mais de 10 dias.
+  const usar = quem[0]?.c.fornecedor === "Internet" ? quem.slice(0, 1) : quem.filter((x) => x.c.fornecedor !== "Internet");
+  const sai = (i: ItemCompra) => { const o = i.os == null ? null : r.os.get(i.os); return (o ? limite(o, r.cal) : null) ?? (i.os == null ? Infinity : Number.MAX_SAFE_INTEGER); };
+  for (const item of [...l.itens].sort((a, b) => (sai(a) === sai(b) ? a.id - b.id : sai(a) - sai(b)))) {
+    if (item.hunterOs) { partes.push({ item, fornecedor: "Hunter", qtd: item.qtd, preco: 0, prazo: null }); continue; }
+    let falta = item.qtd;
+    for (const x of usar) {
+      if (!(falta > 0)) break;
+      if (!(x.tem > 0) || (x.c.fornecedor === "Internet" && item.os != null && !item.clienteAceitou)) continue;
+      const qtd = r3(Math.min(falta, x.tem));
+      partes.push({ item, fornecedor: x.c.fornecedor, qtd, preco: x.c.preco!, prazo: x.c.prazo });
+      x.tem = r3(x.tem - qtd); falta = r3(falta - qtd);
+    }
+    if (falta > 0) sobra.push({ item, qtd: falta });
+  }
+  return { partes, sobra };
 }
-/** Pode ir para a aprovação? Internet espera o cliente aceitar o novo prazo. */
-export function pronta(l: Linha, r: Regra): boolean {
-  if (l.itens.every((i) => i.hunterOs)) return true;
-  const c = melhor(l, r);
-  return Boolean(c) && (c!.fornecedor !== "Internet" || l.itens.every((i) => i.os == null || i.clienteAceitou));
-}
+/** Pode ir para a aprovação? Basta ter de quem comprar uma parte. Internet espera o cliente aceitar o novo prazo. */
+export const pronta = (l: Linha, r: Regra): boolean => dividir(l, r).partes.length > 0;
 /** Todos os fornecedores da marca já disseram que não têm. */
 export const ninguemTem = (l: Linha) =>
   niveis(l.marca).flat().every((f) => l.cotacoes.some((c) => c.fornecedor === f && c.naoTem)) && !respostas(l).length;
@@ -97,7 +122,7 @@ export function marcarInicial(l: Pick<Linha, "marca" | "itens">, r: Regra): stri
 }
 
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-export const valorDaLinha = (l: Linha, r: Regra): number => l.itens.reduce((s, i) => s + (i.hunterOs ? 0 : (melhor(l, r)?.preco ?? 0) * i.qtd), 0);
+export const valorDaLinha = (l: Linha, r: Regra): number => dividir(l, r).partes.reduce((s, p) => s + p.preco * p.qtd, 0);
 
 /** Pedido de preço para mandar: simples, só código e quantidade, chamando pelo nome. A saudação vai só no
  *  primeiro pedido do dia a cada fornecedor (gestor, 26/12/2026). No portal da Makita: só código e quantidade. */
@@ -105,6 +130,19 @@ export function textoPedido(fornecedor: string, itens: { codigo: string; qtd: nu
   if (fornecedor === "Makita") return itens.map((i) => `${i.codigo}\t${i.qtd}`).join("\n");
   const nome = (contato ?? "").trim().split(" ")[0], oi = primeiro ? `${hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite"}! ` : "";
   return [`${oi}${nome ? `${nome}, preciso` : "Preciso"} das peças abaixo:`, ...itens.map((i) => `${i.codigo}, ${String(i.qtd).replace(".", ",")} un.`)].join("\n");
+}
+
+/** Pedido de compra, depois da aprovação: o que é para separar, com o preço combinado. */
+export function textoCompra(fornecedor: string, itens: { codigo: string; qtd: number; preco: number | null }[], contato?: string | null): string {
+  const m = new Map<string, { codigo: string; qtd: number; preco: number | null }>();
+  for (const i of itens) { const k = `${i.codigo}|${i.preco}`, ja = m.get(k); m.set(k, ja ? { ...ja, qtd: r3(ja.qtd + i.qtd) } : i); }
+  const l = [...m.values()], q = (n: number) => String(n).replace(".", ","), nome = (contato ?? "").trim().split(" ")[0];
+  if (fornecedor === "Makita") return l.map((i) => `${i.codigo}\t${i.qtd}`).join("\n");
+  return [`${nome ? `${nome}, pode` : "Pode"} separar para a BSH Norte:`, ...l.map((i) => `${i.codigo}, ${q(i.qtd)} un.${i.preco ? `, ${reais(i.preco)} cada` : ""}`)].join("\n");
+}
+/** O que veio de cada item. Veio parte: o que falta continua na compra. */
+export function receber(itens: Pick<ItemCompra, "id" | "qtd">[], veio: Record<number, number>): { id: number; veio: number; falta: number }[] {
+  return itens.map((i) => { const v = r3(Math.min(i.qtd, Math.max(0, Number(veio[i.id]) || 0))); return { id: i.id, veio: v, falta: r3(i.qtd - v) }; });
 }
 
 export type Retorno = { naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null };
@@ -147,30 +185,55 @@ export function sugerirEstoque(giro: Giro[], max = 6): (Giro & { qtd: number })[
 export const passaDoLimite = (valorOs: number, valorEstoque: number) => valorEstoque > valorOs * LIMITE_ESTOQUE + 0.005;
 
 export type Atende = { tudo: boolean; falta: string[]; vai: number; total: number };
-/** Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando; `vai` de `total` = peças que ela passa a ter. */
-export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlySet<string>): Atende {
-  const faltavam = o.pecas.filter((p) => p.sit !== "ok"), falta = faltavam.filter((p) => p.sit !== "comprada" && !naCompra.has(p.chave)).map((p) => p.codigo || p.nome);
+/** Unidades que a compra traz: OS → peça → quantidade. */
+export type Cobertura = ReadonlyMap<number, ReadonlyMap<string, number>>;
+/**
+ * Cada OS: esta compra resolve tudo o que falta? `falta` = o que continua faltando; `vai` de `total` = peças que ela passa
+ * a ter inteiras. `comCaminho` = soma a parte já comprada em outro lote (só para lote ainda não liberado).
+ */
+export function atende(o: Pick<Os, "pecas">, naCompra: ReadonlyMap<string, number> | undefined, comCaminho = true): Atende {
+  const faltavam = o.pecas.filter((p) => p.sit !== "ok");
+  const falta = faltavam.filter((p) => p.sit !== "comprada" && r3((naCompra?.get(p.chave) ?? 0) + (comCaminho ? p.caminho ?? 0 : 0)) < r3(p.qtd - p.tem)).map((p) => p.codigo || p.nome);
   return { tudo: !falta.length, falta, vai: faltavam.length - falta.length, total: faltavam.length };
 }
-/** Fornecedor de cada linha: o escolhido na cotação ou, depois de liberada, o que ficou gravado. */
-export const fornecedorDaLinha = (l: Linha, r: Regra, cotando: boolean): string | null =>
-  l.itens.every((i) => i.hunterOs) ? "Hunter" : cotando ? (pronta(l, r) ? melhor(l, r)!.fornecedor : null) : l.itens[0].fornecedor;
-/** O fornecedor tem menos do que o pedido. */
-export function faltaQuantidade(l: Linha, fornecedor: string | null): number | null {
-  const c = l.cotacoes.find((x) => x.fornecedor === fornecedor);
-  return c ? soTem(l, c) : null;
-}
-/** Peças que esta compra resolve por completo, por OS. Se o fornecedor só tem parte, a peça não conta como resolvida. */
-export function resolvidas(linhas: Linha[], r: Regra, cotando: boolean): Map<number, Set<string>> {
-  const m = new Map<number, Set<string>>();
+/** O que esta compra traz, por OS e peça. Cotando: pela divisão entre os fornecedores; depois, pelo que ficou gravado. */
+export function cobertura(linhas: Linha[], r: Regra, cotando: boolean): Map<number, Map<string, number>> {
+  const m = new Map<number, Map<string, number>>();
+  const por = (i: ItemCompra, qtd: number) => { if (i.os == null) return; const o = m.get(i.os) ?? new Map<string, number>(); o.set(i.chave, r3((o.get(i.chave) ?? 0) + qtd)); m.set(i.os, o); };
   for (const l of linhas) {
-    const f = fornecedorDaLinha(l, r, cotando);
-    if (!f || faltaQuantidade(l, f) != null) continue;
-    for (const i of l.itens) if (i.os != null) m.set(i.os, (m.get(i.os) ?? new Set()).add(i.chave));
+    if (cotando) for (const p of dividir(l, r).partes) por(p.item, p.qtd);
+    else for (const i of l.itens) if (i.fornecedor && i.situacao !== "chegou") por(i, i.qtd);
   }
   return m;
 }
-export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string; soTem: number | null };
+export type RespostaGuardada = { grupo: string; fornecedor: string; naoTem: boolean; preco: number | null };
+/** De todas as respostas (da mais nova para a mais velha), a última diferente da que vale agora. */
+export function respostaAnterior(l: RespostaGuardada[], grupo: string, fornecedor: string): { naoTem: boolean; preco: number | null } | null {
+  const dele = l.filter((x) => x.grupo === grupo && x.fornecedor === fornecedor), agora = dele[0];
+  const a = agora && dele.find((x) => x.naoTem !== agora.naoTem || x.preco !== agora.preco);
+  return a ? { naoTem: a.naoTem, preco: a.preco } : null;
+}
+export type PecaVendida = { chave: string; qtd: number; venda: number; custo: number | null };
+/**
+ * Margem SÓ das peças (gestor, 26/12/2026): venda das peças na OS, já com os descontos, contra o custo do Bling (antes)
+ * e contra o preço desta compra (depois; o que não é desta compra segue no custo do Bling). A mão de obra fica de fora.
+ * null = falta a venda ou o custo de alguma peça.
+ */
+export function margemDasPecas(pecas: PecaVendida[], compra: { chave: string; qtd: number; preco: number }[]): { antes: number; depois: number } | null {
+  let venda = 0, antes = 0, depois = 0;
+  const m = new Map<string, PecaVendida>();
+  for (const p of pecas) { const ja = m.get(p.chave); m.set(p.chave, ja ? { ...ja, qtd: ja.qtd + p.qtd, venda: (ja.venda * ja.qtd + p.venda * p.qtd) / (ja.qtd + p.qtd) } : p); }
+  for (const p of m.values()) {
+    const minhas = compra.filter((c) => c.chave === p.chave), qtd = minhas.reduce((s, c) => s + c.qtd, 0), pago = minhas.reduce((s, c) => s + c.qtd * c.preco, 0), resto = Math.max(0, p.qtd - qtd);
+    if (p.custo == null && (!qtd || resto > 0)) return null;
+    venda += p.venda * p.qtd;
+    antes += (p.custo ?? pago / qtd) * p.qtd;
+    depois += pago + resto * (p.custo ?? 0);
+  }
+  const pct = (custo: number) => Math.round((1 - custo / venda) * 100);
+  return venda > 0 ? { antes: pct(antes), depois: pct(depois) } : null;
+}
+export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string };
 /** Junta a compra por fornecedor, a mesma peça numa linha só; o de maior valor primeiro e o Hunter no fim. */
 export function porFornecedor(pecas: PecaComprada[]): { fornecedor: string; total: number; pecas: PecaComprada[] }[] {
   const m = new Map<string, Map<string, PecaComprada>>();

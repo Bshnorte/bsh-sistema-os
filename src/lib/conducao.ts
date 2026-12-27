@@ -59,6 +59,20 @@ export function aCaminho(c: Compras, u: Map<string, Passo>): Caminho[] {
   return [...m.values()];
 }
 
+/**
+ * Põe em cada peça comprada a hora em que ela deve chegar: é o que segura a previsão da montagem.
+ * Compra em partes: enquanto falta comprar o resto não há previsão; com tudo comprado, vale a parte que chega por último.
+ */
+export function porPrevisao(q: Quadro, c: Compras, passos: Passo[]): void {
+  const os = new Map(q.x.os.map((o) => [o.id, o])), vistas = new Set<string>();
+  for (const via of aCaminho(c, ultimas(passos))) for (const i of via.itens) {
+    const p = i.os == null ? undefined : os.get(i.os)?.pecas.find((y) => y.chave === i.chave), k = `${i.os}|${i.chave}`;
+    if (!p || p.sit !== "comprada") continue;
+    p.previsto = !vistas.has(k) ? via.previsto : p.previsto == null || via.previsto == null ? null : Math.max(p.previsto, via.previsto);
+    vistas.add(k);
+  }
+}
+
 export type Resposta = "terminei" | "agora" | "respondeu" | "esperando" | "semfalar" | "chegou" | "confirma" | "hoje" | "amanha" | "dia";
 export type Pergunta = { chave: string; tipo: "sep" | "cot" | "via"; titulo: string; texto: string; ids: number[]; lote: number | null; opcoes: [Resposta, string][] };
 const daOs = (i: ItemCompra[]) => { const n = i.map((x) => x.n).filter((x): x is string => Boolean(x)); return n.length ? ` (OS ${nomes(n)})` : " (estoque)"; };

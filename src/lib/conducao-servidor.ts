@@ -2,7 +2,7 @@ import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarLotes, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  aCaminho, equipeHoje, ESPERA_RESPOSTA, listaDoDia, MANHA, MANHA_ATE, perguntas, proximaRodada, resumoPosicao, rodadaDe, RODADAS, tarefas, textoManha, ultimas,
+  equipeHoje, ESPERA_RESPOSTA, listaDoDia, MANHA, MANHA_ATE, perguntas, porPrevisao, proximaRodada, resumoPosicao, rodadaDe, RODADAS, tarefas, textoManha,
   type Compras, type Passo, type Pergunta, type Tarefa,
 } from "@/lib/conducao";
 import { diaDe, diaIso, hora, minutoManaus, paraIso, util, type Quadro } from "@/lib/oficina";
@@ -23,12 +23,6 @@ export async function lerPassos(): Promise<Passo[] | null> {
   }));
 }
 export const lerCompras = async (of: Oficina): Promise<Compras> => ({ lotes: await carregarLotes(), regra: regraDeCompra(of) });
-
-/** Põe em cada peça comprada a hora em que ela deve chegar: é o que segura a previsão da montagem. */
-export function porPrevisao(q: Quadro, c: Compras, passos: Passo[]): void {
-  const os = new Map(q.x.os.map((o) => [o.id, o]));
-  for (const via of aCaminho(c, ultimas(passos))) for (const i of via.itens) { const p = i.os == null ? undefined : os.get(i.os)?.pecas.find((y) => y.chave === i.chave); if (p) p.previsto = via.previsto; }
-}
 
 export type Conducao = {
   tarefas: Tarefa[]; perguntas: Pergunta[]; rodada: string | null; proxima: string; semResposta: boolean;

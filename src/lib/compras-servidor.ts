@@ -1,6 +1,6 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { marcarInicial, montarLinhas, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
 import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
@@ -24,10 +24,13 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
   if (error) throw new Error(error.message);
   const ids = (lotes ?? []).map((l) => Number(l.id));
   if (!ids.length) return [];
-  const [it, co] = await Promise.all([
+  const [it, co, re] = await Promise.all([
     admin.from("compras_itens").select("*, os_bling(numero)").in("lote_id", ids).in("situacao", ATIVAS).order("id").limit(2000),
     admin.from("compras_cotacoes").select("*").in("lote_id", ids).limit(5000),
+    admin.from("compras_respostas").select("lote_id, grupo, fornecedor, nao_tem, preco").in("lote_id", ids).order("id", { ascending: false }).limit(5000),
   ]);
+  // Só informa o preço de antes: sem ela a compra segue.
+  if (re.error) console.error("compras respostas", re.error.message);
   if (it.error || co.error) throw new Error((it.error ?? co.error)!.message);
   const doadoras = [...new Set((it.data ?? []).map((i) => i.hunter_os).filter(Boolean))].map(Number);
   const { data: nums } = doadoras.length ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", doadoras) : { data: [] };
@@ -37,13 +40,14 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
     const itens = (it.data ?? []).filter((i) => Number(i.lote_id) === id).map((i): ItemCompra => ({
       id: Number(i.id), os: i.bling_id == null ? null : Number(i.bling_id), n: (i.os_bling as { numero?: string } | null)?.numero ?? null, chave: i.chave, codigo: i.codigo,
       nome: i.nome, marca: i.marca, qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
-      prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null,
+      prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null, pedidoEm: i.pedido_em ?? null,
     }));
+    const guardadas = (re.data ?? []).filter((x) => Number(x.lote_id) === id).map((x) => ({ grupo: String(x.grupo), fornecedor: String(x.fornecedor), naoTem: Boolean(x.nao_tem), preco: x.preco == null ? null : Number(x.preco) }));
     const m = new Map<string, Cotacao[]>();
     for (const c of (co.data ?? []).filter((x) => Number(x.lote_id) === id)) {
       m.set(c.grupo, [...(m.get(c.grupo) ?? []), {
         fornecedor: c.fornecedor, marcado: c.marcado, escolhido: c.escolhido, qtdPedida: c.qtd_pedida == null ? null : Number(c.qtd_pedida), enviado: Boolean(c.enviado_em),
-        respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo, enviadoEm: c.enviado_em ?? null,
+        respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo, enviadoEm: c.enviado_em ?? null, antes: respostaAnterior(guardadas, c.grupo, c.fornecedor),
       }]);
     }
     return { id, situacao: l.situacao as SitLote, urgente: l.urgente, itens, linhas: montarLinhas(itens, m) };
@@ -86,22 +90,26 @@ export async function marcarFaltantes(admin: Admin, lote: number, r: Regra): Pro
 
 /**
  * Passa peças para o próximo lote aberto, levando o que os fornecedores já responderam. `sem` = quem
- * não deve ser consultado de novo (não entregou); `internet` = ninguém tem na praça.
+ * não deve ser consultado de novo (não entregou); `internet` = ninguém tem na praça; `usado` = unidades que já ficaram
+ * com cada fornecedor, que ele não tem mais para vender.
  */
-export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], por: string | null, r: Regra, m: { sem?: string; internet?: boolean } = {}): Promise<number | null> {
+export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], por: string | null, r: Regra, m: { sem?: string; internet?: boolean; usado?: ReadonlyMap<string, number> } = {}): Promise<number | null> {
   const itens = de.itens.filter((i) => ids.includes(i.id));
   if (!itens.length) return null;
   const para = await loteQueRecebe(admin, por, de.id);
   const { error } = await admin.from("compras_itens")
-    .update({ situacao: "cotando", lote_id: para, fornecedor: null, preco: null, prazo: null, decidido_em: null, chegou_em: null }).in("id", itens.map((i) => i.id));
+    .update({ situacao: "cotando", lote_id: para, fornecedor: null, preco: null, prazo: null, decidido_em: null, chegou_em: null, pedido_em: null, pedido_por: null }).in("id", itens.map((i) => i.id));
   if (error) throw new Error(error.message);
   const linhas = de.linhas.filter((l) => l.itens.some((i) => ids.includes(i.id)));
-  const levar = linhas.flatMap((l) => l.cotacoes.filter((c) => c.respondido || c.marcado).map((c) => ({
-    lote_id: para, grupo: l.grupo, fornecedor: c.fornecedor,
-    marcado: c.marcado && c.fornecedor !== m.sem && !(m.internet && c.naoTem), escolhido: false,
-    enviado_em: c.enviado ? new Date().toISOString() : null, respondido_em: c.respondido || c.fornecedor === m.sem ? new Date().toISOString() : null,
-    nao_tem: c.naoTem || c.fornecedor === m.sem, preco: c.fornecedor === m.sem ? null : c.preco, qtd_tem: c.qtdTem, prazo: c.prazo,
-  })));
+  const levar = linhas.flatMap((l) => l.cotacoes.filter((c) => c.respondido || c.marcado).map((c) => {
+    const tem = c.qtdTem == null ? null : Math.round((c.qtdTem - (m.usado?.get(`${l.grupo}|${c.fornecedor}`) ?? 0)) * 1000) / 1000, semNada = c.naoTem || c.fornecedor === m.sem || (tem != null && tem <= 0);
+    return {
+      lote_id: para, grupo: l.grupo, fornecedor: c.fornecedor,
+      marcado: c.marcado && c.fornecedor !== m.sem && !(m.internet && semNada), escolhido: false,
+      enviado_em: c.enviado ? new Date().toISOString() : null, respondido_em: c.respondido || c.fornecedor === m.sem ? new Date().toISOString() : null,
+      nao_tem: semNada, preco: semNada ? null : c.preco, qtd_tem: semNada ? null : tem, prazo: semNada ? null : c.prazo,
+    };
+  }));
   if (m.internet) levar.push(...linhas.filter((l) => !levar.some((x) => x.grupo === l.grupo && x.fornecedor === "Internet")).map((l) => ({
     lote_id: para, grupo: l.grupo, fornecedor: "Internet", marcado: true, escolhido: false, enviado_em: null, respondido_em: null, nao_tem: false, preco: null, qtd_tem: null, prazo: "12 dias",
   })));
@@ -111,6 +119,13 @@ export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], p
   }
   await marcarFaltantes(admin, para, r);
   return para;
+}
+
+/** Deixa `qtd` no item e devolve o número do item novo, com o resto. */
+export async function dividirItem(admin: Admin, id: number, qtd: number): Promise<number> {
+  const { data, error } = await admin.rpc("compras_dividir", { p_item: id, p_qtd: qtd });
+  if (error) throw new Error(error.message);
+  return Number(data);
 }
 
 /** Quando nada mais está a caminho, o lote termina. */

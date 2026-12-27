@@ -231,6 +231,10 @@ export type Peca = {
   chega: string | null;
   /** Peça comprada: quando deve chegar, em minuto de Manaus. */
   previsto?: number | null;
+  /** Unidades já compradas, a caminho, quando a compra desta peça foi dividida. */
+  caminho?: number;
+  /** Comprada em partes: uma parte já chegou ou já foi comprada, e o resto ainda não. */
+  dividida?: boolean;
 };
 export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida";
 export type Os = {
@@ -259,9 +263,10 @@ export type Os = {
 /** A data usada na programação: a do Bling, menos quando ela espera uma decisão. */
 export const dataNaFila = (o: Pick<Os, "saida" | "dataFila">): string | null => (o.dataFila === undefined ? o.saida : o.dataFila);
 
-/** Unidades na sacola pela linha gravada. `guardada` vale para a parte do estoque; quando a compra chega, completa. */
-export function unidadesNaSacola(x: { situacao?: unknown; origem?: unknown; guardada?: unknown } | null | undefined, qtd: number): number {
+/** Unidades na sacola pela linha gravada. `guardada` = parte do estoque; `recebida` = parte da compra que já chegou. Compra sem `recebida` = completa. */
+export function unidadesNaSacola(x: { situacao?: unknown; origem?: unknown; guardada?: unknown; recebida?: unknown } | null | undefined, qtd: number): number {
   if (x?.situacao !== "ok") return 0;
+  if (x.recebida != null) return Math.min(qtd, Math.round((Number(x.guardada ?? 0) + Number(x.recebida)) * 1000) / 1000);
   return x.origem === "Estoque" && x.guardada != null ? Math.min(qtd, Number(x.guardada)) : qtd;
 }
 /** 1 un. (a quantidade do Bling pode ter vírgula). */
