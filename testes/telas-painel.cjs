@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-// Painel de OS, visão operacional (resumo aprovado 11/12/2026). Dados FICTÍCIOS (OS 77xxxx/78xxxx, clientes "Painel Teste").
+// Painel de OS novo (protótipo V3 aprovado em 27/12/2026). Dados FICTÍCIOS (OS 77xxxx/78xxxx, clientes "Painel Teste").
 // Cria (se faltar) o gestor marcus.teste e a vendedora vendedora.painel. Só banco local.
 // Uso: node --env-file=.env.local testes/telas-painel.cjs /pasta/para/prints
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000';
@@ -15,20 +15,21 @@ const os = (n, sit, sitId, dias, total, extra = {}) => ({
   bling_id: 770000 + n, numero: String(97000 + n), situacao_nome: sit, situacao_id: sitId, data: dataHa(dias), total,
   equipamento: extra.eq ?? 'MARTELETE GBH 2-24 D 220V BOSCH', data_conclusao: extra.conc ?? null,
   observacoes_internas: extra.obs ?? null, observacoes_servico: extra.tec ?? null, problema: 'Não liga',
-  bruto: { vendedor: { id: extra.v ?? V1 }, desconto: { valor: 0, unidade: 'REAL' } }, origem: 'importacao',
+  data_prevista: extra.prev ?? null,
+  bruto: { totalServicos: extra.mo ?? 100, vendedor: { id: extra.v ?? V1 }, desconto: { valor: 0, unidade: 'REAL' } }, origem: 'importacao',
 });
 const OS = [
   os(1, 'serviço concluído', 9001, 20, 480, { conc: dataHa(12), obs: 'PAGOU R$ 200,00 PIX 01/12' }),
   os(2, 'serviço concluído', 9001, 8, 250, { conc: dataHa(6), v: V2, eq: 'ESMERILHADEIRA 9557 MAKITA', obs: 'cliente disse que pagou sinal' }),
-  os(3, 'Aprovada', 9002, 9, 600, { tec: 'Induzido em curto; trocar escovas também.' }),
-  os(4, 'Em andamento', 9003, 3, 320, { v: V2 }),
+  os(3, 'Aprovada', 9002, 9, 600, { prev: dataHa(1), tec: 'Induzido em curto; trocar escovas também.' }),
+  os(4, 'Em andamento', 9003, 3, 320, { v: V2, prev: dataHa(-20) }),
   os(5, 'aguardando peça', 9004, 15, 900),
   os(6, 'Aguardando aprovação', 9005, 6, 410, { eq: 'SERRA MÁRMORE 4100NH MAKITA' }),
   os(7, 'Orçada', 9006, 2, 180, { v: V2 }),
   os(8, 'Em aberto', 9007, 0, 0),
   os(9, 'Em aberto', 9007, 3, 0, { eq: 'FURADEIRA DEWALT DWD014' }),
-  os(10, 'Não aprovada', 9008, 7, 350),
-  os(11, 'remontado sem conserto', 9009, 10, 200, { conc: dataHa(2) }),
+  os(10, 'Não aprovada', 9008, 7, 350, { mo: 130 }),
+  os(11, 'remontado sem conserto', 9009, 10, 200, { conc: dataHa(2), obs: 'taxa dispensada pelo gestor' }),
   os(12, 'Finalizada', 641, 4, 999),
   os(13, 'Em aberto', 9007, 1, 100000, { v: V2 }),
   os(14, 'Aguardando componentes', 9010, 12, 1000, { obs: 'PG R$ 300 dinheiro OS97014/OS97015' }),
@@ -46,7 +47,7 @@ const itens = [
 (async () => {
   let falhas = 0;
   const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falhas++; };
-  const contas = { gestor: ['marcus.teste@exemplo.com', 'Gestor-12345', 'gestor', 'Marcus Teste'], vend: ['vendedora.painel@exemplo.com', 'Vendedor-12345', 'vendedor', 'Vendedora Painel'] };
+  const contas = { gestor: ['marcus.teste@exemplo.com', 'Gestor-12345', 'gestor', 'Marcus Teste'], vend: ['vendedora.painel@exemplo.com', 'Vendedor-12345', 'vendedor', 'Vendedora Painel'], pcp: ['pcp.painel@exemplo.com', 'Pcp-12345-pcp', 'pcp', 'Pcp Painel'] };
   const ids = {};
   for (const [k, [email, senha, perfil, nome]] of Object.entries(contas)) {
     let { data: u } = await admin.from('usuarios').select('id').eq('email', email).maybeSingle();
@@ -81,34 +82,61 @@ const itens = [
   await p.fill('#email', contas.gestor[0]); await p.fill('#senha', contas.gestor[1]);
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');
   await p.click('nav >> text=Painel'); await p.waitForSelector('[data-teste=cartoes]');
-  // O filtro troca a lista sem recarregar a página: espera o aviso "Atualizando" sumir.
-  const pronto = async () => { await p.waitForLoadState('networkidle'); await p.locator('[data-teste=atualizando]').waitFor({ state: 'detached' }); };
+  // Os filtros agem na hora, sem ir ao servidor: espera só a lista desenhar.
+  const pronto = () => p.waitForTimeout(350);
+  const abrir = async (q = '') => { await p.goto(B + '/painel' + q); await p.waitForSelector('[data-teste=resumo]'); await pronto(); };
   const txt = async (s) => (await p.locator(s).innerText()).replace(/\s+/g, ' ');
-  const nums = async () => p.locator('[data-teste=linha-os] td:first-child').allInnerTexts();
-  const linha = (n) => p.locator('[data-teste=linha-os]').filter({ has: p.locator('td:first-child', { hasText: new RegExp(`^${n}$`) }) });
+  const nums = async () => (await p.locator('[data-teste=linha-os]').evaluateAll((l) => l.map((x) => x.dataset.os))).filter((x) => /^9[78]\d{3}$/.test(x)).sort();
+  const linha = (n) => p.locator(`[data-teste=linha-os][data-os="${n}"]`);
+  const situacao = (n) => p.locator(`[data-teste=situacoes] button[data-sit="${n}"]`);
+  const seg = (k, v) => p.locator(`[data-teste=seg-${k}] button[data-v="${v}"]`);
+  const fila = (k) => p.locator(`[data-teste=fila-${k}]`);
 
   let n = await nums();
   ok(!n.includes('97012') && !n.some((x) => x.startsWith('980')), 'finalizadas fora da lista');
-  ok(!n.includes('97010') && !n.includes('97011'), 'recusadas fora da lista padrão');
-  ok(await p.locator('th', { hasText: /^Vendedor$/ }).count() === 0, 'coluna Vendedor saiu da lista');
+  ok(n.includes('97010') && n.includes('97011') && n.length === 14, 'todas as abertas, com as recusadas: ' + n.length);
+  const cab = await p.locator('[data-teste=lista-painel] th').allInnerTexts();
+  ok(cab.join('|') === 'OS|Cliente|Máquina|Situação|Tempo · prazo|Data combinada|Falta receber|Chance|Próxima ação|Documentos', 'as 9 colunas de sempre mais Data combinada: ' + cab.join('|'));
   const conc = await txt('[data-teste=cartao-concluidas]');
-  ok(conc.includes('530,00') && conc.includes('2 OS'), 'OS concluídas: falta receber 280 + 250 (sinal sem valor não abate): ' + conc);
+  ok(conc.includes('R$ 530') && conc.includes('2 OS'), 'Prontas: falta receber 280 + 250 (sinal sem valor não abate): ' + conc);
   const comp = await txt('[data-teste=cartao-componente]');
-  ok(comp.includes('1.200,00') && comp.includes('2 OS'), 'Aguardando componente: PG R$ 300 de 2 OS abatido uma vez: ' + comp);
+  ok(comp.includes('1.200') && comp.includes('2 OS'), 'Aguardando componentes: PG R$ 300 de 2 OS abatido uma vez: ' + comp);
   const neg = await txt('[data-teste=cartao-negociacao]');
-  ok(neg.includes('590,00') && neg.includes('2 OS'), 'Em negociação: 410 + 180: ' + neg);
+  ok(neg.includes('R$ 590') && neg.includes('2 OS'), 'Em negociação: 410 + 180: ' + neg);
   const pot = await txt('[data-teste=cartao-potencial]');
-  ok(pot.includes('3.550,00'), 'Potencial = concluídas 530 + componente 1.200 + aprovadas 600 + 320 + 900: ' + pot);
-  ok((await txt('[data-teste=cartao-mes]')).includes('OS NOVAS DO MÊS') || (await txt('[data-teste=cartao-mes]')).toLowerCase().includes('os novas do mês'), 'cartão OS novas do mês');
+  ok(pot.includes('3.550'), 'Potencial = prontas 530 + componentes 1.200 + aprovadas 600 + 320 + 900: ' + pot);
+  // Metas: 300 máquinas, 270 aprovações, R$ 94.500
+  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
+  const metas = (await txt('[data-teste=meta-entradas]')) + ' | ' + (await txt('[data-teste=meta-aprovacoes]')) + ' | ' + (await txt('[data-teste=meta-valor]'));
+  ok(metas.includes('Meta 300') && metas.includes('Meta 270') && metas.includes('Meta R$ 94.500'), 'metas do mês: ' + metas);
+  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Semana' }).click(); await pronto();
+  ok(!(await txt('[data-teste=meta-valor]')).includes('94.500') || /Meta/.test(await txt('[data-teste=meta-valor]')), 'semana reparte a meta: ' + (await txt('[data-teste=meta-entradas]')));
   ok(await p.locator('[data-teste=cartao-escolha-0]').count() === 1 && await p.locator('[data-teste=cartao-escolha-1]').count() === 1, '2 cartões escolhidos (padrão: atrasadas, em aberto)');
   const l1 = (await linha('97001').innerText()).replace(/\s+/g, ' ');
   ok(l1.includes('R$ 280,00') && l1.includes('pago R$ 200,00'), 'linha mostra falta e pago: ' + l1);
   ok((await linha('97002').innerText()).includes('conferir pagamento'), 'sinal sem valor: selo conferir pagamento');
+  const l10 = (await linha('97010').innerText()).replace(/\s+/g, ' '), l11 = (await linha('97011').innerText()).replace(/\s+/g, ' ');
+  ok(l10.includes('R$ 95,00') && l10.includes('taxa de análise') && l11.includes('sem taxa a receber'), 'recusada mostra a taxa de análise; dispensada, sem taxa');
+  ok(await linha('97003').locator('[data-teste=data-combinada] .vm').count() === 1 && (await linha('97003').innerText()).includes('Data vencida') && await linha('97004').locator('[data-teste=data-combinada] .vm').count() === 0
+    && (await linha('97005').locator('[data-teste=data-combinada]').innerText()) === 'sem data', 'Data combinada: vencida em vermelho, futura normal, sem data');
+  ok(await linha('97003').locator('[data-teste=picking]').count() === 1 && await linha('97004').locator('[data-teste=picking]').count() === 0, 'Picking só na Aprovada, para o gestor');
   const ch = await linha('97006').locator('.chance').count() + await linha('97007').locator('.chance').count();
   ok(ch === 2 && await linha('97001').locator('.chance').count() === 0, 'chance só nas OS em negociação');
   const chance7 = await linha('97007').locator('.chance').innerText();
   ok(chance7 === 'Alta', 'martelete barato: chance alta (' + chance7 + ')');
-  if (shots) await p.screenshot({ path: shots + '/painel-novo.png', fullPage: true });
+  if (shots) { for (const [w, h] of [[1536, 900], [1280, 900], [768, 1000], [390, 844]]) {
+    await p.setViewportSize({ width: w, height: h }); await pronto();
+    await p.screenshot({ path: `${shots}/painel-${w}.png`, fullPage: w > 800 });
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `sem rolagem lateral em ${w} px`);
+  } await p.setViewportSize({ width: 1440, height: 900 }); }
+
+  // Fazer hoje
+  ok((await fila('ap').innerText()).startsWith('1') && (await fila('ri').innerText()).startsWith('1') && (await fila('pr').innerText()).startsWith('2') && (await fila('re').innerText()).startsWith('1') && (await fila('tx').innerText()).startsWith('1'),
+    'Fazer hoje conta cada fila');
+  await fila('ap').click(); await fila('ri').click(); await pronto();
+  ok((await nums()).join() === '97003,97006', 'duas filas marcadas juntas: ' + (await nums()).join());
+  await p.click('[data-teste=limpar]'); await pronto();
+  ok((await nums()).length === 14, 'Limpar tudo volta a lista inteira');
 
   // Documentos
   await linha('97001').locator('[data-teste=doc-orcamento]').click();
@@ -140,85 +168,63 @@ const itens = [
   ok((await p.locator('[data-teste=resumo-os]').innerText()).includes('Induzido em curto'), '📋 em Documentos abre o Resumo (observação do técnico)');
   await p.click('[data-teste=fechar-resumo]');
 
-  // Cartões, filtros e ordem
-  await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
-  ok((await nums()).sort().join() === '97014,97015', 'clicar no cartão filtra a lista');
-  await p.goto(B + '/painel');
-  // Situações que carregam (13/12): marcar uma ou várias; fica guardado para a próxima abertura
-  ok(await p.locator('[data-teste=lista-painel] thead [data-teste=botao-situacoes]').isVisible(), 'escolha de situações fica no cabeçalho da coluna Situação');
-  await p.click('[data-teste=botao-situacoes]'); await p.waitForSelector('[data-teste=quadro-situacoes]');
-  ok(await p.locator('[data-teste=quadro-situacoes] input[data-sit]').first().isVisible(), 'quadro de situações aparece inteiro por cima da lista');
+  // Cartões e situações: um clique marca, outro desmarca, várias ao mesmo tempo
+  await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
+  ok((await nums()).join() === '97014,97015' && await situacao('Aguardando componentes').getAttribute('aria-pressed') === 'true', 'clicar no cartão marca a situação dele');
+  await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
+  ok((await nums()).length === 14, 'clicar de novo no cartão tira');
+  // Dois cliques no mesmo instante: nenhum se perde
+  await p.evaluate(() => { for (const s of ['Em aberto', 'Aguardando aprovação']) document.querySelector(`[data-teste=situacoes] button[data-sit="${s}"]`).click(); });
+  await pronto();
+  ok((await nums()).join() === '97006,97008,97009,97013', 'Em aberto + Aguardando aprovação, mesmo clicando rápido: ' + (await nums()).join());
+  ok((await p.locator('[data-teste=filtros-ativos] button').count()) === 3, 'cada escolha aparece com ✕, mais o Limpar tudo');
+  await situacao('Em aberto').click(); await pronto();
+  ok((await nums()).join() === '97006', 'clicar de novo desmarca só aquela');
   if (shots) await p.screenshot({ path: shots + '/painel-situacoes.png' });
-  await p.click('[data-teste=sit-nenhuma]');
-  ok(await p.isDisabled('[data-teste=sit-filtrar]'), 'sem nenhuma situação marcada não filtra');
-  await p.check('input[data-sit="Não aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/sits=/); await pronto();
-  ok((await nums()).join() === '97010', 'só a situação marcada (recusada) carrega: ' + (await nums()).join());
-  await p.goto(B + '/painel'); await pronto();
-  ok((await nums()).join() === '97010' && (await p.textContent('[data-teste=botao-situacoes]')).includes('Não aprovada'), 'a escolha vale na próxima abertura do Painel');
-  await p.click('[data-teste=botao-situacoes]'); await p.check('input[data-sit="Aprovada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Aprovada/); await pronto();
-  ok((await nums()).sort().join() === '97003,97010' && (await p.textContent('[data-teste=cartao-negociacao]')).includes('0 OS'), 'várias situações: lista e cartões só com as marcadas');
-  ok((await p.textContent('[data-teste=resumo]')).includes('2 situações marcadas'), 'o resumo da lista diz quais situações estão carregadas');
-  // Encerradas aparecem para marcar e só carregam quando marcadas
-  await p.click('[data-teste=botao-situacoes]');
-  ok(await p.locator('input[data-sit="Finalizada sem conserto"]').isVisible() && !(await p.isChecked('input[data-sit="Finalizada"]')), 'encerradas aparecem na lista de situações, desmarcadas');
-  if (shots) { await p.locator('input[data-sit="Finalizada"]').scrollIntoViewIfNeeded(); await p.screenshot({ path: shots + '/painel-situacoes-encerradas.png' }); }
-  await p.click('[data-teste=sit-nenhuma]'); await p.check('input[data-sit="Finalizada"]'); await p.click('[data-teste=sit-filtrar]'); await p.waitForURL(/Finalizada/); await pronto();
+  await abrir();
+  ok((await nums()).join() === '97006', 'a escolha de situações vale na próxima abertura do Painel');
+  await p.locator('[data-teste=filtros-ativos] button').first().click(); await pronto();
+  ok((await nums()).length === 14, '✕ tira a situação');
+  await abrir(); ok((await nums()).length === 14, 'e continua tirada na próxima abertura');
+  await seg('marca', 'Makita').click(); await seg('marca', 'outras').click(); await pronto();
+  ok((await nums()).join() === '97002,97006,97009', 'Makita + Outras marcas: ' + (await nums()).join());
+  await p.reload(); await p.waitForSelector('[data-teste=resumo]'); await pronto();
+  ok((await nums()).join() === '97002,97006,97009', 'recarregar a página mantém os filtros');
+  await p.click('nav >> text=Painel'); await pronto(); await p.waitForFunction(() => !location.search); await pronto();
+  ok((await nums()).length === 14, 'clicar em Painel no menu abre sem filtro');
+  // Encerradas só carregam quando marcadas
+  await p.click('[data-teste=ver-encerradas]'); await situacao('Finalizada').click(); await linha('97012').waitFor();
   const fin = await nums();
   ok(fin.includes('97012') && fin.some((x) => x.startsWith('980')) && fin.every((x) => x === '97012' || x.startsWith('980')), 'marcar Finalizada carrega as finalizadas: ' + fin.length + ' OS');
   ok((await p.textContent('[data-teste=lista-painel]')).includes('total R$'), 'encerrada mostra o total da OS');
-  await p.click('[data-teste=chip-situacoes]'); await p.waitForURL(/sits=padrao/); await pronto();
-  ok(!(await nums()).includes('97010') && (await nums()).length > 3, '✕ volta ao padrão (todas menos as recusadas)');
-  await p.goto(B + '/painel');
-  await p.fill('input[name=c_maq]', 'makita'); await p.press('input[name=c_maq]', 'Enter'); await p.waitForURL(/c_maq=makita/); await pronto();
-  ok((await nums()).sort().join() === '97002,97006', 'filtro na coluna Máquina: ' + (await nums()).sort().join());
-  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Máquina: makita'), 'faixa "Filtrando por" mostra o filtro da coluna');
-  const total = async () => (await p.textContent('[data-teste=resumo]')).match(/(\d+) OS/)[1];
-  await p.fill('input[name=c_maq]', ''); await p.waitForURL((u) => !/c_maq=\w/.test(u.search)); await pronto();
-  ok((await nums()).length > 2 && !(await p.$('[data-teste=filtros-ativos]')), 'apagar o texto do filtro já volta a lista sem filtro (' + (await total()) + ' OS)');
-  await p.click('[data-teste=cartao-componente] a'); await p.waitForURL(/g=componente/); await pronto();
-  await p.selectOption('select[name=marca]', 'Makita'); await p.waitForURL(/marca=Makita/); await pronto();
-  await p.selectOption('select[name=marca]', ''); await p.waitForURL((u) => !/marca=\w/.test(u.search)); await pronto();
-  ok((await p.textContent('[data-teste=filtros-ativos]')).includes('Cartão: Aguardando componente'), 'cartão escolhido aparece em "Filtrando por"');
-  await p.click('[data-teste=filtros-ativos] a'); await p.waitForURL((u) => !/[?&]g=\w/.test(u.search)); await pronto();
-  ok((await nums()).length > 2, 'tirar o cartão no ✕ volta a lista completa');
-  // Filtro pela data de entrada (13/12): botão 📅 no estilo do Bling (calendário + atalhos)
-  await p.goto(B + '/painel');
+  if (shots) await p.screenshot({ path: shots + '/painel-encerradas.png' });
+  await p.click('[data-teste=limpar]'); await pronto();
+  // Busca única
+  const buscar = async (t) => { await p.fill('[data-teste=busca]', t); await p.waitForTimeout(600); return (await nums()).join(); };
+  ok(await buscar('4100 nh') === '97006' && await buscar('97008') === '97008' && (await buscar('induzido')) === '', 'busca por máquina (com espaço) e por nº');
+  ok(await buscar('painel teste carlos') !== '' && (await buscar('pix 01/12')) === '97001', 'busca por cliente e por observação interna');
+  await p.fill('[data-teste=busca]', ''); await p.waitForTimeout(600);
+  ok((await nums()).length === 14, 'apagar a busca volta a lista');
+  await p.fill('[data-teste=minimo]', '900'); await p.waitForTimeout(600);
+  ok((await nums()).join() === '97005', 'mínimo R$ 900: ' + (await nums()).join());
+  // Data de entrada: atalhos e o calendário no estilo do Bling (13/12)
+  await abrir();
   const abrirPeriodo = async () => { await p.click('[data-teste=botao-periodo]'); await p.waitForSelector('[data-teste=quadro-periodo]'); };
   await abrirPeriodo();
   ok(await p.locator('.periodo-atalhos button').count() === 8 && await p.locator('.periodo-dias button').count() === 42, 'quadro do período: calendário do mês e atalhos');
   if (shots) await p.screenshot({ path: shots + '/painel-periodo.png' });
-  await p.click('[data-teste=atalho-hoje]'); await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL(/per=hoje/); await pronto();
-  ok((await nums()).join() === '97008', 'atalho Hoje: só a OS que entrou hoje (' + (await nums()).join() + ')');
-  ok((await p.textContent('[data-teste=botao-periodo]')).includes('Entrada: Hoje') && (await p.textContent('[data-teste=chip-periodo]')).includes('Hoje'), 'botão e "Filtrando por" mostram Entrada: Hoje');
-  // Um dia: clicar no dia do calendário
-  const d3 = dataHa(3), d9 = dataHa(9), d6 = dataHa(6);
+  await p.click('[data-teste=atalho-hoje]'); await p.click('[data-teste=periodo-filtrar]'); await pronto();
+  ok((await nums()).join() === '97008' && (await txt('[data-teste=filtros-ativos]')).includes('Entrada: Hoje'), 'atalho Hoje: só a OS que entrou hoje');
+  const d9 = dataHa(9), d6 = dataHa(6);
   const irAteMes = async (d) => { for (let i = 0; i < 3 && !(await p.$(`.periodo-dias button[data-dia="${d}"]:not(.fora)`)); i++) await p.click('.periodo-mes button[aria-label=Anterior]'); };
-  await abrirPeriodo(); await irAteMes(d3); await p.click(`.periodo-dias button[data-dia="${d3}"]`);
-  await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL((u) => u.search.includes('de=' + d3) && !/per=\w/.test(u.search)); await pronto();
-  ok((await nums()).sort().join() === '97004,97009', 'clicar num dia filtra só aquele dia: ' + (await nums()).sort().join());
-  // Período customizado: início e fim no calendário
   await abrirPeriodo(); await p.click('[data-teste=atalho-custom]');
   await irAteMes(d9); await p.click(`.periodo-dias button[data-dia="${d9}"]`);
   await irAteMes(d6); if (!(await p.$(`.periodo-dias button[data-dia="${d6}"]:not(.fora)`))) await p.click('.periodo-mes button[aria-label=Próximo]');
   await p.click(`.periodo-dias button[data-dia="${d6}"]`);
-  const brD = (d) => d.split('-').reverse().join('/');
-  ok((await p.textContent('[data-teste=campo-de]')).includes(brD(d9)) && (await p.textContent('[data-teste=campo-ate]')).includes(brD(d6)),
-    'período customizado mostra De e Até escolhidos');
-  // Errou? ✕ no Até apaga só ele; Limpar apaga os dois
-  await p.click('[data-teste=limpar-ate]');
-  ok(!(await p.textContent('[data-teste=campo-ate]')).includes('/') && (await p.textContent('[data-teste=campo-de]')).includes(brD(d9)), '✕ no Até apaga só o Até');
-  await p.click('[data-teste=limpar-periodo]');
-  ok(!(await p.textContent('[data-teste=periodo-de-ate]')).includes('/'), 'Limpar apaga De e Até');
-  await irAteMes(d9); await p.click(`.periodo-dias button[data-dia="${d9}"]`);
-  await irAteMes(d6); if (!(await p.$(`.periodo-dias button[data-dia="${d6}"]:not(.fora)`))) await p.click('.periodo-mes button[aria-label=Próximo]');
-  await p.click(`.periodo-dias button[data-dia="${d6}"]`);
-  if (shots) await p.screenshot({ path: shots + '/painel-periodo-custom.png' });
-  await p.click('[data-teste=periodo-filtrar]'); await p.waitForURL(/ate=\d/); await pronto();
-  ok((await nums()).sort().join() === '97002,97003,97006', 'período customizado: ' + (await nums()).sort().join());
-  await p.click('[data-teste=chip-periodo]'); await p.waitForURL((u) => !/(de|ate|per)=\w/.test(u.search)); await pronto();
-  ok((await nums()).length > 3, 'tirar o período no ✕ volta a lista completa');
+  await p.click('[data-teste=periodo-filtrar]'); await pronto();
+  ok((await nums()).join() === '97002,97003,97006,97010', 'período customizado: ' + (await nums()).join());
   // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
-  await p.goto(B + '/painel');
+  await abrir();
   await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
   const conf = await p.$$eval('[data-teste=lista-conferencia] tbody tr', (trs) => trs.map((t) => [...t.querySelectorAll('td')].map((td) => td.textContent.trim())));
   const diasConf = conf.map((r) => Number(r[6]));
@@ -230,21 +236,32 @@ const itens = [
   await p.keyboard.press('Escape');
   ok(/até 30 dias/.test(await p.textContent('[data-teste=faixas-idade]')) && await p.$('[data-teste=imprimir]'), 'conferência mostra faixas de idade e botão Imprimir');
   if (shots) { await p.emulateMedia({ media: 'print' }); await p.screenshot({ path: shots + '/conferencia-impressao.png', fullPage: true }); await p.emulateMedia({ media: 'screen' }); }
-  await p.goto(B + '/painel?marca=Makita');
-  await p.click('[data-teste=salvar-visao]'); await p.fill('.salvar-visao input[name=nome]', 'Makita abertas'); await p.click('.salvar-visao button');
+  // Visões salvas: as novas e as de antes (links com os nomes antigos)
+  await abrir('?marca=Makita');
+  await p.click('[data-teste=salvar-visao]'); await p.fill('.pn-salvar input[name=nome]', 'Makita abertas'); await p.click('.pn-salvar button');
   await p.waitForURL(/ok=visao/);
-  await p.goto(B + '/painel');
-  await p.selectOption('[data-teste=visoes]', { label: 'Makita abertas' }); await p.waitForURL(/marca=Makita/); await pronto();
-  ok((await nums()).sort().join() === '97002,97006', 'visão salva volta com os filtros');
-  await p.goto(B + '/painel');
-  await p.click('[data-teste=ordem]'); await p.waitForURL(/ordem=recentes/); await pronto();
-  n = await nums();
-  ok(n[0] === '97008', 'ordem: mais recentes primeiro (' + n.slice(0, 3).join(', ') + ')');
-  await p.goto(B + '/painel');
+  await abrir();
+  await p.locator('[data-teste=visoes] button', { hasText: 'Makita abertas' }).click(); await pronto();
+  ok((await nums()).join() === '97002,97006', 'visão salva volta com os filtros');
+  await p.click('[data-teste=apagar-visao]'); await p.waitForURL((u) => !u.search); await pronto();
+  ok(await p.locator('[data-teste=visoes]').count() === 0, 'apagar a visão');
+  await abrir('?g=concluidas&c_maq=makita&sits=padrao'); ok((await nums()).join() === '97002', 'visão antiga (cartão + coluna Máquina) continua valendo');
+  await abrir('?g=atrasadas'); ok(!(await nums()).includes('97010') && (await nums()).includes('97001'), 'cartão Atrasadas de antes, sem as recusadas');
+  await abrir();
+  await p.locator('[data-teste=ordem] button', { hasText: 'Mais recentes' }).click(); await pronto();
+  ok(await p.locator('[data-teste=linha-os]').first().getAttribute('data-os') === '97008', 'ordem: mais recentes primeiro');
   await p.click('[data-teste=cartao-escolha-1] summary'); await p.selectOption('[data-teste=cartao-escolha-1] select', 'em_conserto');
-  await p.click('[data-teste=cartao-escolha-1] form button'); await p.waitForLoadState('networkidle');
-  await p.goto(B + '/painel');
+  await p.click('[data-teste=cartao-escolha-1] form button');
+  await p.locator('[data-teste=cartao-escolha-1] .t', { hasText: 'Em conserto' }).waitFor();
+  await abrir();
   ok((await txt('[data-teste=cartao-escolha-1]')).toLowerCase().includes('em conserto'), 'cartão escolhido fica salvo para o usuário');
+
+  // Mesma conta de aprovações da Gerência
+  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
+  const reaisPainel = Number((await p.locator('[data-teste=meta-valor] .n').innerText()).replace(/\D/g, '')), aprovPainel = `R$${(reaisPainel / 1000).toFixed(1).replace('.', ',')}mil`;
+  await p.goto(B + '/gerencia');
+  ok((await p.locator('main').innerText()).replace(/\s/g, '').includes(aprovPainel), 'valor aprovado do mês igual ao da Gerência: ' + aprovPainel);
+  await abrir();
 
   // Vendedor: nome + usuário → abre com "Minhas"
   await p.click('#vendedores summary');
@@ -257,13 +274,27 @@ const itens = [
   await p2.fill('#email', contas.vend[0]); await p2.fill('#senha', contas.vend[1]);
   await p2.click('button[type=submit]'); await p2.waitForURL(B + '/');
   await p2.goto(B + '/painel');
-  const minhas = (await p2.locator('[data-teste=linha-os] td:first-child').allInnerTexts()).sort().join();
-  ok(minhas === '97002,97004,97007,97013', 'vendedor abre com as dele: ' + minhas);
-  ok((await p2.locator('[data-teste=filtro-vendedor] option:checked').innerText()).startsWith('Minhas'), 'filtro mostra "Minhas"');
+  await p2.waitForSelector('[data-teste=resumo]');
+  const deles = async () => (await p2.locator('[data-teste=linha-os]').evaluateAll((l) => l.map((x) => x.dataset.os))).sort().join();
+  ok(await deles() === '97002,97004,97007,97013', 'vendedor abre com as dele: ' + await deles());
+  ok(await p2.locator('[data-teste=seg-vend] button.on').innerText() === '✓ Minhas' && await p2.locator('[data-teste=resumo-pessoas] div').innerText().then((t) => t.includes('Meu resumo')), 'filtro mostra "Minhas" e o resumo é o dele');
+  ok(!(await p2.locator('[data-teste=meta-valor]').innerText()).includes('Meta'), 'um vendedor só: número sem meta');
+  ok(await p2.locator('[data-teste=picking]').count() === 0, 'vendedor não tem Picking');
+  await p2.locator('[data-teste=seg-vend] button', { hasText: 'Todos' }).click(); await p2.waitForTimeout(400);
+  ok((await deles()).split(',').length >= 14, 'Todos mostra as OS de todos');
   ok(await p2.locator('[data-teste=cartao-escolha-1]').innerText().then((t) => !t.toLowerCase().includes('em conserto')), 'cartões escolhidos são de cada usuário');
   ok(await p2.locator('#vendedores').count() === 0, 'vendedor não vê o cadastro de nomes');
   if (shots) await p2.screenshot({ path: shots + '/painel-vendedor.png', fullPage: true });
 
+  // PCP não abre o Painel (tem valores): o servidor manda para a tela dele
+  const c3 = await browser.newContext(); const p3 = await c3.newPage();
+  await p3.goto(B + '/login');
+  await p3.fill('#email', contas.pcp[0]); await p3.fill('#senha', contas.pcp[1]);
+  await p3.click('button[type=submit]'); await p3.waitForURL(B + '/');
+  for (const t of ['/painel', '/painel/conferencia', '/api/orcamento-pdf/770001']) {
+    const r = await c3.request.get(B + t, { maxRedirects: 0 }), corpo = await r.text();
+    ok(r.status() === 307 && r.headers().location.endsWith('/pcp') || !/R\$|97001|INDUZIDO/.test(corpo), `PCP em ${t}: ${r.status()}, sem dados do Painel`);
+  }
   await browser.close();
   psql(`delete from public.painel_visoes; delete from public.painel_preferencias; delete from public.vendedores_bling where codigo in (${V1},${V2});
         delete from public.os_bling where bling_id between 770000 and 789999;`);

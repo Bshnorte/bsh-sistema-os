@@ -56,6 +56,13 @@ export async function exigirGestor(): Promise<UsuarioAtual> {
   return usuario;
 }
 
+/** Painel de OS e seus documentos têm valores: só gestor e vendedor. O PCP volta para a tela dele. */
+export async function exigirComercial(): Promise<UsuarioAtual> {
+  const usuario = await usuarioAtual();
+  if (usuario.perfil === "pcp") redirect("/pcp");
+  return usuario;
+}
+
 export const NOME_PERFIL: Record<Perfil, string> = {
   gestor: "Gestor",
   vendedor: "Vendedor",

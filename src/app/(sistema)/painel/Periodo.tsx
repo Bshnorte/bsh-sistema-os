@@ -28,6 +28,13 @@ function proximoMes(mes: string, n = 1) {
   const t = a * 12 + (m - 1) + n;
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
 }
+function noMeio(quadro: HTMLDivElement | null) {
+  if (!quadro) return;
+  // Não passa da borda direita da tela.
+  const sobra = quadro.getBoundingClientRect().right + 12 - document.documentElement.clientWidth;
+  if (sobra > 0) quadro.style.marginLeft = `${-sobra}px`;
+  quadro.scrollIntoView({ block: "center", inline: "nearest" });
+}
 const br = (d: string) => d.split("-").reverse().join("/");
 
 /** Período de cada atalho (semana de domingo a sábado, como no Bling). */
@@ -42,7 +49,8 @@ function periodoDoAtalho(modo: string, hoje: string): { de: string; ate: string 
   }
 }
 
-export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: string; de: string; ate: string; hoje: string; rotulo: string }) {
+export type PeriodoEscolhido = { per: string; de: string; ate: string };
+export default function PeriodoEntrada({ per, de, ate, hoje, rotulo, onFiltrar }: PeriodoEscolhido & { hoje: string; rotulo: string; onFiltrar: (p: PeriodoEscolhido) => void }) {
   const [aberto, setAberto] = useState(false);
   const caixa = useRef<HTMLSpanElement>(null);
   const inicial = (): { modo: Modo; de: string; ate: string } => {
@@ -95,15 +103,9 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
   const escolherMes = (m: string) => { setMes(m); setSel({ modo: "mes_sel", de: `${m}-01`, ate: ultimoDia(m) }); };
 
   const filtrar = () => {
-    const f = caixa.current?.closest("form");
-    if (!f) return;
     const relativo = ["hoje", "semana", "semana_ant", "mes", "mes_ant"].includes(sel.modo);
-    const campo = (n: string) => f.querySelector<HTMLInputElement>(`input[name=${n}]`)!;
-    campo("per").value = relativo ? sel.modo : "";
-    campo("de").value = relativo ? "" : sel.de;
-    campo("ate").value = relativo || !sel.de ? "" : sel.ate || sel.de;
     setAberto(false);
-    f.requestSubmit();
+    onFiltrar(relativo ? { per: sel.modo, de: "", ate: "" } : { per: "", de: sel.de, ate: sel.de ? sel.ate || sel.de : "" });
   };
   const limpar = () => { setSel({ modo: "", de: "", ate: "" }); };
   const limparCampo = (c: "de" | "ate") => {
@@ -120,14 +122,12 @@ export default function PeriodoEntrada({ per, de, ate, hoje, rotulo }: { per: st
 
   return (
     <span className="periodo" ref={caixa}>
-      <input type="hidden" name="per" defaultValue={per} />
-      <input type="hidden" name="de" defaultValue={per ? "" : de} />
-      <input type="hidden" name="ate" defaultValue={per ? "" : ate} />
       <button type="button" className={`secundario botao-periodo${rotulo ? " ativo" : ""}`} onClick={abrir} title="Filtrar pela data de entrada" data-teste="botao-periodo" aria-expanded={aberto}>
         📅 {rotulo || "Período"}
       </button>
       {aberto && (
-        <div className="periodo-quadro" role="dialog" aria-label="Período da data de entrada" data-teste="quadro-periodo">
+        // O quadro abre inteiro à vista, mesmo com os filtros no pé da tela.
+        <div ref={noMeio} className="periodo-quadro" role="dialog" aria-label="Período da data de entrada" data-teste="quadro-periodo">
           <div className="periodo-titulo">Período <span className="suave pequeno">(data de entrada da OS)</span></div>
           <div className="periodo-corpo">
             <div className="periodo-calendario">
