@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { primeiraLinha } from "@/lib/padronizacao";
 import { chaveDaPeca, type Oficina } from "@/lib/oficina-servidor";
 import { ATIVA_NA_OFICINA, sacolaADesfazer, saiuSemUsar, unidadesNaSacola } from "@/lib/oficina";
@@ -19,12 +20,12 @@ export type SacolaParada = {
   desde: string; horas: number; pecas: PecaSacola[];
 };
 
-type LinhaOs = { bling_id: number; numero: string; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null };
+type LinhaOs = { bling_id: number; numero: string; situacao_nome: string | null; equipamento: string | null; cliente_id: string | null; contato_bling_id: number | null };
 
 export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]> => {
   if (of.semSql || of.erro) return [];
   const admin = clienteAdmin(), ativas = new Set(of.entrada.os.filter((o) => ATIVA_NA_OFICINA.has(o.st)).map((o) => o.id));
-  const colunas = "bling_id, numero, situacao_nome, equipamento, cliente_id";
+  const colunas = "bling_id, numero, situacao_nome, equipamento, cliente_id, contato_bling_id";
   const [presas, paradas] = await Promise.all([
     admin.from("oficina_os").select(`bling_id, sacola, atualizado_em, os_bling!inner(${colunas})`).not("sacola", "is", null).limit(999),
     // Já entregue na oficina e o conserto não aconteceu: as peças estão lá e também precisam voltar.
@@ -40,12 +41,11 @@ export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]
   const ids = [...os.keys()];
   if (!ids.length) return [];
 
-  const clientes = [...new Set([...os.values()].map((x) => x.l.cliente_id).filter((x): x is string => Boolean(x)))];
-  const [guardadas, itens, hist, nomes] = await Promise.all([
+  const [guardadas, itens, hist, nomeDe] = await Promise.all([
     admin.from("oficina_pecas").select("*").eq("situacao", "ok").in("bling_id", ids).limit(3000),
     admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", ids).limit(3000),
     admin.from("os_bling_situacoes").select("bling_id, visto_em").in("bling_id", ids).order("visto_em", { ascending: false }).limit(3000),
-    admin.from("clientes").select("id, nome").in("id", clientes),
+    nomesDosClientes(admin, [...os.values()].map((x) => x.l)),
   ]);
   const falhou = guardadas.error ?? itens.error;
   if (falhou) throw new Error(falhou.message);
@@ -65,7 +65,7 @@ export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]
     // Conta desde a saída da fila; sem histórico, desde a última mexida na sacola.
     const desde = String((hist.data ?? []).find((h) => Number(h.bling_id) === id)?.visto_em ?? em ?? minhas[0].em);
     return [{
-      id, n: String(l.numero), maq: primeiraLinha(l.equipamento ?? "") || "Máquina sem nome", cli: String((nomes.data ?? []).find((c) => c.id === l.cliente_id)?.nome ?? "Cliente sem cadastro"),
+      id, n: String(l.numero), maq: primeiraLinha(l.equipamento ?? "") || "Máquina sem nome", cli: nomeDe(l),
       situacao, sacola, semUso: saiuSemUsar(situacao), desde, horas: Math.max(0, Math.floor((agora - Date.parse(desde)) / 3600_000)), pecas,
     }];
   }).sort((a, b) => a.desde.localeCompare(b.desde));

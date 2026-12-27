@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
 import { primeiraLinha, lerMarca } from "@/lib/padronizacao";
 import { chaveCodigo } from "@/lib/makita";
@@ -62,7 +63,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const hojeMin = minutoManaus(new Date());
     const desde = new Date((Math.floor(hojeMin / 1440) - 7) * 86400000).toISOString().slice(0, 10);
     const [osR, params, travasR, faltas, abertos] = await Promise.all([
-      admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, observacoes_internas")
+      admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, contato_bling_id, observacoes_internas")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
         .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%,situacao_nome.ilike.impedid%")
         .order("bling_id", { ascending: false }).limit(1000),
@@ -76,11 +77,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const ids = linhas.map((o) => Number(o.bling_id));
     const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
     const saidaDe = new Map(linhas.map((o) => [Number(o.bling_id), dataBoa(o.data_prevista)]));
-    const clientes = [...new Set(linhas.map((o) => o.cliente_id as string | null).filter((x): x is string => Boolean(x)))];
-    const partesCli: string[][] = [];
-    for (let i = 0; i < clientes.length; i += 100) partesCli.push(clientes.slice(i, i + 100));
-
-    const [nosso, pecasR, estados, compras, padrao, hist, datas, obs, paradas, avisos, ...nomes] = await Promise.all([
+    const [nosso, pecasR, estados, compras, padrao, hist, datas, obs, paradas, avisos, nomeDe] = await Promise.all([
       emLotes<Linha>(ids, (l) => admin.from("oficina_os").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, ordem, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l).order("ordem").limit(5000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("*").in("bling_id", l)),
@@ -92,9 +89,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       emLotes<Linha>(ids, (l) => admin.from("oficina_trabalhos").select("id, bling_id, pessoa, motivo, texto, peca_chave, fim").eq("resultado", "parou").is("resolvido_em", null).in("bling_id", l).order("fim", { ascending: false })),
       emLotes<Linha>(ids, (l) => admin.from("oficina_sugestoes").select("chave").in("chave", l.map((i) => chaveAviso(i, saidaDe.get(i))))),
       // Pelo servidor: a rotina também monta a programação, sem ninguém logado. Quem chama já conferiu o perfil.
-      ...partesCli.map(async (l) => (await admin.from("clientes").select("id, nome").in("id", l)).data ?? []),
+      nomesDosClientes(admin, linhas),
     ]);
-    const nomeCli = new Map((nomes as { id: string; nome: string }[][]).flat().map((c) => [c.id, c.nome]));
     const porId = (l: Linha[], k = "bling_id") => new Map(l.map((x) => [Number(x[k]), x]));
     const mNosso = porId(nosso), mPadrao = porId(padrao, "os_bling_id");
     const ultima = new Map<number, Linha>();
@@ -158,7 +154,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
         : l.fila === "remontar" ? "remontar" : limpa && (l.fila === "oficina" || mandada) ? "oficina" : "separar";
       const pad = mPadrao.get(id), equip = primeiraLinha(l.equipamento as string);
       const o: Os = {
-        id, n: String(l.numero), maq: equip || "Máquina sem nome", cli: nomeCli.get(l.cliente_id as string) ?? "Cliente sem cadastro",
+        id, n: String(l.numero), maq: equip || "Máquina sem nome", cli: nomeDe(l),
         marca: (pad?.marca as string) || lerMarca(equip) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
         entrada: (l.data as string) ?? null, saida: saidaDe.get(id) ?? null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
         proposta: (x?.prazo_proposto as string) ?? null, limpa, prioridade: Boolean(x?.prioridade), sacola: x?.sacola == null ? null : Number(x.sacola),

@@ -7,7 +7,8 @@ import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { carregarPainel } from "../painel/dados";
 import { doCliente, nomesParecidos, umaLetra, MAX_OS_POR_PERGUNTA, type ClienteParecido, type OsDoCliente, type RespostaOs } from "@/lib/chavinha";
 import { entraNaConsulta, fraseDaLista, lerConsulta, situacaoParecida, situacaoPorChave, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
-import { INSTRUCOES_CHAVINHA, INSTRUCOES_SOBRE_OS, lerInterpretacao, LIMITE_CHAVINHA_USD, PADRAO_CHAVINHA, textoDaPergunta, type Interpretacao, type Turno } from "@/lib/chavinha-ia";
+import { INSTRUCOES_CHAVINHA, INSTRUCOES_SOBRE_OS, lerInterpretacao, textoDaPergunta, type Interpretacao, type Turno } from "@/lib/chavinha-ia";
+import { chamarIaChavinha } from "@/lib/chavinha-ia-servidor";
 import { combinaNome, dataCurta, fraseDasContas, intervaloDaConsulta, lerConsultaFin, pedidoEmPalavras, textoDoIntervalo, type ConsultaFin, type LinhaFin } from "@/lib/chavinha-financeiro";
 import { darNomes, lerCaixa, lerContas, lerDetalhes, lerVendas, MuitasLinhas } from "@/lib/financeiro-bling";
 import { filtroSemAcento, MAX_PECAS, palavrasDaPeca, servePeca, type RespostaEstoque } from "@/lib/chavinha-estoque";
@@ -16,8 +17,7 @@ import { chaveCodigo } from "@/lib/makita";
 import { podeVerFinanceiro } from "@/lib/financeiro-acesso";
 import { ErroBling } from "@/lib/bling";
 import { travarNumeros } from "@/lib/assistente-gerencia";
-import { perguntarIA } from "@/lib/ia-porta";
-import { inicioDoMesManaus, semDadosPessoais } from "@/lib/ia-precos";
+import { semDadosPessoais } from "@/lib/ia-precos";
 import { hojeManaus } from "@/lib/atendimento";
 import { quadroDaOficina } from "@/lib/oficina-servidor";
 import { NOME_TIPO, nomeDia, diaDe, diaDoIso, quando } from "@/lib/oficina";
@@ -369,25 +369,10 @@ const lerTurnos = (h: unknown): Turno[] => (Array.isArray(h) ? h : []).slice(-6)
   quem: t?.quem === "chavinha" ? "chavinha" as const : "pessoa" as const, texto: semDadosPessoais(String(t?.texto ?? "")).slice(0, 300),
 }));
 
-/** Chama a porta de IA dentro do limite próprio da Chavinha. null = sem IA agora; quem chama segue com as regras. */
+/** null = sem IA agora; quem chama segue com as regras. */
 async function chamarIA(instrucoes: string, texto: string, usuarioId: string): Promise<string | null> {
-  try {
-    const admin = clienteAdmin();
-    // Soma em páginas: a leitura do banco vem de 1000 em 1000.
-    let gasto = 0;
-    for (let de = 0; ; de += 1000) {
-      const { data, error } = await admin.from("ia_chamadas").select("custo_usd").eq("tarefa", "chavinha").eq("origem", "uso").gte("criado_em", inicioDoMesManaus()).order("id").range(de, de + 999);
-      if (error) return null;
-      gasto += (data ?? []).reduce((s, x) => s + (Number(x.custo_usd) || 0), 0);
-      if (!data || data.length < 1000) break;
-    }
-    if (gasto >= LIMITE_CHAVINHA_USD) return null;
-    const r = await perguntarIA({ tarefa: "chavinha", instrucoes, texto, usuarioId, padrao: PADRAO_CHAVINHA, tempoMs: 20_000 });
-    return r.ok ? r.texto : null;
-  } catch (e) {
-    console.error("chavinha ia", e instanceof Error ? e.message : e);
-    return null;
-  }
+  const r = await chamarIaChavinha(instrucoes, texto, usuarioId);
+  return "texto" in r ? r.texto : null;
 }
 
 /** A IA lê a frase e escolhe a consulta. Não vê dado nenhum do sistema, só a frase e o fim da conversa. */
