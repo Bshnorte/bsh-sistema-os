@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { exigirGestor } from "@/lib/usuario";
 import { reais } from "@/lib/compras";
+import { freteDaLoja } from "@/lib/compras-servidor";
 import { AbasGerencia } from "../Abas";
 import { Avaliar } from "./Avaliar";
 import { carregarCompras } from "./dados";
+import { Frete } from "./Frete";
 import "../../pcp/oficina.css";
 import "./compras.css";
 
@@ -14,7 +16,7 @@ export const metadata: Metadata = { title: "Gerência · Compras para aprovar" }
 // não no Chavinha, o Chavinha só avisa"). Só o gestor abre.
 export default async function PaginaCompras({ searchParams }: { searchParams: Promise<{ lote?: string }> }) {
   await exigirGestor();
-  const pedido = Number((await searchParams).lote) || undefined, d = await carregarCompras(pedido);
+  const pedido = Number((await searchParams).lote) || undefined, [d, frete] = await Promise.all([carregarCompras(pedido), freteDaLoja()]);
   return (
     <div className="of av" data-teste="compras-para-aprovar">
       <AbasGerencia aqui="compras" compras={d.esperando.length} />
@@ -33,6 +35,7 @@ export default async function PaginaCompras({ searchParams }: { searchParams: Pr
           <p className="of-s">{a.os.map((o, i) => <span key={o.n}>{i > 0 && " · "}<b className={o.pronta ? "of-o" : undefined}>OS {o.n}</b> {o.texto}</span>)}</p>
         </section>
       ))}
+      <Frete key={frete} frete={frete} />
     </div>
   );
 }

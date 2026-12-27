@@ -3,20 +3,19 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { lerRetorno, passaDoLimite, PRAZOS, reais, textoCompra, textoPedido, type Atende, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
+import { lerRetorno, passaDoLimite, PRAZOS, reais, textoCompra, textoPedido, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { NotasACobrar } from "@/componentes/Entradas";
-import { OsAtendidas, PorFornecedor, seloAtende } from "./Resumo";
+import { TabelaDaCompra, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  chegouCompra, clienteAceitou, enviarPedidoKommo, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
+  chegouCompra, clienteAceitou, enviarPedidoKommo, escolhaDoSistema, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
 
-export type LinhaVista = Linha & { ordem: string[]; melhor: string | null; pronta: boolean; ninguemTem: boolean; valor: number; partes: { fornecedor: string; qtd: number; valor: number; os: string[] }[]; sobra: number; avisos: Record<string, { tarde: string[]; soTem: number | null }> };
-type OsVista = Atende & { n: string; saida: string };
+export type LinhaVista = Linha & { ordem: string[]; melhor: string | null; pronta: boolean; ninguemTem: boolean; valor: number; partes: { item: number; fornecedor: string; qtd: number; valor: number }[]; sobras: { item: number; qtd: number }[]; motivo: string | null; avisos: Record<string, { tarde: string[]; soTem: number | null }> };
 type LoteVista = { id: number; situacao: SitLote; urgente: boolean; motivo: string | null; itens: ItemCompra[] };
 const NOME_LOTE: Record<SitLote, [string, string]> = { cotando: ["cotando", "a"], marcus: ["com o Marcus", "a"], comprado: ["comprado, a caminho", ""], fim: ["tudo chegou", "o"] };
 const numero = (t: string) => { const n = Number(t.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -27,9 +26,9 @@ async function ler<T>(lote?: number): Promise<T> {
   return r.json() as Promise<T>;
 }
 const osDaLinha = (l: Linha) => l.estoque ? "Estoque" : [...new Set(l.itens.map((i) => i.n))].join(", ");
-const nomeOs = (l: Linha) => l.estoque ? "para o estoque" : `OS ${osDaLinha(l)}`;
 const listaCurta = (n: string[]) => `${n.slice(0, 8).join(", ")}${n.length > 8 ? ` e mais ${n.length - 8}` : ""}`;
 const br = (n: number) => String(n).replace(".", ",");
+const seloAtende = (a: OsVista) => a.tudo ? "Completa" : a.vai ? "Em parte" : "Ainda não atende";
 const comHunter = (l: Linha) => l.itens.find((i) => i.hunterOs) ?? null;
 
 export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
@@ -46,7 +45,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
           <Link key={l.id} href={`/pcp/compra?lote=${l.id}`} className="of-lt" aria-current={l.id === lote?.id ? "true" : undefined}>
             <span className={`of-tg ${NOME_LOTE[l.situacao][1]}`}>{NOME_LOTE[l.situacao][0]}</span><b>Lote {l.id}{l.urgente ? ", urgente" : ""}</b>
             {l.atende.length ? ["Completa", "Em parte", "Ainda não atende"].map((nome) => {
-              const g = l.atende.filter((o) => seloAtende(o).nome === nome).map((o) => o.n);
+              const g = l.atende.filter((o) => seloAtende(o) === nome).map((o) => o.n);
               return g.length > 0 && <small key={nome}><b className={nome === "Completa" ? "of-o" : nome === "Em parte" ? "of-am" : ""}>{nome === "Completa" && g.length > 1 ? "Completas" : nome}</b>: OS {listaCurta(g)}</small>;
             }) : <small>{l.os.length ? `OS ${listaCurta(l.os)}` : "vazio"}</small>}
           </Link>
@@ -61,7 +60,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
           {gestor ? <p><Link href={`/gerencia/compras?lote=${lote.id}`} className="of-b p" data-teste="ir-aprovar">Avaliar na Gerência</Link></p> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
         </section>
       )}
-      {(lote?.situacao === "comprado" || lote?.situacao === "fim") && <Comprado acao={acao} lote={lote} fornecedores={fornecedores} />}
+      {(lote?.situacao === "comprado" || lote?.situacao === "fim") && <Comprado acao={acao} lote={lote} fornecedores={fornecedores} atende={atende} />}
       {acao.balao}
     </>
   );
@@ -75,7 +74,7 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
 }) {
   const { rodar, ocupado } = acao;
   const [ajuda, setAjuda] = useState<Ajuda | null>(null), [falhou, setFalhou] = useState(false), [vez, setVez] = useState(0);
-  const [janela, setJanela] = useState<{ tipo: "pedido" | "retorno"; f: string[] } | null>(null);
+  const [janela, setJanela] = useState<{ tipo: "pedido" | "retorno" | "corrigir"; f: string[]; grupo?: string } | null>(null);
   const chave = linhas.map((l) => l.grupo).join("|");
   useEffect(() => {
     let vivo = true;
@@ -86,18 +85,35 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
   const daCompra = linhas.filter((l) => !comHunter(l));
   // Na ordem em que aparecem na lista: A, B, C...
   const usados = [...new Set(daCompra.flatMap((l) => [...l.ordem, ...l.cotacoes.map((c) => c.fornecedor)].filter((f) => l.cotacoes.some((c) => c.fornecedor === f && c.marcado))))];
-  const quadros = usados.map((f, i) => {
+  const quadros = usados.map((f) => {
     const l = daCompra.filter((x) => x.cotacoes.some((c) => c.fornecedor === f && c.marcado)), cot = l.map((x) => x.cotacoes.find((c) => c.fornecedor === f)!);
-    return { f, letra: String.fromCharCode(65 + i), l, cot, info: fornecedores.find((x) => x.nome === f), sit: cot.every((c) => c.respondido) ? "ret" : cot.every((c) => c.enviado || c.respondido) ? "env" : "" };
+    return { f, l, cot, info: fornecedores.find((x) => x.nome === f), sit: cot.every((c) => c.respondido) ? "ret" : cot.every((c) => c.enviado || c.respondido) ? "env" : "" };
   });
   const aEnviar = quadros.filter((q) => !q.sit && q.f !== "Internet").map((q) => q.f);
-  const prontas = linhas.filter((l) => l.pronta), atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque), podeLiberar = prontas.some((l) => !l.estoque);
+  const prontas = linhas.filter((l) => l.pronta), soDaPeca = (q: QuadroF, g: string): QuadroF => { const k = q.l.findIndex((l) => l.grupo === g); return { ...q, l: [q.l[k]], cot: [q.cot[k]], sit: "" }; }, atendidas = atende.filter((a) => a.tudo).length, passou = passaDoLimite(valorOs, valorEstoque), podeLiberar = prontas.some((l) => !l.estoque);
+
+  // O que aparece junto da peça: usada do Hunter, compatível, internet e o saldo da Makita.
+  const extras = (l: LinhaVista, i: ItemCompra) => {
+    const h = comHunter(l), doadora = ajuda?.hunter[l.grupo]?.[0], manaus = ajuda?.manaus[l.grupo], espera = l.cotacoes.some((c) => c.escolhido && c.fornecedor === "Internet") || l.cotacoes.filter((c) => c.marcado && c.respondido && !c.naoTem).every((c) => c.fornecedor === "Internet");
+    const net = !h && !l.estoque && espera && l.cotacoes.some((c) => c.fornecedor === "Internet" && c.respondido && !c.naoTem) && l.itens.some((x) => !x.clienteAceitou);
+    return (
+      <>
+        {manaus != null && <small>Makita em Manaus: {manaus > 0 ? `${br(manaus)} un.` : "sem estoque"}{ajuda?.planilha && <span className={ajuda.planilha.dias > 1 ? "of-am" : undefined}>, planilha de {ajuda.planilha.data}</span>}</small>}
+        {!h && !l.estoque && doadora && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, l.grupo, doadora.id))} data-teste={`hunter-${l.codigo}`}>Usar a da OS {doadora.n}, do Hunter</button>}
+        {h && <button type="button" className="of-ln" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, l.grupo, null))}>Não usar a do Hunter</button>}
+        {(ajuda?.compativeis[l.grupo] ?? []).map((c) => <button key={c.id} type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarCompativel(lote.id, l.grupo, c.id))}>Usar a compatível {c.codigo}</button>)}
+        {l.ninguemTem && !h && !l.estoque && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => passarAgora(lote.id, l.grupo))} data-teste={`internet-${l.codigo}`}>Buscar na internet</button>}
+        {net && <><small className="of-am">Falta o cliente aceitar o novo prazo.</small><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => pedirAceite(lote.id, l.grupo))}>Avisar o consultor</button><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => clienteAceitou(lote.id, l.grupo))}>O cliente aceitou</button></>}
+        {l.estoque && l.itens.length === 1 && <span className="of-acoes"><Quantidade q={i.qtd} ocupado={ocupado} mudar={(q) => rodar(() => mudarQtd(lote.id, i.id, q))} /><button type="button" className="of-ln" disabled={ocupado} onClick={() => rodar(() => mudarQtd(lote.id, i.id, 0))}>Tirar da lista</button></span>}
+      </>
+    );
+  };
 
   return (
     <>
-      <section className="of-cx"><div className="of-entre"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
-        {linhas.length > 0 && <a className={`of-b${podeLiberar ? " ok" : ""}`} href="#liberar" data-teste="ir-liberar">{prontas.length} de {linhas.length} com preço, {podeLiberar ? "ir liberar" : "ver o resumo"}</a>}</div>
-        {lote.motivo && <p className="of-av v" data-teste="motivo-devolucao"><b>O Marcus devolveu esta compra.</b> Para rever: {lote.motivo}</p>}
+      {lote.motivo && <p className="of-av v" data-teste="motivo-devolucao"><b>O Marcus devolveu esta compra.</b> Para rever: {lote.motivo}</p>}
+      <details className="tb-mais" open={!linhas.length} data-teste="mudar-lista"><summary>Mudar as OS e os fornecedores consultados</summary>
+      <section className="of-cx"><div className="of-entre"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2></div>
         <p className="of-s">Só entra o que estiver marcado. OS que já está em outro lote não aparece aqui.</p>
         <div className="of-acoes">
           <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => osDosProximosDias(lote.id))}>Marcar as dos próximos 3 dias</button>
@@ -137,65 +153,33 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
           );
         })}
       </section>
+      </details>
+
+
+      {linhas.length > 0 && (
+        <section className="of-cx" data-teste="lista-completa">
+          <div className="of-entre"><div><h2>Peças de cada OS, compra {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
+            <p className="of-s">Em ordem de saída prevista. Verde: dá para montar. A melhor escolha já vem marcada, contando a busca em cada fornecedor; toque em outro preço para trocar.</p></div>
+            <span className="of-acoes">{linhas.some((l) => l.cotacoes.some((c) => c.escolhido)) && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => escolhaDoSistema(lote.id))} data-teste="escolha-do-sistema">Voltar à escolha do sistema</button>}
+              {aEnviar.length > 0 && <button type="button" className="of-b p" onClick={() => setJanela({ tipo: "pedido", f: aEnviar })} data-teste="enviar-para-todos">Enviar para todos</button>}</span></div>
+          <TabelaDaCompra linhas={linhas} os={atende} ocupado={ocupado} extras={extras} escolher={(l, f) => rodar(() => escolher(lote.id, l.grupo, f))} retorno={(f) => setJanela({ tipo: "retorno", f: [f] })}
+            corrigir={(l) => setJanela({ tipo: "corrigir", f: [], grupo: l.grupo })} enviar={(l) => setJanela({ tipo: "pedido", f: l.cotacoes.filter((c) => c.marcado && !c.enviado && !c.respondido && c.fornecedor !== "Internet").map((c) => c.fornecedor), grupo: l.grupo })} />
+        </section>
+      )}
 
       {linhas.some((l) => !l.estoque) && <Estoque acao={acao} lote={lote.id} valorOs={valorOs} valorEstoque={valorEstoque} limite={limite} jaTem={linhas.filter((l) => l.estoque).map((l) => l.codigo)} />}
 
-      {quadros.length > 0 && (
-        <section className="of-cx"><div className="of-entre"><h2>Pedido para cada fornecedor</h2>{aEnviar.length > 1 && <button type="button" className="of-b p" onClick={() => setJanela({ tipo: "pedido", f: aEnviar })}>Enviar para os {aEnviar.length}</button>}</div>
-          <div className="of-forn">
-            {quadros.map((q) => (
-              <div key={q.f} className={`of-f ${q.sit}`} data-teste={`fornecedor-${q.f}`}>
-                <div className="of-entre"><b>{q.letra}. {q.f}</b><span className={`of-tg ${q.sit === "ret" ? "o" : q.sit === "env" ? "a" : ""}`}>{q.sit === "ret" ? "Retorno OK" : q.sit === "env" ? "Esperando resposta" : "A enviar"}</span></div>
-                <small>{q.f === "Makita" ? "Portal, copia código e quantidade" : q.f === "Internet" ? "Mais de 10 dias, com aviso ao consultor" : `${q.info?.canal ?? ""}${q.info?.contato ? `, ${q.info.contato}` : ""}`}</small>
-                <ul>{q.l.map((l, i) => { const c = q.cot[i]; return <li key={l.grupo}><span><b>{l.codigo}</b> · {c.qtdPedida ?? l.qtd} un.</span><span>{c.naoTem ? "não tem" : c.preco != null ? <b>{reais(c.preco)}</b> : ""}</span></li>; })}</ul>
-                <div className="bs">
-                  <button type="button" className={`of-b${q.sit ? "" : " p"}`} disabled={Boolean(q.sit) || q.f === "Internet"} onClick={() => setJanela({ tipo: "pedido", f: [q.f] })}>{q.sit ? "Enviado" : "Enviar"}</button>
-                  <button type="button" className="of-b" onClick={() => setJanela({ tipo: "pedido", f: [q.f] })}>Alterar</button>
-                  <button type="button" className="of-b" onClick={() => setJanela({ tipo: "retorno", f: [q.f] })} data-teste={`retorno-${q.f}`}>Retorno</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       {linhas.length > 0 && (
-        <section className="of-cx" data-teste="lista-completa"><h2>Lista completa</h2><p className="of-s">O sistema já escolheu o menor preço que chega a tempo. Toque em outro para trocar.</p>
-          {linhas.map((l) => {
-            const h = comHunter(l), net = l.melhor === "Internet" && !h && !l.estoque && l.itens.some((i) => !i.clienteAceitou);
-            return (
-              <div key={l.grupo} className={`of-lr${l.estoque ? " est" : ""}`}>
-                <span><b>{l.codigo}</b><small>{l.nome}</small></span><span>{l.marca || "–"}</span><span className="q">{l.qtd}</span><span>{osDaLinha(l)}</span>
-                <div><div className="of-ops">
-                  {h ? <span className="of-op sim"><b>Hunter, sem custo</b>usada da OS {h.hunterN}</span> : l.cotacoes.filter((c) => c.marcado).map((c) => {
-                    const a = l.avisos[c.fornecedor];
-                    if (c.naoTem || c.preco == null) return <span key={c.fornecedor} className="of-op no"><b>{c.fornecedor}</b>{c.naoTem ? `não tem${c.antes?.preco != null ? `, antes ${reais(c.antes.preco)}` : ""}` : c.enviado ? "esperando resposta" : "falta enviar"}</span>;
-                    return <button key={c.fornecedor} type="button" className={`of-op${l.melhor === c.fornecedor ? " sim" : ""}`} aria-pressed={l.melhor === c.fornecedor} disabled={ocupado} onClick={() => rodar(() => escolher(lote.id, l.grupo, c.fornecedor))}>
-                      <b>{c.fornecedor} {reais(c.preco)}</b>{c.prazo}{c.antes && <em>antes {c.antes.naoTem ? "não tinha" : reais(c.antes.preco ?? 0)}</em>}{a?.soTem != null && <em>só tem {a.soTem}</em>}{a?.tarde.length > 0 && <em>chega tarde para a OS {a.tarde.join(", ")}</em>}</button>;
-                  })}
-                </div>
-                {!h && l.partes.length > 0 && (l.partes.length > 1 || l.sobra > 0) && <p className="of-s" data-teste={`divisao-${l.codigo}`}>Comprar {l.partes.map((p) => `${br(p.qtd)} na ${p.fornecedor}`).join(" e ")}{l.sobra > 0 && <span className="of-am">, {l.sobra === 1 ? "falta 1" : `faltam ${br(l.sobra)}`}: vai para o próximo lote</span>}.</p>}
-                {net && <div className="of-acoes"><span className="of-am">Falta o cliente aceitar o novo prazo.</span><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => pedirAceite(lote.id, l.grupo))}>Avisar o consultor</button><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => clienteAceitou(lote.id, l.grupo))}>O cliente aceitou</button></div>}
-                </div>
-              </div>
-            );
-          })}
-        </section>
-      )}
-
-      {linhas.length > 0 && (
-        <section className="of-cx" data-teste="resumo-compra"><h2>Resumo da compra</h2><p className="of-s">O que será comprado em cada fornecedor e as OS que este lote atende.</p>
-          <PorFornecedor pecas={prontas.flatMap((l) => l.partes.map((p) => ({ fornecedor: p.fornecedor, codigo: l.codigo, nome: l.nome, qtd: p.qtd, valor: p.valor, os: l.estoque ? nomeOs(l) : `OS ${p.os.join(", ")}` })))}
-            semPreco={linhas.filter((l) => l.sobra > 0).map((l) => ({ codigo: l.codigo, nome: l.nome, qtd: l.sobra, os: nomeOs(l) }))} />
-          {atende.length > 0 && <><h3>OS deste lote: {atendidas} de {atende.length} {atende.length === 1 ? "atendida" : "atendidas"} por completo</h3><OsAtendidas os={atende} /></>}
+        <section className="of-cx" data-teste="resumo-compra">
           {passou && <p className="of-av v">As peças para o estoque passam de 10%. Tire uma ou diminua a quantidade.</p>}
-          <div className="of-entre of-fim" id="liberar"><p><b className="of-total">{prontas.length} de {linhas.length} peças, {reais(valorOs + valorEstoque)}</b><br /><span className="of-s">{podeLiberar ? "As que ainda não têm preço passam sozinhas para o próximo lote." : "Para liberar, falta salvar o preço de pelo menos uma peça de OS, no botão Retorno do fornecedor."}</span></p>
+          <div className="of-entre" id="liberar"><p><b className="of-total">{reais(valorOs + valorEstoque)}, {atendidas} de {atende.length} OS {atende.length === 1 ? "completa" : "completas"}</b><br /><span className="of-s">{podeLiberar ? "O que ainda não tem preço passa sozinho para o próximo lote." : "Para liberar, falta salvar o preço de pelo menos uma peça de OS."}</span></p>
             <button type="button" className="of-b ok" disabled={ocupado || passou || !podeLiberar} onClick={() => rodar(() => liberarLote(lote.id))} data-teste="liberar-lote">Liberar e enviar para o Marcus</button></div>
         </section>
       )}
 
-      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} pediuHoje={pediuHoje} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f))} fechar={() => setJanela(null)} />}
+      {janela?.tipo === "pedido" && <JanelaPedido key={janela.f.join()} gestor={gestor} pediuHoje={pediuHoje} acao={acao} lote={lote.id} quadros={quadros.filter((q) => janela.f.includes(q.f)).map((q) => (janela.grupo ? soDaPeca(q, janela.grupo) : q))} fechar={() => setJanela(null)} />}
       {janela?.tipo === "retorno" && quadros.filter((q) => q.f === janela.f[0]).map((q) => <JanelaRetorno key={q.f} acao={acao} lote={lote.id} f={q.f} linhas={q.l} fechar={() => setJanela(null)} />)}
+      {janela?.tipo === "corrigir" && linhas.filter((l) => l.grupo === janela.grupo).map((l) => <JanelaCorrigir key={l.grupo} acao={acao} lote={lote.id} l={l} fechar={() => setJanela(null)} />)}
     </>
   );
 }
@@ -265,9 +249,35 @@ function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number;
 }
 
 type Campo = { naoTem: boolean; preco: string; qtd: string; prazo: string };
+const txt = (n: number | null | undefined) => (n == null ? "" : br(n));
+const campoDe = (c: Linha["cotacoes"][number] | undefined, l: LinhaVista): Campo => ({ naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" });
+const respostaDe = (grupo: string, c: Campo) => ({ grupo, naoTem: c.naoTem, preco: numero(c.preco), qtd: numero(c.qtd), prazo: c.prazo || null });
+function Campos({ codigo, c, muda }: { codigo: string; c: Campo; muda: (m: Partial<Campo>) => void }) {
+  return (
+    <>
+      <label>Preço cada<input inputMode="decimal" value={c.preco} disabled={c.naoTem} onChange={(e) => muda({ preco: e.target.value })} data-teste={`preco-${codigo}`} /></label>
+      <label>Tem<input inputMode="decimal" value={c.qtd} disabled={c.naoTem} onChange={(e) => muda({ qtd: e.target.value })} /></label>
+      <label>Chega em<select value={c.prazo} disabled={c.naoTem} onChange={(e) => muda({ prazo: e.target.value })} data-teste={`prazo-${codigo}`}><option value="">Escolha</option>{[...new Set([...PRAZOS, ...(c.prazo ? [c.prazo] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>
+      <label className="nt"><input type="checkbox" checked={c.naoTem} onChange={(e) => muda({ naoTem: e.target.checked })} data-teste={`nao-${codigo}`} />Não tem</label>
+    </>
+  );
+}
+/** Corrige a resposta de uma peça só, fornecedor por fornecedor. */
+function JanelaCorrigir({ acao, lote, l, fechar }: { acao: Acao; lote: number; l: LinhaVista; fechar: () => void }) {
+  const quem = l.cotacoes.filter((c) => c.marcado), inicio = Object.fromEntries(quem.map((c) => [c.fornecedor, campoDe(c, l)]));
+  const [v, setV] = useState<Record<string, Campo>>(inicio);
+  const mudou = quem.map((c) => c.fornecedor).filter((f) => JSON.stringify(v[f]) !== JSON.stringify(inicio[f]) && (v[f].naoTem || v[f].preco.trim()));
+  const salvar = async () => { let r: Awaited<ReturnType<typeof salvarRetorno>> = {}; for (const f of mudou) { r = await salvarRetorno(lote, f, [respostaDe(l.grupo, v[f])]); if (r.erro) return { erro: `${f}: ${r.erro}` }; } return r; };
+  return (
+    <Janela titulo={`Corrigir: ${l.nome}`} fechar={fechar} larga>
+      <p className="of-s">{l.codigo}, pedir {br(l.qtd)}. Deixe sem preço quem ainda não respondeu.</p>
+      {quem.map((c) => <div key={c.fornecedor} className="of-it"><span><b>{c.fornecedor}</b></span><Campos codigo={`${l.codigo}-${c.fornecedor}`} c={v[c.fornecedor]} muda={(m) => setV((x) => ({ ...x, [c.fornecedor]: { ...x[c.fornecedor], ...m } }))} /></div>)}
+      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || !mudou.length} onClick={() => acao.rodar(salvar, fechar)} data-teste="salvar-correcao">Salvar a correção</button></div>
+    </Janela>
+  );
+}
 function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: number; f: string; linhas: LinhaVista[]; fechar: () => void }) {
-  const txt = (n: number | null | undefined) => (n == null ? "" : br(n));
-  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => { const c = l.cotacoes.find((x) => x.fornecedor === f); return [l.grupo, { naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" }]; })));
+  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(l.cotacoes.find((x) => x.fornecedor === f), l)])));
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
   const ler = () => {
@@ -284,45 +294,55 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
       <div className="of-acoes"><button type="button" className="of-b" disabled={!colado.trim()} onClick={ler} data-teste="ler-resposta">Ler a resposta</button></div>
       {linhas.map((l) => { const c = v[l.grupo]; return !c ? null : (
         <div key={l.grupo} className="of-it"><span><b>{l.codigo}</b><small>{l.nome}, pedido {l.qtd}{l.estoque && ", Estoque"}</small></span>
-          <label>Preço cada<input inputMode="decimal" value={c.preco} disabled={c.naoTem} onChange={(e) => muda(l.grupo, { preco: e.target.value })} data-teste={`preco-${l.codigo}`} /></label>
-          <label>Tem<input inputMode="decimal" value={c.qtd} disabled={c.naoTem} onChange={(e) => muda(l.grupo, { qtd: e.target.value })} /></label>
-          <label>Chega em<select value={c.prazo} disabled={c.naoTem} onChange={(e) => muda(l.grupo, { prazo: e.target.value })} data-teste={`prazo-${l.codigo}`}><option value="">Escolha</option>{[...new Set([...PRAZOS, ...(c.prazo ? [c.prazo] : [])])].map((p) => <option key={p}>{p}</option>)}</select></label>
-          <label className="nt"><input type="checkbox" checked={c.naoTem} onChange={(e) => muda(l.grupo, { naoTem: e.target.checked })} data-teste={`nao-${l.codigo}`} />Não tem</label></div>
+          <Campos codigo={l.codigo} c={c} muda={(m) => muda(l.grupo, m)} /></div>
       ); })}
       <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || !resp.length} data-teste="salvar-retorno"
-        onClick={() => acao.rodar(() => salvarRetorno(lote, f, resp.map((l) => { const c = v[l.grupo]; return { grupo: l.grupo, naoTem: c.naoTem, preco: numero(c.preco), qtd: numero(c.qtd), prazo: c.prazo || null }; })), fechar)}>Salvar o retorno</button></div>
+        onClick={() => acao.rodar(() => salvarRetorno(lote, f, resp.map((l) => respostaDe(l.grupo, v[l.grupo]))), fechar)}>Salvar o retorno</button></div>
     </Janela>
   );
 }
 
-function Comprado({ acao, lote, fornecedores }: { acao: Acao; lote: LoteVista; fornecedores: Fornecedor[] }) {
+function Comprado({ acao, lote, fornecedores, atende }: { acao: Acao; lote: LoteVista; fornecedores: Fornecedor[]; atende: OsVista[] }) {
+  const pedir = lote.itens.filter((i) => i.situacao === "comprada" && !i.pedidoEm && !i.hunterOs), [janela, setJanela] = useState<number[] | null>(null), naJanela = pedir.filter((i) => janela?.includes(i.id));
   const quem = [...new Set(lote.itens.filter((i) => i.situacao === "comprada").map((i) => i.fornecedor ?? ""))], chegaram = lote.itens.filter((i) => i.situacao === "chegou");
   return (
     <>
-      {quem.map((f) => { const itens = lote.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === f); return <Chegada key={`${f}-${itens.map((i) => `${i.id}:${i.qtd}`).join()}`} acao={acao} lote={lote.id} f={f} itens={itens} contato={fornecedores.find((x) => x.nome === f)?.contato ?? null} />; })}
+      {pedir.length > 0 && (
+        <section className="of-cx"><div className="of-entre"><div><h2>Pedidos a fazer</h2><p className="of-s">Já aprovado. Envie todos os pedidos de uma vez ou peça por peça.</p></div>
+          <button type="button" className="of-b p" onClick={() => setJanela(pedir.map((i) => i.id))} data-teste="pedir-todos">Enviar para todos</button></div>
+          <TabelaDoPedido itens={pedir} os={atende} pedir={setJanela} /></section>
+      )}
+      {naJanela.length > 0 && <JanelaCompra acao={acao} lote={lote.id} itens={naJanela} fornecedores={fornecedores} fechar={() => setJanela(null)} />}
+      {quem.map((f) => { const itens = lote.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === f); return <Chegada key={`${f}-${itens.map((i) => `${i.id}:${i.qtd}`).join()}`} acao={acao} lote={lote.id} f={f} itens={itens} />; })}
       {chegaram.length > 0 && <section className="of-cx" data-teste="ja-chegou"><h2>Já chegou</h2><ul className="of-lista">{chegaram.map((i) => <li key={i.id}><span><b>{i.usado || i.codigo}</b> {i.nome}, {br(i.qtd)} un.</span><span>{i.n ? `OS ${i.n}` : "Estoque"}, {i.fornecedor}</span></li>)}</ul></section>}
     </>
   );
 }
-/** Um fornecedor da compra aprovada: fazer o pedido e receber, inteiro ou em parte. */
-function Chegada({ acao, lote, f, itens, contato }: { acao: Acao; lote: number; f: string; itens: ItemCompra[]; contato: string | null }) {
+/** O texto do pedido já aprovado, um por fornecedor. O PCP copia, manda e marca. */
+function JanelaCompra({ acao, lote, itens, fornecedores, fechar }: { acao: Acao; lote: number; itens: ItemCompra[]; fornecedores: Fornecedor[]; fechar: () => void }) {
+  const copiar = async (texto: string) => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
+  return (
+    <Janela titulo="Pedido ao fornecedor" fechar={fechar}><p className="of-s">Copie, mande ao fornecedor e marque “Pedido feito”.</p>
+      {[...new Set(itens.map((i) => i.fornecedor ?? ""))].map((f) => {
+        const l = itens.filter((i) => i.fornecedor === f), texto = textoCompra(f, l.map((i) => ({ codigo: i.usado || i.codigo, qtd: i.qtd, preco: i.preco })), fornecedores.find((x) => x.nome === f)?.contato);
+        return <div key={f} className="of-sep" data-teste={`pedir-${f}`}><h3>{f}</h3><pre className="of-pre">{texto}</pre>
+          <div className="of-acoes"><button type="button" className="of-b" onClick={() => copiar(texto)}>Copiar o texto</button><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => pedidoFeito(lote, f, true, l.map((i) => i.id)))} data-teste={`pedido-feito-${f}`}>Pedido feito</button></div></div>;
+      })}
+    </Janela>
+  );
+}
+/** Um fornecedor da compra aprovada: receber, inteiro ou em parte. */
+function Chegada({ acao, lote, f, itens }: { acao: Acao; lote: number; f: string; itens: ItemCompra[] }) {
   const hunter = f === "Hunter", pedir = hunter ? [] : itens.filter((i) => !i.pedidoEm), valor = itens.reduce((s, i) => s + (i.preco ?? 0) * i.qtd, 0);
   const [veio, setVeio] = useState<Record<number, string>>(() => Object.fromEntries(itens.map((i) => [i.id, br(i.qtd)])));
   const [resto, setResto] = useState<"outro" | "depois" | null>(null);
   const q = (i: ItemCompra) => Math.min(i.qtd, numero(veio[i.id] ?? "") ?? 0), vieram = itens.filter((i) => q(i) > 0), faltou = itens.some((i) => q(i) < i.qtd);
-  const texto = textoCompra(f, pedir.map((i) => ({ codigo: i.usado || i.codigo, qtd: i.qtd, preco: i.preco })), contato);
-  const copiar = async () => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
   const receber = (nota: boolean) => acao.rodar(() => chegouCompra(lote, f, Object.fromEntries(itens.map((i) => [i.id, q(i)])), nota, resto ?? "outro"));
   const resumo = !vieram.length ? "Não veio nada" : faltou ? "Chegou parte" : "Chegou tudo";
   return (
     <section className="of-cx" data-teste={`chegada-${f}`}>
       <div className="of-entre"><h2>{hunter ? "Pegar no Hunter" : `Comprado na ${f}`}</h2>{!hunter && <b>{reais(valor)}</b>}</div>
-      {pedir.length > 0 && (
-        <div className="of-av v" data-teste={`pedir-${f}`}><b>Falta fazer o pedido.</b> Copie, mande ao fornecedor e marque.
-          <pre className="of-pre">{texto}</pre>
-          <div className="of-acoes"><button type="button" className="of-b" onClick={copiar}>Copiar o texto</button><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => pedidoFeito(lote, f, true))} data-teste={`pedido-feito-${f}`}>Pedido feito</button></div>
-        </div>
-      )}
+      {pedir.length > 0 && <p className="of-am">{pedir.length === itens.length ? "Falta fazer o pedido." : "Falta pedir uma parte."}</p>}
       {!hunter && !pedir.length && <p className="of-o" data-teste={`feito-${f}`}>Pedido feito {new Date(itens[0].pedidoEm!).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}. <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => acao.rodar(() => pedidoFeito(lote, f, false))}>Desmarcar</button></p>}
       <p className="of-s">{hunter ? "Desmarque o que não deu para tirar." : "Quando chegar, confira a quantidade. Se faltou, diminua o número."}</p>
       {itens.map((i) => (

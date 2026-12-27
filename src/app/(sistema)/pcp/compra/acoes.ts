@@ -8,10 +8,10 @@ import { chaveCodigo } from "@/lib/makita";
 import { roboId } from "@/lib/chavinha-aviso";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, dividirItem, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -29,16 +29,17 @@ type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Ofici
 async function agir<T extends R>(fn: (c: Ctx) => Promise<T>): Promise<T | { erro: string }> {
   const eu = await exigirOficina();
   try {
-    const of = await carregarOficina();
+    const [of, frete] = await Promise.all([carregarOficina(), freteDaLoja()]), r = regraDeCompra(of, frete);
     if (of.semSql) return { erro: "Falta rodar o SQL da Oficina no Supabase." };
     if (of.erro) return { erro: of.erro };
     const lote = async (id: number, situacao: Lote["situacao"] | undefined = "cotando") => {
       const [l] = Number.isSafeInteger(id) ? await carregarLotes(id) : [];
       if (!l) throw new Aviso("Não achei este lote. Atualize a tela.");
       if (l.situacao !== situacao) throw new Aviso(`O lote ${id} já mudou de fase. Atualize a tela.`);
-      return l;
+      // A mesma escolha que a tela mostrou: conta a viagem até cada fornecedor.
+      return situacao === "cotando" ? { ...l, linhas: comFrete(l.linhas, r) } : l;
     };
-    const res = await fn({ eu, admin: clienteAdmin(), of, r: regraDeCompra(of), lote });
+    const res = await fn({ eu, admin: clienteAdmin(), of, r, lote });
     revalidatePath("/pcp", "layout");
     revalidatePath("/gerencia", "layout");
     revalidatePath("/oficina", "layout");
@@ -247,6 +248,15 @@ export async function escolher(id: number, grupo: string, fornecedor: string): P
   });
 }
 
+/** Esquece os toques do Henrique e volta para a escolha do sistema, no lote todo. */
+export async function escolhaDoSistema(id: number): Promise<R> {
+  return agir(async ({ admin, lote }) => {
+    await lote(id);
+    checar((await admin.from("compras_cotacoes").update({ escolhido: false }).eq("lote_id", id)).error);
+    return { ok: "Voltou à escolha do sistema." };
+  });
+}
+
 /** Internet leva mais de 10 dias: o consultor renegocia o prazo antes de comprar. */
 export async function pedirAceite(id: number, grupo: string): Promise<R> {
   return agir(async ({ of, lote }) => {
@@ -352,9 +362,9 @@ export async function decidirCompra(id: number, itensOk: number[] | "devolver", 
 }
 
 /** Depois da aprovação: o PCP pediu ao fornecedor e marca aqui. `sim` = false desfaz. */
-export async function pedidoFeito(id: number, fornecedor: string, sim: boolean): Promise<R> {
+export async function pedidoFeito(id: number, fornecedor: string, sim: boolean, so?: number[]): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
-    const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor && !i.hunterOs && Boolean(i.pedidoEm) !== sim);
+    const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor && !i.hunterOs && Boolean(i.pedidoEm) !== sim && (!so || so.includes(i.id)));
     if (!dele.length) throw new Aviso(sim ? "Este pedido já foi marcado. Atualize a tela." : "Este pedido não estava marcado. Atualize a tela.");
     checar((await admin.from("compras_itens").update({ pedido_em: sim ? new Date().toISOString() : null, pedido_por: sim ? eu.id : null }).in("id", dele.map((i) => i.id)).eq("situacao", "comprada")).error);
     for (const o of new Set(dele.map((i) => i.os))) if (o) await registrar(admin, primeiro(eu.nome), sim ? `Pedido feito na ${fornecedor}` : `Pedido na ${fornecedor} desmarcado`, { id: o, lote: id });

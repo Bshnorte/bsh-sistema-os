@@ -2,7 +2,7 @@
 // preço, texto do pedido, leitura da resposta, melhor preço e o que passa para o próximo lote.
 // Só contas: sem banco e sem tela. Uso nos testes: node --experimental-strip-types testes/compras.mts
 
-import { diaDe, limite, quando, tempoMontar, type Calendario, type Os, type RegrasOficina } from "./oficina.ts";
+import { diaDe, diaDoIso, hora, limite, nomeDia, quando, tempoMontar, type Calendario, type Os, type RegrasOficina } from "./oficina.ts";
 
 /** Ordem de consulta por marca, em níveis: o próximo nível só entra se o anterior não tiver. */
 export const ORDEM_FORNECEDORES: Record<string, string[][]> = {
@@ -28,7 +28,9 @@ export type ItemCompra = {
   fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null; recusadaEm?: string | null;
 };
 /** Uma linha da lista: a mesma peça de várias OS é comprada junta. */
-export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[] };
+export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[];
+  /** Fornecedores que valem a viagem neste lote (`comFrete`). Vêm antes dos outros. */
+  usar?: string[] };
 
 const chaveDe = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 export const grupoDoItem = (i: Pick<ItemCompra, "os" | "codigo" | "usado">) => `${i.os == null ? "E:" : ""}${chaveDe(i.usado || i.codigo)}`;
@@ -44,7 +46,7 @@ export function montarLinhas(itens: ItemCompra[], cotacoes: ReadonlyMap<string, 
   return [...m.values()].sort((a, b) => Number(a.estoque) - Number(b.estoque));
 }
 
-export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida" | "porte">>; cal: Calendario; agora: number; regras: RegrasOficina };
+export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida" | "porte">>; cal: Calendario; agora: number; regras: RegrasOficina; frete?: number };
 
 /** Minutos até chegar. Sem prazo escrito = não se sabe. */
 export function minutosDoPrazo(prazo: string | null | undefined): number | null {
@@ -65,9 +67,10 @@ export function chegaTarde(l: Pick<Linha, "itens">, prazo: string | null, r: Reg
 export const respostas = (l: Linha) => l.cotacoes.filter((c) => c.marcado && c.respondido && !c.naoTem && c.preco != null);
 /** Só tem parte da quantidade pedida. */
 export const soTem = (l: Linha, c: Cotacao) => (c.qtdTem != null && c.qtdTem < l.qtd ? c.qtdTem : null);
-/** Os que têm preço, do melhor para o pior: a escolha do Henrique, quem chega a tempo, quem tem tudo, o menor preço. */
+/** Os que têm preço, do melhor para o pior: a escolha do Henrique, quem vale a viagem, quem chega a tempo, quem tem tudo, o menor preço. */
 export function emOrdem(l: Linha, r: Regra): Cotacao[] {
   return respostas(l).sort((a, b) => Number(b.escolhido) - Number(a.escolhido) || Number(a.fornecedor === "Internet") - Number(b.fornecedor === "Internet")
+    || (l.usar ? Number(!l.usar.includes(a.fornecedor)) - Number(!l.usar.includes(b.fornecedor)) : 0)
     || chegaTarde(l, a.prazo, r).length - chegaTarde(l, b.prazo, r).length
     || Number(soTem(l, a) != null) - Number(soTem(l, b) != null) || a.preco! - b.preco!);
 }
@@ -76,16 +79,15 @@ export const melhor = (l: Linha, r: Regra): Cotacao | null => emOrdem(l, r)[0] ?
 
 export type Parte = { item: ItemCompra; fornecedor: string; qtd: number; preco: number; prazo: string | null };
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-/**
- * De quem comprar cada unidade (gestor, 26/12/2026). Quem só tem parte atende primeiro a OS que sai antes; o resto vai
- * para o próximo fornecedor com preço. `sobra` = o que ninguém tem ainda. Internet só entra com o aceite do cliente.
- */
-export function dividir(l: Linha, r: Regra): { partes: Parte[]; sobra: { item: ItemCompra; qtd: number }[] } {
-  const partes: Parte[] = [], sobra: { item: ItemCompra; qtd: number }[] = [], quem = emOrdem(l, r).map((c) => ({ c, tem: c.qtdTem ?? Infinity }));
+const saiAntes = (l: Linha, r: Regra) => {
+  const sai = (i: ItemCompra) => { const o = i.os == null ? null : r.os.get(i.os); return (o ? limite(o, r.cal) : null) ?? (i.os == null ? Infinity : Number.MAX_SAFE_INTEGER); };
+  return l.itens.map((i) => ({ i, t: sai(i) })).sort((a, b) => (a.t === b.t ? a.i.id - b.i.id : a.t - b.t)).map((x) => x.i);
+};
+function repartir(itens: ItemCompra[], ordem: Cotacao[]): { partes: Parte[]; sobra: { item: ItemCompra; qtd: number }[] } {
+  const partes: Parte[] = [], sobra: { item: ItemCompra; qtd: number }[] = [], quem = ordem.map((c) => ({ c, tem: c.qtdTem ?? Infinity }));
   // A compra pela internet nunca completa sozinha outra compra: demora mais de 10 dias.
   const usar = quem[0]?.c.fornecedor === "Internet" ? quem.slice(0, 1) : quem.filter((x) => x.c.fornecedor !== "Internet");
-  const sai = (i: ItemCompra) => { const o = i.os == null ? null : r.os.get(i.os); return (o ? limite(o, r.cal) : null) ?? (i.os == null ? Infinity : Number.MAX_SAFE_INTEGER); };
-  for (const item of [...l.itens].sort((a, b) => (sai(a) === sai(b) ? a.id - b.id : sai(a) - sai(b)))) {
+  for (const item of itens) {
     if (item.hunterOs) { partes.push({ item, fornecedor: "Hunter", qtd: item.qtd, preco: 0, prazo: null }); continue; }
     let falta = item.qtd;
     for (const x of usar) {
@@ -98,6 +100,62 @@ export function dividir(l: Linha, r: Regra): { partes: Parte[]; sobra: { item: I
     if (falta > 0) sobra.push({ item, qtd: falta });
   }
   return { partes, sobra };
+}
+/**
+ * De quem comprar cada unidade (gestor, 26/12/2026). Quem só tem parte atende primeiro a OS que sai antes; o resto vai
+ * para o próximo fornecedor com preço. `sobra` = o que ninguém tem ainda. Internet só entra com o aceite do cliente.
+ */
+export const dividir = (l: Linha, r: Regra) => repartir(saiAntes(l, r), emOrdem(l, r));
+
+/** Custo de cada busca de peça: moto ou Uber, R$ 12 em média (gestor, 26/12/2026). Ele muda na Gerência (parâmetro "compras"). */
+export const FRETE_INICIAL = 12;
+export const lerFrete = (v: unknown): number => { const n = Number((v as { frete?: unknown } | null)?.frete ?? FRETE_INICIAL); return Number.isFinite(n) && n >= 0 && n <= 1000 ? n : FRETE_INICIAL; };
+/**
+ * Escolha dos fornecedores do lote todo (gestor, 26/12/2026: "para otimizar tempo e frete"). Compara todos os
+ * conjuntos de fornecedores: primeiro faltar menos peça, depois atrasar menos OS, depois peças + uma busca por
+ * fornecedor. A OS que não completa nem comprando de todos não pesa na conta. O toque do Henrique vale sempre.
+ */
+export function comFrete(linhas: Linha[], r: Regra): Linha[] {
+  const frete = r.frete ?? 0, vezes = new Map<string, number>();
+  for (const l of linhas) for (const c of respostas(l)) if (c.fornecedor !== "Internet") vezes.set(c.fornecedor, (vezes.get(c.fornecedor) ?? 0) + 1);
+  if (vezes.size < 2) return linhas;
+  const fs = [...vezes].sort((a, b) => b[1] - a[1]).map(([f]) => f), livres = fs.slice(0, 9), sempre = new Set(fs.slice(9));
+  const incompletas = new Set(linhas.flatMap((l) => dividir(l, r).sobra.map((s) => s.item.os)).filter((o) => o != null));
+  const base = linhas.map((l) => {
+    const ordem = emOrdem({ ...l, usar: undefined }, r), itens = saiAntes(l, r).filter((i) => i.os == null || !incompletas.has(i.os));
+    return { itens, ordem: ordem[0]?.fornecedor === "Internet" ? ordem.slice(0, 1) : ordem.filter((c) => c.fornecedor !== "Internet"), tarde: new Map(ordem.map((c) => [c.fornecedor, new Set(itens.filter((i) => chegaTarde({ itens: [i] }, c.prazo, r).length).map((i) => i.os))])) };
+  }).filter((b) => b.itens.length);
+  let ganhou: { n: number[]; usados: string[] } | null = null;
+  for (let bits = 1; bits < 1 << livres.length; bits++) {
+    const pode = new Set([...livres.filter((_, i) => (bits >> i) & 1), ...sempre]), usados = new Set<string>(), atrasa = new Set<number>();
+    let falta = 0, custo = 0;
+    for (const b of base) {
+      const d = repartir(b.itens, b.ordem.filter((c) => pode.has(c.fornecedor) || c.escolhido || c.fornecedor === "Internet"));
+      for (const s of d.sobra) falta += s.qtd;
+      for (const p of d.partes) {
+        custo += p.qtd * p.preco;
+        if (p.fornecedor !== "Internet" && p.fornecedor !== "Hunter") usados.add(p.fornecedor);
+        if (p.item.os != null && b.tarde.get(p.fornecedor)?.has(p.item.os)) atrasa.add(p.item.os);
+      }
+    }
+    const n = [r3(falta), atrasa.size, Math.round((custo + frete * usados.size) * 100) / 100, usados.size], dif = ganhou ? n.map((x, i) => x - ganhou!.n[i]).find((x) => x) ?? 0 : -1;
+    if (dif < 0) ganhou = { n, usados: [...usados] };
+  }
+  return linhas.map((l) => ({ ...l, usar: ganhou!.usados }));
+}
+/** Por que não o mais barato: outra busca custaria mais, ou a peça chegaria tarde. null = é o mais barato, ou foi escolha do Henrique. */
+export function porQueNao(l: Linha, r: Regra): string | null {
+  const partes = dividir(l, r).partes.filter((p) => p.fornecedor !== "Hunter"), quem = new Set(partes.map((p) => p.fornecedor)), pago = Math.max(0, ...partes.map((p) => p.preco));
+  const c = respostas(l).filter((x) => x.preco! < pago && !quem.has(x.fornecedor) && x.fornecedor !== "Internet").sort((a, b) => a.preco! - b.preco!)[0];
+  if (!c || l.cotacoes.some((x) => x.escolhido)) return null;
+  if (chegaTarde(l, c.prazo, r).length) return `A ${c.fornecedor} cobra ${reais(c.preco!)}, mas chega depois do prazo.`;
+  if (soTem(l, c) != null) return `A ${c.fornecedor} cobra ${reais(c.preco!)}, mas só tem ${String(c.qtdTem).replace(".", ",")}.`;
+  return `A ${c.fornecedor} cobra ${reais(partes.reduce((s, p) => s + p.qtd * (p.preco - c.preco!), 0))} a menos, mas seria mais uma busca (${reais(r.frete ?? 0)}).`;
+}
+/** Previsão de saída com data e hora: "qua 30/12, às 15h". Sem hora no Bling, diz só a data. */
+export function previsaoDeSaida(o: Pick<Os, "saida" | "minuto">): string {
+  if (!o.saida) return "sem data no Bling";
+  return `${nomeDia(diaDoIso(o.saida), -1)}${o.minuto != null ? `, às ${hora(o.minuto)}` : ", sem hora"}`;
 }
 /** Pode ir para a aprovação? Basta ter de quem comprar uma parte. Internet espera o cliente aceitar o novo prazo. */
 export const pronta = (l: Linha, r: Regra): boolean => dividir(l, r).partes.length > 0;
@@ -212,18 +270,6 @@ export function respostaAnterior(l: RespostaGuardada[], grupo: string, fornecedo
   const dele = l.filter((x) => x.grupo === grupo && x.fornecedor === fornecedor), agora = dele[0];
   const a = agora && dele.find((x) => x.naoTem !== agora.naoTem || x.preco !== agora.preco);
   return a ? { naoTem: a.naoTem, preco: a.preco } : null;
-}
-export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string };
-/** Junta a compra por fornecedor, a mesma peça numa linha só; o de maior valor primeiro e o Hunter no fim. */
-export function porFornecedor(pecas: PecaComprada[]): { fornecedor: string; total: number; pecas: PecaComprada[] }[] {
-  const m = new Map<string, Map<string, PecaComprada>>();
-  for (const p of pecas) {
-    const f = m.get(p.fornecedor) ?? new Map<string, PecaComprada>(), ja = f.get(p.codigo);
-    f.set(p.codigo, ja ? { ...ja, qtd: ja.qtd + p.qtd, valor: ja.valor + p.valor, os: [...new Set([...ja.os.split(", "), ...p.os.split(", ")])].join(", ") } : p);
-    m.set(p.fornecedor, f);
-  }
-  return [...m].map(([fornecedor, f]) => ({ fornecedor, pecas: [...f.values()], total: [...f.values()].reduce((s, p) => s + p.valor, 0) }))
-    .sort((a, b) => Number(a.fornecedor === "Hunter") - Number(b.fornecedor === "Hunter") || b.total - a.total);
 }
 export const chegadaPrevista = (prazo: string | null, agora: number): string => {
   const m = minutosDoPrazo(prazo);

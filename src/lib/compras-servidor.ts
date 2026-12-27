@@ -1,6 +1,6 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { grupoDoItem, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { grupoDoItem, lerFrete, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
 import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
@@ -12,8 +12,13 @@ export type Fornecedor = { nome: string; contato: string | null; canal: string }
 
 const ATIVAS = ["cotando", "marcus", "comprada", "chegou"];
 
-export function regraDeCompra(of: Oficina): Regra {
-  return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, regras: of.entrada.regras };
+export function regraDeCompra(of: Oficina, frete?: number): Regra {
+  return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, regras: of.entrada.regras, frete };
+}
+/** Custo de cada busca de peça, que o gestor ajusta na Gerência. */
+export async function freteDaLoja(): Promise<number> {
+  const { data } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", "compras").maybeSingle();
+  return lerFrete(data?.valor);
 }
 
 /** Lotes abertos e os que terminaram nos últimos 3 dias (ou só o lote pedido). */
