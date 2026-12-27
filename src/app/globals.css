@@ -501,11 +501,7 @@ details.os-linha[open] { background: #fafbfc; }
 .os-detalhe p { margin: 2px 0; }
 @media (max-width: 700px) { .os-resumo { grid-template-columns: 70px 1fr auto; } .os-resumo .os-maquina, .os-resumo > span:nth-child(2) { display: none; } .os-detalhe { padding-left: 10px; } }
 
-/* Condição física (Hunter pedaço 1, 09/12): 4 linhas de 3 opções + "Tudo bom" */
 .cartao-titulo-linha { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-fieldset.linha-condicao { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; margin: 0.35rem 0; }
-fieldset.linha-condicao legend { float: left; width: 7.4rem; flex-shrink: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--suave, #667085); }
-fieldset.linha-condicao label { padding: 4px 10px; font-size: 13px; white-space: nowrap; }
 
 /* Hunter pedaço 2 (09/12): nome padrão das máquinas na loja */
 .padronizar .opcoes { margin-bottom: 8px; }
@@ -1764,3 +1760,58 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .chv-entrada { border-top: 1px solid #0002; padding: 7px 0; margin-top: 7px; }
 .chv-entrada small { display: block; color: var(--suave); margin-bottom: 4px; }
 .chv-fala .chv-entradas section { padding: 0; margin-top: 6px; background: none; }
+
+/* Condição física com notas de 0 a 10 (visual aprovado pelo gestor, 27/12/2026).
+   Botões neutros; o degradê embaixo é só orientação. */
+.condicao-notas { container-type: inline-size; }
+.condicao-rapida { margin: 10px 0; padding: 10px 12px; border: 1px solid #cfdcec; background: #f3f7fc; border-radius: 10px; font-size: 14px; }
+.condicao-rapida button.pequeno { min-width: 44px; margin-left: 6px; }
+.condicao-rapida button.link { margin-left: 10px; }
+.condicao-rapida p { margin: 6px 0 0; }
+.condicao-escala { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 10px; }
+.condicao-escala b { color: var(--rotulo); }
+fieldset.linha-nota { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; min-width: 0; margin: 0; padding: 9px 0; border: 0; border-top: 1px solid var(--borda); }
+.linha-nota .nome-nota { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.linha-nota .nome-nota small { display: block; font-size: 12.5px; font-weight: 400; color: var(--suave); }
+.linha-nota .escala-nota { grid-column: 1 / -1; grid-row: 2; max-width: 402px; }
+.linha-nota .notas { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 5px; }
+.linha-nota .degrade { height: 4px; margin-top: 5px; border-radius: 9px; background: linear-gradient(90deg, #d92d20, #f08a24 30%, #f5cf33 52%, #8fc643 76%, #1f9d4d); }
+.linha-nota label { position: relative; display: grid; place-items: center; height: 32px; margin: 0; border: 1.5px solid var(--borda-campo); border-radius: 7px; background: #fff; color: var(--texto); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+.linha-nota label:hover { border-color: var(--marca); }
+.linha-nota label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.linha-nota label:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 1px; }
+.linha-nota .notas label:has(input:checked) { background: var(--marca); border-color: var(--marca); color: #fff; font-weight: 800; }
+.linha-nota .fora-da-nota { display: flex; gap: 6px; }
+.linha-nota .fora-da-nota label { padding: 0 9px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.linha-nota .fora-da-nota label:has(input:checked) { background: #e9edf2; border-color: #5b6b80; font-weight: 700; }
+@container (min-width: 700px) {
+  fieldset.linha-nota { grid-template-columns: minmax(0, 1fr) minmax(340px, 402px) 178px; gap: 4px 16px; }
+  .linha-nota .escala-nota { grid-column: 2; grid-row: 1; }
+}
+@container (max-width: 420px) {
+  .linha-nota .notas { gap: 3px; }
+  .linha-nota .notas label { font-size: 13px; }
+  .linha-nota .nome-nota small:not(.automatico) { display: none; }
+  .condicao-defeitos { gap: 5px; }
+  .condicao-defeitos label { padding: 4px 9px !important; font-size: 13px; }
+}
+/* Tela estreita com histórico e perfil dos lados: as duas colunas do meio viram uma (os 11 botões não cabem). */
+@media (min-width: 1000px) and (max-width: 1259px) { .tela-atendimento.com-perfil .ficha-2col { grid-template-columns: minmax(0, 1fr); } }
+@media (pointer: coarse) { .linha-nota label { height: 38px; } }
+.linha-nota + .rotulo { display: block; padding-top: 12px; border-top: 1px solid var(--borda); }
+.condicao-defeitos { margin-bottom: 10px; }
+.condicao-defeitos label:has(input:checked) { background: #fff1da; border-color: #c77b16; color: #7a4300; }
+.condicao-defeitos label.seguranca:has(input:checked) { background: var(--perigo-fundo); border-color: var(--perigo); color: var(--perigo); }
+.condicao-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.condicao-fotos button { width: 84px; height: 60px; padding: 0; overflow: hidden; border: 1px solid var(--borda-campo); border-radius: 8px; background: #e7edf4; }
+.condicao-fotos img { display: block; width: 100%; height: 100%; object-fit: cover; }
+p.condicao-sem-foto { margin: 2px 0 10px; }
+.condicao-ampliada { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: rgba(16, 24, 40, 0.7); }
+.condicao-ampliada img { max-width: 100%; max-height: 82vh; border-radius: 10px; }
+.condicao-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin-top: 12px; padding: 10px 12px; border: 1px solid #cfdcec; border-radius: 10px; background: #f3f7fc; font-size: 14px; }
+.condicao-total strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.condicao-total .falta { color: #8a4b08; font-weight: 600; }
+.condicao-total .completa { color: #166c3b; font-weight: 600; }
+.condicao-lida { list-style: none; max-width: 520px; margin: 0; padding: 0; }
+.condicao-lida li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.condicao-conta { margin: 8px 0; font-size: 14px; }

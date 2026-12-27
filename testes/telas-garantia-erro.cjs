@@ -22,7 +22,7 @@ const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falha
   await p.click('label.tipo-bosch');
   await p.check('input[name=garantia_linha][value=industrial]');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
-  await p.click('[data-teste=condicao-tudo-bom]');
+  await p.click('[data-teste=condicao-tudo-bom]'); await p.click('[data-teste=condicao-rapida] [data-nota="9"]');
   await p.check('input[name=acessorios_nenhum]');
   await p.check('input[name=categoria_foto][value=nota_fiscal]');
   await p.setInputFiles('input[data-teste=arquivo-foto]', foto);

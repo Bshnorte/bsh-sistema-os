@@ -26,7 +26,7 @@ const ok = (c, t) => { console.log((c ? 'OK    ' : 'FALHA ') + t); if (!c) falha
   await p.fill('#modelo', 'gsb 13'); await p.locator('[data-teste=achados-catalogo] button').first().click();
   await p.check('input[name=tensao][value="127V"]');
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
-  await p.click('[data-teste=condicao-tudo-bom]');
+  await p.click('[data-teste=condicao-tudo-bom]'); await p.click('[data-teste=condicao-rapida] [data-nota="9"]');
   await p.check('input[name=acessorios_nenhum]');
   await p.click('button[value=abrir]');
   await p.waitForSelector('[data-teste=usar-maquina-existente]', { timeout: 30000 });

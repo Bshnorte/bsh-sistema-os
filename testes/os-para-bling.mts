@@ -31,6 +31,9 @@ ok(c.descricaoProblema.split("\n")[0] === "Não liga. parou de repente", "1ª li
 ok(!/garantia/i.test(c.descricaoProblema + c.observacoes + c.observacoesInternas), "OS normal não tem a palavra garantia (o Make decide por ela)");
 ok(c.observacoesInternas.startsWith(MARCA_TESTE) && c.observacoesInternas.includes("ATD-000123"), "marca de teste e código interno nas obs internas");
 ok(c.observacoes.includes("Acessórios: Punho, Bateria (2), maleta azul") && c.observacoes.includes("Carcaça: Boa"), "acessórios e condição nas observações");
+const cn = montarCorpoOs({ ...base, condicao: ["Carcaça: 8", "Cabo e plugue: N/A", "Defeito: Oxidação"], condicaoObs: "risco leve" });
+ok(cn.observacoes.split("\n")[1] === "Condição na entrada: notas de 0 a 10, só visual: Carcaça 8, Cabo e plugue N/A. Média 8,0 (1 de 6 avaliadas). Defeitos vistos: Oxidação. risco leve", "condição com notas na mesma linha das observações");
+ok(JSON.stringify({ ...cn, observacoes: "" }) === JSON.stringify({ ...c, observacoes: "" }), "as notas não mudam nenhum outro campo do Bling");
 ok(c.servicos.length === 1 && c.servicos[0].produto.id === 555 && c.servicos[0].valorUnitario === 150 && c.servicos[0].horas === 1 && c.servicos[0].valorTotal === 150 && c.servicos[0].precoLista === 150 && c.totalServicos === 150 && c.total === 150, "serviço com 1 hora e totais preenchidos (a API do Bling não calcula)");
 ok(c.data === "2026-12-16", "data da entrada");
 ok(c.vendedor.id === 14125501495, "vendedor do Bling (obrigatório)");

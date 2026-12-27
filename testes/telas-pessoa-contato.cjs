@@ -53,7 +53,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   // Resto do mínimo para abrir
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou');
-  await p.click('[data-teste=condicao-tudo-bom]');
+  await p.click('[data-teste=condicao-tudo-bom]'); await p.click('[data-teste=condicao-rapida] [data-nota="9"]');
   const nenhum = p.locator('input[name=acessorios_nenhum]');
   if (await nenhum.count()) await nenhum.check();
   await p.locator('[data-teste=calendario-prazo] button.cal-dia:not([disabled])').nth(5).click();
@@ -86,7 +86,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.click(`.item-ja-trouxe:has(input[value="${hr.id}"])`);
   await p.check('input[name=defeitos_rapidos][value="Não liga"]');
   await p.fill('#defeito_relatado', 'Parou');
-  await p.click('[data-teste=condicao-tudo-bom]');
+  await p.click('[data-teste=condicao-tudo-bom]'); await p.click('[data-teste=condicao-rapida] [data-nota="9"]');
   if (await nenhum.count()) await nenhum.check();
   await p.locator('[data-teste=calendario-prazo] button.cal-dia:not([disabled])').nth(5).click();
   await p.click('button[value=abrir]');
