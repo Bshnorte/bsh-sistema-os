@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { leituraRapida } from "@/lib/bling-rapida";
+import { rodadaDaConducao } from "@/lib/conducao-servidor";
 import { segredoDaRotinaConfere } from "@/lib/estimativa-servidor";
 import { avisarChegadas } from "@/lib/novidades-servidor";
 import { avisarAprovadasSemData } from "@/lib/oficina-servidor";
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
     if (!(await segredoDaRotinaConfere(req.headers.get("x-atualizacao-segredo") ?? ""))) return Response.json({ msg: "negado" }, { status: 403 });
     const r = await leituraRapida();
     if (!r) return Response.json({ msg: "rodada em andamento" }, { status: 202 });
-    if (r.mudaram || r.regravadas) after(async () => { await avisarAprovadasSemData(); await avisarChegadas(); });
+    after(async () => { if (r.mudaram || r.regravadas) { await avisarAprovadasSemData(); await avisarChegadas(); } await rodadaDaConducao(); });
     return Response.json({ msg: `conferidas ${r.conferidas}, mudaram ${r.mudaram}, relidas ${r.relidas}, regravadas ${r.regravadas}` });
   } catch {
     return Response.json({ msg: "erro" }, { status: 500 });

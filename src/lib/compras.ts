@@ -18,12 +18,12 @@ export const LIMITE_ESTOQUE = 0.1;
 
 export type Cotacao = {
   fornecedor: string; marcado: boolean; escolhido: boolean; qtdPedida: number | null; enviado: boolean; respondido: boolean;
-  naoTem: boolean; preco: number | null; qtdTem: number | null; prazo: string | null;
+  naoTem: boolean; preco: number | null; qtdTem: number | null; prazo: string | null; enviadoEm?: string | null;
 };
 export type ItemCompra = {
   id: number; os: number | null; n: string | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; usado: string | null;
   situacao: "cotando" | "marcus" | "comprada" | "chegou" | "passou" | "tirada";
-  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia";
+  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null;
 };
 /** Uma linha da lista: a mesma peça de várias OS é comprada junta. */
 export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[] };

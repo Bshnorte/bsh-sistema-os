@@ -12,6 +12,7 @@
     "teste:painel": "node --experimental-strip-types testes/painel.mts",
     "teste:oficina": "node --experimental-strip-types testes/oficina.mts && node --experimental-strip-types testes/oficina-setor.mts && node --experimental-strip-types testes/estoque-os.mts",
     "teste:chegadas": "node --experimental-strip-types testes/chegadas.mts",
+    "teste:conducao": "node --experimental-strip-types testes/conducao.mts",
     "teste:compras": "node --experimental-strip-types testes/compras.mts && node --experimental-strip-types testes/pedido-kommo.mts",
     "teste:reservas": "node --experimental-strip-types testes/reservas.mts",
     "teste:entradas": "node --experimental-strip-types testes/entradas.mts",
