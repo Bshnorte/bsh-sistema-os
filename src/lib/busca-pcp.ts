@@ -86,7 +86,12 @@ export function responder(texto: string, q: Quadro, ex: { prontas: Pronta[]; loc
     const l = x.equipe.flatMap((y) => { const t = ficaLivre(q, y); return t == null ? [] : [{ y, t }]; }).sort((a, b) => a.t - b.t);
     return r(l[0] ? `${l[0].y.nome} é quem fica sem serviço primeiro: ${quando(l[0].t, agora)}` : "", l.map(({ y, t }) => { const c = carga(q, y, d); return solto(y.nome, `livre ${quando(t, agora)}${c.cap ? `. ${d === hoje + 1 ? "Amanhã" : "No próximo dia"}: ${duracao(Math.max(0, c.cap - c.usado))} livres de ${duracao(c.cap)}` : ""}`); }), "Ninguém fica sem serviço nos próximos dias.", "Conta só o que já está pronto para fazer.");
   }
-  if (p && !/depend/.test(f)) {
+  if (/separ(ar|o|a)\b/.test(f) && !/por ?que/.test(f)) {
+    const peso = (y: Os) => (dataVelha(y, agora) ? 3 : { espera: 0, folga: 1 }[sinal(y, q) as string] ?? 2), l = viva.filter((y) => y.st === "separar" && !y.semPecaOk && semVer(y) > 0).sort((a, b) => peso(a) - peso(b) || porSaida(a, b));
+    return r(`${l.length} para separar, a mais urgente primeiro`, l.map((y) => it(y, [dataVelha(y, agora) ? "data vencida, espera nova data" : y.saida ? `cliente vem ${vemTx(y, agora)}` : "sem data combinada", `${semVer(y) === 1 ? "falta" : "faltam"} ${plural(semVer(y), "peça", "peças")}`].join(", "))), "Nenhuma OS para separar.");
+  }
+  // Só "o que o fulano faz hoje ou amanhã". Outro dia, encaixe, troca ou motivo é com a IA.
+  if (p && !/depend|encaix|cabe|mais uma?\b|por ?que|troca|passa|melhor|segunda|terca|quarta|quinta|sexta|sabado|semana/.test(f)) {
     const d = /amanha/.test(f) ? hoje + 1 : hoje, l = (q.pl.por[p.id] ?? []).filter((s) => diaDe(Math.max(s.s, s.fazendo ? agora : 0)) === d).sort((a, b) => a.s - b.s), nome = d === hoje ? "hoje" : "amanhã";
     return r(`${p.nome}, ${d === hoje ? "hoje, daqui para a frente" : nome}: ${plural(l.length, "serviço", "serviços")}`, l.map((s) => it(x.os.find((y) => y.id === s.id)!, `${NOME_TIPO[s.t]} ${s.fazendo ? `agora, até ${hora(s.e)}` : `${hora(s.s)} às ${hora(s.e)}`}`)), `${p.nome} não tem serviço programado ${nome}.`);
   }
@@ -105,7 +110,7 @@ export function responder(texto: string, q: Quadro, ex: { prontas: Pronta[]; loc
   if (/(cadead|travad|fixad)/.test(f)) { const at = cadeados(x).ativos, l = Object.keys(at); return r(`${plural(l.length, "OS fixada", "OS fixadas")} à mão`, l.map((k) => it(x.os.find((y) => y.id === Number(k.slice(1)))!, textoSlot(q, at[k]))), "Nenhuma OS fixada à mão."); }
   if (/lavad.*(aguard|esper|falt|sem).*pec/.test(f)) { const l = viva.filter((y) => y.st === "separar" && y.limpa && dependePeca(y)).sort(porSaida); return r(`${l.length} ${l.length === 1 ? "lavada" : "lavadas"} esperando peça`, l.map((y) => it(y, g(y)!.que)), "Nenhuma lavada esperando peça."); }
   if (/sacolas?.*(complet)|complet.*sacola/.test(f)) { const l = viva.filter((y) => y.st === "separar" && y.sacola != null && completa(y)).sort(porSaida); return r(`${plural(l.length, "sacola completa", "sacolas completas")} fora da oficina`, l.map((y) => it(y, `S${y.sacola}. ${g(y)?.que ?? situacaoCurta(y, q)}`)), "Nenhuma sacola completa parada."); }
-  if (/(posso|da para|pronta?s? para) (mandar|liberar|montar|a oficina|oficina)|mandar para a oficina|quais.*liberar/.test(f)) {
+  if (/\b(posso|da para|pronta?s? para) (mandar|liberar|montar|a oficina|oficina)|mandar para a oficina|quais.*liberar/.test(f)) {
     const l = viva.filter(prontaParaOficina).sort(porSaida), dep = viva.filter((y) => y.st === "separar" && completa(y) && !y.limpa);
     return r(`${l.length} OS ${l.length === 1 ? "pode" : "podem"} ir para a oficina agora`, l.map((y) => it(y, "lavada e com todas as peças", { mandar: true })), "Nenhuma OS pronta para mandar agora.", dep.length ? `Depois da lavagem: ${dep.map((y) => y.n).join(", ")}.` : "");
   }
