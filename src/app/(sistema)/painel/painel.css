@@ -46,8 +46,8 @@ main:has(.painel-novo) { max-width: 1720px; }
 .pn-cab { padding: 11px 14px; border-bottom: 1px solid var(--pn-bd); }
 .pn-pes { padding: 11px 14px 0; gap: 9px; }
 .pn-pes button, .pn-pes div { flex: 0 1 300px; text-align: left; font-weight: 400; font-size: 14px; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 8px 12px; }
-.pn-pes strong { display: block; }
-.pn-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 9px; padding: 11px 14px; }
+.pn-pes strong, .pn-pes small { display: block; }
+.pn-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 9px; padding: 11px 14px; }
 .pn-fila button { display: flex; gap: 11px; align-items: center; text-align: left; padding: 10px 12px; background: #f9fbfd; font-weight: 400; }
 .pn-fila b { font-size: 26px; line-height: 1; font-weight: 800; color: var(--pn-az); }
 .pn-fila strong, .pn-fila small { display: block; }
@@ -107,6 +107,35 @@ main:has(.painel-novo) { max-width: 1720px; }
 .painel-novo .etiqueta-reimp.compacto .estado-etiqueta { grid-column: 1 / -1; }
 .pn-ajuda { margin-top: 14px; font-size: 13px; color: var(--pn-sv); }
 
+.pn-tabela .c-reg { width: 1%; }
+.painel-novo .c-reg button { background: #fff; color: var(--pn-az); border: 1px solid #b9cfe3; border-radius: 7px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
+.painel-novo .c-reg button:hover { background: var(--pn-azc); border-color: var(--pn-az); }
+
+/* Registrar o contato */
+.pn-jan { width: min(600px, calc(100vw - 20px)); max-height: 90vh; overflow: auto; border: 0; border-radius: 12px; padding: 0; color: inherit; box-shadow: 0 14px 44px #0b2a4650; }
+.pn-jan::backdrop { background: #0b2a4680; }
+.pn-jt { flex-wrap: nowrap; padding: 13px 16px; border-bottom: 1px solid var(--pn-bd); }
+.pn-jc { padding: 14px 16px; }
+.pn-jc h3 { font-size: 14px; margin: 16px 0 4px; }
+.painel-novo .pn-jc > input { width: 100%; font-size: 16px; }
+.pn-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 11px; }
+.pn-ops button, .pn-mais2 button { background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 10px 12px; font-weight: 600; font-size: 14px; }
+.pn-ops button { text-align: left; font-weight: 400; }
+.pn-ops strong, .pn-ops small { display: block; }
+.pn-ops button:hover, .pn-mais2 button:hover { border-color: var(--pn-az); background: #f3f8fd; }
+.painel-novo .pn-ops .on { background: var(--pn-azc); border-color: var(--pn-az); }
+.pn-mais2 { background: #f5f8fb; border-radius: 8px; padding: 11px 12px; margin-top: 10px; }
+.pn-mais2 .pn-l { margin-top: 8px; }
+.pn-mais2 label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.painel-novo .pn-mais2 input { width: 150px; padding: 8px; font-size: 14px; }
+.pn-hist { list-style: none; margin: 0; padding: 0; }
+.pn-hist li { padding: 8px 0; border-bottom: 1px solid #e6ecf2; overflow-wrap: anywhere; }
+.pn-hist small { display: block; }
+.pn-hist button { border: 0; background: none; color: var(--pn-az); padding: 0 0 0 10px; font-size: 13px; text-decoration: underline; }
+.pn-aviso { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 930; display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(720px, calc(100vw - 20px)); background: #14293d; color: #fff; border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 28px #0b2a4660; }
+.pn-aviso button, .pn-jt .pn-chip { flex: none; }
+.painel-novo .pn-aviso button { background: #fff; color: #14293d; border: 0; border-radius: 7px; padding: 7px 12px; font-size: 14px; font-weight: 700; }
+
 /* Tela menor: cada OS vira um cartão */
 @media (max-width: 1250px) {
   .pn-tabela thead { display: none; }
@@ -115,15 +144,17 @@ main:has(.painel-novo) { max-width: 1720px; }
   .painel-novo .pn-tabela td, .painel-novo .pn-tabela tr > :first-child { border: 0; padding: 5px 9px; }
   .painel-novo .pn-tabela .num { text-align: left; }
   .pn-tabela small.pn-tg { margin-left: 0; }
-  .pn-tabela .c-acao, .pn-tabela .c-doc, .pn-tabela .pn-vazia td { grid-column: 1 / -1; }
+  .pn-tabela .c-acao, .pn-tabela .c-doc, .pn-tabela .c-reg, .pn-tabela .pn-vazia td { grid-column: 1 / -1; }
   .painel-novo .documentos { grid-template-columns: repeat(auto-fill, 38px); }
   .painel-novo .documentos > button, .painel-novo .documentos > a[data-teste="doc-ia"], .painel-novo .etiqueta-reimp.compacto > button { height: 36px; }
+  .painel-novo .pn-tabela .c-reg { width: auto; }
+  .painel-novo .c-reg button { min-height: 42px; padding: 8px 18px; font-size: 15px; }
   .pn-dir { margin-left: 0; }
 }
 @media (max-width: 600px) {
   .pn-mts { grid-template-columns: 1fr 1fr; gap: 8px; }
   .pn-mts .n { font-size: 21px; }
-  .pn-fila { grid-template-columns: 1fr; }
+  .pn-fila, .pn-ops { grid-template-columns: 1fr; }
   .painel-novo .pn-q { flex-basis: 100%; }
   .pn-b2 .periodo { position: static; }
 }
