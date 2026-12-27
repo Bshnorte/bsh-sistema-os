@@ -27,7 +27,9 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
   const L = [os(1, C, '2026-12-28', ESM), os(2, C, '2026-12-28', FUR), os(3, C, '2026-12-29', ESM), os(4, C, '2026-12-30', MAR), os(5, C, '2026-12-31', FUR), os(6, C, '2027-01-08', ESM), os(7, 'Aprovada', '2027-01-06', ESM), os(8, 'Aprovada', '2027-01-07', FUR), os(9, 'Aprovada', '2027-01-08', MAR), os(10, C, '2026-12-10', FUR), os(11, 'Aprovada', '2026-12-09', ESM), os(12, 'Em aberto', null, MAR), os(13, 'Em aberto', null, FUR)];
   if (!psql("select 1 from public.clientes where nome = 'Programa Teste Ana'")) psql("insert into public.clientes(nome, celular, tipo_pessoa) values ('Programa Teste Ana', '92999990077', 'fisica')");
   const cli = psql("select id from public.clientes where nome = 'Programa Teste Ana' limit 1");
-  await x(admin.from('os_bling').insert(L.map((o) => ({ ...o, cliente_id: cli })))); psql('delete from public.os_bling_situacoes where bling_id between 796000 and 796999');
+  // Como no Supabase de produção: o servidor não lê `clientes`; o nome vem do contato do Bling.
+  psql("insert into public.contatos_bling(bling_id, nome) values (796900, 'Programa Teste Ana') on conflict do nothing; revoke select on public.clientes from service_role");
+  await x(admin.from('os_bling').insert(L.map((o) => ({ ...o, cliente_id: cli, contato_bling_id: 796900 })))); psql('delete from public.os_bling_situacoes where bling_id between 796000 and 796999');
   await x(admin.from('os_bling_itens').insert(L.filter((o) => o.situacao_nome !== 'Em aberto').map((o) => ({ os_bling_id: o.bling_id, tipo: 'peca', ordem: 1, codigo: 'ZT-0001-1', nome: 'ROTOR TESTE', quantidade: 1, valor_unitario: 80 }))));
   await x(admin.from('oficina_os').upsert([{ bling_id: 796001, saida_minuto: 795, sacola: 11 }, { bling_id: 796002, saida_minuto: 795, sacola: 12 }, { bling_id: 796003, saida_minuto: 1020, sacola: null }, { bling_id: 796007, saida_minuto: null, sacola: 17 }], { onConflict: 'bling_id' }));
   await x(admin.from('oficina_os').update({ lavada_em: '2026-12-26T12:00:00Z', lavada_por: 'gabriel' }).eq('bling_id', 796007));
@@ -144,7 +146,7 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
   } catch (e) {
     ok(false, `parou: ${e.stack.split('\n').filter((l) => /Error|telas-programacao|waiting for/.test(l)).slice(0, 5).join(' ')}`);
     for (const c of browser.contexts()) for (const p of c.pages()) await foto(p, `erro-${browser.contexts().indexOf(c)}`).catch(() => {});
-  } finally { srv.kill(); ia.close(); psql("delete from public.ia_chamadas where tokens_entrada = 9000 or modelo = 'teste-limite' or (tarefa = 'chavinha' and not ok)"); if (!process.env.MANTER) limpar(); await browser.close(); }
+  } finally { psql('grant select on public.clientes to service_role; delete from public.contatos_bling where bling_id = 796900'); srv.kill(); ia.close(); psql("delete from public.ia_chamadas where tokens_entrada = 9000 or modelo = 'teste-limite' or (tarefa = 'chavinha' and not ok)"); if (!process.env.MANTER) limpar(); await browser.close(); }
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo');
   process.exit(falhas ? 1 : 0);
 })();

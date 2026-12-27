@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { nomesDosClientes } from "@/lib/nomes-clientes";
 import type { Pronta } from "@/lib/busca-pcp";
 import { tarefas, type Compras, type Passo } from "@/lib/conducao";
 import { porPrevisao } from "@/lib/conducao";
@@ -33,16 +34,16 @@ export async function feitasHoje(agora: number): Promise<FeitaHoje[]> {
 
 /** Serviço concluído no Bling: pronta, esperando o cliente retirar. */
 export async function prontasNaLoja(agora: number): Promise<Pronta[]> {
-  const admin = clienteAdmin(), { data } = await admin.from("os_bling").select("bling_id, numero, equipamento, cliente_id").ilike("situacao_nome", "servi_o conclu%").order("bling_id", { ascending: false }).limit(300);
-  const l = data ?? [], ids = l.map((o) => Number(o.bling_id)), clientes = [...new Set(l.map((o) => o.cliente_id as string | null).filter((c): c is string => Boolean(c)))];
+  const admin = clienteAdmin(), { data } = await admin.from("os_bling").select("bling_id, numero, equipamento, cliente_id, contato_bling_id").ilike("situacao_nome", "servi_o conclu%").order("bling_id", { ascending: false }).limit(300);
+  const l = data ?? [], ids = l.map((o) => Number(o.bling_id));
   if (!l.length) return [];
-  const [sit, cli, locais] = await Promise.all([
+  const [sit, nomeDe, locais] = await Promise.all([
     admin.from("os_bling_situacoes").select("bling_id, visto_em").in("bling_id", ids).ilike("situacao_nome", "servi_o conclu%").neq("origem", "inicio_registro").order("visto_em", { ascending: false }).limit(1000),
-    clientes.length ? admin.from("clientes").select("id, nome").in("id", clientes) : { data: [] }, lerLocais(admin, ids),
+    nomesDosClientes(admin, l), lerLocais(admin, ids),
   ]);
-  const desde = new Map<number, string>(), nomes = new Map((cli.data ?? []).map((c) => [c.id as string, String(c.nome)]));
+  const desde = new Map<number, string>();
   for (const s of sit.data ?? []) if (!desde.has(Number(s.bling_id))) desde.set(Number(s.bling_id), String(s.visto_em));
-  return l.map((o): Pronta => { const id = Number(o.bling_id), d = desde.get(id); return { id, n: String(o.numero), maq: primeiraLinha(o.equipamento as string) || "Máquina sem nome", cli: nomes.get(o.cliente_id as string) ?? "Cliente sem cadastro", local: locais.get(id) ?? "", dias: d ? diaDe(agora) - diaDe(minutoManaus(d)) : null }; })
+  return l.map((o): Pronta => { const id = Number(o.bling_id), d = desde.get(id); return { id, n: String(o.numero), maq: primeiraLinha(o.equipamento as string) || "Máquina sem nome", cli: nomeDe(o), local: locais.get(id) ?? "", dias: d ? diaDe(agora) - diaDe(minutoManaus(d)) : null }; })
     .sort((a, b) => (b.dias ?? 999) - (a.dias ?? 999));
 }
 
