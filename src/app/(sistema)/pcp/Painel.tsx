@@ -9,7 +9,7 @@ import { comprarDasOs } from "./compra/acoes";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
-export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; atrasa: string[]; dia: string };
+export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; motivo: string; espera: boolean; dia: string };
 export type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
 export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir }: {
@@ -74,11 +74,11 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
       {prazos.map((p) => (
         <section key={p.id} className="of-prazo" data-teste="prazo">
           <Maquina maq={p.maq} marca={p.marca} />
-          <p><b>OS {p.n}</b> {p.maq}<br />quer {p.quer} <span className="of-tg r">não dá</span></p>
-          <button type="button" className="of-b" disabled={ocupado} title={p.atrasa.length ? `Atrasa a OS ${p.atrasa.join(", ")}` : undefined} onClick={() => rodar(() => decidirPrazo(p.id, "seguir"))}>
-            {p.atrasa.length ? `Seguir: atrasa ${p.atrasa.length} OS${gestor ? "" : " (pede ao Marcus)"}` : "Seguir assim mesmo"}
-          </button>
-          <button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => decidirPrazo(p.id, "alterar"))}>Alterar para {p.dia}, 9h</button>
+          <p><b>OS {p.n}</b> {p.maq}<br />quer {p.quer} <span className="of-tg r">não dá</span><small className="of-motivo">{p.motivo}</small></p>
+          {gestor ? <>
+            <button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => decidirPrazo(p.id, "alterar"))}>Pedir ao cliente {p.dia}: ninguém espera</button>
+            <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => decidirPrazo(p.id, "seguir"))}>Aceitar mesmo assim</button>
+          </> : <span className="of-s">Esperando o Marcus decidir. As outras OS não mudaram.</span>}
         </section>
       ))}
       <div className="of-kp" role="group" aria-label="Filtrar as OS">

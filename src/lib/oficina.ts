@@ -226,7 +226,13 @@ export type Os = {
   taxaOk: boolean;
   /** O que falta mudar à mão no Bling enquanto a troca automática está desligada. */
   mudarNoBling: string | null;
+  /** Data que vale na conta, quando não é a do Bling: null = fora da conta até alguém decidir; texto = a proposta ao cliente. */
+  dataFila?: string | null;
+  /** Venda nova ou data mudada há pouco, que ainda pode pedir decisão (chegadas.ts). `de` = a data de antes. */
+  mudou?: { tipo: "venda" | "data"; em: string; de: string | null } | null;
 };
+/** A data usada na programação: a do Bling, menos quando ela espera uma decisão. */
+export const dataNaFila = (o: Pick<Os, "saida" | "dataFila">): string | null => (o.dataFila === undefined ? o.saida : o.dataFila);
 
 /** Unidades na sacola pela linha gravada. `guardada` vale para a parte do estoque; quando a compra chega, completa. */
 export function unidadesNaSacola(x: { situacao?: unknown; origem?: unknown; guardada?: unknown } | null | undefined, qtd: number): number {
@@ -312,18 +318,19 @@ export const demolidorGrande = (texto: string): boolean =>
  * Limite para ficar pronta: 17h do dia de trabalho anterior à saída (sábado e segunda = sexta 17h).
  * Sem data de saída no Bling não há limite.
  */
-export function limite(o: Pick<Os, "saida">, cal: Calendario): number | null {
-  if (!o.saida) return null;
-  let d = diaDoIso(o.saida) - 1;
+export function limite(o: Pick<Os, "saida" | "dataFila">, cal: Calendario): number | null {
+  const saida = dataNaFila(o);
+  if (!saida) return null;
+  let d = diaDoIso(saida) - 1;
   for (let i = 0; i < 30 && !util(d, cal); i++) d--;
   return d * DIA + FIM;
 }
 /** Pronta no sábado para sair depois dele: passou do limite de sexta, mas o cliente não espera. É exceção. */
 export const salvaNoSabado = (saida: string | null, fim: number): boolean => Boolean(saida) && semana(diaDe(fim)) === 6 && diaDoIso(saida!) > diaDe(fim);
 /** Terminando em `fim`, a máquina está pronta para o cliente? */
-export const daTempo = (o: Pick<Os, "saida">, fim: number, cal: Calendario): boolean => {
+export const daTempo = (o: Pick<Os, "saida" | "dataFila">, fim: number, cal: Calendario): boolean => {
   const lim = limite(o, cal);
-  return lim == null || fim <= lim || salvaNoSabado(o.saida, fim);
+  return lim == null || fim <= lim || salvaNoSabado(dataNaFila(o), fim);
 };
 /** Primeiro dia em que uma máquina pronta em `t` pode sair. */
 export function primeiraSaida(t: number, cal: Calendario): number {
@@ -331,9 +338,10 @@ export function primeiraSaida(t: number, cal: Calendario): number {
   for (let i = 0; i < 60; i++, d++) if (lojaAbre(d, cal) && daTempo({ saida: diaIso(d) }, t, cal)) return d;
   return d;
 }
-/** Corte da compra: OS que precisam ficar prontas nos próximos 3 dias de trabalho entram sozinhas no lote. */
-export function dentroDoCorte(o: Pick<Os, "saida">, x: Pick<Entrada, "cal" | "agora">): boolean {
-  const lim = limite(o, x.cal);
+/** Corte da compra: OS que precisam ficar prontas nos próximos 3 dias de trabalho entram sozinhas no lote.
+ *  A que espera decisão de prazo vale pela data do Bling: a peça não pode ficar parada enquanto isso. */
+export function dentroDoCorte(o: Pick<Os, "saida" | "dataFila">, x: Pick<Entrada, "cal" | "agora">): boolean {
+  const lim = limite({ saida: o.saida, dataFila: o.dataFila ?? undefined }, x.cal);
   if (lim == null) return false;
   let d = diaDe(x.agora);
   for (let n = 0; n < 3 && d < diaDe(lim); ) if (util(++d, x.cal)) n++;
@@ -703,6 +711,7 @@ export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): S
     if (!["separar", "oficina", "parada"].includes(o.st)) continue;
     const lim = limite(o, cal);
     if (lim == null) {
+      if (o.saida) continue; // tem data, esperando decisão: aparece no quadro do prazo
       if (o.st === "separar") l.push({ id: o.id, n: o.n, o, ordem: Number.MAX_SAFE_INTEGER, acao: "data", texto: "está aprovada sem data de saída no Bling.", botao: "Avisar", urgente: false, lote: null });
       continue;
     }
