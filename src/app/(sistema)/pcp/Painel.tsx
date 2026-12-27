@@ -3,17 +3,22 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVista } from "@/lib/oficina-visao";
+import type { Tarefa } from "@/lib/conducao";
+import type { Conducao } from "@/lib/conducao-servidor";
 import type { Sugestao } from "@/lib/oficina";
 import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
+import { Conduz } from "./Conduz";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; motivo: string; espera: boolean; dia: string };
 export type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
-export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir }: {
+export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir, conducao }: {
   linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; avisadas: number[]; gestor: boolean; abrir: Aberta;
+  /** null = o SQL do passo 2 ainda não foi rodado: vale o quadro de sugestões. */
+  conducao: Conducao | null;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [filtro, setFiltro] = useState<Grupo>("todas");
@@ -36,7 +41,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   const separar = sel.length ? sel.filter((l) => l.aSeparar) : doCorte;
   const comprar = sel.filter((l) => l.temCompra);
   const irCompra = (r: { lote?: number }) => router.push(`/pcp/compra${r.lote ? `?lote=${r.lote}` : ""}`);
-  const atender = (s: Sugestao) => {
+  const atender = (s: Pick<Sugestao, "acao" | "id" | "n" | "lote">) => {
     if (s.acao === "separar") setAberta({ tipo: "separar", ids: [s.id] });
     else if (s.acao === "resolver") router.push("/pcp/parados");
     else if (s.acao === "mandar") rodar(() => mandarParaOficina(s.n));
@@ -44,6 +49,12 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
     else if (s.acao === "lembrar") rodar(() => lembrarMarcus(s.lote!));
     else if (s.acao === "liberar") rodar(() => liberarSemPeca(s.id));
     else rodar(() => avisarConsultor(s.id));
+  };
+  const fazer = ({ abre }: Tarefa) => {
+    if (abre.tipo === "separar") setAberta({ tipo: "separar", ids: abre.ids });
+    else if (abre.tipo === "ir") router.push(abre.href);
+    else if (abre.tipo === "comprar") rodar(() => comprarDasOs(abre.ids), irCompra);
+    else atender(abre);
   };
   const grupos: { titulo: string; l: OsVista[] }[] = [];
   for (const l of lista) {
@@ -56,7 +67,8 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   return (
     <>
       <Vivo aoAtualizar={vigiarSugestoes} />
-      {sugestoes.length > 0 && (
+      {conducao && <Conduz d={conducao} gestor={gestor} acao={acao} atender={fazer} separar={(ids) => setAberta({ tipo: "separar", ids })} />}
+      {(!conducao || gestor) && sugestoes.length > 0 && (
         <section className="of-fx" data-teste="ia-sugere">
           <h2><Chave />A IA sugere agora{maisSugestoes > 0 && <small>mais {maisSugestoes} depois destas</small>}</h2>
           {sugestoes.map((s) => (

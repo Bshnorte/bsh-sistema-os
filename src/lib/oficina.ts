@@ -290,6 +290,11 @@ export const esperaRemontar = (o: Pick<Os, "st" | "saida" | "taxaOk">, agora: nu
   const semData = !dataValendo(o.saida, agora);
   return o.taxaOk ? (semData ? "sem data" : "") : semData ? "sem taxa e sem data" : "sem a taxa";
 };
+/** Dias que a data de saída já passou. */
+export const atrasoDias = (o: Pick<Os, "saida">, agora: number): number => (o.saida ? Math.max(0, diaDe(agora) - diaDoIso(o.saida)) : 0);
+/** Data vencida há mais de 5 dias (gestor, 26/12): precisa de nova data com o cliente e não passa na frente das outras. */
+export const DIAS_VENCIDA = 5;
+export const vencida = (o: Pick<Os, "saida" | "st">, agora: number): boolean => o.st !== "pronta" && atrasoDias(o, agora) > DIAS_VENCIDA;
 /** Sacola completa e máquina limpa: só falta mandar para a oficina. */
 export const prontaParaOficina = (o: Os) => o.st === "separar" && o.limpa && (completa(o) || o.semPecaOk);
 const MARTELO_MAIOR = /rompedor|demolidor|martelo|\bgsh\s?\d|\bhm\s?[01]\d{3}|\bd25[4-9]\d\d|\bgbh\s?([3-9]|1[0-2])\s?-|\bgbh\s?1[0-2]\b|\bhr\s?(2[89]|[3-5]\d)\d\d/;

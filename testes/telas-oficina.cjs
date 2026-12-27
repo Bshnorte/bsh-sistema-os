@@ -77,7 +77,7 @@ const PECAS = [
     await h.click('nav >> text=PCP'); await h.waitForSelector(t('os-79001'));
     ok(await h.locator(t('os-79005')).count() === 0, 'OS a orçar não aparece no Painel de OS');
     ok(!/R\$/.test(await h.locator('main').innerText()), 'Painel sem valores');
-    ok(await h.locator(t('ia-sugere')).count() === 1, 'a IA sugere agora aparece');
+    ok(await h.locator(`${t('faca-agora')}, ${t('manha')}`).count() === 1, 'o PCP vê o Faça agora'); if (await h.locator(t('comecar-dia')).count()) await h.click(t('comecar-dia'));
     await foto(h, 'painel');
     await h.click(`${t('os-79001')} .of-hh button`); await h.waitForSelector(`${t('of-janela')} >> text=Relatório do orçamento`);
     await h.fill('#of-hora', '10:30'); await h.click('.of-hora button'); ok(/salva/.test(await aviso(h)), 'hora de saída salva'); await foto(h, 'janela-os'); await h.keyboard.press('Escape');

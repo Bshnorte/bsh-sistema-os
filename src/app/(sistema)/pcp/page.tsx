@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { motivoChegada } from "@/lib/chegadas";
+import { lerConducao } from "@/lib/conducao-servidor";
 import { lerNovidades } from "@/lib/novidades-servidor";
 import { diaDe, nomeDia, porSaida, sugerir, textoSaida, tituloDia } from "@/lib/oficina";
 import { noPainel, temPicking, verOs, type OsVista } from "@/lib/oficina-visao";
@@ -24,7 +25,7 @@ export default async function PainelPcp({ searchParams }: { searchParams: Promis
     const c = of.chegadas.get(o.id);
     return c ? [{ id: o.id, n: o.n, maq: o.maq, marca: o.marca, quer: textoSaida(o, agora).replace("sai ", ""), motivo: motivoChegada(c, agora), espera: c.esperam.length > 0, dia: nomeDia(c.dia, hoje) }] : [];
   });
-  const mudou = await lerNovidades(of, q, d.eu.id);
+  const [mudou, conducao] = await Promise.all([lerNovidades(of, q, d.eu.id), of.semSql || of.erro ? null : lerConducao(of, q)]);
   const sug = sugerir(q, new Set(of.avisadas));
   const saida = new Map(lista.map((o) => [o.id, textoSaida(o, agora)]));
   const linhas = lista.map((o) => verOs(o, q));
@@ -32,7 +33,7 @@ export default async function PainelPcp({ searchParams }: { searchParams: Promis
   return (
     <Tela setor="pcp" titulo="Painel de OS" dados={d}>
       <OQueMudou {...mudou} />
-      <Painel abrir={picking ? aoChegar(linhas, Number(picking)) : null} linhas={linhas} dias={dias} prazos={prazos} sugestoes={sug.slice(0, 3).map((s) => ({ ...s, saida: saida.get(s.id) ?? "" }))} maisSugestoes={Math.max(0, sug.length - 3)}
+      <Painel conducao={conducao} abrir={picking ? aoChegar(linhas, Number(picking)) : null} linhas={linhas} dias={dias} prazos={prazos} sugestoes={sug.slice(0, 3).map((s) => ({ ...s, saida: saida.get(s.id) ?? "" }))} maisSugestoes={Math.max(0, sug.length - 3)}
         avisadas={of.avisadas} gestor={d.eu.perfil === "gestor"} mudar={os.filter((o) => o.mudarNoBling).map((o) => ({ id: o.id, n: o.n, para: o.mudarNoBling! }))} />
     </Tela>
   );
