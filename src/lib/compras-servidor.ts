@@ -1,6 +1,6 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { marcarInicial, montarLinhas, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
 import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
@@ -24,10 +24,13 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
   if (error) throw new Error(error.message);
   const ids = (lotes ?? []).map((l) => Number(l.id));
   if (!ids.length) return [];
-  const [it, co] = await Promise.all([
+  const [it, co, re] = await Promise.all([
     admin.from("compras_itens").select("*, os_bling(numero)").in("lote_id", ids).in("situacao", ATIVAS).order("id").limit(2000),
     admin.from("compras_cotacoes").select("*").in("lote_id", ids).limit(5000),
+    admin.from("compras_respostas").select("lote_id, grupo, fornecedor, nao_tem, preco").in("lote_id", ids).order("id", { ascending: false }).limit(5000),
   ]);
+  // Só informa o preço de antes: sem ela a compra segue.
+  if (re.error) console.error("compras respostas", re.error.message);
   if (it.error || co.error) throw new Error((it.error ?? co.error)!.message);
   const doadoras = [...new Set((it.data ?? []).map((i) => i.hunter_os).filter(Boolean))].map(Number);
   const { data: nums } = doadoras.length ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", doadoras) : { data: [] };
@@ -39,11 +42,12 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
       nome: i.nome, marca: i.marca, qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
       prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null,
     }));
+    const guardadas = (re.data ?? []).filter((x) => Number(x.lote_id) === id).map((x) => ({ grupo: String(x.grupo), fornecedor: String(x.fornecedor), naoTem: Boolean(x.nao_tem), preco: x.preco == null ? null : Number(x.preco) }));
     const m = new Map<string, Cotacao[]>();
     for (const c of (co.data ?? []).filter((x) => Number(x.lote_id) === id)) {
       m.set(c.grupo, [...(m.get(c.grupo) ?? []), {
         fornecedor: c.fornecedor, marcado: c.marcado, escolhido: c.escolhido, qtdPedida: c.qtd_pedida == null ? null : Number(c.qtd_pedida), enviado: Boolean(c.enviado_em),
-        respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo, enviadoEm: c.enviado_em ?? null,
+        respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo, enviadoEm: c.enviado_em ?? null, antes: respostaAnterior(guardadas, c.grupo, c.fornecedor),
       }]);
     }
     return { id, situacao: l.situacao as SitLote, urgente: l.urgente, itens, linhas: montarLinhas(itens, m) };

@@ -509,10 +509,11 @@ export async function compraUrgente(id: number): Promise<R & { lote?: number }> 
   return agir<R & { lote?: number }>(async ({ eu, admin, of, os }) => {
     const o = os(id);
     const naLista = o.pecas.find((p) => p.sit === "cotando" && p.lote);
-    const falta = o.pecas.filter((p) => p.sit === "falta");
-    if (!falta.length) return naLista ? { lote: naLista.lote!, ok: `Abrindo o lote ${naLista.lote}.` } : { erro: "Não há peça a comprar nesta OS." };
+    const comprar = o.pecas.filter((p) => p.sit === "falta");
+    if (!comprar.length) return naLista ? { lote: naLista.lote!, ok: `Abrindo o lote ${naLista.lote}.` } : { erro: "Não há peça a comprar nesta OS." };
     const lote = await criarLote(admin, eu.id, true);
-    await porNoLote(admin, lote, falta.map((p) => ({ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: p.qtd })), regraDeCompra(of));
+    // Com parte já na sacola, compra só o que falta (26/12/2026).
+    await porNoLote(admin, lote, comprar.map((p) => ({ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) })), regraDeCompra(of));
     await registrar(admin, primeiro(eu.nome), `Lote urgente ${lote} aberto`, { id, lote });
     return { lote, ok: `Lote urgente ${lote} aberto.` };
   });

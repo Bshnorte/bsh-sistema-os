@@ -45,6 +45,7 @@ const OS = [
 const PRODUTOS = [
   { id: 6001, codigo: "ZT100Z", nome: "Parafusadeira teste ZT100 18V", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 3, localizacao: "LOJA A1" }, depositos: [{ id: 1, saldoFisico: 3, saldoVirtual: 3 }] },
   { id: 6002, codigo: "ZT-0001-1", nome: "Rotor teste ZT100", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 1, localizacao: "GAVETA 7" }, depositos: [{ id: 1, saldoFisico: 1, saldoVirtual: 1 }] },
+  { id: 6094, codigo: "ZT-0009-9", nome: "Induzido teste com custo", tipo: "P", situacao: "A", formato: "S", precoCusto: 40, estoque: { saldoVirtualTotal: 0, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 0, saldoVirtual: 0 }] },
   // Cadastrado no Bling sem o traço.
   { id: 6003, codigo: "ZT00022", nome: "Escova teste", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 5, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }, { id: 2, saldoFisico: 1, saldoVirtual: 1 }] },
 ];
@@ -196,7 +197,7 @@ const servidor = http.createServer((req, res) => {
     if (m) { const c = CONTATOS.find((x) => x.id === Number(m[1])); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }
     if (u.pathname === "/produtos" && q.getAll("codigos[]").length) {
       const cs = q.getAll("codigos[]");
-      const l = PRODUTOS.filter((p) => cs.includes(p.codigo)).map(({ id, codigo, nome, tipo, situacao, formato, estoque }) => ({ id, codigo, nome, tipo, situacao, formato, estoque: { saldoVirtualTotal: estoque.saldoVirtualTotal } }));
+      const l = PRODUTOS.filter((p) => cs.includes(p.codigo)).map(({ id, codigo, nome, tipo, situacao, formato, precoCusto, estoque }) => ({ id, codigo, nome, tipo, situacao, formato, precoCusto, estoque: { saldoVirtualTotal: estoque.saldoVirtualTotal } }));
       return json(res, 200, { data: l });
     }
     m = u.pathname.match(/^\/produtos\/(\d+)$/);
