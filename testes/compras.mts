@@ -1,7 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import {
-  atende, chegaTarde, faltaQuantidade, grupoDoItem, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
-  proximoNivel, resolvidas, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
+  atende, chegaTarde, faltaQuantidade, grupoDoItem, lerRetorno, marcarInicial, margemDasPecas, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porFornecedor, pronta,
+  proximoNivel, resolvidas, respostaAnterior, soTem, sugerirEstoque, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS } from "../src/lib/oficina.ts";
 
@@ -61,6 +61,17 @@ ok(resolvidas([{ ...inteira, itens: l.itens.map((i) => ({ ...i, fornecedor: "Gam
 const pc = (fornecedor: string, codigo: string, qtd: number, valor: number, os: string) => ({ fornecedor, codigo, nome: codigo, qtd, valor, os, soTem: null });
 const pf = porFornecedor([pc("Hunter", "Z", 1, 0, "OS 9"), pc("Xavier", "A", 1, 10, "OS 1"), pc("TV Lar", "B", 1, 50, "OS 1"), pc("Xavier", "A", 2, 20, "OS 2")]);
 ok(pf.map((f) => f.fornecedor).join() === "TV Lar,Xavier,Hunter" && pf[1].total === 30 && pf[1].pecas.length === 1 && pf[1].pecas[0].qtd === 3 && pf[1].pecas[0].os === "OS 1, OS 2", "compra por fornecedor soma a mesma peça e o valor");
+
+const guardada = (fornecedor: string, preco: number | null, naoTem = false) => ({ grupo: "A", fornecedor, naoTem, preco });
+ok(respostaAnterior([guardada("Gama", 90), guardada("Xavier", 70), guardada("Gama", 90), guardada("Gama", 100)], "A", "Gama")?.preco === 100, "resposta nova não apaga a anterior");
+ok(respostaAnterior([guardada("Gama", 90), guardada("Gama", null, true)], "A", "Gama")?.naoTem === true && respostaAnterior([guardada("Gama", 90)], "A", "Gama") === null && respostaAnterior([], "A", "Gama") === null, "antes não tinha, ou primeira resposta");
+const v = (chave: string, qtd: number, venda: number, custo: number | null) => ({ chave, qtd, venda, custo });
+const mg = margemDasPecas([v("A", 1, 100, 50), v("B", 2, 50, 25)], [{ chave: "A", qtd: 1, preco: 70 }]);
+ok(mg?.antes === 50 && mg.depois === 40, "margem só das peças, com o preço da compra", mg);
+const mp = margemDasPecas([v("A", 5, 100, 50)], [{ chave: "A", qtd: 3, preco: 80 }]);
+ok(mp?.antes === 50 && mp.depois === 32, "3 compradas agora e 2 do estoque: cada parte com o seu custo", mp);
+ok(margemDasPecas([v("A", 1, 100, null)], []) === null && margemDasPecas([v("A", 1, 0, 10)], []) === null && margemDasPecas([v("A", 1, 100, null)], [{ chave: "A", qtd: 1, preco: 60 }])?.depois === 40, "sem custo ou sem venda não inventa margem");
+ok(margemDasPecas([v("A", 1, 100, 50), v("A", 1, 100, 50)], [{ chave: "A", qtd: 2, preco: 60 }])?.depois === 40, "mesma peça em duas linhas da OS");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

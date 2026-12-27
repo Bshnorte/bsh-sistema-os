@@ -11,7 +11,7 @@ import {
   carregarLotes, criarLote, fecharSeAcabou, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, faltaQuantidade, melhor, passaDoLimite, pronta, proximoNivel, reais, resolvidas, respostas, textoPedido, valorDaLinha, type Atende, type Linha, type PecaComprada, type Regra,
+  atende, faltaQuantidade, margemDasPecas, melhor, passaDoLimite, pronta, proximoNivel, reais, resolvidas, respostas, textoPedido, valorDaLinha, type Atende, type Linha, type PecaComprada, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -214,6 +214,11 @@ export async function salvarRetorno(id: number, fornecedor: string, resp: { grup
       };
     });
     if (!linhas.length) throw new Aviso("Preencha ao menos uma peça.");
+    // Toda resposta fica guardada: a nova não apaga a anterior (26/12/2026).
+    const novas = linhas.filter((y) => !acharLinha(l, y.grupo).cotacoes.some((c) => c.fornecedor === fornecedor && c.respondido && c.naoTem === y.nao_tem && c.preco === y.preco && c.qtdTem === y.qtd_tem && c.prazo === y.prazo));
+    if (novas.length) checar((await admin.from("compras_respostas").insert(novas.map((y) => ({
+      lote_id: id, grupo: y.grupo, codigo: acharLinha(l, y.grupo).codigo, fornecedor, nao_tem: y.nao_tem, preco: y.preco, qtd_tem: y.qtd_tem, prazo: y.prazo, respondido_em: agora, por: eu.id,
+    })))).error);
     // Quem respondeu já tinha recebido o pedido, mesmo que ninguém tenha marcado.
     checar((await admin.from("compras_cotacoes").upsert(linhas, { onConflict: "lote_id,grupo,fornecedor" })).error);
     await admin.from("compras_cotacoes").update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).is("enviado_em", null).not("respondido_em", "is", null);
@@ -309,18 +314,19 @@ export async function lerAprovacao(id: number): Promise<{ dados?: Aprovacao; err
     const margens = new Map<number, { antes: number; depois: number }>();
     if (eu.perfil === "gestor" && ids.length) {
       const [{ data: vendas }, { data: totais }] = await Promise.all([
-        admin.from("os_bling_itens").select("os_bling_id, codigo, quantidade").eq("tipo", "peca").in("os_bling_id", ids).limit(3000),
+        admin.from("os_bling_itens").select("os_bling_id, tipo, codigo, quantidade, valor_unitario, desconto").in("os_bling_id", ids).limit(5000),
         admin.from("os_bling").select("bling_id, total").in("bling_id", ids),
       ]);
-      const prod = await produtosPorCodigo((vendas ?? []).map((v) => String(v.codigo ?? ""))).catch(() => null);
-      if (prod) for (const t of totais ?? []) {
-        const total = Number(t.total), minhas = (vendas ?? []).filter((v) => v.os_bling_id === t.bling_id);
-        const custos = minhas.map((v) => ({ k: chaveCodigo(String(v.codigo ?? "")), q: Number(v.quantidade) || 1, c: prod.get(chaveCodigo(String(v.codigo ?? "")))?.custo ?? null }));
-        // Sem custo de alguma peça não dá para dizer a margem.
-        if (!(total > 0) || custos.some((c) => c.c == null)) continue;
-        const compra = new Map(itens.filter((i) => i.os === Number(t.bling_id)).map((i) => [chaveCodigo(i.codigo), i.preco ?? 0]));
-        const antes = custos.reduce((s, c) => s + c.c! * c.q, 0), depois = custos.reduce((s, c) => s + (compra.get(c.k) ?? c.c!) * c.q, 0);
-        margens.set(Number(t.bling_id), { antes: Math.round((1 - antes / total) * 100), depois: Math.round((1 - depois / total) * 100) });
+      const prod = await produtosPorCodigo((vendas ?? []).filter((v) => v.tipo === "peca").map((v) => String(v.codigo ?? ""))).catch(() => null);
+      if (prod) for (const o of ids) {
+        const dela = (vendas ?? []).filter((v) => Number(v.os_bling_id) === o).map((v) => ({ v, qtd: Number(v.quantidade) || 1, unit: Number(v.valor_unitario ?? 0) * (1 - (Number(v.desconto) || 0) / 100) }));
+        // Desconto dado na OS inteira: divide por igual entre peças e mão de obra.
+        const cheio = dela.reduce((s, x) => s + x.unit * x.qtd, 0), total = Number(totais?.find((t) => Number(t.bling_id) === o)?.total), fator = total > 0 && total < cheio ? total / cheio : 1;
+        const m = margemDasPecas(dela.filter((x) => x.v.tipo === "peca").map((x) => {
+          const chave = chaveCodigo(String(x.v.codigo ?? ""));
+          return { chave, qtd: x.qtd, venda: x.unit * fator, custo: prod.get(chave)?.custo ?? null };
+        }), itens.filter((i) => i.os === o).map((i) => ({ chave: chaveCodigo(i.codigo), qtd: i.qtd, preco: i.preco ?? 0 })));
+        if (m) margens.set(o, m);
       }
     }
     const os = ids.map((o) => of.entrada.os.find((x) => x.id === o) ?? { id: o, n: itens.find((i) => i.os === o)?.n ?? "?", maq: "", saida: null, minuto: null, pecas: [] })

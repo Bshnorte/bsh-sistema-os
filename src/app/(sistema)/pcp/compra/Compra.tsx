@@ -124,7 +124,7 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
                 {(extras.length > 0 || l.ninguemTem || manaus != null || (ajuda?.compativeis[l.grupo] ?? []).length > 0 || (l.itens.length === 1 && l.estoque)) && (
                   <div className="of-acoes">
                     {extras.map((c) => caixa(c.fornecedor))}
-                    {manaus != null && <span className="of-s">Makita em Manaus: {manaus > 0 ? `${manaus} un.` : "sem estoque"}</span>}
+                    {manaus != null && <span className="of-s">Makita em Manaus: {manaus > 0 ? `${manaus} un.` : "sem estoque"}{ajuda?.planilha && <span className={ajuda.planilha.dias > 1 ? "of-am" : undefined}>, planilha de {ajuda.planilha.data}{ajuda.planilha.dias > 1 ? `, há ${ajuda.planilha.dias} dias` : ""}</span>}</span>}
                     {l.ninguemTem && !h && <><span className="of-r">Ninguém tem na praça.</span>{!l.estoque && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => passarAgora(lote.id, l.grupo))}>Próximo lote, pela internet</button>}</>}
                     {(ajuda?.compativeis[l.grupo] ?? []).map((c) => <button key={c.id} type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarCompativel(lote.id, l.grupo, c.id))}>Usar a compatível {c.codigo}</button>)}
                     {l.estoque && l.itens.length === 1 && <Quantidade q={l.qtd} ocupado={ocupado} mudar={(q) => rodar(() => mudarQtd(lote.id, l.itens[0].id, q))} />}
@@ -168,9 +168,9 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
                 <div><div className="of-ops">
                   {h ? <span className="of-op sim"><b>Hunter, sem custo</b>usada da OS {h.hunterN}</span> : l.cotacoes.filter((c) => c.marcado).map((c) => {
                     const a = l.avisos[c.fornecedor];
-                    if (c.naoTem || c.preco == null) return <span key={c.fornecedor} className="of-op no"><b>{c.fornecedor}</b>{c.naoTem ? "não tem" : c.enviado ? "esperando resposta" : "falta enviar"}</span>;
+                    if (c.naoTem || c.preco == null) return <span key={c.fornecedor} className="of-op no"><b>{c.fornecedor}</b>{c.naoTem ? `não tem${c.antes?.preco != null ? `, antes ${reais(c.antes.preco)}` : ""}` : c.enviado ? "esperando resposta" : "falta enviar"}</span>;
                     return <button key={c.fornecedor} type="button" className={`of-op${l.melhor === c.fornecedor ? " sim" : ""}`} aria-pressed={l.melhor === c.fornecedor} disabled={ocupado} onClick={() => rodar(() => escolher(lote.id, l.grupo, c.fornecedor))}>
-                      <b>{c.fornecedor} {reais(c.preco)}</b>{c.prazo}{a?.soTem != null && <em>só tem {a.soTem}</em>}{a?.tarde.length > 0 && <em>chega tarde para a OS {a.tarde.join(", ")}</em>}</button>;
+                      <b>{c.fornecedor} {reais(c.preco)}</b>{c.prazo}{c.antes && <em>antes {c.antes.naoTem ? "não tinha" : reais(c.antes.preco ?? 0)}</em>}{a?.soTem != null && <em>só tem {a.soTem}</em>}{a?.tarde.length > 0 && <em>chega tarde para a OS {a.tarde.join(", ")}</em>}</button>;
                   })}
                 </div>
                 {net && <div className="of-acoes"><span className="of-am">Falta o cliente aceitar o novo prazo.</span><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => pedirAceite(lote.id, l.grupo))}>Avisar o consultor</button><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => clienteAceitou(lote.id, l.grupo))}>O cliente aceitou</button></div>}

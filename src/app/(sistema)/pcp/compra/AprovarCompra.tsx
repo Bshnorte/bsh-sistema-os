@@ -37,7 +37,7 @@ export function AprovarCompra({ lote }: { lote: number }) {
         <div key={o.id} className="of-apr-o">
           {porOs ? <label className="of-ch lg"><input type="checkbox" checked={!fora.has(`o${o.id}`)} onChange={() => troca(`o${o.id}`)} data-teste={`aprovar-os-${o.n}`} /><b>OS {o.n}</b><b className="dir">{reais(o.valor)}</b></label> : <p className="of-entre"><b>OS {o.n}</b><b>{reais(o.valor)}</b></p>}
           <p className="of-s">{o.maq}, {o.saida}</p>
-          <p><span className={`of-tg ${seloAtende(o).cor}`}>{seloAtende(o).nome}</span> {textoAtende(o)}{o.margem && <span className={`of-tg ${o.margem.depois < 30 ? "r" : ""}`}>margem {o.margem.antes}%, fica {o.margem.depois}%</span>}</p>
+          <p><span className={`of-tg ${seloAtende(o).cor}`}>{seloAtende(o).nome}</span> {textoAtende(o)}{o.margem && <span className={`of-tg ${o.margem.depois < 30 ? "r" : ""}`}>margem das peças {o.margem.antes}%, fica {o.margem.depois}%</span>}</p>
           {o.itens.map((i) => <p key={i.id} className="of-s">{i.texto}</p>)}
         </div>
       ))}
