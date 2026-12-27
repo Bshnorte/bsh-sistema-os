@@ -1,6 +1,6 @@
 "use server";
 
-import { usuarioAtual } from "@/lib/usuario";
+import { exigirComercial } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { blingGet } from "@/lib/bling";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
@@ -22,7 +22,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ehOrcada = (s: string | null) => semAcento(String(s ?? "")).toLowerCase().trim() === "orcada";
 
 export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
-  await usuarioAtual();
+  await exigirComercial();
   if (!Number.isSafeInteger(blingId)) return { ok: false, mensagem: "OS inválida." };
   const admin = clienteAdmin();
   const { data: base } = await admin.from("os_bling").select("contato_bling_id, cliente_id").eq("bling_id", blingId).maybeSingle();
@@ -98,7 +98,7 @@ export async function abrirQuadroOrcamento(blingId: number): Promise<Quadro> {
 
 /** Guarda a lista de e-mails da empresa (substitui a anterior). */
 export async function salvarEmailsOrcamento(contatoId: number, emails: EmailOrc[]): Promise<{ ok: boolean; mensagem?: string }> {
-  const u = await usuarioAtual();
+  const u = await exigirComercial();
   if (!Number.isSafeInteger(contatoId)) return { ok: false, mensagem: "Cliente inválido." };
   const limpos = [...new Map(emails
     .map((e) => ({ email: String(e.email).trim().toLowerCase(), papel: e.papel === "copia" ? "copia" : "para" }))
@@ -116,7 +116,7 @@ export async function salvarEmailsOrcamento(contatoId: number, emails: EmailOrc[
 
 /** Anota no histórico de cada OS que o orçamento foi gerado, impresso ou baixado. */
 export async function registrarOrcamento(blingIds: number[], acao: "impresso" | "baixado"): Promise<void> {
-  const u = await usuarioAtual();
+  const u = await exigirComercial();
   const ids = blingIds.filter(Number.isSafeInteger).slice(0, 60);
   if (!ids.length) return;
   await clienteAdmin().from("orcamento_eventos").insert(ids.map((id) => ({ os_bling_id: id, acao, usuario_id: u.id })));

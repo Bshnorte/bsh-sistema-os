@@ -10,7 +10,7 @@ import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
   alocarPagamentos, cartoesValidos, chanceDeFechar, decisaoDaOs, desdeQuando, diasNaSituacao, faixaDe, lerEstadia,
   lerLimites, LIMITES_INICIAIS, ESTADIA_INICIAL, metricaDoMes, montarBaseChance, proximaAcao, semAcento,
-  situacaoDoPainel, valorDaOs, ehManutencaoInviavel, taxaAnalise, SITUACAO_INVIAVEL, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
+  situacaoDoPainel, valorDaOs, ehManutencaoInviavel, taxaAnalise, taxaAReceber, SITUACAO_INVIAVEL, type BaseChance, type Chance, type Estadia, type Faixa, type GrupoOp, type Limites,
   type MetricaMes, type Mudanca,
 } from "@/lib/painel";
 
@@ -45,6 +45,10 @@ export type OsPainel = {
   docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null };
   /** Texto livre usado pela busca (observações internas). */
   textoBusca: string;
+  /** Data prevista do Bling = data combinada com o cliente (aaaa-mm-dd). */
+  dataPrevista: string | null;
+  /** Recusadas: taxa de análise que ainda se recebe. Nas outras, null. */
+  taxaReceber: number | null;
 };
 export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
 export type ResumoMes = { metrica: MetricaMes; aprovacao: number | null; ticket: number | null; hoje: number };
@@ -60,7 +64,7 @@ export type DadosPainel = {
 
 type Linha = {
   bling_id: number; numero: string; data: string | null; data_conclusao: string | null; situacao_nome: string | null;
-  equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null;
+  equipamento: string | null; total: number | string | null; cliente_id: string | null; vendedor: number | string | null; data_prevista: string | null;
   observacoes_internas: string | null; observacoes_servico: string | null; categoria?: number | string | null; totalServicos?: number | string | null;
 };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
@@ -86,6 +90,8 @@ async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resp
   return todas;
 }
 
+/** "2026-12-28" ou null (o Bling manda "0000-00-00" quando não há data). */
+const dia = (d: string | null | undefined) => (d && !d.startsWith("0000") ? d.slice(0, 10) : null);
 const grupoTexto = (equipamento: string | null) => grupoDaMaquina(primeiraLinha(equipamento)) ?? "outros";
 
 /**
@@ -139,7 +145,7 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
   const sessao = await clienteDaSessao();
   let q = admin
     .from("os_bling")
-    .select("bling_id, numero, data, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
+    .select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
     .in("situacao_id", ids);
   if (periodo) q = q.gte("data", periodo.de).lte("data", `${periodo.ate}T23:59:59`);
   const { data, error } = await q.order("data", { ascending: false }).limit(MAX_ENCERRADAS);
@@ -189,6 +195,8 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
       acao: "Encerrada",
       docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: false },
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
+      dataPrevista: dia(o.data_prevista),
+      taxaReceber: null,
     } satisfies OsPainel;
   });
 }
@@ -219,7 +227,7 @@ export async function carregarPainel(): Promise<DadosPainel> {
     await lerTudo<Linha>((de, ate) =>
       admin
         .from("os_bling")
-        .select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
+        .select("bling_id, numero, data, data_conclusao, data_prevista, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
         .order("bling_id")
         .range(de, ate) as unknown as Resposta<Linha>,
@@ -310,6 +318,8 @@ export async function carregarPainel(): Promise<DadosPainel> {
       acao: proximaAcao(sit.chave, dias, limite, estadia),
       docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id), ia: coresIa.get(o.bling_id) ?? null },
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
+      dataPrevista: dia(o.data_prevista),
+      taxaReceber: sit.grupo === "recusadas" ? taxaAReceber(o.totalServicos, o.observacoes_internas, pagamentos.get(o.numero)?.pago ?? 0) : null,
     };
   });
 

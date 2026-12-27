@@ -2,9 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { exigirGestor, usuarioAtual } from "@/lib/usuario";
+import { exigirGestor, exigirComercial } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
+import { carregarEncerradas, contarEncerradas, type OsPainel } from "./dados";
 import { cartoesValidos, CARTOES_ESCOLHA } from "@/lib/painel";
 
 /**
@@ -37,7 +38,7 @@ export async function salvarVendedor(form: FormData): Promise<void> {
 
 /** Troca um dos 2 cartões que o usuário escolhe (posição 0 ou 1). Só para o próprio usuário. */
 export async function salvarCartao(form: FormData): Promise<void> {
-  const usuario = await usuarioAtual();
+  const usuario = await exigirComercial();
   const pos = Number(form.get("posicao")) === 1 ? 1 : 0;
   const chave = String(form.get("cartao") ?? "");
   const volta = String(form.get("volta") ?? "/painel");
@@ -54,7 +55,7 @@ export async function salvarCartao(form: FormData): Promise<void> {
 
 /** Guarda os filtros atuais com um nome (visão salva do próprio usuário). */
 export async function salvarVisao(form: FormData): Promise<void> {
-  await usuarioAtual();
+  await exigirComercial();
   const nome = String(form.get("nome") ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
   const filtros = String(form.get("filtros") ?? "").replace(/^\?/, "").slice(0, 1500);
   if (!nome) redirect(`/painel?${filtros}`);
@@ -68,7 +69,7 @@ export async function salvarVisao(form: FormData): Promise<void> {
 }
 
 export async function apagarVisao(form: FormData): Promise<void> {
-  await usuarioAtual();
+  await exigirComercial();
   const id = String(form.get("id") ?? "");
   if (/^[0-9a-f-]{36}$/i.test(id)) {
     const sessao = await clienteDaSessao();
@@ -76,4 +77,13 @@ export async function apagarVisao(form: FormData): Promise<void> {
   }
   revalidatePath("/painel");
   redirect("/painel");
+}
+
+/** OS encerradas das situações marcadas, dentro do período (só quando alguém marca). Só leitura. */
+export async function lerEncerradas(nomes: string[], periodo: { de: string; ate: string } | null): Promise<OsPainel[]> {
+  await exigirComercial();
+  const dia = /^\d{4}-\d{2}-\d{2}$/;
+  if (!Array.isArray(nomes) || (periodo && !(dia.test(periodo.de) && dia.test(periodo.ate)))) return [];
+  const ids = (await contarEncerradas()).filter((e) => nomes.includes(e.nome)).map((e) => e.id);
+  return carregarEncerradas(ids, periodo);
 }

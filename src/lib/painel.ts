@@ -322,6 +322,14 @@ export function taxaNoBling(texto: string | null | undefined): boolean {
   return semAcento(String(texto ?? "")).split(/[\n;.]/).some((l) => /\btaxa\b.*\b(paga|pago|pg|dispensada)\b/i.test(l) && !/\b(nao|sem|falta|faltou|se|ser|sera|quando|pendente)\b/i.test(l));
 }
 
+/** Taxa de análise que ainda se recebe da recusada: menos o pago; zero se está anotada como paga ou dispensada. */
+export function taxaAReceber(totalServicos: number | string | null | undefined, obs: string | null | undefined, pago: number): number {
+  const taxa = taxaAnalise(totalServicos);
+  if (pago > 0) return Math.max(0, Math.round((taxa - pago) * 100) / 100);
+  // Liberada sem pagamento continua devendo (paga na retirada).
+  return taxaNoBling(obs) && !RE_LIBERADO.test(semAcento(String(obs ?? ""))) ? 0 : taxa;
+}
+
 export type SituacaoPagamento = { pago: number; falta: number | null; conferir: boolean; grupo: string[] };
 
 /**

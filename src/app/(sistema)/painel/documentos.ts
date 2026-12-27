@@ -1,6 +1,6 @@
 "use server";
 
-import { usuarioAtual } from "@/lib/usuario";
+import { exigirComercial } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
@@ -15,7 +15,7 @@ export type Documento =
   | { tipo: "erro"; mensagem: string };
 
 export async function lerDocumento(blingId: number, tipo: string): Promise<Documento> {
-  await usuarioAtual();
+  await exigirComercial();
   if (!Number.isSafeInteger(blingId)) return { tipo: "erro", mensagem: "OS inválida." };
   // Ao abrir (gestor, 15/12/2026): relê do Bling se a cópia tem mais de 1 minuto.
   const releitura = tipo === "nf" ? { erro: null } : await relerSeAntiga(blingId);

@@ -1,4 +1,4 @@
-import { usuarioAtual } from "@/lib/usuario";
+import { exigirComercial } from "@/lib/usuario";
 import { gerarPdfOrcamento, nomeDoArquivo } from "@/lib/orcamento";
 import { LOJA_PADRAO, lerDadosOrcamento, logoDaLoja } from "@/lib/orcamento-servidor";
 import { mensagemErroBling } from "@/lib/bling-leitura";
@@ -6,7 +6,7 @@ import { mensagemErroBling } from "@/lib/bling-leitura";
 // PDF do orçamento de UMA OS, lido do Bling na hora. Só para quem está logado.
 // ?baixar=1 → arquivo para baixar; sem ele → abre na tela (prévia/impressão).
 export async function GET(req: Request, ctx: { params: Promise<{ blingId: string }> }) {
-  await usuarioAtual();
+  await exigirComercial();
   const { blingId } = await ctx.params;
   const id = Number(blingId);
   if (!Number.isSafeInteger(id) || id <= 0) return new Response("OS inválida.", { status: 400 });

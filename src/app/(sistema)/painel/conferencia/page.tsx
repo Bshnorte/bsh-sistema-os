@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { usuarioAtual } from "@/lib/usuario";
+import { exigirComercial } from "@/lib/usuario";
 import { dataCurta, reais } from "@/lib/atendimento";
 import { carregarPainel } from "../dados";
 import { BotaoImprimir } from "./BotaoImprimir";
@@ -14,7 +14,7 @@ const idadeEmDias = (d: string | null, hoje: string) =>
   d ? Math.max(0, Math.round((Date.parse(hoje) - Date.parse(d.slice(0, 10))) / 86400000)) : null;
 
 export default async function ConferenciaConcluidas() {
-  await usuarioAtual();
+  await exigirComercial();
   const dados = await carregarPainel();
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" });
   const lista = dados.lista
