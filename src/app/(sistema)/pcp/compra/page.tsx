@@ -37,7 +37,7 @@ export default async function PaginaCompra({ searchParams }: { searchParams: Pro
   return (
     <Tela setor="pcp" titulo="Lista de compra" dados={d}>
       <Compra key={lote?.id ?? 0} lotes={lotes.map((l) => ({ id: l.id, situacao: l.situacao, urgente: l.urgente, os: [...new Set(l.itens.map((i) => i.n).filter((n): n is string => Boolean(n)))], atende: l.situacao === "fim" ? [] : atendidas(l) }))}
-        lote={lote ? { id: lote.id, situacao: lote.situacao, urgente: lote.urgente, itens: lote.itens } : null} linhas={vista} fornecedores={(forn.data ?? []) as Fornecedor[]}
+        lote={lote ? { id: lote.id, situacao: lote.situacao, urgente: lote.urgente, motivo: lote.motivo, itens: lote.itens } : null} linhas={vista} fornecedores={(forn.data ?? []) as Fornecedor[]}
         os={os.map((o) => ({ id: o.id, n: o.n, saida: textoSaida(o, x.agora).replace(/^sai /, ""), marcada: noLote.has(o.id), corte: dentroDoCorte(o, x) }))}
         atende={lote ? atendidas(lote) : []}
         pediuHoje={hoje} valorOs={soma(false)} valorEstoque={soma(true)} limite={LIMITE_ESTOQUE} gestor={d.eu.perfil === "gestor"} />

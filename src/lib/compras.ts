@@ -25,7 +25,7 @@ export type Cotacao = {
 export type ItemCompra = {
   id: number; os: number | null; n: string | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; usado: string | null;
   situacao: "cotando" | "marcus" | "comprada" | "chegou" | "passou" | "tirada";
-  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null;
+  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null; recusadaEm?: string | null;
 };
 /** Uma linha da lista: a mesma peça de várias OS é comprada junta. */
 export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[] };
@@ -212,26 +212,6 @@ export function respostaAnterior(l: RespostaGuardada[], grupo: string, fornecedo
   const dele = l.filter((x) => x.grupo === grupo && x.fornecedor === fornecedor), agora = dele[0];
   const a = agora && dele.find((x) => x.naoTem !== agora.naoTem || x.preco !== agora.preco);
   return a ? { naoTem: a.naoTem, preco: a.preco } : null;
-}
-export type PecaVendida = { chave: string; qtd: number; venda: number; custo: number | null };
-/**
- * Margem SÓ das peças (gestor, 26/12/2026): venda das peças na OS, já com os descontos, contra o custo do Bling (antes)
- * e contra o preço desta compra (depois; o que não é desta compra segue no custo do Bling). A mão de obra fica de fora.
- * null = falta a venda ou o custo de alguma peça.
- */
-export function margemDasPecas(pecas: PecaVendida[], compra: { chave: string; qtd: number; preco: number }[]): { antes: number; depois: number } | null {
-  let venda = 0, antes = 0, depois = 0;
-  const m = new Map<string, PecaVendida>();
-  for (const p of pecas) { const ja = m.get(p.chave); m.set(p.chave, ja ? { ...ja, qtd: ja.qtd + p.qtd, venda: (ja.venda * ja.qtd + p.venda * p.qtd) / (ja.qtd + p.qtd) } : p); }
-  for (const p of m.values()) {
-    const minhas = compra.filter((c) => c.chave === p.chave), qtd = minhas.reduce((s, c) => s + c.qtd, 0), pago = minhas.reduce((s, c) => s + c.qtd * c.preco, 0), resto = Math.max(0, p.qtd - qtd);
-    if (p.custo == null && (!qtd || resto > 0)) return null;
-    venda += p.venda * p.qtd;
-    antes += (p.custo ?? pago / qtd) * p.qtd;
-    depois += pago + resto * (p.custo ?? 0);
-  }
-  const pct = (custo: number) => Math.round((1 - custo / venda) * 100);
-  return venda > 0 ? { antes: pct(antes), depois: pct(depois) } : null;
 }
 export type PecaComprada = { fornecedor: string; codigo: string; nome: string; qtd: number; valor: number; os: string };
 /** Junta a compra por fornecedor, a mesma peça numa linha só; o de maior valor primeiro e o Hunter no fim. */

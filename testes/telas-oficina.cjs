@@ -140,12 +140,12 @@ const PECAS = [
     await h.waitForSelector('.of-op.sim'); await foto(h, 'lista-completa');
     await h.click(t('liberar-lote')); await aviso(h); await h.waitForSelector('text=enviado para o Marcus'); ok(true, 'lote enviado para o Marcus');
 
-    // ── Marcus aprova na Chavinha ──
+    // ── a Chavinha avisa e o Marcus aprova na Gerência ──
     const m = await entrar(contas.gestor); await m.waitForTimeout(1500);
     if (!(await m.locator(t('chavinha-painel')).count())) await m.locator('[data-teste^="chavinha"]').first().click();
-    await m.waitForSelector(t('aprovacao'), { timeout: 20000 }); await m.waitForSelector(t('aprovar')); if (shots) await m.screenshot({ path: `${shots}/chavinha.png` });
-    await m.locator(t('por-os')).last().click(); await m.locator(t('aprovar-os-79003')).last().uncheck(); if (shots) await m.screenshot({ path: `${shots}/chavinha-os.png` });
-    await m.locator(t('aprovar')).last().click(); await m.waitForSelector('text=já liberado para compra', { timeout: 15000 }); ok(true, 'aprovou por OS dentro da Chavinha');
+    await m.locator(t('chavinha-abrir-compra')).first().click(); await m.waitForURL(/gerencia\/compras/); await m.waitForSelector(t('aprovar')); ok(!await m.locator(`${t('chavinha-painel')} ${t('aprovar')}`).count(), 'a Chavinha só leva para a Gerência');
+    await m.goto(B + '/gerencia/compras?lote=' + psql("select lote_id from public.compras_itens where bling_id = 791002 and situacao = 'marcus'")); await m.locator(t('aprovar-os-79003')).uncheck(); await m.locator(t('aprovar-os-79002')).check(); if (shots) await m.screenshot({ path: `${shots}/gerencia-compras.png` });
+    await m.locator(t('aprovar')).click(); await m.waitForSelector('[data-teste^="acompanhar-"]', { timeout: 15000 }); ok(true, 'aprovou por OS na Gerência');
     ok(psql("select count(*) from public.compras_itens where bling_id = 791002 and situacao = 'comprada'") === '1', 'a peça da 79002 ficou comprada');
     ok(psql("select count(*) from public.compras_itens where bling_id = 791003 and situacao = 'cotando'") === '1', 'a da 79003 passou para o próximo lote');
     await h.reload(); await h.goto(B + '/pcp/compra?lote=' + psql("select lote_id from public.compras_itens where bling_id = 791002 and situacao = 'comprada'"));

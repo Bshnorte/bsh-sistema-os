@@ -8,7 +8,6 @@ import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { NotasACobrar } from "@/componentes/Entradas";
-import { AprovarCompra } from "./AprovarCompra";
 import { OsAtendidas, PorFornecedor, seloAtende } from "./Resumo";
 import {
   chegouCompra, clienteAceitou, enviarPedidoKommo, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
@@ -18,7 +17,7 @@ import type { Ajuda } from "./ajuda-servidor";
 
 export type LinhaVista = Linha & { ordem: string[]; melhor: string | null; pronta: boolean; ninguemTem: boolean; valor: number; partes: { fornecedor: string; qtd: number; valor: number; os: string[] }[]; sobra: number; avisos: Record<string, { tarde: string[]; soTem: number | null }> };
 type OsVista = Atende & { n: string; saida: string };
-type LoteVista = { id: number; situacao: SitLote; urgente: boolean; itens: ItemCompra[] };
+type LoteVista = { id: number; situacao: SitLote; urgente: boolean; motivo: string | null; itens: ItemCompra[] };
 const NOME_LOTE: Record<SitLote, [string, string]> = { cotando: ["cotando", "a"], marcus: ["com o Marcus", "a"], comprado: ["comprado, a caminho", ""], fim: ["tudo chegou", "o"] };
 const numero = (t: string) => { const n = Number(t.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
 /** Leitura demorada por fora das ações, para não segurar os botões. Desiste em 30 segundos. */
@@ -58,8 +57,8 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs,
       {!lote && <section className="of-cx"><p>Ainda não há lote de compra. A peça que você marcar como “Não tem” na separação abre um lote sozinha.</p></section>}
       {lote?.situacao === "cotando" && <Cotando {...{ acao, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }} />}
       {lote?.situacao === "marcus" && (
-        <section className="of-cx"><h2>Lote {lote.id} enviado para o Marcus pela Chavinha</h2>
-          {gestor ? <AprovarCompra lote={lote.id} /> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
+        <section className="of-cx"><h2>Lote {lote.id} enviado para o Marcus</h2>
+          {gestor ? <p><Link href={`/gerencia/compras?lote=${lote.id}`} className="of-b p" data-teste="ir-aprovar">Avaliar na Gerência</Link></p> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
         </section>
       )}
       {(lote?.situacao === "comprado" || lote?.situacao === "fim") && <Comprado acao={acao} lote={lote} fornecedores={fornecedores} />}
@@ -98,6 +97,7 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
     <>
       <section className="of-cx"><div className="of-entre"><h2>Lista do lote {lote.id}{lote.urgente && <span className="of-tg r">urgente</span>}</h2>
         {linhas.length > 0 && <a className={`of-b${podeLiberar ? " ok" : ""}`} href="#liberar" data-teste="ir-liberar">{prontas.length} de {linhas.length} com preço, {podeLiberar ? "ir liberar" : "ver o resumo"}</a>}</div>
+        {lote.motivo && <p className="of-av v" data-teste="motivo-devolucao"><b>O Marcus devolveu esta compra.</b> Para rever: {lote.motivo}</p>}
         <p className="of-s">Só entra o que estiver marcado. OS que já está em outro lote não aparece aqui.</p>
         <div className="of-acoes">
           <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => osDosProximosDias(lote.id))}>Marcar as dos próximos 3 dias</button>
