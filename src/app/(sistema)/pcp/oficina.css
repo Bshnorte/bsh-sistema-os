@@ -213,3 +213,5 @@ body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) 
 .of-pegar { display: table; margin-top: 3px; padding: 2px 10px; border-radius: 6px; background: #dcefe3; color: #14532d; font-size: 17px; font-weight: 700; white-space: nowrap; } .of-pegar.vazia { background: #eef1f4; color: var(--su, #5b6b7a); font-size: 13px; font-weight: 400; }
 /* Recebimento da compra: preço cobrado e o que houve com a peça. */
 .of-dif { margin: 6px 0 2px; font-size: 13px; } .of-dif .of-veio { width: 92px; margin-left: 6px; }
+/* O que a IA leu com dúvida: o PCP confere antes de salvar. */
+.of-duvida { flex-basis: 100%; grid-column: 1 / -1; margin: 2px 0 0; }

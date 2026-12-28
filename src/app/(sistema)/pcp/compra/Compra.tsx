@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { freteDe, lerRetorno, passaDoLimite, PRAZOS, reais, repartirChegada, soHunter, textoCompra, textoPedido, type Divergencia, type Giro, type ItemCompra, type MotivoFalta, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
+import { juntar, leuTudo, type Lida } from "@/lib/resposta-fornecedor";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { NotasACobrar } from "@/componentes/Entradas";
 import { Matriz } from "./Matriz";
 import { e, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  chegouCompra, clienteAceitou, conferirHunter, devolvida, enviarPedidoKommo, escolhaDoSistema, escolher, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
+  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, devolvida, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
@@ -286,23 +287,43 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
   const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(l.cotacoes.find((x) => x.fornecedor === f), l)])));
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
-  const ler = () => {
-    const r = lerRetorno(colado, linhas.map((l) => l.codigo));
+  const [lendo, setLendo] = useState(false), [nota, setNota] = useState(CONTATO_FORNECEDOR[f] ? "Procurando a resposta no Kommo…" : ""), [duvidas, setDuvidas] = useState<Record<string, string>>({});
+  // Traz sozinho o que o fornecedor escreveu, sem passar por cima do que já foi colado.
+  useEffect(() => {
+    if (!CONTATO_FORNECEDOR[f]) return;
+    let vivo = true;
+    buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); if (r.texto) setColado((x) => x || r.texto!); }).catch(() => vivo && setNota(""));
+    return () => { vivo = false; };
+  }, [lote, f]);
+  // Primeiro a leitura fixa, sem custo. A IA só entra no que ela não deu conta.
+  const ler = async () => {
+    const codigos = linhas.map((l) => l.codigo), fixa = lerRetorno(colado, codigos);
+    let r: Map<string, Lida> = juntar(fixa, new Map()), falhou = "";
+    if (!leuTudo(fixa, codigos)) {
+      setLendo(true);
+      try { const ia = await lerComIa(lote, f, colado); if (ia.lidas) r = juntar(fixa, new Map(ia.lidas)); else falhou = ia.erro ?? ""; } catch { falhou = "A IA não respondeu agora."; }
+      setLendo(false);
+    }
     for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: txt(x.qtd ?? l.qtd), prazo: x.prazo ?? "" }); }
-    acao.avisar(r.size ? `Li ${r.size} de ${linhas.length} peças. Confira antes de salvar.` : "Não achei os códigos no texto. Preencha à mão.", !r.size);
+    const d = Object.fromEntries(linhas.flatMap((l) => { const x = r.get(l.codigo)?.duvida; return x ? [[l.grupo, x]] : []; })), n = linhas.filter((l) => r.has(l.codigo)).length;
+    setDuvidas(d);
+    acao.avisar(`${falhou && `${falhou} `}${n ? `Li ${n} de ${linhas.length} peças${Object.keys(d).length ? `, ${Object.keys(d).length} com dúvida` : ""}. Confira antes de salvar.` : "Não achei as peças no texto. Preencha à mão."}`, !n);
   };
+  const certo = (g: string) => setDuvidas((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== g)));
   // Só vai o que foi respondido: preço ou "não tem". O resto continua esperando.
   const resp = linhas.filter((l) => v[l.grupo]?.naoTem || v[l.grupo]?.preco.trim());
   return (
     <Janela titulo={`Retorno: ${f}`} fechar={fechar} larga>
       <label htmlFor="of-colar">Cole aqui a resposta do fornecedor, ou preencha abaixo</label>
+      {nota && <p className="of-s" data-teste="nota-kommo">{nota}</p>}
       <textarea id="of-colar" value={colado} onChange={(e) => setColado(e.target.value)} data-teste="colar" />
-      <div className="of-acoes"><button type="button" className="of-b" disabled={!colado.trim()} onClick={ler} data-teste="ler-resposta">Ler a resposta</button></div>
+      <div className="of-acoes"><button type="button" className="of-b" disabled={!colado.trim() || lendo} onClick={ler} data-teste="ler-resposta">{lendo ? "A IA está lendo…" : "Ler a resposta"}</button></div>
       {linhas.map((l) => { const c = v[l.grupo]; return !c ? null : (
         <div key={l.grupo} className="of-it"><span><b>{l.codigo}</b><small>{l.nome}, pedido {l.qtd}{l.estoque && ", Estoque"}</small></span>
-          <Campos codigo={l.codigo} c={c} muda={(m) => muda(l.grupo, m)} /></div>
+          <Campos codigo={l.codigo} c={c} muda={(m) => { muda(l.grupo, m); certo(l.grupo); }} />
+          {duvidas[l.grupo] && <p className="of-am of-duvida" data-teste={`duvida-${l.codigo}`}>Confira: {duvidas[l.grupo]}. <button type="button" className="of-b" onClick={() => certo(l.grupo)}>Está certo</button></p>}</div>
       ); })}
-      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || !resp.length} data-teste="salvar-retorno"
+      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || lendo || !resp.length || Object.keys(duvidas).length > 0} data-teste="salvar-retorno"
         onClick={() => acao.rodar(() => salvarRetorno(lote, f, resp.map((l) => respostaDe(l.grupo, v[l.grupo]))), fechar)}>Salvar o retorno</button></div>
     </Janela>
   );
