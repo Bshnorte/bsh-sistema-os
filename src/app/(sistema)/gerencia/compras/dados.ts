@@ -13,7 +13,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 
 export type Cotada = { nome: string; codigo: string; precos: { fornecedor: string; texto: string }[] };
 export type ParaAprovar = {
-  lote: number; urgente: boolean; quem: string | null; enviado: string | null; decidaAte: string | null; semCusto: boolean;
+  lote: number; urgente: boolean; /** Por que voltou depois de aprovada. */ porque: string | null; quem: string | null; enviado: string | null; decidaAte: string | null; semCusto: boolean;
   /** Agora, em milissegundos: base do vencimento de cada fornecedor. */
   agora: number; os: OsAvaliada[]; estoque: EstoqueAvaliado[]; condicoes: Condicao[]; cotacoes: Record<number, Cotada[]>;
 };
@@ -94,7 +94,7 @@ async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "env
   });
   const ate = horas.length ? Math.min(...horas) : null;
   return {
-    agora: Date.now(), lote: l.id, urgente: l.urgente, semCusto: !prod, os, decidaAte: ate != null && diaDe(ate) <= diaDe(agora) + 1 ? quando(ate, agora) : null,
+    agora: Date.now(), lote: l.id, urgente: l.urgente, porque: l.motivo, semCusto: !prod, os, decidaAte: ate != null && diaDe(ate) <= diaDe(agora) + 1 ? quando(ate, agora) : null,
     condicoes: (fornR.data ?? []).map((f) => ({ fornecedor: String(f.nome), condicao: f.condicao ?? null, dias: f.prazo_dias == null ? null : Number(f.prazo_dias), busca: freteDe({ frete, fretes: l.fretes }, String(f.nome)) })),
     estoque: itens.filter((i) => i.os == null).map((i) => ({ ...parte(i), codigo: i.usado || i.codigo, nome: i.nome })),
     cotacoes: Object.fromEntries(os.map((o) => [o.id, l.linhas.filter((x) => x.itens.some((i) => i.os === o.id)).map((x) => ({

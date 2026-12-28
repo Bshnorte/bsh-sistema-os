@@ -11,7 +11,7 @@ import {
   carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, regraDoLote, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoCompra, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -445,6 +445,80 @@ export async function pedidoFeito(id: number, fornecedor: string, sim: boolean, 
     checar((await admin.from("compras_itens").update({ pedido_em: sim ? new Date().toISOString() : null, pedido_por: sim ? eu.id : null }).in("id", dele.map((i) => i.id)).eq("situacao", "comprada")).error);
     for (const o of new Set(dele.map((i) => i.os))) if (o) await registrar(admin, primeiro(eu.nome), sim ? `Pedido feito na ${fornecedor}` : `Pedido na ${fornecedor} desmarcado`, { id: o, lote: id });
     return { ok: sim ? `Pedido na ${fornecedor} marcado como feito.` : "Desmarcado." };
+  });
+}
+
+/**
+ * O pedido já aprovado, pelo Kommo, depois da prévia. Só o PCP (ou o gestor) tocando: nunca sai sozinho.
+ * Em teste (PEDIDO_EM_TESTE) vai só para o celular do gestor e não marca nada.
+ */
+export async function enviarCompraKommo(id: number, fornecedor: string, ids: number[], textoVisto: string): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    if (PEDIDO_EM_TESTE && eu.perfil !== "gestor") throw new Aviso("O envio pelo Kommo ainda está em teste com o Marcus. Copie o texto e mande.");
+    if (!kommoConfigurado()) throw new Aviso("O Kommo não está ligado neste endereço do sistema.");
+    const contato = CONTATO_FORNECEDOR[fornecedor];
+    if (!contato) throw new Aviso(`A ${fornecedor} não recebe pelo Kommo. Copie o texto e mande.`);
+    const l = await lote(id, "comprado"), quais = new Set(ids), dele = l.itens.filter((i) => quais.has(i.id) && i.situacao === "comprada" && i.fornecedor === fornecedor && !i.hunterOs && !i.pedidoEm);
+    if (!dele.length || dele.length !== quais.size) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
+    const { data: f } = await admin.from("fornecedores").select("contato").eq("nome", fornecedor).maybeSingle();
+    const texto = textoCompra(fornecedor, dele.map((i) => ({ codigo: i.usado || i.codigo, qtd: i.qtd, preco: i.preco })), f?.contato);
+    if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
+    if (PEDIDO_EM_TESTE) {
+      const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
+      if (!r.ok) throw new Aviso(`O teste não saiu: ${r.motivo}`);
+      return { ok: `Teste da compra na ${fornecedor} mandado para o seu celular. O fornecedor não recebeu nada.` };
+    }
+    // Marca antes de mandar: só quem marca envia, então dois toques não compram duas vezes.
+    const agora = new Date().toISOString(), itens = () => admin.from("compras_itens");
+    const { data: meus, error } = await itens().update({ pedido_em: agora, pedido_por: eu.id }).in("id", [...quais]).eq("situacao", "comprada").is("pedido_em", null).select("id");
+    checar(error);
+    const soltar = async () => { if (meus?.length) checar((await itens().update({ pedido_em: null, pedido_por: null }).in("id", meus.map((m) => m.id)).eq("situacao", "comprada").eq("pedido_em", agora)).error); };
+    if (meus?.length !== dele.length) { await soltar(); throw new Aviso("Este pedido já foi feito. Atualize a tela."); }
+    const r = await enviarPedidoPeloKommo(pedidoKommo, contato, texto);
+    if (!r.ok && !r.incerto) { await soltar(); throw new Aviso(`O pedido não saiu: ${r.motivo}`); }
+    for (const o of new Set(dele.map((i) => i.os))) if (o) await registrar(admin, primeiro(eu.nome), `Pedido feito na ${fornecedor} pelo Kommo${r.ok ? "" : ", sem confirmação"}`, { id: o, lote: id });
+    return { ok: r.ok ? `Pedido mandado para a ${fornecedor} pelo Kommo.` : `O Kommo não confirmou o envio para a ${fornecedor}. Confira na conversa antes de mandar de novo.` };
+  });
+}
+
+/**
+ * Na hora de pedir, o fornecedor mudou o preço. Mais barato: vale o novo. Mais caro: a peça sai desta compra e volta
+ * para o Marcus aprovar, num lote dela, com o preço de antes e o de agora escritos.
+ */
+export async function precoMudou(id: number, fornecedor: string, precos: Record<number, number>): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    const l = await lote(id, "comprado"), novo = (i: ItemCompra) => Math.round(Number(precos[i.id]) * 100) / 100;
+    const dele = l.itens.filter((i) => Object.hasOwn(precos, i.id) && i.situacao === "comprada" && i.fornecedor === fornecedor && !i.hunterOs && !i.pedidoEm);
+    if (!dele.length || dele.length !== Object.keys(precos).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
+    if (dele.some((i) => !(novo(i) > 0 && novo(i) < 1e6))) throw new Aviso("Confira o preço novo.");
+    const mudou = dele.filter((i) => novo(i) !== i.preco), sobem = mudou.filter((i) => novo(i) > (i.preco ?? 0)), descem = mudou.filter((i) => !sobem.includes(i));
+    if (!mudou.length) throw new Aviso("O preço é o mesmo que já foi aprovado.");
+    const agora = new Date().toISOString(), sai = new Set(sobem.map((i) => i.id));
+    const guardar = async (onde: number, l1: ItemCompra[]) => {
+      const porGrupo = [...new Map(l1.map((i) => [grupoDoItem(i), i])).entries()];
+      checar((await admin.from("compras_respostas").insert(porGrupo.map(([grupo, i]) => ({ lote_id: onde, grupo, codigo: i.usado || i.codigo, fornecedor, nao_tem: false, preco: novo(i), qtd_tem: null, prazo: i.prazo, respondido_em: agora, por: eu.id })))).error);
+    };
+    for (const i of descem) checar((await admin.from("compras_itens").update({ preco: novo(i) }).eq("id", i.id).eq("situacao", "comprada").is("pedido_em", null)).error);
+    if (descem.length) await guardar(id, descem);
+    if (!sobem.length) return { ok: "Preço menor gravado. Pode fazer o pedido." };
+
+    const nomes = [...new Map(sobem.map((i) => [i.usado || i.codigo, `${i.nome}, de ${reais(i.preco ?? 0)} para ${reais(novo(i))}`])).values()];
+    const continua = l.itens.some((i) => i.situacao === "comprada" && i.fornecedor === fornecedor && !sai.has(i.id));
+    // Nasce fora da fila de aprovação e só entra nela completo: o gestor não abre um lote pela metade.
+    const para = await criarLote(admin, eu.id, l.urgente), grupos = new Set(sobem.map(grupoDoItem));
+    const levar = l.linhas.filter((x) => grupos.has(x.grupo)).flatMap((x) => x.cotacoes.filter((c) => c.respondido).map((c) => {
+      const este = c.fornecedor === fornecedor;
+      return { lote_id: para, grupo: x.grupo, fornecedor: c.fornecedor, marcado: true, escolhido: este, enviado_em: agora, respondido_em: agora, nao_tem: c.naoTem, preco: este ? novo(sobem.find((i) => grupoDoItem(i) === x.grupo)!) : c.preco, qtd_tem: c.qtdTem, prazo: c.prazo };
+    }));
+    if (levar.length) checar((await admin.from("compras_cotacoes").upsert(levar, { onConflict: "lote_id,grupo,fornecedor" })).error);
+    await guardar(para, sobem);
+    for (const i of sobem) checar((await admin.from("compras_itens").update({ lote_id: para, situacao: "marcus", preco: novo(i), decidido_em: null }).eq("id", i.id).eq("situacao", "comprada").is("pedido_em", null)).error);
+    // A viagem até o fornecedor só conta de novo se nada mais desta compra sai dele.
+    checar((await admin.from("compras_lotes").update({ situacao: "marcus", enviado_em: agora, enviado_por: eu.id, motivo: `A ${fornecedor} aumentou o preço depois da sua aprovação: ${nomes.join("; ")}.`.slice(0, 300), fretes: continua ? { ...l.fretes, [fornecedor]: 0 } : l.fretes }).eq("id", para)).error);
+    await fecharSeAcabou(admin, id);
+    for (const i of sobem) if (i.os) await registrar(admin, primeiro(eu.nome), `A ${fornecedor} mudou o preço de ${i.nome}: ${reais(i.preco ?? 0)} para ${reais(novo(i))}. Voltou para aprovar`, { id: i.os, chave: i.chave, lote: para });
+    const nums = [...new Set(sobem.map((i) => i.n).filter(Boolean))], quem = await avisarEquipe("gestores", `A ${fornecedor} mudou o preço de uma compra que você já tinha aprovado${nums.length ? `, OS ${nums.join(", ")}` : ""}. O pedido espera a sua avaliação na Gerência, compra ${para}.`, { tela: `/gerencia/compras?lote=${para}` });
+    return { ok: `Voltou para o Marcus aprovar, no lote ${para}${quem.length ? "" : ", mas a Chavinha não respondeu: avise à parte"}.${descem.length ? " O que ficou mais barato já está gravado." : ""}` };
   });
 }
 

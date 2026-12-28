@@ -12,7 +12,7 @@ import { NotasACobrar } from "@/componentes/Entradas";
 import { Matriz } from "./Matriz";
 import { e, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, devolvida, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, pedirAceite, porEstoque,
+  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, devolvida, enviarCompraKommo, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
@@ -62,7 +62,7 @@ export function Compra({ lotes, lote, linhas, fornecedores, os, atende, divergen
           {gestor ? <p><Link href={`/gerencia/compras?lote=${lote.id}`} className="of-b p" data-teste="ir-aprovar">Avaliar na Gerência</Link></p> : <p>{lote.itens.length} peças. Enquanto ele não libera, você pode abrir outro lote.</p>}
         </section>
       )}
-      {(lote?.situacao === "comprado" || lote?.situacao === "fim") && <Comprado acao={acao} lote={lote} fornecedores={fornecedores} atende={atende} divergencias={divergencias} />}
+      {(lote?.situacao === "comprado" || lote?.situacao === "fim") && <Comprado acao={acao} gestor={gestor} lote={lote} fornecedores={fornecedores} atende={atende} divergencias={divergencias} />}
       {acao.balao}
     </>
   );
@@ -329,7 +329,7 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
   );
 }
 
-function Comprado({ acao, lote, fornecedores, atende, divergencias }: { acao: Acao; lote: LoteVista; fornecedores: Fornecedor[]; atende: OsVista[]; divergencias: Divergencia[] }) {
+function Comprado({ acao, gestor, lote, fornecedores, atende, divergencias }: { acao: Acao; gestor: boolean; lote: LoteVista; fornecedores: Fornecedor[]; atende: OsVista[]; divergencias: Divergencia[] }) {
   const vez = (os: number | null) => { const k = atende.findIndex((o) => o.id === os); return os == null ? 1e6 : k < 0 ? 1e5 : k; };
   const pedir = lote.itens.filter((i) => i.situacao === "comprada" && !i.pedidoEm && !i.hunterOs), [janela, setJanela] = useState<number[] | null>(null), naJanela = pedir.filter((i) => janela?.includes(i.id));
   const quem = [...new Set(lote.itens.filter((i) => i.situacao === "comprada").map((i) => i.fornecedor ?? ""))], chegaram = lote.itens.filter((i) => i.situacao === "chegou");
@@ -340,7 +340,7 @@ function Comprado({ acao, lote, fornecedores, atende, divergencias }: { acao: Ac
           <button type="button" className="of-b p" onClick={() => setJanela(pedir.map((i) => i.id))} data-teste="pedir-todos">Enviar para todos</button></div>
           <TabelaDoPedido itens={pedir} os={atende} pedir={setJanela} /></section>
       )}
-      {naJanela.length > 0 && <JanelaCompra acao={acao} lote={lote.id} itens={naJanela} fornecedores={fornecedores} fechar={() => setJanela(null)} />}
+      {naJanela.length > 0 && <JanelaCompra key={naJanela.map((i) => i.id).join()} acao={acao} gestor={gestor} lote={lote.id} itens={naJanela} fornecedores={fornecedores} fechar={() => setJanela(null)} />}
       {quem.map((f) => { const itens = lote.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === f).sort((a, b) => vez(a.os) - vez(b.os)); return <Chegada key={`${f}-${itens.map((i) => `${i.id}:${i.qtd}`).join()}`} acao={acao} lote={lote.id} f={f} itens={itens} />; })}
       {divergencias.length > 0 && <Diferente acao={acao} l={divergencias} />}
       {chegaram.length > 0 && <section className="of-cx" data-teste="ja-chegou"><h2>Já chegou</h2><ul className="of-lista">{chegaram.map((i) => <li key={i.id}><span><b>{i.usado || i.codigo}</b> {i.nome}, {br(i.qtd)} un.</span><span>{i.n ? `OS ${i.n}` : "Estoque"}, {i.fornecedor}</span></li>)}</ul></section>}
@@ -357,16 +357,30 @@ function Diferente({ acao, l }: { acao: Acao; l: Divergencia[] }) {
   );
 }
 /** O texto do pedido já aprovado, um por fornecedor. O PCP copia, manda e marca. */
-function JanelaCompra({ acao, lote, itens, fornecedores, fechar }: { acao: Acao; lote: number; itens: ItemCompra[]; fornecedores: Fornecedor[]; fechar: () => void }) {
+function JanelaCompra({ acao, gestor, lote, itens, fornecedores, fechar }: { acao: Acao; gestor: boolean; lote: number; itens: ItemCompra[]; fornecedores: Fornecedor[]; fechar: () => void }) {
   const copiar = async (texto: string) => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
   return (
-    <Janela titulo="Pedido ao fornecedor" fechar={fechar}><p className="of-s">Copie, mande ao fornecedor e marque “Pedido feito”.</p>
+    <Janela titulo="Pedido ao fornecedor" fechar={fechar}><p className="of-s">{PEDIDO_EM_TESTE ? "Copie, mande ao fornecedor e marque “Pedido feito”." : "Confira o texto antes de mandar. Se preferir, copie, mande por fora e marque “Pedido feito”."}{gestor && PEDIDO_EM_TESTE && " O envio pelo Kommo está em teste: vai só para o seu celular e o fornecedor não recebe."}</p>
       {[...new Set(itens.map((i) => i.fornecedor ?? ""))].map((f) => {
         const l = itens.filter((i) => i.fornecedor === f), texto = textoCompra(f, l.map((i) => ({ codigo: i.usado || i.codigo, qtd: i.qtd, preco: i.preco })), fornecedores.find((x) => x.nome === f)?.contato);
         return <div key={f} className="of-sep" data-teste={`pedir-${f}`}><h3>{f}</h3><pre className="of-pre">{texto}</pre>
-          <div className="of-acoes"><button type="button" className="of-b" onClick={() => copiar(texto)}>Copiar o texto</button><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => pedidoFeito(lote, f, true, l.map((i) => i.id)))} data-teste={`pedido-feito-${f}`}>Pedido feito</button></div></div>;
+          <div className="of-acoes">{CONTATO_FORNECEDOR[f] && (gestor || !PEDIDO_EM_TESTE) && <button type="button" className={`of-b${PEDIDO_EM_TESTE ? "" : " p"}`} disabled={acao.ocupado} onClick={() => acao.rodar(() => enviarCompraKommo(lote, f, l.map((i) => i.id), texto))} data-teste={`compra-kommo-${f}`}>{PEDIDO_EM_TESTE ? "Testar o Kommo no meu celular" : "Mandar pelo Kommo"}</button>}
+            <button type="button" className="of-b" onClick={() => copiar(texto)}>Copiar o texto</button><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => pedidoFeito(lote, f, true, l.map((i) => i.id)))} data-teste={`pedido-feito-${f}`}>Pedido feito</button></div>
+          <PrecoMudou acao={acao} lote={lote} f={f} itens={l} fechar={fechar} /></div>;
       })}
     </Janela>
+  );
+}
+/** O fornecedor mudou o preço na hora do pedido. Mais caro volta para o Marcus; mais barato só grava. */
+function PrecoMudou({ acao, lote, f, itens, fechar }: { acao: Acao; lote: number; f: string; itens: ItemCompra[]; fechar: () => void }) {
+  const [v, setV] = useState<Record<string, string>>({}), cod = (i: ItemCompra) => i.usado || i.codigo;
+  const novos = itens.flatMap((i) => { const p = numero(v[cod(i)] ?? ""); return p != null && p > 0 && p !== i.preco ? [{ i, p }] : []; }), sobe = novos.some(({ i, p }) => p > (i.preco ?? 0));
+  return (
+    <details className="of-det" data-teste={`mudou-${f}`}><summary>O preço mudou</summary>
+      {[...new Map(itens.map((i) => [cod(i), i])).values()].map((i) => <div key={i.id} className="of-pq"><span><b>{cod(i)}</b> {i.nome}, aprovado {reais(i.preco ?? 0)}</span>
+        <input aria-label={`Preço novo de ${cod(i)}`} inputMode="decimal" placeholder="novo" value={v[cod(i)] ?? ""} onChange={(e) => setV({ ...v, [cod(i)]: e.target.value })} data-teste={`novo-preco-${cod(i)}`} /></div>)}
+      <div className="of-acoes"><button type="button" className="of-b" disabled={acao.ocupado || !novos.length} onClick={() => acao.rodar(() => precoMudou(lote, f, Object.fromEntries(novos.map(({ i, p }) => [i.id, p]))), fechar)} data-teste={`preco-mudou-${f}`}>{sobe ? "Mandar para o Marcus aprovar" : "Gravar o preço novo"}</button></div>
+    </details>
   );
 }
 /** Um fornecedor da compra aprovada: receber, inteiro ou em parte. */
