@@ -112,5 +112,18 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc-conversa li p { margin: 0; white-space: pre-line; } .fc-conversa li small { display: block; font-size: 11.5px; color: #4b6072; }
 .fc-conversa li img { width: 180px; max-width: 100%; height: 130px; object-fit: cover; border-radius: 6px; display: block; } .fc-conversa audio { width: 210px; max-width: 100%; }
 .painel-novo .fc-conversa textarea { width: 100%; font-size: 14px; resize: vertical; margin-bottom: 6px; }
-/* Os lembretes da Chavinha ficavam em cima da conversa: aqui aparece um por vez, sobre o meio da tela. */
-@media (min-width: 1100px) { body:has(.painel-novo.fc) .chv-lembretes { right: 340px; bottom: 90px; } body:has(.painel-novo.fc) .chv-lembrete ~ .chv-lembrete { display: none; } }
+.fc-colada { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
+.fc-colada img { max-width: 170px; max-height: 110px; border: 1px solid var(--pn-bd); border-radius: 6px; display: block; }
+@media (min-width: 1151px) { .fc-conversa ol { max-height: clamp(150px, calc(100dvh - 450px), 300px); } }
+/* A Chavinha cobria a conversa e os botões: nesta tela o mascote e o lembrete (um por vez) ficam na faixa azul, ao lado do logo. */
+@media (min-width: 761px) {
+  body:has(.painel-novo.fc) .topo .marca { margin-right: calc(100% - 220px); }
+  body:has(.painel-novo.fc) .chv-botao { position: absolute; top: 5px; right: 18px; bottom: auto; width: 54px; height: 46px; }
+  body:has(.painel-novo.fc) .chv-botao img { width: 42px; }
+  body:has(.painel-novo.fc) .chv-lembretes { position: absolute; top: 5px; right: 88px; bottom: auto; width: min(620px, calc(100vw - 310px)); }
+  body:has(.painel-novo.fc) .chv-lembrete { align-items: center; padding: 4px 10px; box-shadow: none; }
+  body:has(.painel-novo.fc) .chv-lembrete .chv-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body:has(.painel-novo.fc) .chv-lembrete .chv-acoes { flex-direction: row; }
+  body:has(.painel-novo.fc) .chv-lembrete ~ .chv-lembrete { display: none; }
+}
+@media (max-width: 760px) { main:has(.fc) { padding-bottom: 96px; } }
