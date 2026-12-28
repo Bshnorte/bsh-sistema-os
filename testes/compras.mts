@@ -2,7 +2,7 @@
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, resumir, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
   atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
-  proximoNivel, receber, respostaAnterior, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
+  proximoNivel, receber, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
 
@@ -92,6 +92,7 @@ const internet = [li("A", 2, 1, [resp("Internet", 10, "12 dias")]), li("B", 2, 1
 ok(quemVende(internet, 25) === ",Xavier1" && porQueNao(internet[1], f25) === null, "internet não entra sem o cliente aceitar", quemVende(internet, 25));
 const muitos = Array.from({ length: 30 }, (_, k) => li(String.fromCharCode(65 + k), k % 2 ? 1 : 2, 2, Array.from({ length: 9 }, (_, f) => resp(`F${f}`, 50 + ((k * 7 + f * 13) % 40))))), t0 = performance.now();
 comFrete(muitos, f25); ok(performance.now() - t0 < 1500, "30 peças e 9 fornecedores em menos de 1,5 s", Math.round(performance.now() - t0));
+ok(freteDe({ frete: 12, fretes: { Gama: 20 } }, "Gama") === 20 && freteDe({ frete: 12 }, "Gama") === 12 && freteDe({ frete: 12 }, "Internet") === 0, "busca: valor real do lote, senão a média; internet entrega");
 ok(lerFrete(null) === 12 && lerFrete({ frete: 0 }) === 0 && lerFrete({ frete: 18.5 }) === 18.5 && lerFrete({ frete: -1 }) === 12, "custo da busca: R$ 12 até o gestor mudar");
 ok(previsaoDeSaida({ saida: "2027-01-14", minuto: 900 }) === "qui 14/01, às 15h" && previsaoDeSaida({ saida: null, minuto: null }) === "sem data no Bling", "previsão de saída com data e hora", previsaoDeSaida({ saida: "2027-01-14", minuto: 900 }));
 

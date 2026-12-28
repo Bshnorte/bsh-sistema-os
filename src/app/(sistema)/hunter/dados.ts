@@ -93,15 +93,15 @@ async function sugerirNomes(admin: ReturnType<typeof clienteAdmin>, lista: OS[])
 }
 
 /** Junta as peças orçadas e as que já saíram às máquinas escolhidas. A reservada na Lista de compra conta como usada: não é oferecida de novo. */
-export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[]): Promise<{ maquinas: (T & MaquinaNaLoja)[]; usadas: Set<string>; destino: Map<string, number | null>; reservas: ReservaHunter[] }> {
+export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[]): Promise<{ maquinas: (T & MaquinaNaLoja)[]; usadas: Set<string>; destino: Map<string, number | null>; reservas: ReservaHunter[]; naoServem: Set<string> }> {
   const admin = clienteAdmin();
   const ids = lista.map((m) => m.os);
   const [itens, usadasLinhas, reservas] = await Promise.all([
     emLotes<{ os_bling_id: number; codigo: string | null; nome: string | null; quantidade: number | null; valor_unitario: number | null }>(ids, (lote) =>
       admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade, valor_unitario").eq("tipo", "peca").in("os_bling_id", lote),
     ),
-    emLotes<{ os_bling_id: number; codigo: string; destino_os_bling_id: number | null }>(ids, (lote) =>
-      admin.from("hunter_pecas_usadas").select("os_bling_id, codigo, destino_os_bling_id").in("os_bling_id", lote),
+    emLotes<{ os_bling_id: number; codigo: string; destino_os_bling_id: number | null; nao_serve: boolean }>(ids, (lote) =>
+      admin.from("hunter_pecas_usadas").select("os_bling_id, codigo, destino_os_bling_id, nao_serve").in("os_bling_id", lote),
     ),
     reservasDoHunter(ids),
   ]);
@@ -115,7 +115,7 @@ export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[
   }
   const maquinas = lista.map((m) => ({ ...m, pecas: pecas.get(m.os) ?? [] }));
   return {
-    maquinas,
+    maquinas, naoServem: new Set(usadasLinhas.filter((u) => u.nao_serve).map((u) => chaveUsada(u.os_bling_id, u.codigo))),
     reservas,
     usadas: new Set([...usadasLinhas.map((u) => chaveUsada(u.os_bling_id, u.codigo)), ...reservas.map((r) => chaveUsada(r.doadora, r.codigo))]),
     destino: new Map(usadasLinhas.map((u) => [chaveUsada(u.os_bling_id, u.codigo), u.destino_os_bling_id])),
@@ -143,7 +143,7 @@ export type ResultadoPeca = {
   /** Números internos das OS, já na ordem das doadoras. */
   boas: number[];
   pedidas: number[];
-  tiradas: { os: number; codigo: string }[];
+  tiradas: { os: number; codigo: string; naoServe: boolean }[];
   /** Prometidas na Lista de compra: máquina e o número da OS que vai receber. */
   reservadas: { os: number; para: string }[];
 };
@@ -221,7 +221,7 @@ export async function buscarPeca(codigo: string, base?: BaseDoHunter): Promise<B
   const valor = recentes.find((i) => Number(i.valor_unitario) > 0)?.valor_unitario;
 
   const tensao = tensaoDaPeca(nome);
-  const { maquinas, usadas, reservas } = await comPecas(paradas.filter((m) => maquinaUsaPeca(m.tensao, usos.get(m.familia), tensao)));
+  const { maquinas, usadas, reservas, naoServem } = await comPecas(paradas.filter((m) => maquinaUsaPeca(m.tensao, usos.get(m.familia), tensao)));
   const r = separarPorPeca(maquinas, chaves, usadas);
   const codigoUsado = (os: number) => {
     const u = [...usadas].find((x) => x.startsWith(`${os}|`) && chaves.has(chavePeca(x.slice(x.indexOf("|") + 1))));
@@ -236,7 +236,7 @@ export async function buscarPeca(codigo: string, base?: BaseDoHunter): Promise<B
       tambem: [...textos].filter(([k]) => k !== chave).map(([, t]) => t),
       boas: r.boas.map((m) => m.os),
       pedidas: r.pedidas.map((m) => m.os),
-      tiradas: r.tiradas.filter((m) => !reservada(m.os)).map((m) => ({ os: m.os, codigo: codigoUsado(m.os) })),
+      tiradas: r.tiradas.filter((m) => !reservada(m.os)).map((m) => ({ os: m.os, codigo: codigoUsado(m.os), naoServe: naoServem.has(chaveUsada(m.os, codigoUsado(m.os))) })),
       reservadas: r.tiradas.flatMap((m) => { const x = reservada(m.os); return x ? [{ os: m.os, para: x.n }] : []; }),
     },
     sugestoes: [],

@@ -131,13 +131,13 @@ const PECAS = [
 
     // ── compra ──
     await h.goto(B + '/pcp/compra'); await h.waitForSelector(t('tabela-compra')); await h.waitForTimeout(1500); await foto(h, 'compra');
-    ok(/79002, 79003/.test(await h.locator(t('linha-ZT-9990-9')).textContent()) && await h.locator('[data-teste^="peca-ZT-9990-9-"]').count() === 2, 'a mesma peça de duas OS: uma cotação só, e uma linha em cada OS');
+    ok(/79002 e 79003/.test(await h.locator(t('lista-por-fornecedor')).textContent()) && await h.locator('[data-teste^="peca-ZT-9990-9-"]').count() === 2, 'a mesma peça de duas OS: uma cotação só, e uma linha em cada OS');
     const forn = [...new Set(await h.locator(`${t('tabela-compra')} [data-teste^="retorno-"]`).evaluateAll((l) => l.map((e) => e.dataset.teste.replace('retorno-', ''))))];
     ok(forn.length >= 2, `fornecedores marcados sozinhos: ${forn.join(', ')}`);
     await h.click(t('enviar-para-todos')); await h.waitForSelector('.of-pre'); await foto(h, 'pedido'); await h.click(t('ja-mandei-' + forn[0])); await aviso(h); await h.keyboard.press('Escape');
     await h.locator(t('retorno-' + forn[0])).first().click(); await h.fill(t('colar'), 'ZT-9990-9 tenho 2, R$ 45,50 cada, entrega hoje'); await h.click(t('ler-resposta')); ok(/Li 1 de/.test(await aviso(h)), 'leu a resposta colada');
     ok(await h.inputValue(t('preco-ZT-9990-9')) === '45,50', 'preço lido'); await foto(h, 'retorno'); await h.click(t('salvar-retorno')); await aviso(h);
-    await h.waitForSelector('.tb-ch.esc'); await foto(h, 'lista-completa');
+    await h.waitForSelector('.mz-of.esc'); await foto(h, 'lista-completa');
     await h.click(t('liberar-lote')); await aviso(h); await h.waitForSelector('text=enviado para o Marcus'); ok(true, 'lote enviado para o Marcus');
 
     // ── a Chavinha avisa e o Marcus aprova na Gerência ──

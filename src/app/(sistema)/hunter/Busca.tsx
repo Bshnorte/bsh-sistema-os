@@ -256,7 +256,7 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
                 <p className="suave pequeno">Já tirada (não sugere mais):</p>
                 {r.tiradas.map((t) => (
                   <div key={t.os} className="linha-usada" data-os={porOs.get(t.os)?.numero}>
-                    OS <strong>{porOs.get(t.os)?.numero}</strong> <BotaoUsei os={t.os} codigo={t.codigo} usada aoMarcar={() => aoMarcar(t.os)} />
+                    OS <strong>{porOs.get(t.os)?.numero}</strong> {t.naoServe && "conferida, não serve "}<BotaoUsei os={t.os} codigo={t.codigo} usada aoMarcar={() => aoMarcar(t.os)} />
                   </div>
                 ))}
               </div>
