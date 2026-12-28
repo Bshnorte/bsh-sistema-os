@@ -26,10 +26,11 @@ const certo = (r) => { if (r.error) throw new Error(JSON.stringify(r.error)); re
   certo(await admin.from('compras_cotacoes').upsert(pecas.flatMap((p) => [['Gama', p[3]], ['ATD', p[3] + 5]].map(([f, preco]) => ({ lote_id: lote, grupo: p[1], fornecedor: f, marcado: true, enviado_em: agora, respondido_em: agora, preco, prazo: '2 horas' }))), { onConflict: 'lote_id,grupo,fornecedor' }));
   const itens = async () => certo(await admin.from('compras_itens').select('codigo, lote_id, situacao, preco, pedido_em').eq('bling_id', T + 1).order('codigo'));
 
-  const saiu = [], contatos = []; let campos = [], recusa = false;
+  const saiu = [], contatos = []; let campos = [], recusa = false, falas = [];
   const json = (res, s, j) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
   const kommo = http.createServer((req, res) => { let c = ''; req.on('data', (d) => { c += d; }); req.on('end', () => {
     const u = decodeURIComponent(req.url);
+    if (/\/talks\/81\/messages/.test(u)) return json(res, 200, { _embedded: { messages: falas } });
     if (/\/talks\?/.test(u)) { contatos.push(Number(/contact_id\]\[\]=(\d+)/.exec(u)?.[1])); return json(res, 200, { _embedded: { talks: [{ talk_id: 81, contact_id: contatos.at(-1), entity_type: 'lead', entity_id: 9, updated_at: 1 }] } }); }
     if (/salesbot\/run/.test(u)) { if (recusa) return json(res, 422, {}); saiu.push(campos[0]?.values[0].value); return json(res, 202, {}); }
     if (req.method === 'PATCH') { campos = JSON.parse(c).custom_fields_values; return json(res, 200, {}); }
@@ -72,6 +73,11 @@ const certo = (r) => { if (r.error) throw new Error(JSON.stringify(r.error)); re
       await h.goto(`${B}/pcp/compra?lote=${l2}`); await h.click(`${t('pedir-preco-Gama')} button`); const visto = await h.locator('.of-pre').innerText(); if (prints) await h.screenshot({ path: `${prints}/preco-kommo.png` });
       ok(/^(Bom dia! )?Bia, preciso das peças abaixo:\nZT-0203-3, 2 un\.$/.test(visto), 'pedido de preço: o texto aprovado', visto);
       ok(saiu.length === antes, 'abrir a prévia não manda nada');
+      // Já pediram por fora, pelo WhatsApp da loja: avisa e não repete sem querer.
+      falas = [{ id: 'f1', type: 'outgoing', message_type: 'text', text: 'Bia, tem ZT-0203-3?', created_at: Math.floor(Date.parse(RELOGIO) / 1000) - 3600 }];
+      await h.click(t('kommo-Gama')); ok(/Não mandei: ZT-0203-3 já foi pedida/.test(await aviso(h)) && saiu.length === antes && !(await cot()).enviado_em, 'já pedida por fora: não manda de novo sozinho');
+      await h.reload(); await h.click(`${t('pedir-preco-Gama')} button`); await h.waitForSelector(t('ja-pedido-Gama')); ok(/Mandar de novo/.test(await h.locator(t('kommo-Gama')).innerText()), 'ao abrir, avisa e o botão diz "Mandar de novo"', await h.locator(t('ja-pedido-Gama')).innerText()); if (prints) await h.screenshot({ path: `${prints}/ja-pedido.png` });
+      falas = []; await h.reload(); await h.click(`${t('pedir-preco-Gama')} button`); await h.waitForSelector('.of-pre');
       recusa = true; await h.click(t('kommo-Gama')); ok(/não saiu/.test(await aviso(h)) && !(await cot()).enviado_em, 'preço: o Kommo recusou, não marca');
       recusa = false; await h.click(t('kommo-Gama')); ok(/mandado para a Gama/.test(await aviso(h)) && Boolean((await cot()).enviado_em) && Number((await cot()).qtd_pedida) === 2, 'preço: mandou e marcou');
       ok(saiu.length === antes + 1 && saiu.at(-1) === visto && contatos.at(-1) === GAMA, 'preço: saiu uma vez, para a Gama, igual ao que a tela mostrou', saiu);
