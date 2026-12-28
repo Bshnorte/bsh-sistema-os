@@ -22,7 +22,7 @@ export function CobrarPix({ o, gestor, onFechar }: { o: OsPainel; gestor: boolea
       {!p ? <p role="status">Lendo a OS no Bling…</p> : trocar || (!p.ok && p.semChave && gestor) ? <Chave atual={p.ok ? p.recebe : null} pronto={pronto} />
         : !p.ok ? <p className="pn-verm" role="alert">{p.erro}</p> : (
         <>
-          <p className="fc-pix" data-teste="pix-valor"><strong>{reais(p.valor)}</strong>{p.cheio != null && p.cheio > p.valor ? ` por 24 horas. Na retirada, ${reais(p.cheio)}.` : p.pago > 0 ? `, o que falta. Já pago: ${reais(p.pago)}.` : ""}</p>
+          <p className="fc-pix" data-teste="pix-valor"><strong>{reais(p.valor)}</strong>{p.brinde && !p.pago ? `, com brinde: ${p.brinde}.` : p.cheio != null && p.cheio > p.valor ? ` por 24 horas. Na retirada, ${reais(p.cheio)}.` : p.pago > 0 ? `, o que falta. Já pago: ${reais(p.pago)}.` : ""}</p>
           <p>Vai para {p.recebe.nome}, chave {p.recebe.chave}. {gestor && <button type="button" className="fc-link" onClick={() => setTrocar(true)} data-teste="trocar-chave">Trocar a chave</button>}</p>
           <Copiar texto={p.texto} rotulo="Copiar texto" />
           <Copiar texto={p.codigo} rotulo="Copiar código" />

@@ -385,6 +385,17 @@ type OsCopia = {
 type ItemCopia = { tipo: string; codigo: string | null; nome: string | null; quantidade: number | string | null; valor_unitario: number | string | null; desconto: number | string | null };
 
 /** Cálculo fixo da OS (sem IA). Lê a cópia já relida do Bling, o cadastro dos produtos e o histórico. */
+/** Custo de cada peça, na mesma ordem da revisão: planilha Makita, cadastro do Bling, código atual. null = sem custo. */
+export async function custosDasPecas(admin: Admin, codigos: string[], equipamento: string): Promise<(number | null)[]> {
+  const dePara = await consultarDePara(codigos, equipamento).catch(() => new Map());
+  const atuais = codigos.map((c) => dePara.get(chaveDePara(c))?.atual as string | undefined), todos = [...codigos, ...atuais.filter((x): x is string => Boolean(x))];
+  const [produtos, makita] = await Promise.all([produtosPorCodigo(todos), makitaPorCodigo(admin, todos).catch(() => new Map<string, InfoMakita>())]);
+  return codigos.map((c, i) => {
+    const k = chaveCodigo(c), a = chaveCodigo(atuais[i] ?? "");
+    return !k ? null : (makita.get(k) ?? makita.get(a))?.custo ?? produtos.get(k)?.custo ?? produtos.get(a)?.custo ?? null;
+  });
+}
+
 export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo> {
   const { data: os } = await admin.from("os_bling")
     .select("bling_id, numero, data, situacao_id, situacao_nome, equipamento, problema, observacoes_servico, observacoes, observacoes_internas, total, bruto")

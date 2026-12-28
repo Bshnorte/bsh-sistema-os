@@ -56,20 +56,22 @@ export function valoresDaOs(total: number, desconto: number): { pix: number; che
   return desconto > 0.009 ? { pix: cent(total), cheio: cent(total + desconto) } : { pix: cent(total * (1 - PIX_SEM_DESCONTO / 100)), cheio: cent(total) };
 }
 /** Já pagou uma parte: cobra o que falta, sem prometer desconto de novo. */
-export function cobranca(o: { total: number; desconto: number; pago: number }): { valor: number; cheio: number | null } | null {
+export function cobranca(o: { total: number; desconto: number; pago: number; /** Com desconto ou brinde combinado, vale ele, sem mais 5%. */ combinado?: number | null }): { valor: number; cheio: number | null } | null {
   if (!(o.total > 0)) return null;
-  if (o.pago > 0) { const falta = cent(o.total - o.pago); return falta > 0 ? { valor: falta, cheio: null } : null; }
+  if (o.combinado != null && !(o.pago > 0)) return { valor: o.combinado, cheio: cent(o.total + o.desconto) };
+  if (o.pago > 0) { const falta = cent((o.combinado ?? o.total) - o.pago); return falta > 0 ? { valor: falta, cheio: null } : null; }
   const v = valoresDaOs(o.total, o.desconto);
   return { valor: v.pix, cheio: v.cheio };
 }
-const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
-const QUANDO = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-export function textoDoPix(o: { numero: string; maquina: string; valor: number; cheio: number | null; nome: string; agora: number }): string {
+export const reaisDoTexto = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
+export const QUANDO = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+export function textoDoPix(o: { numero: string; maquina: string; valor: number; cheio: number | null; nome: string; agora: number; brinde?: string | null }): string {
   const linhas = [`Pix da OS ${o.numero}${o.maquina ? `, ${o.maquina}` : ""}.`, ""];
   if (o.cheio != null && o.cheio > o.valor) linhas.push(
-    `*No Pix: ${reais(o.valor)}*, válido até ${QUANDO.format(o.agora + HORAS_DO_DESCONTO * 3_600_000).replace(", ", " às ")}. Você economiza ${reais(cent(o.cheio - o.valor))}.`,
-    `Pagando na retirada: ${reais(o.cheio)}.`);
-  else linhas.push(`*Valor: ${reais(o.valor)}*.`);
+    `*No Pix: ${reaisDoTexto(o.valor)}*, válido até ${QUANDO.format(o.agora + HORAS_DO_DESCONTO * 3_600_000).replace(", ", " às ")}. Você economiza ${reaisDoTexto(cent(o.cheio - o.valor))}.`,
+    `Pagando na retirada: ${reaisDoTexto(o.cheio)}.`);
+  else linhas.push(`*Valor: ${reaisDoTexto(o.valor)}*.`);
+  if (o.brinde) linhas.push(`Brinde combinado: ${o.brinde}.`);
   linhas.push("", `Na próxima mensagem vai o código. É só copiar e colar no Pix do seu banco. Confira se aparece o nome ${o.nome}.`);
   return linhas.join("\n");
 }

@@ -2,6 +2,8 @@
 
 import { hojeManaus } from "@/lib/atendimento";
 import { relerSeAntiga, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { lerCombinado } from "@/lib/cobranca-servidor";
+import { orcamentoMudou, passosDoCombinado, type Combinado } from "@/lib/desconto";
 import { conferirRecusa, momentoDa, type PedidoRecusa } from "@/lib/fechamento";
 import { versoesParaVista } from "@/lib/ia-casos";
 import { demolidorGrande, porteDaMaquina } from "@/lib/oficina";
@@ -23,33 +25,38 @@ const valida = (id: number) => Number.isSafeInteger(id) && id > 0;
 /** O que a recusa precisa saber da OS, lido na hora de gravar. */
 async function lerParaRecusar(blingId: number) {
   const { data: os, error } = await clienteAdmin().from("os_bling")
-    .select("numero, situacao_id, situacao_nome, contato_bling_id, observacoes_internas, totalServicos:bruto->totalServicos").eq("bling_id", blingId).maybeSingle();
+    .select("numero, situacao_id, situacao_nome, contato_bling_id, observacoes_internas, total, totalServicos:bruto->totalServicos").eq("bling_id", blingId).maybeSingle();
   if (error || !os) return null;
   const obs = os.observacoes_internas as string | null, s = situacaoDoPainel(os.situacao_nome);
   const chave = ehManutencaoInviavel(obs) && ["negociacao", "recusadas"].includes(s.grupo) ? "inviavel" : s.chave;
   return {
-    numero: String(os.numero), situacao: String(os.situacao_nome ?? ""), chave, contato: Number(os.contato_bling_id),
+    numero: String(os.numero), obs: obs ?? "", total: Number(os.total ?? 0), situacao: String(os.situacao_nome ?? ""), chave, contato: Number(os.contato_bling_id),
     encerrada: SITUACOES_FINAIS.includes(Number(os.situacao_id)), taxa: taxaAReceber(os.totalServicos as number | string | null, obs, lerPagamento(obs).pago),
   };
 }
 /** Recusa vale para quem está negociando e para a que já está recusada no Bling e ainda não foi remontada. */
 const podeRecusar = (o: { chave: string; situacao: string; encerrada: boolean }) => !o.encerrada && (momentoDa(o) === "negociar" || o.chave === "nao_aprovada" || o.chave === "montar");
 
+/** O que foi combinado e o que ainda falta pôr no Bling. `mudou`: o orçamento é outro, precisa refazer. */
+export type CombinadoNaTela = { c: Combinado; mudou: boolean; passos: string[]; linhas?: string };
 export type OsAberta =
-  | { ok: true; resumo: Extract<Resumo, { tipo: "ok" }>; celular: string | null; kommo: string | null; semWhats: boolean; taxa: number; podeRecusar: boolean; vistas: { id: string; nome: string; etiqueta: string | null }[]; vistaCerta: boolean; aviso: string | null }
+  | { ok: true; resumo: Extract<Resumo, { tipo: "ok" }>; celular: string | null; kommo: string | null; semWhats: boolean; taxa: number; podeRecusar: boolean; vistas: { id: string; nome: string; etiqueta: string | null }[]; vistaCerta: boolean; aviso: string | null; combinado: CombinadoNaTela | null }
   | { ok: false; erro: string };
 /** Tudo da OS para a mesa de fechamento. Relê do Bling (só leitura) se a cópia tem mais de 1 minuto. */
 export async function abrirOs(blingId: number): Promise<OsAberta> {
   await exigirComercial();
   if (!valida(blingId)) return { ok: false, erro: "OS inválida." };
   const relida = await relerSeAntiga(blingId, 60);
-  const [resumo, cab, o, excecao] = await Promise.all([lerResumo(blingId), cabecalhoDaOs(blingId), lerParaRecusar(blingId), listaExcecao()]);
+  const [resumo, cab, o, excecao, c] = await Promise.all([lerResumo(blingId), cabecalhoDaOs(blingId), lerParaRecusar(blingId), listaExcecao(), lerCombinado(blingId).catch(() => "erro" as const)]);
   if (resumo.tipo !== "ok") return { ok: false, erro: resumo.mensagem };
-  if (!o) return { ok: false, erro: "Não consegui ler a OS agora. Tente de novo." };
+  if (!o || c === "erro") return { ok: false, erro: "Não consegui ler a OS agora. Tente de novo." };
+  // A mesma conta do orçamento: a soma dos itens, ou o total se ele for maior.
+  const cheio = Math.max(o.total, resumo.itens.reduce((s, i) => s + i.quantidade * i.valor_unitario * (1 - i.desconto / 100), 0));
   const vista = await versoesParaVista(resumo.maquina).catch(() => ({ versoes: [], certa: false }));
   return {
     ok: true, resumo, celular: resumo.cliente.celular ?? cab.celular, kommo: cab.kommo, semWhats: excecao.has(o.contato), taxa: o.taxa, podeRecusar: podeRecusar(o),
     vistas: vista.versoes, vistaCerta: vista.certa, aviso: relida.erro ? `${relida.erro} Mostrando a última cópia.` : null,
+    combinado: c && { c, mudou: orcamentoMudou(c, cheio), ...passosDoCombinado(c, o.total, o.obs) },
   };
 }
 

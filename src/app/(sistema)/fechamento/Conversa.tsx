@@ -54,7 +54,7 @@ export function ComConversa({ destino, ligada = true, children }: { destino: Des
 }
 
 /** "Mandar ao cliente": um clique. Só aparece quando dá para mandar por aqui. */
-export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: string; preparar: () => Promise<{ texto?: string; anexo: Anexo }> }) {
+export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: string; preparar: () => Promise<{ texto?: string; anexo?: Anexo }> }) {
   const { pode, mandar } = useContext(Ctx), [estado, setEstado] = useState(""), ocupado = useRef(false);
   if (!pode) return null;
   const enviando = estado === "Mandando…";

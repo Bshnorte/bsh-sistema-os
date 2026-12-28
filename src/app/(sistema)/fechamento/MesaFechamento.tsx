@@ -118,14 +118,14 @@ export default function MesaFechamento(x: Props) {
 
   // Dados completos da OS: relê do Bling (só leitura). A resposta de uma OS nunca aparece em outra.
   const sel = o?.bling_id ?? null;
-  const [aberta, setAberta] = useState<{ id: number; r: OsAberta } | null>(null);
+  const [aberta, setAberta] = useState<{ id: number; r: OsAberta } | null>(null), [vez, setVez] = useState(0);
   useEffect(() => {
     if (sel == null) return;
     let vale = true;
     const por = (r: OsAberta) => { if (vale) setAberta({ id: sel, r }); };
     abrirOs(sel).then(por, () => por({ ok: false, erro: "Sem conexão. Confira a internet e abra a OS de novo." }));
     return () => { vale = false; };
-  }, [sel]);
+  }, [sel, vez]);
   const dados = aberta && aberta.id === sel ? aberta.r : null;
 
   const [janela, setJanela] = useState<"" | "contato" | "aprovar" | "recusar">("");
@@ -236,7 +236,7 @@ export default function MesaFechamento(x: Props) {
               {recusa?.destino === "fica" && <p className="fc-nota">Para passar a máquina à BSH, abra o resumo da OS (📋) e registre com a foto da conversa em que o cliente confirma.</p>}
               {m === "recusada" && !recusa && <p className="fc-faixa vm"><strong>Recusada no Bling.</strong> {combinado > 0 ? `Taxa de análise a receber: ${reais(combinado)}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}.` : conta ? `${conta.aviso}.` : ""}</p>}
 
-              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} />
+              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} reler={() => setVez((v) => v + 1)} />
 
               <footer className="fc-pe">
                 {(m === "negociar" || m === "recusada") && x.recusas && x.contatos && !recusa && dados?.ok && dados.podeRecusar && <button type="button" className="fc-b" onClick={() => setJanela("recusar")} data-teste="recusar">Não aprovado em definitivo</button>}
@@ -278,7 +278,7 @@ export default function MesaFechamento(x: Props) {
       </div>
 
       {o && !foco && janela === "contato" && <Registrar o={o} feriados={feriados} hoje={hoje} eu={eu.id} gestor={eu.gestor} contatos={destaOs} desfazer={desfazer} salvou={registrou} onFechar={() => setJanela("")} />}
-      {o && !foco && janela === "aprovar" && <Aprovar o={o} hoje={hoje} feriados={feriados} salvou={registrou} onFechar={() => setJanela("")} />}
+      {o && !foco && janela === "aprovar" && <Aprovar o={o} combinado={dados?.ok && !dados.combinado?.mudou ? dados.combinado?.c ?? null : null} hoje={hoje} feriados={feriados} salvou={registrou} onFechar={() => setJanela("")} />}
       {o && !foco && janela === "recusar" && dados?.ok && <Recusar o={o} taxa={dados.taxa} hoje={hoje} feriados={feriados} salvou={(r, id) => recusou(o.bling_id, r, id)} onFechar={() => setJanela("")} />}
       {aviso && <div className="pn-aviso" role="status" data-teste="aviso">{aviso}</div>}
     </div>
