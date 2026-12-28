@@ -105,3 +105,10 @@ main:has(.fc) { padding-bottom: 14px; }
 .painel-novo.fc .pn-jan { margin: auto; }
 .fc-lado .cot-linha { flex-wrap: wrap; }
 .fc-lado .cot-linha input { flex: 1 1 100%; }
+.fc-conversa ol { list-style: none; margin: 6px 0; padding: 8px; max-height: 300px; overflow: auto; background: #eef3f7; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fc-conversa li { max-width: 88%; padding: 6px 9px; border-radius: 9px; background: #fff; font-size: 13.5px; overflow-wrap: anywhere; }
+.fc-conversa li.nossa { align-self: flex-end; background: #dcf1e4; } .fc-conversa li.dele { align-self: flex-start; }
+.fc-conversa li.dia { align-self: center; background: none; padding: 2px; font-size: 12px; color: var(--pn-sv); }
+.fc-conversa li p { margin: 0; white-space: pre-line; } .fc-conversa li small { display: block; font-size: 11.5px; color: #4b6072; }
+.fc-conversa li img { width: 180px; max-width: 100%; height: 130px; object-fit: cover; border-radius: 6px; display: block; } .fc-conversa audio { width: 210px; max-width: 100%; }
+.painel-novo .fc-conversa textarea { width: 100%; font-size: 14px; resize: vertical; margin-bottom: 6px; }

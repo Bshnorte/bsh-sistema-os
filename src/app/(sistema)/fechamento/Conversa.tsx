@@ -1,0 +1,130 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Mensagem } from "@/lib/conversa-kommo";
+import { imagemParaMandar } from "./imagem";
+import type { ConversaAberta, Destino, RespostaEnvio } from "@/lib/conversa-kommo-servidor";
+
+type Anexo = { foto: Blob; oque: string } | { exemplo: number };
+type Contexto = { conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null> };
+const Ctx = createContext<Contexto>({ conversa: null, pode: false, mandar: async () => "Abra a OS de novo." });
+const DE_NOVO_MS = 30_000, ROTA = "/fechamento/conversa";
+/** Por rota, e não por ação de tela: o Next faz as ações uma de cada vez, e o Kommo demorado travaria os botões. */
+async function pedir<T>(url: string, init: RequestInit, limite: number): Promise<T> {
+  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(limite) });
+  if (!r.ok || r.redirected) throw new Error("sem resposta");
+  return r.json();
+}
+
+/** Uma conversa por OS ou venda. O painel mostra; as fotos, os exemplos e o desenho mandam por aqui com um clique. */
+export function ComConversa({ destino, ligada = true, children }: { destino: Destino; ligada?: boolean; children: React.ReactNode }) {
+  const [conversa, setConversa] = useState<ConversaAberta | null>(null), vale = useRef(true), lendo = useRef(false);
+  const tipo = "os" in destino ? "os" : "venda", id = "os" in destino ? destino.os : destino.venda;
+  const ler = useCallback(async () => {
+    if (lendo.current) return;
+    lendo.current = true;
+    const r = await pedir<ConversaAberta>(`${ROTA}?${tipo}=${id}`, {}, 40_000).catch((): ConversaAberta => ({ ok: false, erro: "Sem conexão. Vou tentar de novo.", link: null }));
+    lendo.current = false;
+    // Uma falha passageira não apaga a conversa que já está na tela.
+    if (vale.current) setConversa((c) => (!r.ok && c?.ok ? c : r));
+  }, [tipo, id]);
+  useEffect(() => {
+    if (!ligada) return;
+    vale.current = true;
+    const agora = setTimeout(() => void ler(), 0), t = setInterval(() => { if (!document.hidden) void ler(); }, DE_NOVO_MS);
+    return () => { vale.current = false; clearTimeout(agora); clearInterval(t); };
+  }, [ler, ligada]);
+  const mandando = useRef(false);
+  const mandar = useCallback(async (texto: string, anexo?: Anexo) => {
+    if (mandando.current) return "Espere a mensagem anterior sair.";
+    mandando.current = true;
+    const f = new FormData();
+    f.set(tipo, String(id)); f.set("chave", crypto.randomUUID()); f.set("texto", texto);
+    if (anexo && "foto" in anexo) { f.set("foto", new File([anexo.foto], "foto.jpg", { type: anexo.foto.type })); f.set("oque", anexo.oque); }
+    if (anexo && "exemplo" in anexo) f.set("exemplo", String(anexo.exemplo));
+    const r = await pedir<RespostaEnvio>(ROTA, { method: "POST", body: f }, 120_000).catch(() => ({ ok: false as const, erro: "Sem conexão: não sei se saiu. Olhe a conversa antes de mandar de novo." }));
+    mandando.current = false;
+    void ler(); setTimeout(() => void ler(), 3000);
+    return r.ok ? null : r.erro;
+  }, [tipo, id, ler]);
+  const valor = useMemo(() => ({ conversa, pode: Boolean(conversa?.ok && !conversa.impede), mandar }), [conversa, mandar]);
+  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
+}
+
+/** "Mandar ao cliente": um clique. Só aparece quando dá para mandar por aqui. */
+export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: string; preparar: () => Promise<{ texto?: string; anexo: Anexo }> }) {
+  const { pode, mandar } = useContext(Ctx), [estado, setEstado] = useState(""), ocupado = useRef(false);
+  if (!pode) return null;
+  const enviando = estado === "Mandando…";
+  const clicar = async () => {
+    if (ocupado.current) return;
+    ocupado.current = true;
+    setEstado("Mandando…");
+    const p = await preparar().catch(() => null);
+    setEstado(p ? (await mandar(p.texto ?? "", p.anexo)) ?? "Mandado." : "Não consegui preparar a imagem.");
+    ocupado.current = false;
+  };
+  return <><button type="button" className="fc-b ok" disabled={enviando} onClick={clicar} data-teste="mandar">{enviando ? estado : rotulo}</button>{estado && !enviando && <small role="status" data-teste="mandou">{estado}</small>}</>;
+}
+
+const HORA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
+const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", weekday: "short", day: "2-digit", month: "2-digit" });
+const MARCA = { enviada: "enviada", entregue: "entregue", lida: "lida", erro: "não chegou" };
+const NOME_TIPO: Record<string, string> = { picture: "Foto", video: "Vídeo", voice: "Áudio", audio: "Áudio", file: "Arquivo", sticker: "Figurinha", location: "Localização", contact: "Contato" };
+
+function Balao({ m }: { m: Mensagem }) {
+  const [semFoto, setSemFoto] = useState(false), nome = m.anexo?.nome && m.tipo === "file" ? m.anexo.nome : NOME_TIPO[m.tipo] ?? "Arquivo";
+  return (
+    <li className={m.doCliente ? "dele" : "nossa"} data-teste="msg">
+      {m.anexo ? m.tipo === "picture" && !semFoto
+        // eslint-disable-next-line @next/next/no-img-element -- arquivo da conversa, guardado no Kommo
+        ? <a href={m.anexo.link} target="_blank" rel="noreferrer"><img src={m.anexo.link} alt="Foto da conversa" loading="lazy" onError={() => setSemFoto(true)} /></a>
+        : (m.tipo === "voice" || m.tipo === "audio") ? <audio src={m.anexo.link} controls preload="none" aria-label="Áudio da conversa" />
+        : <a href={m.anexo.link} target="_blank" rel="noreferrer">{nome}: abrir</a>
+        : m.tipo !== "text" && <em>{nome}</em>}
+      {m.texto && <p>{m.texto}</p>}
+      <small>{m.doCliente ? "" : `${m.quem} · `}{HORA.format(m.quando)}{m.doCliente ? "" : <span className={m.entrega === "erro" ? "pn-verm" : ""}> · {MARCA[m.entrega]}</span>}</small>
+    </li>
+  );
+}
+
+/** A conversa do Kommo ao lado da negociação. */
+export function PainelConversa() {
+  const { conversa: c, pode, mandar } = useContext(Ctx), [texto, setTexto] = useState(""), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
+  const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
+  useEffect(() => { const l = lista.current; if (l) l.scrollTop = l.scrollHeight; }, [ultima]);
+  if (!c) return <p role="status">Abrindo a conversa…</p>;
+  const enviar = async (arquivo?: File) => {
+    if ((!texto.trim() && !arquivo) || ocupado.current) return;
+    ocupado.current = true;
+    setMandando(true); setErro("");
+    const url = arquivo && URL.createObjectURL(arquivo), foto = url && await imagemParaMandar(url).catch(() => null);
+    if (url) URL.revokeObjectURL(url);
+    const e = arquivo && !foto ? "Não consegui abrir esta foto. Use JPG ou PNG." : await mandar(texto, foto ? { foto, oque: "Foto anexada" } : undefined);
+    ocupado.current = false;
+    setMandando(false);
+    if (e) setErro(e); else setTexto("");
+  };
+  const abrir = c.link && <a className="fc-link" href={c.link} target="_blank" rel="noreferrer" data-teste="kommo">Abrir no Kommo</a>;
+  if (!c.ok) return <><p className="pn-verm" role="alert">{c.erro}</p>{abrir}</>;
+  return (
+    <div className="fc-conversa" data-teste="conversa">
+      {c.contato && <p>Falando com {c.contato}</p>}
+      {c.mensagens.length ? (
+        <ol ref={lista} tabIndex={0} aria-label="Mensagens">
+          {c.mensagens.map((m, n) => { const dia = DIA.format(m.quando); return [n === 0 || dia !== DIA.format(c.mensagens[n - 1].quando) ? <li key={`d${m.id}`} className="dia">{dia}</li> : null, <Balao key={m.id} m={m} />]; })}
+        </ol>
+      ) : <p>Nenhuma mensagem ainda.</p>}
+      {pode ? (
+        <>
+          <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva ao cliente" aria-label="Mensagem ao cliente" data-teste="escrever"
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); } }} />
+          <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void enviar(a); }} data-teste="arquivo-conversa" />
+          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
+            <button type="button" className="fc-b ok" disabled={mandando || !texto.trim()} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>
+        </>
+      ) : <><p className="fc-nota" data-teste="impede">{c.impede}</p>{abrir}</>}
+      {erro && <p className="pn-verm" role="alert">{erro}</p>}
+    </div>
+  );
+}

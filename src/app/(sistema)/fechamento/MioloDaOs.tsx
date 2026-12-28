@@ -8,7 +8,8 @@ import type { OsPainel } from "../painel/dados";
 import { VistaColorida, type DesenhoAberto } from "../revisao-ia/[blingId]/VistaColorida";
 import type { OsAberta } from "./acoes";
 import { Exemplos } from "./Exemplos";
-import { copiarImagem } from "./imagem";
+import { Mandar } from "./Conversa";
+import { copiarImagem, imagemParaMandar } from "./imagem";
 import { MostrarDesenho } from "./MostrarDesenho";
 import { Abas, reais } from "./Partes";
 
@@ -58,7 +59,7 @@ export function MioloDaOs({ o, dados, mostraValor, gestor }: { o: OsPainel; dado
   );
 }
 
-/** Um toque copia a foto; na conversa do Kommo é só colar. O envio direto vem na etapa da conversa. */
+/** Um toque manda a foto ao cliente; copiar serve para colar em outro lugar. */
 function Foto({ f }: { f: { url: string; categoria: string } }) {
   const [estado, setEstado] = useState("");
   if (ehPdf(f.url)) return <figure><a href={f.url} target="_blank" rel="noreferrer">Abrir PDF</a><figcaption>{f.categoria}</figcaption></figure>;
@@ -67,6 +68,7 @@ function Foto({ f }: { f: { url: string; categoria: string } }) {
       {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
       <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.categoria} /></a>
       <figcaption>{f.categoria}</figcaption>
+      <Mandar preparar={async () => ({ anexo: { foto: await imagemParaMandar(f.url), oque: `Foto da máquina: ${f.categoria}` } })} />
       <button type="button" className="fc-b" onClick={() => { setEstado("Copiando…"); copiarImagem(f.url).then(() => setEstado("Copiada. Cole na conversa."), () => setEstado("Não consegui copiar. Abra a foto e baixe.")); }} data-teste="copiar-foto">Copiar foto</button>
       {estado && <small role="status">{estado}</small>}
     </figure>
