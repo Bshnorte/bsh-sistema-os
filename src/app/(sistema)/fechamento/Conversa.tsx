@@ -79,7 +79,7 @@ function Balao({ m }: { m: Mensagem }) {
       {m.anexo ? m.tipo === "picture" && !semFoto
         // eslint-disable-next-line @next/next/no-img-element -- arquivo da conversa, guardado no Kommo
         ? <a href={m.anexo.link} target="_blank" rel="noreferrer"><img src={m.anexo.link} alt="Foto da conversa" loading="lazy" onError={() => setSemFoto(true)} /></a>
-        : (m.tipo === "voice" || m.tipo === "audio") ? <audio src={m.anexo.link} controls preload="none" aria-label="Áudio da conversa" />
+        : (m.tipo === "voice" || m.tipo === "audio") ? <audio src={m.anexo.link} controls preload="metadata" aria-label="Áudio da conversa" />
         : <a href={m.anexo.link} target="_blank" rel="noreferrer">{nome}: abrir</a>
         : m.tipo !== "text" && <em>{nome}</em>}
       {m.texto && <p>{m.texto}</p>}
