@@ -40,6 +40,41 @@ export function textoEstoqueLivre(saldo: number | null, l: Reserva[] | undefined
   const o = deOutras(l, n);
   return o.length ? `${numero(saldo)}, ${textoLivre(livre(saldo, o))}, ${textoReservas(o)}` : numero(saldo);
 }
+// ───────────── lista de separação ─────────────
+// Na tela de separar, no picking e no supermercado, sempre os três números (gestor, 28/12/2026).
+
+/** As que não descontam do livre dizem por quê. */
+const nomeNaLista = (r: Reserva): string =>
+  `${nomeReserva(r)}${r.origem.startsWith("Hunter") ? " Hunter" : !r.conta && r.entrada !== "nota" && r.entrada !== "falta" ? " já baixada" : ""}`;
+export const textoSacolas = (l: Reserva[] | null): string => {
+  if (!l) return "sacolas não lidas";
+  const nomes = l.map(nomeNaLista);
+  return l.length ? `sacolas ${nomes.join(nomes.some((x) => x.includes(" ")) ? ", " : " ")}` : "sem sacola";
+};
+/** Vazio quando falta o saldo ou a leitura das sacolas: sem um dos dois a conta não existe. */
+export const textoLivres = (saldo: number | null, l: Reserva[] | null): string => (saldo == null || !l ? "" : `livres ${numero(Math.max(0, livre(saldo, l)))}`);
+/** "estoque 4, livres 3, sacolas S3/1". A sacola da própria OS também entra. `l` null = não consegui ler as sacolas. */
+export const textoTresNumeros = (saldo: number | null, l: Reserva[] | null): string =>
+  [`estoque ${saldo == null ? "?" : numero(saldo)}`, textoLivres(saldo, l), textoSacolas(l)].filter(Boolean).join(", ");
+export const sacolasDaPeca = (s: Reservas | null | undefined, chave: string): Reserva[] | null => (s ? s[chave] ?? [] : null);
+
+type Dona = Pick<Reserva, "n" | "maq" | "sacola" | "saida">;
+/** O PCP marcou a peça com a lista aberta: `qtd` do estoque nesta sacola; zero = saiu dela. */
+export const porNaSacola = (l: Reserva[], os: Dona, qtd: number): Reserva[] =>
+  [...deOutras(l, os.n), ...(qtd > 0 ? [{ ...os, qtd, origem: "Estoque", conta: true }] : [])].sort(maisPrazoAntes);
+/** A peça saiu da sacola da OS `de` para esta: continua contando, ou não, como antes. */
+export function passarDeSacola(l: Reserva[], de: string, os: Dona, qtd: number): Reserva[] {
+  let resto = qtd;
+  const r: Reserva[] = [];
+  for (const x of l) {
+    const q = x.n === de ? Math.min(resto, x.qtd) : 0;
+    resto = redondo(resto - q);
+    if (x.qtd > q) r.push({ ...x, qtd: redondo(x.qtd - q) });
+    if (q > 0) r.push({ ...x, ...os, qtd: q });
+  }
+  return r.sort(maisPrazoAntes);
+}
+
 /** Aviso da venda que passa do livre; não impede. Vazio = pode vender. */
 export function avisoReserva(nome: string, qtd: number, saldo: number | null, l: Reserva[] | undefined): string {
   const presas = (l ?? []).filter((r) => r.conta);

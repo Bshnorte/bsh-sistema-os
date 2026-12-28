@@ -4,8 +4,8 @@ import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
-import { juntarColeta, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
-import { textoLivre } from "@/lib/reservas";
+import { juntarColeta, SEM_SACOLAS, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
+import { passarDeSacola, porNaSacola, type Reserva, sacolasDaPeca, textoLivres, textoSacolas } from "@/lib/reservas";
 import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
@@ -136,24 +136,26 @@ function FolhaColeta({ d }: { d: Separacao }) {
   return (
     <div className="of-a4">
       <h3>{d.lote ? `SUPERMERCADO, LOTE ${d.lote}` : `SEPARAR, OS ${d.folhas[0].n}`}</h3>
+      {!d.sacolas && <p><b>{SEM_SACOLAS}</b></p>}
       <table><thead><tr><th>Local</th><th>Peça</th><th>Código</th><th className="n">Pegar</th><th className="n">Estoque</th></tr></thead>
-        <tbody>{porParada(l).map((g) => <Fragment key={g.titulo}><tr className="of-parada"><th colSpan={5}>{g.titulo}</th></tr>{g.itens.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo ?? "?"}{p.outras && <small>{p.livre != null && <><br />{textoLivre(p.livre)}</>}<br />{p.outras}</small>}</td></tr>)}</Fragment>)}</tbody>
+        <tbody>{porParada(l).map((g) => <Fragment key={g.titulo}><tr className="of-parada"><th colSpan={5}>{g.titulo}</th></tr>{g.itens.map((p) => <tr key={p.codigo + p.nome}><td className="of-local">{p.local || "sem local"}</td><td>{p.nome}</td><td>{p.codigo}</td><td className="n"><b>{p.qtd}</b></td><td className="n">{p.saldo == null ? "?" : String(p.saldo).replace(".", ",")}<small>{[textoLivres(p.saldo, sacolasDaPeca(d.sacolas, p.chave)), textoSacolas(sacolasDaPeca(d.sacolas, p.chave))].filter(Boolean).map((t) => <Fragment key={t}><br />{t}</Fragment>)}</small></td></tr>)}</Fragment>)}</tbody>
       </table>
     </div>
   );
 }
-function Picking({ f, ordem, lote }: { f: FolhaOs; ordem: number; lote: number | null }) {
+function Picking({ f, ordem, d: { lote, sacolas } }: { f: FolhaOs; ordem: number; d: Separacao }) {
   return (
     <div className="of-pick">
       <div className="of-pick-s">S{f.sacola}</div><div className="of-pick-os">OS {f.n}</div>
       {lote && <div className="of-pick-lote">{ordem}º / LOTE {lote}</div>}
       <p>{f.maq}<br />{f.saida[0].toUpperCase()}{f.saida.slice(1)}</p>
-      {f.pecas.map((p) => <div key={p.chave} className="of-pick-p"><b>{p.local || "–"}</b><span>{p.nome}<br />{p.codigo}, <b>{un(p.qtd)}</b>{textoEstoque(p) && <small><br />{textoEstoque(p)}</small>}</span></div>)}
+      {!sacolas && <p><b>{SEM_SACOLAS}</b></p>}
+      {f.pecas.map((p) => <div key={p.chave} className="of-pick-p"><b>{p.local || "–"}</b><span>{p.nome}<br />{p.codigo}, <b>{un(p.qtd)}</b><small><br />{textoEstoque(p, sacolas)}</small></span></div>)}
     </div>
   );
 }
 function Papelada({ d, o }: { d: Separacao; o: TipoPapel }) {
-  return <>{o !== "pickings" && <FolhaColeta d={d} />}{o !== "coleta" && <div className="of-picks">{d.folhas.map((f, i) => <Picking key={f.id} f={f} ordem={i + 1} lote={d.lote} />)}</div>}</>;
+  return <>{o !== "pickings" && <FolhaColeta d={d} />}{o !== "coleta" && <div className="of-picks">{d.folhas.map((f, i) => <Picking key={f.id} f={f} ordem={i + 1} d={d} />)}</div>}</>;
 }
 /** Imprime só o que foi pedido: a tela some no papel. */
 function Impressao({ d, o, fim }: { d: Separacao; o: TipoPapel; fim: () => void }) {
@@ -200,7 +202,9 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
       const parte = typeof r === "number" && r < p.qtd, sit = r === "nao" || parte ? "falta" : r === "desfazer" ? "" : "ok";
       const texto = r === "nao" || parte ? (res.ok ?? "falta, a comprar") : r === "desfazer" ? "a separar" : typeof r !== "object" ? "Estoque, na sacola" : `Veio da OS ${r.n}, na sacola`;
       // Muda na hora, sem ler o Bling de novo.
-      setD((x) => x && { ...x, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, tem: r === "nao" || r === "desfazer" ? 0 : typeof r === "number" ? r : z.qtd, outra: sit === "ok" ? null : z.outra } : z)) })) });
+      const dona = { n: f.n, maq: f.maq, sacola: f.sacola, saida: f.dia }, naSacola = r === "tem" ? p.qtd : typeof r === "number" ? r : 0;
+      const sacolas = (l: Reserva[]) => (typeof r === "object" ? passarDeSacola(l, r.n, dona, p.qtd - p.tem) : porNaSacola(l, dona, naSacola));
+      setD((x) => x && { ...x, sacolas: x.sacolas && { ...x.sacolas, [p.chave]: sacolas(x.sacolas[p.chave] ?? []) }, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, tem: r === "nao" || r === "desfazer" ? 0 : typeof r === "number" ? r : z.qtd, outra: sit === "ok" ? null : z.outra } : z)) })) });
     });
   const liberar = (f: FolhaOs) => acao.rodar(() => liberarSacola(f.id), () => {
     if ((d?.folhas.length ?? 0) < 2) return fechar();
@@ -222,6 +226,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
           {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
           {d.semBling && <p className="of-r">O Bling não respondeu: o papel sai sem o local e sem o saldo. Feche e abra de novo para tentar.</p>}
+          {!d.sacolas && <p className="of-r" data-teste="sem-sacolas">Não consegui ler as sacolas: o estoque pode incluir peça já separada para outra OS. O papel também avisa. Feche e abra de novo para tentar.</p>}
           <h3>{varias ? "Depois de coletar, marque as peças de cada OS" : "Marque cada peça"}</h3>
           {d.folhas.map((f) => (
             <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
@@ -233,7 +238,7 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
               {f.pecas.map((p) => (
                 <div key={p.chave} className="of-sep-p">
                   <b className="of-local">{p.local || "–"}</b>
-                  <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{textoEstoque(p) && `, ${textoEstoque(p)}`}</small></span>
+                  <span>{p.nome}<small>{p.codigo || "sem código"}, {un(p.qtd)}{`, ${textoEstoque(p, d.sacolas)}`}</small></span>
                   {p.sit === "" ? (
                     <span className="of-acoes">
                       {p.qtd > 1 ? <QuantasSeparar qtd={p.qtd} ocupado={acao.ocupado} separar={(q) => responder(f, p, q)} />
