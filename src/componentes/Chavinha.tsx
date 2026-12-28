@@ -13,6 +13,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { clienteNavegador } from "@/lib/supabase/navegador";
 import { JanelaResumo } from "@/app/(sistema)/resumo/ResumoOS";
 import { pecaNoTexto } from "@/lib/chavinha-estoque";
+import ContasDasCompras from "./ContasDasCompras";
 import Entradas, { EntradasDoAviso, useEntradas } from "./Entradas";
 import EstoqueLivre from "./EstoqueLivre";
 import { consultarCliente, consultarEstoque, consultarFinanceiro, consultarLista, consultarOs, interpretar, perguntarSobreOs } from "@/app/(sistema)/chavinha/acoes";
@@ -539,6 +540,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
               </div>
             )}
             {aba === "entradas" && (entradas.falhou ? <p className="suave">Não consegui ler as entradas agora. Toque em Entradas de novo.</p> : <Entradas dados={entradas.dados} reler={entradas.reler} />)}
+            {aba === "entradas" && <ContasDasCompras />}
             {aba !== "conversa" && aba !== "entradas" && (
               <input type="search" className="chv-busca" placeholder="Buscar: palavra, pessoa, OS, máquina" value={termo}
                 onChange={(e) => { setTermo(e.target.value); setLimite(POR_PAGINA); }} aria-label="Buscar assuntos" data-teste="chavinha-busca" />

@@ -1763,6 +1763,13 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .chv-entrada { border-top: 1px solid #0002; padding: 7px 0; margin-top: 7px; }
 .chv-entrada small { display: block; color: var(--suave); margin-bottom: 4px; }
 .chv-fala .chv-entradas section { padding: 0; margin-top: 6px; background: none; }
+.chv-contas { margin-top: 18px; border-top: 1px solid #0002; padding-top: 12px; }
+.chv-contas h3, .chv-contas > p { margin: 0; }
+.chv-contas details { display: grid; gap: 10px; }
+.chv-contas details section { margin-top: 10px; }
+.chv-contas summary { cursor: pointer; padding: 8px 0; }
+.chv-contas .chv-entrada { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.chv-contas .chv-conta-dif { color: #8a3b00; font-weight: 700; margin-top: 6px; }
 
 /* Condição física com notas de 0 a 10 (visual aprovado pelo gestor, 27/12/2026).
    Botões neutros; o degradê embaixo é só orientação. */
