@@ -4,7 +4,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
 import { primeiraLinha, lerMarca } from "@/lib/padronizacao";
-import { chaveCodigo } from "@/lib/makita";
+import { chaveDaPeca, montarPecas } from "@/lib/pecas-da-os";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
@@ -13,8 +13,8 @@ import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, unidadesNaSacola, semDataPrevista,
-  type Calendario, type EmCurso, type Entrada, type Os, type Peca, type Pessoa, type Quadro, type RegrasOficina, type Tipo, type Travas,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
+  type Calendario, type EmCurso, type Entrada, type Os, type Pessoa, type Quadro, type RegrasOficina, type Tipo, type Travas,
 } from "@/lib/oficina";
 
 // Leitura e gravação da Oficina e do PCP. As tabelas não têm política: só o servidor mexe, e cada
@@ -51,9 +51,7 @@ const vazia = (erro: string | null, semSql: boolean): Oficina => ({
   entrada: { os: [], emCurso: [], equipe: [], cal: { feriados: new Set(), ausencias: new Map() }, regras: REGRAS_INICIAIS, agora: minutoManaus(new Date()), travas: {} },
 });
 
-/** Junta as peças repetidas da OS e dá uma chave que não muda quando o Bling reordena os itens. */
-export const chaveDaPeca = (codigo: string | null, nome: string | null) =>
-  (chaveCodigo(codigo ?? "") || (nome ?? "").toUpperCase().replace(/\s+/g, " ").trim() || "SEM-CODIGO").slice(0, 80);
+export { chaveDaPeca };
 
 export const carregarOficina = cache(async (): Promise<Oficina> => {
   const admin = clienteAdmin();
@@ -98,40 +96,11 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const venda = new Map<number, string>(), data = new Map<number, Linha>();
     for (const h of hist) if (!venda.has(Number(h.bling_id)) && h.origem !== "inicio_registro" && eventoDaSituacao(h.situacao_anterior_nome as string, h.situacao_nome as string) === "venda") venda.set(Number(h.bling_id), String(h.visto_em));
     for (const d of datas) if (!data.has(Number(d.bling_id))) data.set(Number(d.bling_id), d);
-    const mEstado = new Map(estados.map((e) => [`${e.bling_id}|${e.chave}`, e]));
-    // Compra em partes: vale a que está mais atrás (cotando, depois com o Marcus), porque é ela que segura a peça.
-    const mCompra = new Map<string, Linha>(), caminho = new Map<string, number>(), FASE = ["cotando", "marcus", "comprada"];
-    for (const c of compras) {
-      const k = `${c.bling_id}|${c.chave}`, ja = mCompra.get(k);
-      if (!ja || FASE.indexOf(String(c.situacao)) < FASE.indexOf(String(ja.situacao))) mCompra.set(k, c);
-      if (c.situacao === "comprada") caminho.set(k, (caminho.get(k) ?? 0) + Number(c.qtd));
-    }
     const qtdObs = new Map<number, number>();
     for (const o of obs) qtdObs.set(Number(o.bling_id), (qtdObs.get(Number(o.bling_id)) ?? 0) + 1);
     const mParada = new Map<number, Linha>();
     for (const p of paradas) if (!mParada.has(Number(p.bling_id))) mParada.set(Number(p.bling_id), p);
-    const pecasDe = new Map<number, Map<string, Peca>>();
-    for (const i of pecasR) {
-      const id = Number(i.os_bling_id), chave = chaveDaPeca(i.codigo as string, i.nome as string);
-      const m = pecasDe.get(id) ?? new Map<string, Peca>();
-      pecasDe.set(id, m);
-      const ja = m.get(chave);
-      if (ja) { ja.qtd += Number(i.quantidade ?? 1) || 1; continue; }
-      const e = mEstado.get(`${id}|${chave}`), c = mCompra.get(`${id}|${chave}`);
-      m.set(chave, {
-        chave, codigo: String(i.codigo ?? "").trim(), nome: String(i.nome ?? "").trim() || "Peça sem nome", qtd: Number(i.quantidade ?? 1) || 1,
-        tem: 0, sit: c ? (c.situacao as Peca["sit"]) : e ? "falta" : "",
-        origem: (e?.origem as string) ?? null, usado: ((e?.codigo_usado ?? c?.codigo_usado) as string) ?? null,
-        lote: c ? Number(c.lote_id) : null, chega: c?.situacao === "comprada" ? ((c.prazo as string) ?? null) : null,
-        ...(caminho.has(`${id}|${chave}`) ? { caminho: caminho.get(`${id}|${chave}`) } : {}),
-        ...(e?.recebida != null || (caminho.has(`${id}|${chave}`) && c?.situacao !== "comprada") ? { dividida: true } : {}),
-      });
-    }
-    // Só depois de somar as linhas repetidas se sabe se a quantidade na sacola basta.
-    for (const [id, m] of pecasDe) for (const p of m.values()) {
-      p.tem = unidadesNaSacola(mEstado.get(`${id}|${p.chave}`), p.qtd);
-      if (p.tem >= p.qtd) { p.sit = "ok"; p.lote = null; p.chega = null; }
-    }
+    const pecasDe = montarPecas(pecasR, estados, compras);
     const equipe = (eq.data ?? []) as Pessoa[];
     const nomePessoa = new Map(equipe.map((p) => [p.id, p.nome]));
 

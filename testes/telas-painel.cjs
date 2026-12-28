@@ -42,6 +42,9 @@ const HIST = Array.from({ length: 40 }, (_, i) => ({
 }));
 const itens = [
   { os_bling_id: 770001, tipo: 'servico', ordem: 1, codigo: 'S1', nome: 'SERVIÇO DE MANUTENÇÃO MARTELETE GBH 2-24', quantidade: 1, valor_unitario: 180 },
+  { os_bling_id: 770005, tipo: 'peca', ordem: 1, codigo: 'T-100', nome: 'ROLAMENTO TESTE', quantidade: 2, valor_unitario: 40 },
+  { os_bling_id: 770005, tipo: 'peca', ordem: 2, codigo: 'T-200', nome: 'ESCOVA TESTE', quantidade: 1, valor_unitario: 20 },
+  { os_bling_id: 770004, tipo: 'peca', ordem: 1, codigo: 'T-100', nome: 'ROLAMENTO TESTE', quantidade: 1, valor_unitario: 40 },
   { os_bling_id: 770001, tipo: 'peca', ordem: 2, codigo: '1617000', nome: 'INDUZIDO GBH 2-24', quantidade: 1, valor_unitario: 300 },
 ];
 (async () => {
@@ -72,6 +75,8 @@ const itens = [
   const r = await admin.from('os_bling').insert([...OS.map((o, i) => ({ ...o, cliente_id: cli && i < 6 ? cli[i % 2].id : null })), ...HIST]);
   if (r.error) throw r.error;
   if ((await admin.from('os_bling_itens').insert(itens)).error) throw new Error('itens');
+  if ((await admin.from('oficina_os').insert([{ bling_id: 770005, sacola: 7 }, { bling_id: 770004, na_oficina_em: new Date().toISOString() }])).error) throw new Error('oficina_os');
+  if ((await admin.from('oficina_pecas').insert([{ bling_id: 770005, chave: 'T100', situacao: 'ok', origem: 'Estoque', guardada: 1 }, { bling_id: 770004, chave: 'T100', situacao: 'ok', origem: 'Estoque' }])).error) throw new Error('oficina_pecas');
   if ((await admin.from('os_bling_localizacao').insert({ os_bling_id: 770001, local: 'b-04' })).error) throw new Error('localizacao');
   // OS antigas: já estavam na situação antes do registro. OS 97007 virou Orçada há 2 dias (exato).
   psql(`update public.os_bling_situacoes set origem = 'inicio_registro' where bling_id between 770001 and 770015;
@@ -212,6 +217,20 @@ const itens = [
   ok((await p.locator('.texto-doc').innerText()).includes('Induzido em curto'), 'observação do técnico abre');
   await p.locator('.sobreposto .fechar').click();
   ok(await linha('97005').locator('[data-teste=doc-obs]').count() === 0 && await linha('97001').locator('[data-teste=doc-obs]').count() === 1, '📝 só quando há observação interna');
+
+  // Sacola (27/12): só nas OS com sacola ou peça separada; o clique mostra dentro e faltando, sem valores
+  ok(await linha('97005').locator('[data-teste=doc-sacola]').innerText().then((t) => /S7/.test(t)), 'sacola: ícone com o número S7');
+  ok(await linha('97003').locator('[data-teste=doc-sacola]').count() === 0 && !/S\d/.test(await linha('97004').locator('[data-teste=doc-sacola]').innerText()), 'sacola: sem ícone quando não há; sem número depois da oficina');
+  await linha('97005').locator('[data-teste=doc-sacola]').click();
+  await p.waitForSelector('[data-teste=sacola-dentro]');
+  const sac = (await p.locator('[data-teste=janela-documento]').innerText()).replace(/\s+/g, ' ');
+  ok(/Sacola S7/.test(sac) && /ROLAMENTO TESTE 1 de 2 Estoque/.test(sac) && /Faltam.*ROLAMENTO TESTE 1 falta, a comprar.*ESCOVA TESTE 1 a separar/.test(sac) && !/R\$/.test(sac), 'sacola: dentro, faltando e sem valores (' + sac + ')');
+  if (shots) await p.screenshot({ path: shots + '/painel-sacola.png' });
+  await p.keyboard.press('Escape');
+  await linha('97004').locator('[data-teste=doc-sacola]').click();
+  await p.waitForSelector('[data-teste=sacola-dentro]');
+  ok(/já foram para a oficina/.test(await p.locator('[data-teste=janela-documento]').innerText()), 'sacola: depois da oficina, a lista continua');
+  await p.keyboard.press('Escape');
 
   // Resumo da OS (13/12): nº da OS clicável e 📋 em Documentos abrem tudo da OS por cima
   await linha('97001').locator('[data-teste=numero-resumo]').click();

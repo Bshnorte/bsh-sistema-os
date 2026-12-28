@@ -104,6 +104,7 @@ main:has(.painel-novo) { max-width: 1720px; }
 .painel-novo .documentos { display: grid; grid-template-columns: repeat(4, 30px); gap: 2px; max-width: none; }
 .painel-novo .documentos > button, .painel-novo .documentos > a[data-teste="doc-ia"], .painel-novo .etiqueta-reimp.compacto > button { display: grid; place-items: center; height: 28px; padding: 0; background: #f0f5f9; font-size: 15px; }
 .painel-novo .documentos > button.botao-orc-pdf { font-size: 11px; font-weight: 700; }
+.painel-novo .documentos > button.doc-sacola { grid-auto-flow: column; justify-content: center; gap: 3px; } .doc-sacola:has(b) { grid-column: span 2; } .doc-sacola b { font-size: 12px; color: #013b6b; }
 .painel-novo .documentos > button:hover, .painel-novo .etiqueta-reimp.compacto > button:hover { background: var(--pn-azc); border-color: var(--pn-az); }
 .painel-novo .documentos > a.ia-verde { background: #e2f5ec; } .painel-novo .documentos > a.ia-amarelo { background: #fff1d1; } .painel-novo .documentos > a.ia-vermelho { background: #fdeceb; }
 .painel-novo .etiqueta-reimp.compacto .estado-etiqueta { grid-column: 1 / -1; }
