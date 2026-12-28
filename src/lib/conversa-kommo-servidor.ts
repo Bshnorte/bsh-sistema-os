@@ -1,6 +1,6 @@
 import "server-only";
 import { pdfDaOs, pixDaOs } from "@/lib/cobranca-servidor";
-import { CONVERSA_EM_TESTE, lerConversa, MAX_TEXTO, porqueNaoManda, responder, type AnexoKommo, type Conversa, type Mensagem } from "@/lib/conversa-kommo";
+import { inicioDoMes, lerConversa, MAX_TEXTO, mesmoDdd, porqueNaoManda, responder, type AnexoKommo, type Conversa, type Mensagem } from "@/lib/conversa-kommo";
 import { legendaDoExemplo, MAX_ARQUIVO, TIPOS_ARQUIVO } from "@/lib/exemplos-problemas";
 import { formatarCelular } from "@/lib/formatos";
 import { finalCelular, linkBuscaKommo, linkContatoKommo, linkLeadKommo } from "@/lib/kommo";
@@ -14,6 +14,15 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 
 // Etapa 3 da Central de Fechamento: a conversa do Kommo na tela. Quem recebe sai sempre da OS, da venda ou do cadastro, lido aqui no
 // servidor: a tela nunca diz para qual contato mandar. Nada sai sozinho: só no clique do vendedor.
+
+/** parametros_loja: { clientes: true } libera clientes reais. Só o gestor liga e desliga, na própria conversa. */
+export const CHAVE_ENVIO = "fechamento_envio";
+/** Sem o registro, ou sem conseguir ler, fica desligado. */
+async function envioAClientes(): Promise<boolean> {
+  const { data, error } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", CHAVE_ENVIO).maybeSingle();
+  if (error) console.error("[conversa] ler o envio:", error.message);
+  return (data?.valor as { clientes?: unknown } | null)?.clientes === true;
+}
 export type Destino = { os: number } | { venda: number } | { cliente: string };
 /** Lê o destino do endereço ou do formulário: os, venda ou cliente (o id do nosso cadastro). */
 export function lerDestino(d: { get(nome: string): unknown }): Destino | null {
@@ -21,28 +30,29 @@ export function lerDestino(d: { get(nome: string): unknown }): Destino | null {
   return id(os) ? { os } : id(venda) ? { venda } : /^[0-9a-f-]{36}$/i.test(cliente) ? { cliente } : null;
 }
 
-type Pessoa = { celular: string | null; semWhats: boolean; /** Pessoa de contato da OS, quando não é o celular do cadastro. */ contato: string | null };
+type Pessoa = { nome: string; celular: string | null; semWhats: boolean; /** Pessoa de contato da OS, quando não é o celular do cadastro. */ contato: string | null };
 /** Pessoa de contato da OS vem antes do cadastro, inclusive para empresa da lista de exceção (regra do gestor, 20/12). */
 async function quemRecebe(d: Destino): Promise<Pessoa | null> {
   const admin = clienteAdmin(), excecao = await listaExcecao();
   if ("venda" in d) {
-    const { data } = await admin.from("fechamento_vendas").select("contato_bling_id, celular").eq("id", d.venda).maybeSingle();
-    return data ? { celular: data.celular || null, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null } : null;
+    const { data } = await admin.from("fechamento_vendas").select("contato_bling_id, celular, cliente_nome").eq("id", d.venda).maybeSingle();
+    return data ? { nome: data.cliente_nome ?? "", celular: data.celular || null, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null } : null;
   }
   if ("cliente" in d) {
-    const { data } = await (await clienteDaSessao()).from("clientes").select("celular, bling_contato_id").eq("id", d.cliente).maybeSingle();
-    return data ? { celular: data.celular || null, semWhats: excecao.has(Number(data.bling_contato_id)), contato: null } : null;
+    const { data } = await (await clienteDaSessao()).from("clientes").select("nome, celular, bling_contato_id").eq("id", d.cliente).maybeSingle();
+    return data ? { nome: data.nome ?? "", celular: data.celular || null, semWhats: excecao.has(Number(data.bling_contato_id)), contato: null } : null;
   }
   // Sem juntar com `clientes`: em produção a chave do servidor não lê essa tabela (403) e a consulta toda falha.
   const { data, error } = await admin.from("os_bling").select("observacoes_internas, contato_bling_id").eq("bling_id", d.os).maybeSingle();
   if (error) console.error("[conversa] ler a OS:", error.message);
   if (!data) return null;
   const p = pessoaDeContato(data.observacoes_internas);
-  if (p) return { celular: p.celular, semWhats: false, contato: `${p.nome} ${formatarCelular(p.celular)}`.trim() };
-  return { celular: (await cabecalhoDaOs(d.os)).celular, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null };
+  if (p) return { nome: p.nome, celular: p.celular, semWhats: false, contato: `${p.nome} ${formatarCelular(p.celular)}`.trim() };
+  const c = await cabecalhoDaOs(d.os);
+  return { nome: c.cliente ?? "", celular: c.celular, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null };
 }
 
-type Aberta = { pessoa: Pessoa; contatos: number[]; conversa: Conversa; impede: string | null; link: string | null };
+type Aberta = { pessoa: Pessoa; contatos: number[]; conversa: Conversa; impede: string | null; link: string | null; ligado: boolean };
 async function abrir(d: Destino | null): Promise<Aberta | { erro: string; link: string | null }> {
   if (!d) return { erro: "Conversa inválida.", link: null };
   const pessoa = await quemRecebe(d);
@@ -50,28 +60,30 @@ async function abrir(d: Destino | null): Promise<Aberta | { erro: string; link: 
   const busca = pessoa.semWhats ? null : linkBuscaKommo(pessoa.celular);
   if (!kommoConfigurado()) return { erro: "Kommo não configurado neste endereço do sistema.", link: busca };
   let contatos: number[];
-  try { contatos = pessoa.celular ? (await buscarContatosKommo(pessoa.celular)).map((c) => c.id).slice(0, 10) : []; }
+  try { contatos = pessoa.celular ? (await buscarContatosKommo(pessoa.celular)).filter((c) => c.telefones.some((t) => finalCelular(t) === finalCelular(pessoa.celular) && mesmoDdd(pessoa.celular, t))).map((c) => c.id).slice(0, 10) : []; }
   catch { return { erro: "O Kommo não respondeu agora. Tente de novo.", link: busca }; }
-  const [l, sql, finais] = await Promise.all([
+  const [l, sql, ligado] = await Promise.all([
     lerConversa(pedidoKommo, contatos),
     clienteAdmin().from("fechamento_mensagens").select("cliente" in d ? "cliente_id" : "id").limit(1),
-    CONVERSA_EM_TESTE ? finaisDoContatoEnsaio().catch(() => [] as string[]) : [],
+    envioAClientes(),
   ]);
   const link = pessoa.semWhats ? null : l.ok && l.conversa.lead ? linkLeadKommo(l.conversa.lead) : contatos[0] ? linkContatoKommo(contatos[0]) : busca;
   if (!l.ok) return { erro: l.motivo, link };
-  const fim = finalCelular(pessoa.celular), liberado = !CONVERSA_EM_TESTE || (fim != null && [...finais, ...FINAIS_LIBERADOS_TESTE].includes(fim));
-  return { pessoa, contatos, conversa: l.conversa, link, impede: porqueNaoManda({ celular: fim && pessoa.celular, semWhats: pessoa.semWhats, aberta: Boolean(l.conversa.aberta), temContato: contatos.length > 0, liberado, temSql: !sql.error }) };
+  const fim = finalCelular(pessoa.celular);
+  const liberado = ligado || (fim != null && [...(await finaisDoContatoEnsaio().catch(() => [] as string[])), ...FINAIS_LIBERADOS_TESTE].includes(fim));
+  return { pessoa, contatos, conversa: l.conversa, link, ligado, impede: porqueNaoManda({ celular: fim && pessoa.celular, semWhats: pessoa.semWhats, aberta: Boolean(l.conversa.aberta), temContato: contatos.length > 0, liberado, temSql: !sql.error }) };
 }
 
-export type ConversaAberta = { ok: true; contato: string | null; mensagens: Mensagem[]; impede: string | null; link: string | null } | { ok: false; erro: string; link: string | null };
-export async function abrirConversa(d: Destino | null): Promise<ConversaAberta> {
+export type ConversaAberta = { ok: true; contato: string | null; /** Para quem vai, lido no servidor. */ para: string; /** O envio a clientes está ligado? */ ligado: boolean; /** Saíram por esta tela neste mês. */ noMes: number; /** Quem está olhando pode ligar e desligar? */ gestor: boolean; mensagens: Mensagem[]; impede: string | null; link: string | null } | { ok: false; erro: string; link: string | null };
+export async function abrirConversa(d: Destino | null, gestor: boolean): Promise<ConversaAberta> {
   const a = await abrir(d);
   if ("erro" in a) return { ok: false, ...a };
   const ids = a.conversa.mensagens.filter((m) => !m.doCliente).map((m) => m.id), admin = clienteAdmin();
+  const { count } = await admin.from("fechamento_mensagens").select("id", { count: "exact", head: true }).in("situacao", ["enviada", "incerta"]).gte("feito_em", inicioDoMes(Date.now()));
   const { data: nossas } = ids.length ? await admin.from("fechamento_mensagens").select("kommo_id, feito_por").in("kommo_id", ids) : { data: [] };
   const { data: pessoas } = nossas?.length ? await admin.from("usuarios").select("id, nome").in("id", [...new Set(nossas.map((n) => n.feito_por))]) : { data: [] };
   const autor = new Map((nossas ?? []).map((n) => [n.kommo_id, pessoas?.find((p) => p.id === n.feito_por)?.nome]));
-  return { ok: true, contato: a.pessoa.contato, impede: a.impede, link: a.link, mensagens: a.conversa.mensagens.map((m) => ({ ...m, quem: autor.get(m.id) ?? m.quem })) };
+  return { ok: true, contato: a.pessoa.contato, para: `${a.pessoa.nome} ${a.pessoa.celular ? formatarCelular(a.pessoa.celular) : ""}`.trim(), ligado: a.ligado, noMes: count ?? 0, gestor, impede: a.impede, link: a.link, mensagens: a.conversa.mensagens.map((m) => ({ ...m, quem: autor.get(m.id) ?? m.quem })) };
 }
 
 export type RespostaEnvio = { ok: true } | { ok: false; erro: string; incerto?: boolean };

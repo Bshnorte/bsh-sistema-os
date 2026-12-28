@@ -85,13 +85,14 @@ function ListaDeBrindes({ brindes, mudou }: { brindes: Brinde[]; mudou: () => vo
 /** O que está combinado na OS, com o que falta pôr no Bling. Sem margem: esta parte o cliente pode ver. */
 export function OCombinado({ o, x, mudou }: { o: OsPainel; x: CombinadoNaTela; mudou: () => void }) {
   const [erro, setErro] = useState(""), [tirando, setTirando] = useState(false);
+  const [agora] = useState(() => Date.now()), texto = textoDoCombinado({ numero: o.numero, maquina: o.maquina, combinado: x.c, agora });
   const tirar = async () => { setTirando(true); setErro(""); const r = await tirarCombinado(x.c.id).catch(() => SEM_CONEXAO); setTirando(false); if (r.ok) mudou(); else setErro(r.erro); };
   return (
     <div data-teste="combinado">
       <p className="fc-nota"><strong>Combinado: {resumoDoCombinado(x.c)}</strong> <button type="button" className="fc-link" disabled={tirando} onClick={tirar} data-teste="tirar-combinado">Tirar</button></p>
       {x.mudou ? <p className="fc-nota pn-verm" role="alert">O orçamento mudou no Bling depois disso. Combine de novo.</p> : (
         <>
-          <div className="pn-l fc-cobrar"><Mandar rotulo="Mandar o combinado" preparar={async () => ({ texto: textoDoCombinado({ numero: o.numero, maquina: o.maquina, combinado: x.c, agora: Date.now() }) })} /></div>
+          <div className="pn-l fc-cobrar"><Mandar rotulo="Mandar o combinado" previa={{ textos: [texto] }} preparar={async () => ({ texto })} /></div>
           {x.passos.length > 0 && <FaltaNoBling titulo="Falta pôr no Bling" blingId={o.bling_id} passos={x.passos} linhas={x.linhas} />}
         </>
       )}

@@ -5,8 +5,8 @@ import { exigirComercial } from "@/lib/usuario";
 export const maxDuration = 120; // vídeo de exemplo sobe em partes
 
 export async function GET(req: Request) {
-  await exigirComercial();
-  return Response.json(await abrirConversa(lerDestino(new URL(req.url).searchParams)), { headers: { "Cache-Control": "no-store" } });
+  const eu = await exigirComercial();
+  return Response.json(await abrirConversa(lerDestino(new URL(req.url).searchParams), eu.perfil === "gestor"), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {

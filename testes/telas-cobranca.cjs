@@ -56,20 +56,20 @@ const limpar = () => psql("delete from public.fechamento_mensagens; delete from 
   let x = await pix(1);
   ok(/R\$ 402,80 por 24 horas\. Na retirada, R\$ 424,00/.test(x) && /Vai para Loja Teste, chave 11222333000181/.test(x) && await p.locator(t('trocar-chave')).count() === 0, 'sem desconto na OS: 5% no Pix; vendedor vê para quem vai e não troca', x);
   ok(/0002012636.*5406402\.80.*0507OS96301/.test(x), 'código com o valor e a OS'); await foto('pix');
-  await p.evaluate(() => { const b = document.querySelector('.pn-jan [data-teste=mandar]'); b.click(); b.click(); }); await p.waitForSelector(`.pn-jan ${t('mandou')}`);
+  await p.click(`.pn-jan ${t('mandar')}`); await p.waitForSelector(t('previa')); await p.evaluate(() => { const b = document.querySelector('.pn-jan [data-teste=confirmar-envio]'); b.click(); b.click(); }); await p.waitForSelector(`.pn-jan ${t('mandou')}`);
   let s = await sim();
   ok(s.enviados.length === 2 && /No Pix: R\$ 402,80/.test(s.enviados[0].text) && /^000201\S*.*6304[0-9A-F]{4}$/.test(s.enviados[1].text), 'dois cliques, duas mensagens: o texto e só o código', JSON.stringify(s.enviados));
   ok(psql("select string_agg(anexo || ':' || situacao, ' ' order by id) from public.fechamento_mensagens") === 'Pix R$ 402,80:enviada Código Pix:enviada', 'as duas ficam registradas');
   x = await pix(2); ok(/R\$ 424,00 por 24 horas\. Na retirada, R\$ 474,00/.test(x), 'com desconto na OS: é ele que vale no Pix', x);
   x = await pix(3); ok(/R\$ 324,00, o que falta\. Já pago: R\$ 100,00/.test(x), 'parte paga: cobra o que falta', x);
-  await pix(1); await fetch(`${BLING}/__teste/os-campos`, { method: 'POST', body: JSON.stringify({ id: 763001, total: 380 }) }); await p.click(`.pn-jan ${t('mandar')}`); await p.waitForSelector(`.pn-jan ${t('mandou')}`);
+  await pix(1); await fetch(`${BLING}/__teste/os-campos`, { method: 'POST', body: JSON.stringify({ id: 763001, total: 380 }) }); await p.click(`.pn-jan ${t('mandar')}`); await p.click(t('confirmar-envio')); await p.waitForSelector(`.pn-jan ${t('mandou')}`);
   ok(/mudou no Bling/.test(await p.locator(`.pn-jan ${t('mandou')}`).innerText()) && (await sim()).enviados.length === 2, 'valor mudou depois da prévia: não manda');
   await abrir(4); ok(await p.locator(t('cobrar-pix')).count() === 0, 'OS não liberada: sem Pix nem PDF');
   const direto = (c) => p.evaluate(async (d) => { const f = new FormData(); for (const [k, v] of Object.entries(d)) f.set(k, v); return (await fetch('/fechamento/conversa', { method: 'POST', body: f })).json(); }, c);
   ok(/liberada para negociação/.test((await direto({ os: '763004', chave: '41111111-1111-4111-8111-111111111111', pdf: '1' })).erro) && (await sim()).enviados.length === 2, 'nem chamando o servidor direto');
 
   // PDF
-  await abrir(2); await p.locator(`${t('miolo-orcamento')} ${t('mandar')}`).click(); await p.waitForSelector(t('mandou')); s = await sim();
+  await abrir(2); await p.locator(`${t('miolo-orcamento')} ${t('mandar')}`).click(); await p.click(t('confirmar-envio')); await p.waitForSelector(t('mandou')); s = await sim();
   ok(s.enviados.length === 3 && s.enviados[2].attachment?.type === 'file' && s.arquivos.at(-1).tipo === 'application/pdf' && s.arquivos.at(-1).nome === 'Orcamento_OS_96302.pdf' && s.arquivos.at(-1).recebido === s.arquivos.at(-1).tamanho, 'PDF do orçamento vai como arquivo, com o nome da OS', JSON.stringify(s.arquivos)); await foto('pdf-mandado');
   await p.setViewportSize({ width: 390, height: 844 }); await pix(2); await foto('pix-celular'); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.pn-jan *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 1)), 'celular sem rolagem lateral');
   ok(!erros.length, 'nenhum erro na página ' + erros.join(' | '));

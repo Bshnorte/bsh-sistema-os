@@ -43,7 +43,7 @@ function Cartao({ e, gestor, agir }: { e: Exemplo; gestor: boolean; agir: (a: ()
         : <a href={e.url} target="_blank" rel="noreferrer"><img src={e.url} alt={e.titulo} /></a>}
       <figcaption><strong>{e.titulo}</strong><small>{e.modelos || "Qualquer máquina"}</small></figcaption>
       <div className="pn-l">
-        {e.liberado && <Mandar preparar={async () => ({ anexo: { exemplo: e.id } })} />}
+        {e.liberado && <Mandar previa={{ arquivo: `${e.tipo === "video" ? "Vídeo" : "Foto"}: ${e.titulo}`, textos: [legendaDoExemplo(e)] }} preparar={async () => ({ anexo: { exemplo: e.id } })} />}
         {e.tipo === "foto" ? <button type="button" className="fc-b" onClick={() => copiar(copiarImagem(e.url), "Foto copiada. Cole na conversa.")}>Copiar foto</button>
           : <a className="fc-b" href={`${e.url}&download=${encodeURIComponent(`${e.titulo}.mp4`)}`}>Baixar vídeo</a>}
         <button type="button" className="fc-b" onClick={() => copiar(navigator.clipboard.writeText(legendaDoExemplo(e)), "Texto copiado.")} data-teste="copiar-legenda">Copiar texto</button>
