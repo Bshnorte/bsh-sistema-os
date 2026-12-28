@@ -76,6 +76,18 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
     await h.click(t('filtro-todas')); ok(await h.locator(`${t('lista')} tbody tr`).count() === 10, 'mostra 10'); await h.click(t('mostrar-todas')); ok(await h.locator(`${t('lista')} tbody tr`).count() >= 13, 'e todas quando pede');
     ok(/B-04/i.test(await h.locator(t('linha-os-79601')).innerText()) && /S11/.test(await h.locator(t('linha-os-79601')).innerText()), 'linha com local e sacola');
 
+    // ── A separar: marcar as OS e buscar (gestor, 28/12/2026) ──
+    await h.click(t('filtro-separar')); const nSep = await h.locator(`${t('lista')} tbody tr`).count(), mk = (n) => h.getByLabel(`Marcar a OS ${n} para separar`);
+    ok(nSep >= 2 && await h.locator('.of-mk input').count() >= 2 && !(await h.locator(t('separar-marcadas')).count()), 'A separar: caixinha em cada OS e nenhum botão antes de marcar', nSep);
+    await mk(79608).check(); ok(/Separar a OS 79608/.test(await h.locator(t('separar-marcadas')).innerText()), 'marcou uma: o botão diz qual'); await foto(h, 'separar-marcada', false);
+    await h.fill(t('separar-busca'), '79611'); ok(await h.locator(`${t('lista')} tbody tr`).count() === 1, 'busca pelo número da OS'); await h.keyboard.press('Enter');
+    ok(await h.inputValue(t('separar-busca')) === '' && await mk(79611).isChecked() && await mk(79608).isChecked() && /Separar as 2 marcadas/.test(await h.locator(t('separar-marcadas')).innerText()), 'Enter marca, limpa o campo e mantém a outra marca'); await foto(h, 'separar-marcadas', false);
+    await h.fill(t('separar-busca'), '79601'); ok(/A OS 79601 não está em A separar/.test(await h.locator(t('lista')).innerText()), 'OS que não está em A separar: a tela diz'); await h.fill(t('separar-busca'), '');
+    await h.click(t('desmarcar')); ok(!(await h.locator('.of-mk input:checked').count()), 'desmarcar tira todas'); await mk(79608).check(); await mk(79611).check();
+    await h.click(t('separar-marcadas')); await h.waitForSelector(t('separar-79608')); ok(await h.locator('.of-sep').count() === 2 && await h.locator(t('separar-79611')).count() === 1, 'abre só as marcadas'); await foto(h, 'separar-janela', false);
+    for (let i = 0; i < 2; i++) { await h.locator(t('liberar-sacola')).first().click(); await aviso(h).catch(() => {}); } await h.locator(t('of-janela')).waitFor({ state: 'detached' });
+    ok(!(await h.locator('.of-mk input:checked').count()), 'fechou: as marcas saem'); await h.click(t('filtro-todas')); ok(!(await h.locator('.of-mk').count()), 'caixinha só em A separar');
+
     // ── busca ──
     await h.fill(t('busca-campo'), '79601'); await h.waitForSelector(t('ficha')); ok(/B-04/i.test(await h.locator(t('ficha')).innerText()), 'número abre a ficha, sem apertar nada'); await foto(h, 'busca-ficha', false);
     await h.fill(t('busca-campo'), 'furadeira'); ok(await h.locator('.of-rl li').count() >= 3 && await h.locator(`${t('lista')} tbody tr`).count() >= 3, 'máquina: acha na busca e filtra a lista');
@@ -110,7 +122,7 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
     // ── Marcus decide ──
     const m = await entrar(contas.gestor); await abrir(m); await m.click('button:has-text("Ver e decidir")'); await m.waitForSelector(t('efeito')); ok(/Pedido de Henrique/.test(await m.locator(t('efeito')).innerText()), 'Marcus vê o efeito de agora'); await foto(m, 'marcus-decide', false);
     await m.click(t('confirmar')); await aviso(m); ok(/m796004 janderson 28 10:4/.test(travas()), 'autorizou e valeu', travas());
-    await abrir(h); await h.waitForSelector('text=Marcus autorizou'); await foto(h, 'autorizado'); await h.click(`${t('pendencias')} button:has-text("Entendi")`); await h.waitForSelector('text=Marcus autorizou', { state: 'detached' }); ok(true, 'Henrique vê a resposta e tira da tela');
+    await abrir(h); await h.waitForSelector('text=Marcus autorizou'); await foto(h, 'autorizado'); await h.click(`${t('pendencias')} button:has-text("Entendi")`); await h.waitForSelector(`${t('pendencias')} >> text=Marcus autorizou`, { state: 'detached' }); ok(true, 'Henrique vê a resposta e tira da tela');
     await h.click(t('soltar-todos')); await Promise.race([aviso(h), h.waitForSelector(t('efeito')).then(() => h.click(t('confirmar'))).then(() => aviso(h))]); ok(travas() === '', 'soltar o cadeado', travas());
 
     // ── pela OS: fixar, dia, soltar ──
