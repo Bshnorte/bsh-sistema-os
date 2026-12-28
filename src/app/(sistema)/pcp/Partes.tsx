@@ -6,7 +6,7 @@ import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { juntarColeta, textoEstoque, type TipoPapel } from "@/lib/picking-termica";
 import { textoLivre } from "@/lib/reservas";
-import { lerLocal, porParada, ROTA } from "@/lib/rota-estoque";
+import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
   abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra,
@@ -131,22 +131,6 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
 
 const un = (q: number) => `${String(q).replace(".", ",")} un.`;
 
-/** Mapa do estoque visto da porta, só na tela: quantas peças faltam pegar em cada estante, na ordem do caminho. */
-function MapaColeta({ d }: { d: Separacao }) {
-  const l = juntarColeta(d.folhas), paradas = l.map((p) => lerLocal(p.local)?.parada), usadas = [...new Set(paradas)].filter((x) => x !== undefined);
-  const fora = paradas.filter((x) => x === undefined).length;
-  if (!l.length || !usadas.length) return null;
-  const quadro = (id: string) => {
-    const i = ROTA.findIndex((r) => r.id === id), n = paradas.filter((x) => x === i).length;
-    return <div key={id} className={`of-est${n ? " tem" : ""}${id === "PRAT" ? " fundo" : ""}`}><b>{id === "LOC" ? "Escaninhos" : id}</b><span>{n ? `${usadas.indexOf(i) + 1}ª parada, ${n} ${n > 1 ? "peças" : "peça"}` : "nada"}</span></div>;
-  };
-  return (
-    <details open data-teste="mapa-coleta"><summary>Caminho no estoque</summary>
-      <div className="of-mapa">{["PRAT", "A", "C", "B", "D", "H", "E", "G", "LOC"].map(quadro)}<div className="of-porta">Porta</div></div>
-      {fora > 0 && <p className="of-s">{fora} {fora > 1 ? "peças sem local que dê para achar no mapa ficam" : "peça sem local que dê para achar no mapa fica"} no fim da folha.</p>}
-    </details>
-  );
-}
 function FolhaColeta({ d }: { d: Separacao }) {
   const l = juntarColeta(d.folhas);
   return (
@@ -238,7 +222,6 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
           {termica.aviso}
           {varias && <p className="of-s">A folha de coleta sai primeiro, depois um picking para grampear em cada sacola.</p>}
           {d.semBling && <p className="of-r">O Bling não respondeu: o papel sai sem o local e sem o saldo. Feche e abra de novo para tentar.</p>}
-          <MapaColeta d={d} />
           <h3>{varias ? "Depois de coletar, marque as peças de cada OS" : "Marque cada peça"}</h3>
           {d.folhas.map((f) => (
             <div key={f.id} className="of-sep" data-teste={`separar-${f.n}`}>
