@@ -43,7 +43,7 @@ const limpar = () => psql("delete from public.fechamento_mensagens; delete from 
   const ida = await g.request.get(B + '/api/bling/conectar', { maxRedirects: 0 });
   await g.goto(`${B}/api/bling/retorno?code=codigo-ok&state=${new URL(ida.headers().location).searchParams.get('state')}`);
   const p = await entrar('vendedora.painel@exemplo.com', 'Vendedor-12345');
-  const abrir = async (n, x = p) => { await x.goto(`${B}/fechamento?os=${764000 + n}`); await x.waitForSelector(t('miolo-orcamento')); await x.waitForSelector(t('conversa')); };
+  const abrir = async (n, x = p) => { await x.goto(`${B}/fechamento?os=${764000 + n}`); await x.waitForSelector(t('miolo-orcamento')); await x.waitForSelector(t('conversa'), { state: 'attached' }); };
   const janela = async (n, x = p) => { await abrir(n, x); await x.click(t('desconto')); await x.waitForSelector('.pn-jan [data-teste=cliente-paga], .pn-jan [role=alert]'); };
   const cor = async (x = p) => `${(await x.locator(t('margem')).innerText())} ${(await x.locator(t('margem')).getAttribute('class')).split(' ')[1]}`;
   const texto = async (q, x = p) => (await x.locator(q).innerText()).replace(/\s+/g, ' ');

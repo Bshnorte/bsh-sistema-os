@@ -5,7 +5,7 @@ import "./fechamento.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { combinadoAReceber, momentoDa, outrasDoCliente, passosDaAprovacao, resumoDaOutra, type ContaRecusada, type Recusa } from "@/lib/fechamento";
-import type { ClienteCotacao } from "@/lib/cotacao";
+import { novoCodigoCotacao, type ClienteCotacao } from "@/lib/cotacao";
 import { filasDeVendas, resumoDaVenda, type Venda } from "@/lib/fechamento-vendas";
 import type { Estadia } from "@/lib/painel";
 import { acaoDoContato, contatosPorOs, type Contato } from "@/lib/painel-contatos";
@@ -16,9 +16,10 @@ import type { OsPainel } from "../painel/dados";
 import Documentos from "../painel/Documentos";
 import { abrirOs, desfazerRecusa, type OsAberta } from "./acoes";
 import { Aprovar } from "./Aprovar";
+import { ComArranjo, Mesa, Modos, MostrarFila, RecolherFila } from "./Arranjo";
 import type { RecusaFeita } from "./dados";
 import { MioloDaOs } from "./MioloDaOs";
-import { ComConversa, PainelConversa } from "./Conversa";
+import { CabConversa, ComConversa, PainelConversa } from "./Conversa";
 import { FichaCliente } from "./FichaCliente";
 import { MesaVenda } from "./MesaVenda";
 import { Recusar } from "./Recusar";
@@ -34,9 +35,10 @@ type Props = {
   vendas: Venda[] | null; vendaInicial: number | null; clienteInicial: string | null;
   inicial: number | null; meu: number | null; vendedores: Record<number, string>; eu: { id: string; nome: string; gestor: boolean };
 };
+type Vista = "fila" | "mesa" | "conversa";
 type Aba = "negociar" | "prontas" | "recusadas" | "vendas";
 /** O que está na mesa quando não é uma OS. */
-type Foco = { venda: number } | { cliente: string } | null;
+type Foco = { venda: number } | { /** Ainda não gravada. */ nova: Venda } | { cliente: string } | null;
 const VAZIOS: Contato[] = [];
 
 export default function MesaFechamento(x: Props) {
@@ -75,7 +77,9 @@ export default function MesaFechamento(x: Props) {
   const [escolhida, setEscolhida] = useState<number | null>(x.inicial);
   const o = lista.find((l) => l.bling_id === escolhida) ?? (escolhida == null ? filas.hoje[0] ?? filas.voltam[0] ?? null : null);
   const [foco, setFoco] = useState<Foco>(x.vendaInicial ? { venda: x.vendaInicial } : x.clienteInicial ? { cliente: x.clienteInicial } : null);
-  const abrir = (id: number) => { setEscolhida(id); setFoco(null); setJanela(""); window.history.replaceState(null, "", `/fechamento?os=${id}`); };
+  /** No celular aparece uma coluna por vez. */
+  const [vista, setVista] = useState<Vista>(x.inicial || x.vendaInicial || x.clienteInicial ? "mesa" : "fila"), [menu, setMenu] = useState(false);
+  const abrir = (id: number) => { setEscolhida(id); setFoco(null); setVista("mesa"); setJanela(""); window.history.replaceState(null, "", `/fechamento?os=${id}`); };
 
   // Vendas em andamento: a mudança desta tela vale na hora; a leitura do servidor chega depois.
   const [minhasVendas, setMinhasVendas] = useState<Record<number, Venda>>({});
@@ -85,15 +89,26 @@ export default function MesaFechamento(x: Props) {
     return [...m.values()];
   }, [x.vendas, minhasVendas]);
   const filaVendas = useMemo(() => filasDeVendas(vendas.filter((v) => vend !== "minhas" || v.vendedor === x.meu || (v.vendedor == null && v.por === eu.id)), hoje), [vendas, vend, x.meu, eu.id, hoje]);
-  const mudouVenda = useCallback((v: Venda) => setMinhasVendas((m) => ({ ...m, [v.id]: v })), []);
-  const abrirVenda = (id: number) => { setFoco({ venda: id }); setAba("vendas"); setJanela(""); window.history.replaceState(null, "", `/fechamento?venda=${id}`); };
-  const abrirCliente = (id: string) => { setFoco({ cliente: id }); setJanela(""); window.history.replaceState(null, "", `/fechamento?cliente=${id}`); };
+  const mudouVenda = useCallback((v: Venda) => {
+    setMinhasVendas((m) => ({ ...m, [v.id]: v }));
+    // A venda nova acabou de ser gravada: segue na mesma mesa, agora com endereço.
+    setFoco((f) => (f && "nova" in f && f.nova.codigo === v.codigo ? { venda: v.id } : f));
+  }, []);
+  const naVenda = foco && "venda" in foco ? foco.venda : null;
+  useEffect(() => { if (naVenda) window.history.replaceState(null, "", `/fechamento?venda=${naVenda}`); }, [naVenda]);
+  const abrirVenda = (id: number) => { setFoco({ venda: id }); setAba("vendas"); setJanela(""); setVista("mesa"); };
+  const abrirCliente = (id: string) => { setFoco({ cliente: id }); setJanela(""); setVista("mesa"); window.history.replaceState(null, "", `/fechamento?cliente=${id}`); };
   const criando = useRef(false);
   const vender = async (cliente: ClienteCotacao | null) => {
     if (criando.current) return;
     // Uma venda minha ainda em branco serve: a fila não enche de vendas vazias.
     const branca = cliente ? null : vendas.find((v) => v.situacao === "aberta" && v.por === eu.id && !v.cliente && !v.itens.length && !v.contatos.length);
     if (branca) { setBusca(""); return abrirVenda(branca.id); }
+    // Sem cliente nem produto não há o que guardar: a venda nasce na tela e só vai ao banco com o primeiro deles.
+    if (!cliente) {
+      setBusca(""); setAba("vendas"); setJanela(""); setVista("mesa"); window.history.replaceState(null, "", "/fechamento");
+      return setFoco((f) => (f && "nova" in f ? f : { nova: { id: 0, codigo: novoCodigoCotacao(new Date()), versao: 0, cliente: null, vendedor: x.meu, itens: [], total: 0, situacao: "aberta", motivoPerda: null, detalhePerda: null, pedido: null, por: eu.id, quem: eu.nome, criada: hoje, atualizada: hoje, contatos: [] } }));
+    }
     criando.current = true;
     const r = await novaVenda({ cliente, vendedor: x.meu, itens: [] }).catch(() => ({ ok: false as const, erro: "Sem conexão. Tente de novo." }));
     criando.current = false;
@@ -166,7 +181,7 @@ export default function MesaFechamento(x: Props) {
       </button></li>
     );
   };
-  const vendaAberta = foco && "venda" in foco ? vendas.find((v) => v.id === foco.venda) ?? null : null;
+  const vendaAberta = foco && "nova" in foco ? foco.nova : foco && "venda" in foco ? vendas.find((v) => v.id === foco.venda) ?? null : null;
   const grupo = (titulo: string, l: OsPainel[], teste: string) => l.length > 0 && <section data-teste={teste}><h3>{titulo} <em>{l.length}</em></h3><ul>{l.map(item)}</ul></section>;
 
   const m = o ? momento(o) : "outra", recusa = o ? recusaDe(o.bling_id) : null, c = o ? contatoVale(o) : null, conta = o ? x.contas[o.bling_id] : undefined;
@@ -176,14 +191,22 @@ export default function MesaFechamento(x: Props) {
   const recusaNoBling = recusa && o && (momentoDa(o) === "negociar" || (o.chave === "nao_aprovada" && recusa.destino !== "fica"));
 
   return (
-    <div className="painel-novo fc">
+    <ComArranjo eu={eu.id}>
+    <div className={`painel-novo fc${menu ? " com-menu" : ""}`} data-vista={vista}>
+      <div className="fc-barra">
+        <button type="button" className="fc-menu" aria-expanded={menu} onClick={() => setMenu(!menu)} data-teste="menu">{menu ? "Fechar menu" : "Menu"}</button>
+        {x.vendas && <button type="button" onClick={() => void vender(null)} data-teste="nova-venda">Nova venda</button>}
+        <Modos />
+        <div className="pn-seg fc-vistas" role="group" aria-label="Parte da tela">{([["fila", "Fila"], ["mesa", "Negociação"], ["conversa", "Conversa"]] as const).map(([v, t]) => <button type="button" key={v} className={vista === v ? "on" : ""} aria-pressed={vista === v} onClick={() => setVista(v)} data-vista={v}>{t}</button>)}</div>
+      </div>
       {eu.gestor && (!x.contatos || !x.recusas || !x.vendas) && <p className="mensagem aviso pequeno" data-teste="sem-sql">Falta rodar no banco o SQL {[!x.contatos && "dos contatos (painel_contatos)", !x.recusas && "das recusas (fechamento_recusas)", !x.vendas && "das vendas (fechamento_vendas)"].filter(Boolean).join(" e ")}. Até lá, essa parte não funciona.</p>}
-      <div className="fc-mesa">
+      <Mesa>
         <aside className="pn-cx fc-fila" aria-label="Fila">
+          <MostrarFila />
           <div className="fc-topo">
             <h1>Fechamento</h1>
             {x.meu != null && <div className="pn-seg" role="group" aria-label="Vendedor">{([["minhas", "Minhas"], ["todas", "Todas"]] as const).map(([v, t]) => <button type="button" key={v} className={vend === v ? "on" : ""} aria-pressed={vend === v} onClick={() => setVend(v)}>{t}</button>)}</div>}
-            {x.vendas && <button type="button" className="fc-b" onClick={() => void vender(null)} data-teste="nova-venda">Nova venda</button>}
+            <RecolherFila />
             <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="OS, cliente ou máquina" aria-label="Buscar OS, cliente ou máquina" data-teste="busca" />
           </div>
           {achadas ? (
@@ -212,7 +235,7 @@ export default function MesaFechamento(x: Props) {
         </aside>
 
         {foco && "cliente" in foco ? <FichaCliente key={foco.cliente} id={foco.cliente} hoje={hoje} lista={lista} vendas={x.vendas ? vendas : null} abrirOs={(id) => { abrir(id); setAba(abaDe(lista.find((l) => l.bling_id === id))); }} abrirVenda={abrirVenda} vender={x.vendas ? (c) => void vender(c) : null} />
-          : foco ? vendaAberta ? <MesaVenda key={vendaAberta.id} inicial={vendaAberta} hoje={hoje} feriados={feriados} mudou={mudouVenda} fechar={() => { setFoco(null); window.history.replaceState(null, "", "/fechamento"); }} /> : <section className="pn-cx fc-os fc-vazia"><p>Não achei essa venda.</p></section>
+          : foco ? vendaAberta ? <MesaVenda key={vendaAberta.codigo} inicial={vendaAberta} hoje={hoje} feriados={feriados} mudou={mudouVenda} fechar={() => { setFoco(null); window.history.replaceState(null, "", "/fechamento"); }} /> : <section className="pn-cx fc-os fc-vazia"><p>Não achei essa venda.</p></section>
           : !o ? <section className="pn-cx fc-os fc-vazia"><p>{escolhida != null ? "Esta OS não está entre as abertas. Ela pode ter sido encerrada no Bling." : "Escolha uma OS na fila."}</p></section> : (
           <ComConversa key={o.bling_id} destino={{ os: o.bling_id }}>
             <section className="pn-cx fc-os" aria-label={`OS ${o.numero}`} data-teste="mesa" data-os={o.numero}>
@@ -221,6 +244,19 @@ export default function MesaFechamento(x: Props) {
                 <span className={`selo ${o.selo}`} data-teste="situacao">{o.situacao}</span>
                 <Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} />
               </header>
+              <div className="fc-tira">
+                <span>{acao && !recusa ? <><strong>{acao.titulo}</strong>{acao.nota ? `: ${acao.nota}` : ""}</> : m !== "recusada" ? o.acao : null}</span>
+                {o.chance && <span>Chance: <strong>{o.chance.rotulo}</strong></span>}
+                {o.vendedor != null && <span>Vendedor: {x.vendedores[o.vendedor]}</span>}
+                {o.cliente_id && <button type="button" className="fc-link" onClick={() => abrirCliente(o.cliente_id!)} data-teste="ver-cliente">Ver o cliente</button>}
+                {x.vendas && <button type="button" className="fc-link" onClick={async () => { const c = await clienteDaOs(o.bling_id).catch(() => null); void vender(c); }} data-teste="vender-junto">Vender mais para este cliente</button>}
+              </div>
+              {outras.length > 0 && (
+                <div className="fc-tira fc-loja" data-teste="outras">
+                  <strong>Mais {outras.length} na loja</strong>
+                  {outras.map((l) => <button type="button" key={l.bling_id} onClick={() => { abrir(l.bling_id); setAba(abaDe(l)); }}><strong>{recusaDe(l.bling_id) ? "Recusada, ainda na loja" : resumoDaOutra(l)}</strong> <small>OS {l.numero} · {l.maquina}</small></button>)}
+                </div>
+              )}
               {dados?.ok && dados.aviso && <p className="fc-nota" role="status">{dados.aviso}</p>}
 
               {m === "aguarda" && <p className="fc-faixa am" data-teste="nao-liberada"><strong>Ainda não dá para negociar.</strong> {resumoDaOutra(o)}. Não passe valor ao cliente antes de a OS ficar em Liberado para negociação.</p>}
@@ -233,10 +269,12 @@ export default function MesaFechamento(x: Props) {
                 </div>
               )}
               {recusaNoBling && <FaltaNoBling titulo="Falta mudar no Bling" blingId={o.bling_id} {...passosDaRecusaFeita(recusa)} />}
+              {recusa && dados?.ok && <details className="fc-mais fc-msg-recusa" open={!recusaNoBling}><summary>Mensagem da recusa para o cliente</summary><Copiar texto={mensagemDaRecusaFeita(recusa, o, hoje, x.estadia, dados.semWhats)} rotulo="Copiar mensagem da recusa" /></details>}
               {recusa?.destino === "fica" && <p className="fc-nota">Para passar a máquina à BSH, abra o resumo da OS (📋) e registre com a foto da conversa em que o cliente confirma.</p>}
               {m === "recusada" && !recusa && <p className="fc-faixa vm"><strong>Recusada no Bling.</strong> {combinado > 0 ? `Taxa de análise a receber: ${reais(combinado)}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}.` : conta ? `${conta.aviso}.` : ""}</p>}
 
-              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} reler={() => setVez((v) => v + 1)} />
+              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} reler={() => setVez((v) => v + 1)}
+                contatos={destaOs.length > 0 && <><h3>Contatos desta OS</h3><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa ? () => setAviso("Para desfazer, use o Desfazer da recusa.") : desfazer} /><h3>Andamento</h3></>} />
 
               <footer className="fc-pe">
                 {(m === "negociar" || m === "recusada") && x.recusas && x.contatos && !recusa && dados?.ok && dados.podeRecusar && <button type="button" className="fc-b" onClick={() => setJanela("recusar")} data-teste="recusar">Não aprovado em definitivo</button>}
@@ -247,40 +285,24 @@ export default function MesaFechamento(x: Props) {
 
             <aside className="fc-lado">
               <section className="pn-cx" data-teste="cliente">
-                <h2>Falar com o cliente</h2>
+                <CabConversa fone={dados?.ok ? dados.celular ?? "Sem celular no cadastro" : null} />
                 {!dados ? <p role="status">Abrindo…</p> : !dados.ok ? <p className="pn-verm" role="alert">{dados.erro}</p> : (
                   <>
-                    <p>{dados.celular ?? "Sem celular no cadastro"}</p>
                     {dados.semWhats && <p className="fc-nota">Empresa da lista de exceção: fale por e-mail, ou com a pessoa de contato da OS, e não cobre estadia.</p>}
                     <PainelConversa />
-                    {recusa && <Copiar texto={mensagemDaRecusaFeita(recusa, o, hoje, x.estadia, dados.semWhats)} rotulo="Copiar mensagem da recusa" />}
                   </>
                 )}
-                {acao && !recusa && <p className="fc-nota"><strong>{acao.titulo}</strong>{acao.nota ? `: ${acao.nota}` : ""}</p>}
-                {!acao && m !== "recusada" && <p className="fc-nota">{o.acao}</p>}
-                {o.chance && <p className="fc-nota">Chance de fechar: <strong>{o.chance.rotulo}</strong></p>}
-                {o.vendedor != null && <p className="fc-nota">Vendedor: {x.vendedores[o.vendedor]}</p>}
-                <div className="pn-l">
-                  {o.cliente_id && <button type="button" className="fc-link" onClick={() => abrirCliente(o.cliente_id!)} data-teste="ver-cliente">Ver o cliente</button>}
-                  {x.vendas && <button type="button" className="fc-link" onClick={async () => { const c = await clienteDaOs(o.bling_id).catch(() => null); void vender(c); }} data-teste="vender-junto">Vender mais para este cliente</button>}
-                </div>
               </section>
-              {outras.length > 0 && (
-                <section className="pn-cx" data-teste="outras">
-                  <h2>Mais {outras.length} na loja</h2>
-                  <ul className="fc-outras">{outras.map((l) => <li key={l.bling_id}><button type="button" onClick={() => { abrir(l.bling_id); setAba(abaDe(l)); }}><strong>{recusaDe(l.bling_id) ? "Recusada, ainda na loja" : resumoDaOutra(l)}</strong><small>OS {l.numero} · {l.maquina}</small></button></li>)}</ul>
-                </section>
-              )}
-              {destaOs.length > 0 && <section className="pn-cx"><h2>Contatos desta OS</h2><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa ? () => setAviso("Para desfazer, use o Desfazer da recusa.") : desfazer} /></section>}
             </aside>
           </ComConversa>
         )}
-      </div>
+      </Mesa>
 
       {o && !foco && janela === "contato" && <Registrar o={o} feriados={feriados} hoje={hoje} eu={eu.id} gestor={eu.gestor} contatos={destaOs} desfazer={desfazer} salvou={registrou} onFechar={() => setJanela("")} />}
       {o && !foco && janela === "aprovar" && <Aprovar o={o} combinado={dados?.ok && !dados.combinado?.mudou ? dados.combinado?.c ?? null : null} hoje={hoje} feriados={feriados} salvou={registrou} onFechar={() => setJanela("")} />}
       {o && !foco && janela === "recusar" && dados?.ok && <Recusar o={o} taxa={dados.taxa} hoje={hoje} feriados={feriados} salvou={(r, id) => recusou(o.bling_id, r, id)} onFechar={() => setJanela("")} />}
       {aviso && <div className="pn-aviso" role="status" data-teste="aviso">{aviso}</div>}
     </div>
+    </ComArranjo>
   );
 }
