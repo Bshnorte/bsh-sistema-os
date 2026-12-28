@@ -1,6 +1,8 @@
 // Listas e contas da tela de atendimento (pedaço 3).
 // A taxa é calculada de novo no banco (migração 0003); aqui é só prévia.
 
+import { VALORES_CONDICAO } from "./condicao-fisica.ts";
+
 export const TIPOS_ATENDIMENTO = [
   { valor: "normal", rotulo: "Normal" },
   { valor: "retorno", rotulo: "Retorno de serviço da loja" },
@@ -44,33 +46,20 @@ export const DEFEITOS_RAPIDOS = [
 ];
 
 /**
- * Condição física na entrada (Hunter, spec v0.8 aprovada pelo gestor em 09/12):
- * 4 linhas de 3 opções, todas OBRIGATÓRIAS, um toque por linha, mais "Tudo bom"
- * (marca a 1ª de cada). Nada vem marcado. "Aberta antes" saiu (gestor, 09/12: não usam).
- * Gravado em ordens_servico.condicao como "Linha: Opção" (ex.: "Carcaça: Boa"),
- * para o Hunter comparar máquinas. O cabo não aparece em máquina a bateria.
+ * Condição física na entrada: desde 27/12/2026 são notas de 0 a 10 (ver condicao-fisica.ts).
+ * Os valores antigos abaixo só existem nas OS já gravadas: continuam válidos, aparecem
+ * como foram gravados e nunca viram nota.
  */
-export const CONDICAO_LINHAS = [
-  { campo: "cond_carcaca", linha: "Carcaça", opcoes: ["Boa", "Riscada", "Quebrada"] },
-  { campo: "cond_cabo", linha: "Cabo", opcoes: ["Bom", "Remendado", "Danificado"], soComFio: true },
-  { campo: "cond_metalicas", linha: "Partes metálicas", opcoes: ["Boas", "Oxidadas", "Gastas"] },
-  { campo: "cond_geral", linha: "Estado geral", opcoes: ["Bom", "Regular", "Ruim"] },
-] as const;
-
-/** Pílulas extras, fora das linhas (hoje nenhuma). */
-export const CONDICAO_EXTRAS: string[] = [];
-
-export const valorCondicao = (linha: string, opcao: string) => `${linha}: ${opcao}`;
-
-/** Valores das OS feitas antes de 09/12 (continuam válidos e aparecem no histórico). */
-export const CONDICOES_ANTIGAS = ["Sem avarias aparentes", "Carcaça quebrada", "Cabo remendado", "Oxidada", "Aberta antes"];
+export const CONDICOES_ANTIGAS = [
+  "Carcaça: Boa", "Carcaça: Riscada", "Carcaça: Quebrada",
+  "Cabo: Bom", "Cabo: Remendado", "Cabo: Danificado",
+  "Partes metálicas: Boas", "Partes metálicas: Oxidadas", "Partes metálicas: Gastas",
+  "Estado geral: Bom", "Estado geral: Regular", "Estado geral: Ruim",
+  "Sem avarias aparentes", "Carcaça quebrada", "Cabo remendado", "Oxidada", "Aberta antes",
+];
 
 /** Todos os valores aceitos em ordens_servico.condicao. */
-export const CONDICOES: string[] = [
-  ...CONDICAO_LINHAS.flatMap((l) => l.opcoes.map((o) => valorCondicao(l.linha, o))),
-  ...CONDICAO_EXTRAS,
-  ...CONDICOES_ANTIGAS,
-];
+export const CONDICOES: string[] = [...VALORES_CONDICAO, ...CONDICOES_ANTIGAS];
 
 /**
  * Todos os acessórios que a tela conhece. Os marcados "antigo" não aparecem mais

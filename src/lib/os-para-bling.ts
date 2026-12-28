@@ -11,6 +11,7 @@
 // (ex.: "MARTELETE HR2470 220V MAKITA"). A 1ª linha vai na etiqueta do Make.
 
 import { ACESSORIOS, type Acessorio } from "./atendimento.ts";
+import { textoCondicao } from "./condicao-fisica.ts";
 import { categoriaPeloNome, tensaoNoModelo, tipoNaoInformado } from "./categorias-servico.ts";
 
 export type EntradaParaBling = {
@@ -227,7 +228,7 @@ export function montarCorpoOs(e: EntradaParaBling): CorpoOsBling {
       : `Retorno de serviço da OS ${limpo(e.osAnteriorNumero)}`);
   }
 
-  const condicao = [e.condicao.join(", "), limpo(e.condicaoObs)].filter(Boolean).join(". ");
+  const condicao = [textoCondicao(e.condicao), limpo(e.condicaoObs)].filter(Boolean).join(". ");
   const observacoes = [
     `Acessórios: ${textoAcessorios(e) || "não informado"}`,
     condicao ? `Condição na entrada: ${condicao}` : "",

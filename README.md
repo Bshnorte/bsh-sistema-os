@@ -129,7 +129,9 @@ npm run dev
 - `node --env-file=.env.local testes/seguranca-bling.mjs`: nenhum login lê ou grava as credenciais do Bling (14 verificações).
 - `node testes/telas-bling.cjs <pasta-prints>`: conexão, estado errado, código recusado, teste de leitura e renovação automática contra o **Bling simulado** (`node testes/bling-simulado.mjs`, dados fictícios). Rode o `next start` com `BLING_API_SIMULADO_LOCAL=http://127.0.0.1:3999 BLING_CLIENT_ID=id-teste BLING_CLIENT_SECRET=segredo-teste` (11 verificações).
 - `node --env-file=.env.local testes/seguranca-bling-leitura.mjs`: cópias do Bling, trazer/ligar cliente, serviço do Bling e retorno de 60/120 dias (24 verificações).
-- `node --env-file=.env.local testes/telas-condicao.cjs <pasta-prints>`: condição física em 4 linhas, "Tudo bom" e cabo escondido em máquina a bateria (7 verificações).
+- `npm run teste:condicao-fisica`: notas de 0 a 10, N/A, Não avaliado, média, preenchimento rápido, avaliações antigas sem conversão e texto do Bling (sem banco).
+- `testes/condicao-fisica-banco.sh`: abre uma OS com notas e outra com a avaliação antiga num Postgres 16 vazio (6 verificações).
+- `node testes/novo-atendimento/condicao.cjs [pasta-prints]`: a seção Condição física na tela de entrada, sem banco (montar e servir como no topo de `testes/novo-atendimento/teste.cjs`).
 - `node --experimental-strip-types testes/padronizacao.mts`: sugestão do nome padrão (serviço do Bling, código, texto, tensão) e situações na loja (10 verificações).
 - `node --experimental-strip-types testes/hunter.mts`: regras do Hunter (quais máquinas usam a peça, tensão 110 = 127, grafias do mesmo modelo, função, máquina base mais barata, menor nº de doadoras, tensão da peça).
 - `node --experimental-strip-types testes/modelo-da-os.mts`: modelo gravado x modelo escrito na OS (o que é certo, o que é só provável, o que o gestor já conferiu).

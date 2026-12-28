@@ -6,7 +6,6 @@ import {
   GRUPOS_MAQUINA,
   acessoriosParaTela,
   grupoDaMaquina,
-  CONDICAO_LINHAS,
   DEFEITOS_RAPIDOS,
   calcularTaxa,
   dataCurta,
@@ -23,6 +22,7 @@ import { EVENTO_MARCA, EVENTO_SERVICO } from "../maquinas/FormMaquina";
 import CalendarioPrazo from "./CalendarioPrazo";
 import { VENDEDORES_BLING, textoEquipamento } from "@/lib/os-para-bling";
 import { avisosTensao, categoriaPeloNome, sugerirCategorias, tipoNaoInformado, todasCategorias, type OpcaoCategoria } from "@/lib/categorias-servico";
+import { CARACTERISTICAS } from "@/lib/condicao-fisica";
 import CondicaoFisica from "./CondicaoFisica";
 import CampoNotaFiscal from "./CampoNotaFiscal";
 import PessoaContato from "./PessoaContato";
@@ -95,8 +95,8 @@ function faltasParaAbrir(form: HTMLFormElement): string[] {
   const valor = (sel: string) => ((form.querySelector(sel) as HTMLInputElement | null)?.value ?? "").trim();
   const f: string[] = [];
   if (valor("#defeito_relatado").length < 2 && !marcado('input[name="defeitos_rapidos"]:checked')) f.push("defeito relatado");
-  const semCondicao = CONDICAO_LINHAS.filter((l) => form.querySelector(`[data-linha="${l.campo}"]`) && !marcado(`input[name="${l.campo}"]:checked`));
-  if (semCondicao.length) f.push(`condição física (${semCondicao.map((l) => l.linha.toLowerCase()).join(", ")}; ou "Tudo bom")`);
+  const semCondicao = CARACTERISTICAS.filter((l) => form.querySelector(`[data-linha="${l.campo}"]`) && !marcado(`input[name="${l.campo}"]:checked`));
+  if (semCondicao.length) f.push(`condição física (${semCondicao.map((l) => l.nome.toLowerCase()).join(", ")}; nota, N/A ou Não avaliado)`);
   if (!marcado('input[name="acessorios_nenhum"]:checked') && !marcado('input[name^="acc_"][type="checkbox"]:checked')) f.push('acessórios (ou "Nenhum")');
   const servico = valor('[name="servico_bling_id"]');
   if (!/^\d+$/.test(servico) && !(Number(valor("#valor_servico").replace(/\./g, "").replace(",", ".")) > 0)) f.push("mão de obra");
@@ -576,7 +576,7 @@ export default function FormAtendimento({
               </fieldset>
             </div>
 
-            <CondicaoFisica inicial={d.condicao} obs={d.condicao_obs} />
+            <CondicaoFisica inicial={d.condicao} obs={d.condicao_obs} editavel={rascunho} />
           </fieldset>
         </div>
 

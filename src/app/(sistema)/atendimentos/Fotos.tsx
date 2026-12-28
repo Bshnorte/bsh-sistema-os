@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIAS_FOTO, CATEGORIAS_FOTO_ESCOLHA, ehPdf } from "@/lib/atendimento";
 import { clienteNavegador } from "@/lib/supabase/navegador";
+import { publicarFotosDaTela } from "@/lib/fotos-da-tela";
 import { registrarFoto } from "./acoes";
 
 export type FotoTela = {
@@ -107,6 +108,15 @@ export default function Fotos({ ordemId, fotos, aberta, entrada }: {
   const arquivo = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => fluxo.current?.getTracks().forEach((t) => t.stop()), []);
+
+  // A seção Condição física mostra estas mesmas fotos (sem as da nota fiscal).
+  useEffect(() => {
+    publicarFotosDaTela([
+      ...fotos.filter((f) => f.daEntrada && f.url && f.categoria !== "nota_fiscal" && !ehPdf(f.url)).map((f) => ({ url: f.url!, rotulo: CATEGORIAS_FOTO[f.categoria] ?? "Foto" })),
+      ...esperando.filter((f) => f.categoria !== "nota_fiscal").map((f) => ({ url: f.url, rotulo: CATEGORIAS_FOTO[f.categoria] ?? "Foto" })),
+    ]);
+  }, [fotos, esperando]);
+  useEffect(() => () => publicarFotosDaTela([]), []);
 
   async function enviar(blob: Blob, origem: "camera" | "upload") {
     if (sobeNaHora && ordemId) return subirFoto(ordemId, blob, origem, categoria);

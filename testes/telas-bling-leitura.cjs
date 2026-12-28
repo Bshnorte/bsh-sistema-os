@@ -105,7 +105,7 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   await p.waitForSelector('[data-teste=os-escolhida]');
   ok(await p.isChecked('input[name=mau_uso][value=nao]'), 'mau uso: "Técnico vai avaliar" já vem marcado (21/12)');
   ok(await p.isVisible('.taxa >> text=R$ 70,00') && await p.isVisible('text=Garantia em análise'), 'retorno no prazo: taxa informada R$ 70,00, cobrada só se a garantia for negada');
-  await p.click('[data-teste=condicao-tudo-bom]');
+  await p.click('[data-teste=condicao-tudo-bom]'); await p.click('[data-teste=condicao-rapida] [data-nota="9"]');
   await p.check('input[name=acc_mandril]');
   await p.click('button[value=abrir]');
   await p.waitForURL(/[?&]salva=[0-9a-f-]{36}/, { waitUntil: 'networkidle' }).catch(async (e) => { console.log('ALERTAS', await p.locator('[role=alert]').allTextContents()); throw e; });

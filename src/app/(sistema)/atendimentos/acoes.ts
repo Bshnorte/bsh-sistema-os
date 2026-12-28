@@ -6,7 +6,8 @@ import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { gravarClienteNovo, type EstadoCliente } from "../clientes/acoes";
 import { gravarMaquinaNova, type EstadoMaquina } from "../maquinas/acoes";
-import { ACESSORIOS, CATEGORIAS_FOTO, CONDICAO_LINHAS, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
+import { ACESSORIOS, CATEGORIAS_FOTO, CONDICOES, DEFEITOS_RAPIDOS, lerValor, type Acessorio } from "@/lib/atendimento";
+import { CARACTERISTICAS } from "@/lib/condicao-fisica";
 import { TIPOS_NOTA, celularValido, soDigitos } from "@/lib/formatos";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 
@@ -160,7 +161,7 @@ export async function salvarAtendimento(_e: EstadoAtendimento, form: FormData): 
     garantia_extensao: tipo === "garantia_fabricante" && fabricante === "bosch" && form.get("garantia_extensao") === "on",
     defeitos_rapidos: form.getAll("defeitos_rapidos").map(String).filter((d) => DEFEITOS_RAPIDOS.includes(d)),
     defeito_relatado: texto(form, "defeito_relatado", 2000),
-    condicao: [...CONDICAO_LINHAS.map((l) => l.campo), "condicao"].flatMap((n) => form.getAll(n).map(String)).filter((c) => CONDICOES.includes(c)),
+    condicao: [...CARACTERISTICAS.map((c) => c.campo), "condicao"].flatMap((n) => form.getAll(n).map(String)).filter((c) => CONDICOES.includes(c)),
     condicao_obs: texto(form, "condicao_obs", 500),
     acessorios,
     acessorios_nenhum: nenhum,

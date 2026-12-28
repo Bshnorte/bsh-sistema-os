@@ -7,6 +7,7 @@ import { relerSeAntiga, relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situaco
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { ehGarantiaFabrica, nomeVendedorBling, semAcentoMaiusculo } from "@/lib/os-para-bling";
 import { primeiraLinhaTexto } from "@/lib/mensagens-cliente";
+import { textoCondicao } from "@/lib/condicao-fisica";
 import { ACESSORIOS, CATEGORIAS_FOTO, TIPOS_ATENDIMENTO, dataCurta, hojeManaus, reais } from "@/lib/atendimento";
 import {
   alocarPagamentos, desdeQuando, diasNaSituacao, faixaDe, lerLimites, LIMITES_INICIAIS, situacaoDoPainel,
@@ -178,7 +179,7 @@ export async function lerResumo(blingId: number): Promise<Resumo> {
       return a.quantidade && a.quantidade > 1 ? `${r} (${a.quantidade})` : r;
     });
     S("Acessórios", o.acessorios_nenhum ? "nenhum" : [acess.join(", "), (o.acessorios_obs as string | null) ?? ""].filter(Boolean).join(" · "));
-    S("Condição", [((o.condicao as string[] | null) ?? []).join(" · "), (o.condicao_obs as string | null) ?? ""].filter(Boolean).join(" · "));
+    S("Condição", [textoCondicao(o.condicao as string[] | null), (o.condicao_obs as string | null) ?? ""].filter(Boolean).join(" · "));
     S("Serviço da entrada", [o.servico_descricao as string | null, o.valor_servico != null ? reais(Number(o.valor_servico)) : null].filter(Boolean).join(" · "));
     S(
       "Taxa de análise",
