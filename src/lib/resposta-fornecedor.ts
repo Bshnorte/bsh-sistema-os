@@ -16,10 +16,15 @@ const TIPO_ANEXO: Record<string, AnexoDele["tipo"]> = { picture: "foto", voice: 
 /** O WhatsApp do fornecedor põe o nome do atendente antes de tudo, até de foto: "*Fulano:*". */
 const semAssinatura = (t: string) => t.replace(/^\s*\*[^*\n]{2,40}:\*\s*/, "").trim();
 
-/** Quando a loja pediu estas peças na conversa, mesmo por fora do sistema, e quais já foram pedidas. */
+/** Quando a loja pediu estas peças na conversa, mesmo por fora do sistema, e quais já foram pedidas. O que não foi entregue não conta. */
 export function pedidoNaConversa(ms: Mensagem[], codigos: string[], desde: number): { quando: number; codigos: string[] } | null {
-  const nossas = ms.filter((m) => !m.doCliente && m.quando >= desde && m.texto).map((m) => ({ m, c: codigos.filter((c) => lerRetorno(m.texto, [c]).size) })).filter((x) => x.c.length);
+  const nossas = ms.filter((m) => !m.doCliente && m.entrega !== "erro" && m.quando >= desde && m.texto).map((m) => ({ m, c: codigos.filter((c) => lerRetorno(m.texto, [c]).size) })).filter((x) => x.c.length);
   return nossas.length ? { quando: Math.min(...nossas.map((x) => x.m.quando)), codigos: codigos.filter((c) => nossas.some((x) => x.c.includes(c))) } : null;
+}
+/** Peças cujo pedido deu erro de entrega e que não foram pedidas de novo depois de `desde`. */
+export function pedidoQueNaoChegou(ms: Mensagem[], codigos: string[], desde: number): string[] {
+  const falhou = ms.filter((m) => !m.doCliente && m.entrega === "erro" && m.quando >= desde && m.texto), chegou = pedidoNaConversa(ms, codigos, desde)?.codigos ?? [];
+  return codigos.filter((c) => !chegou.includes(c) && falhou.some((m) => lerRetorno(m.texto, [c]).size));
 }
 /** O que ele mandou desde o pedido: o texto, as fotos e os áudios (os últimos), e quantas mensagens não dá para ler. */
 export function respostaNaConversa(ms: Mensagem[], desde: number): { texto: string; anexos: AnexoDele[]; mudas: number } {

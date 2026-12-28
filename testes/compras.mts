@@ -1,7 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, porFornecedor, resumir, vencimento, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, prazoDaResposta, prazoPadrao, previsaoDeSaida, pronta,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, mudaTudo, marcaDaPeca, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, prazoDaResposta, prazoPadrao, previsaoDeSaida, pronta,
   proximoNivel, receber, repartirChegada, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
@@ -19,13 +19,16 @@ const r: Regra = {
   os: new Map([[1, { n: "95104", saida: "2027-01-14", porte: "maior" }], [2, { n: "95110", saida: "2027-01-20", porte: "pequena" }]]),
 };
 
-ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita" && niveis("Skil")[0].join() === "Gama", "ordem por marca");
+ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita,Gama" && niveis("Skil")[0].join() === "Gama", "ordem por marca");
 const [l] = montarLinhas([item(1, 1, "515611-3"), item(2, 2, "515611.3")], new Map());
 ok(l.qtd === 2 && l.itens.length === 2, "a mesma peça de duas OS vira uma linha");
 ok(montarLinhas([item(1, 1, "A1"), item(2, null, "A1")], new Map()).length === 2 && grupoDoItem(item(1, null, "A-1")) === "E:A1", "estoque separado da OS");
-ok(marcarInicial(l, r).join() === "Makita,Gama", "Makita com OS para hoje: pede na Gama junto");
-ok(marcarInicial({ marca: "Makita", itens: [item(2, 2, "X")] }, r).join() === "Makita", "com folga: só a Makita");
-ok(marcarInicial({ marca: "Bosch", itens: [] }, r).join() === "TV Lar,Xavier", "Bosch: TV Lar e Xavier juntos");
+ok(marcarInicial({ marca: "Makita" }).join() === "Makita,Gama" && marcarInicial({ marca: "Bosch" }).join() === "TV Lar,Xavier", "já vêm marcados: Makita e Gama na Makita, TV Lar e Xavier na Bosch");
+ok(marcaDaPeca("MAKITA - ROTOR 220V", "Bosch") === "Makita" && marcaDaPeca("ROLAMENTO 606", "Bosch") === "Bosch" && marcaDaPeca("Escova Makita", "Bosch") === "Bosch", "a marca no começo do nome da peça vale mais que a da máquina");
+{
+  const li = (grupo: string, c: Cotacao[], qtd = 1) => ({ grupo, qtd, cotacoes: c }), ls = [li("A", []), li("B", [cot("Gama", { enviado: false })]), li("C", [cot("Gama")]), li("D", [resp("Gama", 10)]), li("E", [cot("Gama", { marcado: false, respondido: true, naoTem: true })]), li("H", [], 0)];
+  ok(mudaTudo(ls, "Gama", true).join() === "A" && mudaTudo(ls, "Gama", false).join() === "B" && mudaTudo(ls, "Xavier", true).join() === "A,B,C,D,E", "marcar e desmarcar tudo: o pedido, o respondido e o Hunter não mudam");
+}
 
 ok(minutosDoPrazo("2 horas") === 120 && minutosDoPrazo("3 dias") === 4320 && minutosDoPrazo("") === null, "prazos");
 ok(chegaTarde(l, "24 horas", r).join() === "95104" && !chegaTarde(l, "2 horas", r).length, "24 horas não serve para a de amanhã");

@@ -11,15 +11,15 @@ import {
   carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, regraDoLote, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoCompra, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, mudaTudo, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoCompra, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
 import { baixarAnexo } from "@/lib/anexo-kommo";
 import { chamarIaChavinha, ouvirChavinha } from "@/lib/chavinha-ia-servidor";
 import type { ImagemIA } from "@/lib/ia-porta";
-import { lerConversa } from "@/lib/conversa-kommo";
-import { INSTRUCOES_RESPOSTA, lerDaIa, MAX_ANEXOS, pedidoNaConversa, respostaNaConversa, textoParaLer, tipoDoArquivo, type AnexoDele, type Lida } from "@/lib/resposta-fornecedor";
+import { lerConversa, type Mensagem } from "@/lib/conversa-kommo";
+import { INSTRUCOES_RESPOSTA, lerDaIa, MAX_ANEXOS, pedidoNaConversa, pedidoQueNaoChegou, respostaNaConversa, textoParaLer, tipoDoArquivo, type AnexoDele, type Lida } from "@/lib/resposta-fornecedor";
 import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { presaNoHunter } from "@/lib/hunter-reservas";
 import { dentroDoCorte, falta, porSaida } from "@/lib/oficina";
@@ -79,7 +79,7 @@ const paraItem = (o: Oficina["entrada"]["os"][number]) => o.pecas.filter((p) => 
   .map((p) => ({ bling_id: o.id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) }));
 
 export async function osNoLote(id: number, osId: number, sim: boolean): Promise<R> {
-  return agir(async ({ admin, of, r, lote }) => {
+  return agir(async ({ admin, of, lote }) => {
     const l = await lote(id);
     if (!sim) {
       checar((await admin.from("compras_itens").update({ situacao: "tirada" }).eq("lote_id", id).eq("bling_id", osId).eq("situacao", "cotando")).error);
@@ -87,25 +87,25 @@ export async function osNoLote(id: number, osId: number, sim: boolean): Promise<
     }
     const o = of.entrada.os.find((x) => x.id === osId);
     if (!o) throw new Aviso("Esta OS não está mais na oficina.");
-    const n = await porNoLote(admin, l.id, paraItem(o), r);
+    const n = await porNoLote(admin, l.id, paraItem(o));
     if (!n) throw new Aviso("Esta OS não tem peça livre para comprar. Ela pode estar em outro lote.");
     return { ok: `OS ${o.n} no lote ${id}.` };
   });
 }
 /** Pelo painel: põe as peças que faltam das OS marcadas no lote aberto. */
 export async function comprarDasOs(ids: number[]): Promise<R & { lote?: number }> {
-  return agir<R & { lote?: number }>(async ({ eu, admin, of, r }) => {
+  return agir<R & { lote?: number }>(async ({ eu, admin, of }) => {
     const itens = of.entrada.os.filter((o) => ids.includes(o.id)).sort(porSaida).flatMap(paraItem);
     if (!itens.length) throw new Aviso("Nenhuma peça a comprar nestas OS. Separe primeiro e marque o que não tem.");
-    const lote = await loteQueRecebe(admin, eu.id), n = await porNoLote(admin, lote, itens, r);
+    const lote = await loteQueRecebe(admin, eu.id), n = await porNoLote(admin, lote, itens);
     return { lote, ok: `${n} peça${n === 1 ? "" : "s"} no lote ${lote}.` };
   });
 }
 export async function osDosProximosDias(id: number): Promise<R> {
-  return agir(async ({ admin, of, r, lote }) => {
+  return agir(async ({ admin, of, lote }) => {
     await lote(id);
     const alvo = of.entrada.os.filter((o) => (o.st === "separar" || o.st === "oficina" || o.st === "parada") && dentroDoCorte(o, of.entrada)).sort(porSaida);
-    const n = await porNoLote(admin, id, alvo.flatMap(paraItem), r);
+    const n = await porNoLote(admin, id, alvo.flatMap(paraItem));
     return { ok: n ? `${n} peça${n > 1 ? "s" : ""} no lote.` : "Nenhuma outra peça para os próximos 3 dias." };
   });
 }
@@ -116,6 +116,17 @@ export async function marcarFornecedor(id: number, grupo: string, fornecedor: st
     const { data: f } = await admin.from("fornecedores").select("nome").eq("nome", fornecedor).eq("ativo", true).maybeSingle();
     if (!f) throw new Aviso("Fornecedor não cadastrado.");
     checar((await admin.from("compras_cotacoes").upsert({ lote_id: id, grupo, fornecedor, marcado: sim, ...(sim ? {} : { escolhido: false }) }, { onConflict: "lote_id,grupo,fornecedor" })).error);
+    return {};
+  });
+}
+
+/** Marca ou desmarca todas as peças do lote num fornecedor. O que já foi pedido ou respondido não muda. */
+export async function marcarTudo(id: number, fornecedor: string, sim: boolean): Promise<R> {
+  return agir(async ({ admin, lote }) => {
+    const grupos = mudaTudo((await lote(id)).linhas, fornecedor, sim);
+    const { data: f } = await admin.from("fornecedores").select("nome").eq("nome", fornecedor).eq("ativo", true).maybeSingle();
+    if (!f) throw new Aviso("Fornecedor não cadastrado.");
+    if (grupos.length) checar((await admin.from("compras_cotacoes").upsert(grupos.map((grupo) => ({ lote_id: id, grupo, fornecedor, marcado: sim, ...(sim ? {} : { escolhido: false }) })), { onConflict: "lote_id,grupo,fornecedor" })).error);
     return {};
   });
 }
@@ -171,22 +182,22 @@ export async function mudarFrete(id: number, fornecedor: string, valor: number |
   });
 }
 export async function usarCompativel(id: number, grupo: string, compativelId: number): Promise<R> {
-  return agir(async ({ admin, r, lote }) => {
+  return agir(async ({ admin, lote }) => {
     const l = acharLinha(await lote(id), grupo);
     const { data: c } = await admin.from("pecas_compativeis").select("compativel, original_chave").eq("id", compativelId).eq("situacao", "aprovada").maybeSingle();
     if (!c || c.original_chave !== chaveCodigo(l.original)) throw new Aviso("Esta compatível não está aprovada para a peça.");
     checar((await admin.from("compras_itens").update({ codigo_usado: c.compativel }).in("id", l.itens.filter((i) => !i.hunterOs).map((i) => i.id))).error);
-    await marcarFaltantes(admin, id, r);
+    await marcarFaltantes(admin, id);
     return { ok: `Usando a compatível ${c.compativel}.` };
   });
 }
 
 export async function porEstoque(id: number, m: { codigo: string; nome: string; marca: string; qtd: number; preco: number | null; origem: "pcp" | "ia" }): Promise<R> {
-  return agir(async ({ admin, r, lote }) => {
+  return agir(async ({ admin, lote }) => {
     await lote(id);
     const codigo = String(m.codigo ?? "").trim().slice(0, 60), chave = chaveCodigo(codigo), qtd = Math.round(Number(m.qtd));
     if (!chave || !(qtd >= 1 && qtd <= 999)) throw new Aviso("Diga o código e a quantidade.");
-    const n = await porNoLote(admin, id, [{ bling_id: null, chave, codigo, nome: String(m.nome ?? "").trim().slice(0, 200), marca: String(m.marca ?? "").slice(0, 40), qtd, origem: m.origem === "ia" ? "ia" : "pcp" }], r);
+    const n = await porNoLote(admin, id, [{ bling_id: null, chave, codigo, nome: String(m.nome ?? "").trim().slice(0, 200), marca: String(m.marca ?? "").slice(0, 40), qtd, origem: m.origem === "ia" ? "ia" : "pcp" }]);
     if (!n) throw new Aviso("Esta peça já está no lote.");
     return { ok: `${codigo} entrou na lista para o estoque.` };
   });
@@ -280,8 +291,27 @@ export async function conferirPedido(id: number, fornecedor: string, grupos: str
   return j && `Já ${j.codigos.length === 1 ? "foi pedida" : "foram pedidas"} à ${fornecedor} na conversa do Kommo, em ${diaHora.format(j.quando)}: ${j.codigos.join(", ")}.`;
 }
 
+/** Peças marcadas como pedidas, sem resposta, cuja mensagem deu erro de entrega no Kommo. A marca é feita segundos antes de mandar. */
+function naoChegaram(l: Lote, fornecedor: string, ms: Mensagem[]): Lote["linhas"] {
+  return l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.enviadoEm && !c.respondido && pedidoQueNaoChegou(ms, [x.codigo], Date.parse(c.enviadoEm) - 120_000).length));
+}
+/** O pedido não chegou: as peças voltam para "Pedido de preço". Relê a conversa aqui, não confia na tela. Não manda nada. */
+export async function liberarNaoChegou(id: number, fornecedor: string): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    const l = await lote(id), contato = CONTATO_FORNECEDOR[fornecedor];
+    if (!contato || !kommoConfigurado()) throw new Aviso("O Kommo não está ligado neste endereço do sistema.");
+    const c = await lerConversa(pedidoKommo, [contato]);
+    if (!c.ok) throw new Aviso(c.motivo);
+    const linhas = naoChegaram(l, fornecedor, c.conversa.mensagens);
+    if (!linhas.length) throw new Aviso("A conversa mudou. Feche, abra de novo e confira.");
+    checar((await admin.from("compras_cotacoes").update({ enviado_em: null }).eq("lote_id", id).eq("fornecedor", fornecedor).in("grupo", linhas.map((x) => x.grupo)).is("respondido_em", null)).error);
+    for (const o of new Set(linhas.flatMap((x) => x.itens.map((i) => i.os)))) if (o) await registrar(admin, primeiro(eu.nome), `O pedido à ${fornecedor} não chegou, liberado para mandar de novo`, { id: o, lote: id });
+    return { ok: `Pronto. Em “Pedido de preço por fornecedor”, abra a ${fornecedor} para mandar de novo.` };
+  });
+}
+
 /** O que o fornecedor mandou no Kommo desde o pedido, feito pelo sistema ou por fora. Só leitura: não responde nem marca como lida. */
-export async function buscarNoKommo(id: number, fornecedor: string): Promise<{ texto?: string; nota?: string; anexos?: AnexoDele[] }> {
+export async function buscarNoKommo(id: number, fornecedor: string): Promise<{ texto?: string; nota?: string; anexos?: AnexoDele[]; naoChegou?: string[] }> {
   await exigirOficina();
   const contato = CONTATO_FORNECEDOR[fornecedor];
   if (!contato || !kommoConfigurado()) return {};
@@ -291,12 +321,13 @@ export async function buscarNoKommo(id: number, fornecedor: string): Promise<{ t
     const minhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado));
     const c = await lerConversa(pedidoKommo, [contato]);
     if (!c.ok) return { nota: c.motivo };
+    const naoChegou = naoChegaram(l, fornecedor, c.conversa.mensagens).map((x) => x.codigo);
     const enviados = minhas.flatMap((x) => x.cotacoes.filter((y) => y.fornecedor === fornecedor && y.enviadoEm).map((y) => Date.parse(y.enviadoEm!)));
     const porFora = pedidoNaConversa(c.conversa.mensagens, minhas.map((x) => x.codigo), Date.now() - DIAS_CONVERSA), desde = Math.min(...enviados, ...(porFora ? [porFora.quando] : []));
     if (!Number.isFinite(desde)) return { nota: "Não achei o pedido na conversa. Cole a resposta." };
     const r = respostaNaConversa(c.conversa.mensagens, desde), tem = r.texto || r.anexos.length;
     return {
-      texto: r.texto.slice(0, 6000), anexos: r.anexos,
+      texto: r.texto.slice(0, 6000), anexos: r.anexos, naoChegou,
       nota: `${tem ? "Veio do Kommo, desde o pedido" : "Nenhuma resposta no Kommo desde o pedido"} de ${diaHora.format(desde)}.${r.mudas ? ` Há mais ${r.mudas} ${r.mudas === 1 ? "mensagem que eu não leio" : "mensagens que eu não leio"}: veja no Kommo.` : ""}`,
     };
   } catch (e) { console.error("resposta no kommo", e instanceof Error ? e.message : e); return { nota: "O Kommo não respondeu agora. Cole a resposta." }; }

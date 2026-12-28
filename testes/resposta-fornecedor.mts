@@ -1,6 +1,6 @@
 // A IA lê a resposta do fornecedor: só contas, sem chamar IA. Uso: npm run teste:compras
 import { lerRetorno } from "../src/lib/compras.ts";
-import { juntar, lerDaIa, leuTudo, pedidoNaConversa, respostaNaConversa, textoParaLer, tipoDoArquivo } from "../src/lib/resposta-fornecedor.ts";
+import { juntar, lerDaIa, leuTudo, pedidoNaConversa, pedidoQueNaoChegou, respostaNaConversa, textoParaLer, tipoDoArquivo } from "../src/lib/resposta-fornecedor.ts";
 
 let falhas = 0;
 const ok = (c: boolean, m: string, x?: unknown) => { console.log(`${c ? "OK    " : "FALHA "}${m}${c || x === undefined ? "" : ` → ${JSON.stringify(x)}`}`); if (!c) falhas++; };
@@ -31,6 +31,9 @@ const rc = respostaNaConversa(conv, 10);
 ok(rc.texto === "tenho sim" && rc.anexos.map((x) => x.tipo).join() === "foto,audio" && rc.mudas === 1, "separa texto, foto com assinatura, áudio e o que não dá para ler", rc);
 const pc = pedidoNaConversa(conv, ["ZT-1", "ZT-3"], 0);
 ok(pc?.quando === 10 && pc.codigos.join() === "ZT-1" && pedidoNaConversa(conv, ["ZT-1"], 11) === null && pedidoNaConversa(conv, ["ZT-3"], 0) === null, "acha o pedido feito por fora do sistema", pc);
+const erro = { ...msg("f", false, 60, "preciso de ZT-3 e ZT-2"), entrega: "erro" as const };
+ok(pedidoNaConversa([...conv, erro], ["ZT-3"], 0) === null, "pedido que não foi entregue não conta como pedido");
+ok(pedidoQueNaoChegou([...conv, erro], ["ZT-1", "ZT-2", "ZT-3"], 50).join() === "ZT-2,ZT-3" && pedidoQueNaoChegou([...conv, erro, msg("g", false, 70, "ZT-3")], ["ZT-2", "ZT-3"], 50).join() === "ZT-2", "acha o que não chegou e não foi pedido de novo");
 const by = (...x: number[]) => tipoDoArquivo(new Uint8Array([...x, ...Array(12).fill(0)]));
 ok(JSON.stringify([by(0xff, 0xd8), by(0x4f, 0x67, 0x67, 0x53), by(0x25, 0x50, 0x44, 0x46)]) === '[{"foto":"image/jpeg"},{"audio":"ogg"},null]', "reconhece o arquivo pelo conteúdo");
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo"); process.exit(falhas ? 1 : 0);

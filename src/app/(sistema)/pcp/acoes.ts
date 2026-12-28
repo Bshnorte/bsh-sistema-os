@@ -21,7 +21,7 @@ import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { lerSacolaDaOs } from "@/lib/sacola-da-os";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
-import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
+import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote } from "@/lib/compras-servidor";
 import {
   AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mudaNoBling, podeLiberarSacola, nomeDia, situacaoDaPeca, numero,
   outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoParcial, textoSaida, type Os, type Tipo,
@@ -299,7 +299,7 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
     const antes = resposta === "parte" ? `${numero(tem)} na sacola S${s}. ` : "";
     if (!dentroDoCorte(o, of.entrada)) return { ok: (antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra.") };
     const lote = await loteQueRecebe(admin, eu.id);
-    await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: resto }], regraDeCompra(of));
+    await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: resto }]);
     return { ok: (antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.`) };
   });
 }
@@ -323,7 +323,7 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
     await anotarFalta(admin, id, chave, false);
     await registrar(admin, primeiro(eu.nome), `${p.nome}: veio da sacola da OS ${outra.n}`, { id, chave });
     await registrar(admin, primeiro(eu.nome), `${p.nome}: foi para a OS ${o.n}, que sai antes`, { id: outraId, chave });
-    if (dentroDoCorte(outra, of.entrada)) await porNoLote(admin, await loteQueRecebe(admin, eu.id), [{ bling_id: outraId, chave, codigo: q.codigo, nome: q.nome, marca: outra.marca, qtd: leva }], regraDeCompra(of));
+    if (dentroDoCorte(outra, of.entrada)) await porNoLote(admin, await loteQueRecebe(admin, eu.id), [{ bling_id: outraId, chave, codigo: q.codigo, nome: q.nome, marca: outra.marca, qtd: leva }]);
     return { ok: `Peça passada para a OS ${o.n}. A OS ${outra.n} precisa de outra.` };
   });
 }
@@ -581,14 +581,14 @@ export async function decidirPrazo(id: number, decisao: "seguir" | "alterar"): P
 
 /** "Comprar" da sugestão: lote urgente só desta OS. Devolve o lote para a tela abrir. */
 export async function compraUrgente(id: number): Promise<R & { lote?: number }> {
-  return agir<R & { lote?: number }>(async ({ eu, admin, of, os }) => {
+  return agir<R & { lote?: number }>(async ({ eu, admin, os }) => {
     const o = os(id);
     const naLista = o.pecas.find((p) => p.sit === "cotando" && p.lote);
     const comprar = o.pecas.filter((p) => p.sit === "falta");
     if (!comprar.length) return naLista ? { lote: naLista.lote!, ok: `Abrindo o lote ${naLista.lote}.` } : { erro: "Não há peça a comprar nesta OS." };
     const lote = await criarLote(admin, eu.id, true);
     // Com parte já na sacola, compra só o que falta (26/12/2026).
-    await porNoLote(admin, lote, comprar.map((p) => ({ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) })), regraDeCompra(of));
+    await porNoLote(admin, lote, comprar.map((p) => ({ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: falta(p) })));
     await registrar(admin, primeiro(eu.nome), `Lote urgente ${lote} aberto`, { id, lote });
     return { lote, ok: `Lote urgente ${lote} aberto.` };
   });
@@ -767,7 +767,7 @@ export async function pausaFaltaPeca(id: number, chave: string): Promise<R> {
 
 /** Saída para um conserto parado: comprar outra peça, combinar nova data ou voltar para a oficina. */
 export async function resolverParada(id: number, solucao: "comprar" | "data" | "voltar"): Promise<R & { lote?: number }> {
-  return agir<R & { lote?: number }>(async ({ eu, admin, of, os }) => {
+  return agir<R & { lote?: number }>(async ({ eu, admin, os }) => {
     const o = os(id), par = o.parou;
     if (!par) throw new Aviso("Este conserto não está mais parado.");
     const fechar = async (texto: string) => {
@@ -783,7 +783,7 @@ export async function resolverParada(id: number, solucao: "comprar" | "data" | "
     const parte = p.sit !== "ok" && p.tem > 0;
     if (!parte) await admin.from("oficina_pecas").upsert({ bling_id: id, chave: p.chave, situacao: "falta", origem: null, guardada: null, codigo_usado: null, preco: null, sem_nota: false, em: new Date().toISOString(), por: eu.id }, { onConflict: "bling_id,chave" });
     const lote = await criarLote(admin, eu.id, true);
-    await porNoLote(admin, lote, [{ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: parte ? falta(p) : p.qtd }], regraDeCompra(of));
+    await porNoLote(admin, lote, [{ bling_id: id, chave: p.chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: parte ? falta(p) : p.qtd }]);
     await registrar(admin, primeiro(eu.nome), `${p.nome}: comprar outra, lote urgente ${lote}`, { id, chave: p.chave, lote });
     if (p.origem?.startsWith("Compra")) await avisarEquipe("patricia", `Devolver ao fornecedor: ${p.nome} (${p.codigo}), da OS ${o.n}. ${p.origem}. Motivo: ${par.motivo.toLowerCase()}.`, { os: o.n });
     return { lote, ok: `Lote urgente ${lote} aberto. Quando a peça chegar, toque em Voltar para a montagem.` };

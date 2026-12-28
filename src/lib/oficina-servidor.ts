@@ -124,7 +124,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       const pad = mPadrao.get(id), equip = primeiraLinha(l.equipamento as string);
       const o: Os = {
         id, n: String(l.numero), maq: equip || "Máquina sem nome", cli: nomeDe(l),
-        marca: (pad?.marca as string) || lerMarca(equip) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
+        // O que está escrito na OS vale mais: o nome padrão já veio "Bosch" num martelete Makita (28/12/2026).
+        marca: lerMarca(equip) || (pad?.marca as string) || "", modelo: (pad?.modelo as string) || "", tensao: (pad?.tensao as string) || "", bling: String(l.situacao_nome ?? ""), st,
         entrada: (l.data as string) ?? null, saida: saidaDe.get(id) ?? null, minuto: x?.saida_minuto == null ? null : Number(x.saida_minuto),
         proposta: (x?.prazo_proposto as string) ?? null, limpa, prioridade: Boolean(x?.prioridade), sacola: x?.sacola == null ? null : Number(x.sacola),
         pecas: [...(pecasDe.get(id)?.values() ?? [])], esperaLavar: st === "separar" && mandada && !limpa, semPecaOk: Boolean(x?.liberada_sem_peca_em), porte: porteDaMaquina(`${equip} ${(pad?.modelo as string) || ""}`), demolidor: demolidorGrande(`${equip} ${(pad?.modelo as string) || ""}`),
