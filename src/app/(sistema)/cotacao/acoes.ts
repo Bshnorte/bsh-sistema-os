@@ -12,6 +12,7 @@ import {
   type ClienteCotacao, type ItemCotacao,
 } from "@/lib/cotacao";
 import { buscarClientes, cadastrarRapido, gravarPedido, type ResultadoPedido } from "@/lib/cotacao-pedido";
+import { fecharVendaComPedido, pedidoDaVenda } from "@/lib/fechamento-vendas-servidor";
 import { enviarCotacaoPeloKommo } from "@/lib/cotacao-kommo";
 import { contatoParaEnvio, pedidoKommo } from "@/lib/kommo-envio";
 import { kommoConfigurado } from "@/lib/kommo-api";
@@ -289,7 +290,7 @@ export async function previaPedido(itensBrutos: unknown, clienteBruto: unknown, 
 
 /** Confirmar na prévia: grava o pedido de venda (Em aberto). Repetir não duplica (procura pelo código). */
 export async function lancarPedido(itensBrutos: unknown, clienteBruto: unknown, vendedor: number, codigo: string): Promise<ResultadoPedido> {
-  await exigirVenda();
+  const eu = await exigirVenda();
   if (!CODIGO_COTACAO.test(codigo)) return { ok: false, erro: "Código da cotação inválido. Recarregue a página." };
   const itens = itensValidos(itensBrutos);
   const cliente = clienteValido(clienteBruto);
@@ -297,7 +298,13 @@ export async function lancarPedido(itensBrutos: unknown, clienteBruto: unknown, 
   const b = bloqueiosPedido(itens, cliente, v);
   if (b.length) return { ok: false, erro: b.join(" ") };
   if (!blingConfigurado()) return { ok: false, erro: "Bling não configurado." };
-  try { return await gravarPedido(corpoPedidoVenda(itens, cliente!, v!, codigo, new Date()), codigo); }
+  try {
+    const ja = await pedidoDaVenda(codigo);
+    if (ja) return { ok: true, ...ja, jaExistia: true };
+    const r = await gravarPedido(corpoPedidoVenda(itens, cliente!, v!, codigo, new Date()), codigo);
+    if (r.ok) await fecharVendaComPedido(codigo, r, eu.id);
+    return r;
+  }
   catch (e) { return { ok: false, erro: avisoDoBling(e) }; }
 }
 

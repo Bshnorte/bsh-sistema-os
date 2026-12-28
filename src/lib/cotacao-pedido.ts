@@ -1,6 +1,7 @@
 import "server-only";
 import { blingEscrever, blingGet, ErroBling } from "@/lib/bling";
 import { buscarContatosBling } from "@/lib/bling-leitura";
+import { diaDoCodigo } from "@/lib/fechamento-vendas";
 import { celularValido, type ClienteCotacao, type CorpoPedidoVenda } from "@/lib/cotacao";
 
 // Escritas da cotação rápida no Bling (Marcus, 22/12/2026): cadastro rápido de cliente e
@@ -41,9 +42,9 @@ export async function cadastrarRapido(nome: string, celularDigitado: string): Pr
 
 type PedidoApi = { id: number; numero?: number | string; observacoesInternas?: string };
 
-/** Pedido desta cotação já gravado hoje para o contato (procura o código nas observações internas). */
+/** Pedido desta cotação já gravado para o contato, desde o dia em que ela nasceu (procura o código nas observações internas). */
 export async function pedidoDaCotacao(contatoId: number, codigo: string, data: string): Promise<{ id: number; numero: string } | null> {
-  const lista = (await blingGet<Lista<PedidoApi>>("/pedidos/vendas", { idContato: contatoId, dataInicial: data, dataFinal: data, limite: 100, pagina: 1 })).data ?? [];
+  const lista = (await blingGet<Lista<PedidoApi>>("/pedidos/vendas", { idContato: contatoId, dataInicial: diaDoCodigo(codigo) ?? data, dataFinal: data, limite: 100, pagina: 1 })).data ?? [];
   for (const p of lista.slice(0, 15)) {
     const d = (await blingGet<{ data?: PedidoApi }>(`/pedidos/vendas/${p.id}`)).data;
     if ((d?.observacoesInternas ?? "").includes(codigo)) return { id: p.id, numero: String(d?.numero ?? p.numero ?? "") };
@@ -53,7 +54,7 @@ export async function pedidoDaCotacao(contatoId: number, codigo: string, data: s
 
 export type ResultadoPedido = { ok: true; id: number; numero: string; jaExistia: boolean } | { ok: false; erro: string; incerto?: boolean };
 
-/** Grava o pedido de venda. Se esta cotação já virou pedido hoje, devolve o que existe (sem duplicar). */
+/** Grava o pedido de venda. Se esta cotação já virou pedido, devolve o que existe (sem duplicar). */
 export async function gravarPedido(corpo: CorpoPedidoVenda, codigo: string): Promise<ResultadoPedido> {
   const antes = await pedidoDaCotacao(corpo.contato.id, codigo, corpo.data);
   if (antes) return { ok: true, ...antes, jaExistia: true };

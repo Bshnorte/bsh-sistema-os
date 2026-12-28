@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type Dispatch, type SetStateAction } from "react";
+import { useRouter } from "next/navigation";
 import { VistaExplodida, type ControleVista } from "@/componentes/BibliotecaTecnica";
 import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
 import { chavePeca } from "@/componentes/ListaRapida";
@@ -12,6 +13,8 @@ import {
 import { chaveCodigo } from "@/lib/makita";
 import { textoEstoqueLivre } from "@/lib/reservas";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import type { Venda } from "@/lib/fechamento-vendas";
+import { novaVenda, salvarVenda } from "../fechamento/vendas-acoes";
 import {
   buscarItens, cadastrarCliente, dadosDaVista, enviarKommo, itensPorCodigo, lancarPedido, locaisNoEstoque, maquinasNaBiblioteca,
   previaKommo, previaPedido, procurarClientes,
@@ -29,16 +32,19 @@ const SELO_TEXTO = { bling: "Bling", estimado: "estimado", negociado: "negociado
 const pct = (v: number | null) => (v === null ? "–" : `${v.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%`);
 const saldo = (v: number | null) => (v === null ? "–" : v.toLocaleString("pt-BR"));
 
-export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
-  const [itens, setItens] = useState<ItemCotacao[]>([]);
+/** `venda`: aberta pela Central de Fechamento. Aí a lista é a da venda guardada, e não a deste navegador. */
+export default function Cotacao({ blingLigado, venda = null }: { blingLigado: boolean; venda?: Venda | null }) {
+  const router = useRouter();
+  const [itens, setItens] = useState<ItemCotacao[]>(venda?.itens ?? []);
   const { mapa: reservas } = useReservas();
-  const [cliente, setCliente] = useState<ClienteCotacao | null>(null);
-  const [codigo, setCodigo] = useState("");
-  const [vendedor, setVendedor] = useState<number | null>(null);
-  const [pedido, setPedido] = useState<{ id: number; numero: string } | null>(null);
+  const [cliente, setCliente] = useState<ClienteCotacao | null>(venda?.cliente ?? null);
+  const [codigo, setCodigo] = useState(venda?.codigo ?? "");
+  const [vendedor, setVendedor] = useState<number | null>(venda?.vendedor ?? null);
+  const [pedido, setPedido] = useState<{ id: number; numero: string } | null>(venda?.pedido ?? null);
   const carregou = useRef(false);
   // A cotação sobrevive a recarregar a página (fica só neste navegador).
   useEffect(() => {
+    if (venda) return;
     // Lida depois da 1ª pintura (o servidor não tem a guarda do navegador).
     const t = setTimeout(() => {
       try {
@@ -54,22 +60,12 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
       carregou.current = true;
     }, 0);
     return () => clearTimeout(t);
-  }, []);
+  }, [venda]);
   useEffect(() => {
     if (carregou.current) localStorage.setItem(GUARDA, JSON.stringify({ itens, cliente, codigo, vendedor, pedido }));
   }, [itens, cliente, codigo, vendedor, pedido]);
 
-  // Localização no estoque (Marcus, 22/12): lida no Bling quando o item entra na lista.
-  const pedindoLocal = useRef(new Set<number>());
-  useEffect(() => {
-    const ids = itens.filter((i) => i.idBling && i.localizacao === undefined && !pedindoLocal.current.has(i.idBling)).map((i) => i.idBling!);
-    if (!ids.length) return;
-    ids.forEach((id) => pedindoLocal.current.add(id));
-    locaisNoEstoque(ids)
-      .then((r) => setItens((l) => l.map((i) => (i.idBling && i.idBling in r.locais ? { ...i, localizacao: r.locais[i.idBling] } : i))))
-      .catch(() => {})
-      .finally(() => ids.forEach((id) => pedindoLocal.current.delete(id)));
-  }, [itens]);
+  useLocais(itens, setItens);
 
   // Campo 1: máquina da Biblioteca técnica → vista explodida.
   const [textoMaq, setTextoMaq] = useState("");
@@ -167,6 +163,18 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
     },
   };
 
+  // Guardar no Fechamento: a cotação vira venda em andamento, com dia de voltar a falar, e sai deste navegador.
+  const [guardando, setGuardando] = useState(""), ocupado = useRef(false);
+  const guardar = async () => {
+    if (ocupado.current) return;
+    ocupado.current = true; setGuardando("Guardando…");
+    const d = { cliente, vendedor, itens };
+    const r = await (venda ? salvarVenda(venda.id, venda.versao, d) : novaVenda(d, codigo)).catch(() => ({ ok: false as const, erro: "Sem conexão. Tente de novo." }));
+    if (!r.ok) { ocupado.current = false; return setGuardando(r.erro); }
+    if (!venda) { carregou.current = false; localStorage.removeItem(GUARDA); }
+    router.push(`/fechamento?venda=${r.venda.id}`);
+  };
+
   const mudar = (chave: string, f: (i: ItemCotacao) => ItemCotacao) => setItens((l) => l.map((i) => (i.chave === chave ? f(i) : i)));
   const t = totais(itens);
   const [copiado, setCopiado] = useState("");
@@ -237,12 +245,13 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
           <div className="cot-lista-cabeca">
             <strong>🧾 Cotação</strong>
             <span className="suave pequeno">{itens.length} item(ns)</span>
-            {itens.length > 0 && (
+            {!venda && itens.length > 0 && (
               <button type="button" className="secundario mini" onClick={() => { if (window.confirm("Começar uma cotação nova? A lista atual sai da tela.")) { setItens([]); setCliente(null); setPedido(null); setCodigo(novoCodigoCotacao(new Date())); } }}>
                 Nova
               </button>
             )}
           </div>
+          {venda && <div className="cot-botoes"><button type="button" onClick={guardar} data-teste="voltar-venda">Salvar e voltar ao Fechamento</button>{guardando && <span className="pequeno" role="status">{guardando}</span>}</div>}
           <BlocoCliente cliente={cliente} setCliente={(c) => { setCliente(c); setPedido(null); }} />
           {itens.length === 0 && <p className="suave pequeno">Vazia. Toque numa peça da vista, em “Pôr” na busca ou digite códigos.</p>}
           {itens.map((i) => <LinhaItem key={i.chave} item={i} mudar={(f) => mudar(i.chave, f)} tirar={() => setItens((l) => l.filter((x) => x.chave !== i.chave))} />)}
@@ -256,8 +265,10 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
               <div className="cot-botoes">
                 <button type="button" onClick={copiar}>Copiar para WhatsApp</button>
                 {copiado && <span className="pequeno ok-texto">{copiado}</span>}
+                {!venda && !pedido && <button type="button" className="secundario" onClick={guardar} disabled={!codigo} data-teste="guardar-venda">Guardar no Fechamento</button>}
+                {!venda && guardando && <span className="pequeno" role="status">{guardando}</span>}
               </div>
-              <Fechamento itens={itens} cliente={cliente} codigo={codigo} vendedor={vendedor} setVendedor={setVendedor} pedido={pedido} setPedido={setPedido} total={t.total} />
+              {!venda && <Fechamento itens={itens} cliente={cliente} codigo={codigo} vendedor={vendedor} setVendedor={setVendedor} pedido={pedido} setPedido={setPedido} total={t.total} />}
             </div>
           )}
         </aside>
@@ -266,7 +277,21 @@ export default function Cotacao({ blingLigado }: { blingLigado: boolean }) {
   );
 }
 
-function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i: ItemCotacao) => ItemCotacao) => void; tirar: () => void }) {
+/** Localização no estoque (Marcus, 22/12): lida no Bling quando o item entra na lista. */
+export function useLocais(itens: ItemCotacao[], setItens: Dispatch<SetStateAction<ItemCotacao[]>>) {
+  const pedindoLocal = useRef(new Set<number>());
+  useEffect(() => {
+    const ids = itens.filter((i) => i.idBling && i.localizacao === undefined && !pedindoLocal.current.has(i.idBling)).map((i) => i.idBling!);
+    if (!ids.length) return;
+    ids.forEach((id) => pedindoLocal.current.add(id));
+    locaisNoEstoque(ids)
+      .then((r) => setItens((l) => l.map((i) => (i.idBling && i.idBling in r.locais ? { ...i, localizacao: r.locais[i.idBling] } : i))))
+      .catch(() => {})
+      .finally(() => ids.forEach((id) => pedindoLocal.current.delete(id)));
+  }, [itens, setItens]);
+}
+
+export function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i: ItemCotacao) => ItemCotacao) => void; tirar: () => void }) {
   const p = precoItem(i);
   const m = margem(i.custo, p.valor);
   const alvo = margemAlvo(i);
@@ -322,7 +347,7 @@ function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar: (f: (i
   );
 }
 
-function Resultados({ resultado, naLista, por }: { resultado: { itens: ItemCotacao[]; aviso?: string; texto: string }; naLista: Set<string>; por: (i: ItemCotacao) => void }) {
+export function Resultados({ resultado, naLista, por }: { resultado: { itens: ItemCotacao[]; aviso?: string; texto: string }; naLista: Set<string>; por: (i: ItemCotacao) => void }) {
   return (
     <div data-teste="resultados-busca">
       <p className="pequeno suave">{resultado.itens.length} resultado(s) para “{resultado.texto}”. Makita primeiro.{resultado.aviso && <span className="aviso-texto"> {resultado.aviso}</span>}</p>
@@ -358,7 +383,7 @@ function Resultados({ resultado, naLista, por }: { resultado: { itens: ItemCotac
 }
 
 /** Cliente da cotação: busca no Bling (nome, celular ou CPF/CNPJ) ou cadastro rápido nome + celular. */
-function BlocoCliente({ cliente, setCliente }: { cliente: ClienteCotacao | null; setCliente: (c: ClienteCotacao | null) => void }) {
+export function BlocoCliente({ cliente, setCliente }: { cliente: ClienteCotacao | null; setCliente: (c: ClienteCotacao | null) => void }) {
   const [termo, setTermo] = useState("");
   const [achados, setAchados] = useState<ClienteCotacao[] | null>(null);
   const [aviso, setAviso] = useState("");
@@ -414,9 +439,11 @@ function BlocoCliente({ cliente, setCliente }: { cliente: ClienteCotacao | null;
 }
 
 /** Vendedor, pedido de venda no Bling e envio pelo Kommo: sempre com prévia e Confirmar. */
-function Fechamento({ itens, cliente, codigo, vendedor, setVendedor, pedido, setPedido, total }: {
+export function Fechamento({ itens, cliente, codigo, vendedor, setVendedor, pedido, setPedido, total, antes }: {
   itens: ItemCotacao[]; cliente: ClienteCotacao | null; codigo: string; vendedor: number | null; setVendedor: (v: number) => void;
   pedido: { id: number; numero: string } | null; setPedido: (p: { id: number; numero: string } | null) => void; total: number;
+  /** Salva o que faltava antes de gravar o pedido; false = não salvou, e o pedido espera. */
+  antes?: () => Promise<boolean>;
 }) {
   const [previaP, setPreviaP] = useState<PreviaPedido | null>(null);
   const [erroP, setErroP] = useState("");
@@ -426,6 +453,7 @@ function Fechamento({ itens, cliente, codigo, vendedor, setVendedor, pedido, set
   const locais = bloqueiosPedido(itens, cliente, vendedor);
   const abrirPrevia = () => iniciar(async () => { setErroP(""); setPreviaP(await previaPedido(itens, cliente, vendedor ?? 0)); });
   const confirmar = () => iniciar(async () => {
+    if (antes && !(await antes())) return setErroP("A venda não foi salva. Resolva isso antes de gravar o pedido.");
     const r = await lancarPedido(itens, cliente, vendedor ?? 0, codigo);
     if (r.ok) { setPedido({ id: r.id, numero: r.numero }); setPreviaP(null); setErroP(r.jaExistia ? "Esta cotação já tinha virado pedido: mostrei o que existe (nada duplicado)." : ""); }
     else setErroP(r.erro);
