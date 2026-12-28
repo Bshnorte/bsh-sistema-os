@@ -2,7 +2,7 @@
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, resumir, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
   atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
-  proximoNivel, receber, respostaAnterior, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
+  proximoNivel, receber, respostaAnterior, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
 
@@ -37,6 +37,10 @@ ok(melhor(com([resp("Makita", 90, "2 horas", { qtdTem: 1 }), resp("Gama", 110)])
 ok(melhor(com([cot("Makita")]), r) === null && !pronta(com([cot("Makita")]), r), "sem resposta não vai para aprovação");
 ok(!pronta(com([resp("Internet", 50, "12 dias")]), r) && pronta({ ...com([resp("Internet", 50, "12 dias")]), itens: l.itens.map((i) => ({ ...i, clienteAceitou: true })) }, r), "internet só depois que o cliente aceita");
 ok(valorDaLinha(com([resp("Makita", 90)]), r) === 180, "valor da linha");
+// Peça do Hunter reservada para uma das duas OS: só a outra é comprada (28/12/2026).
+const [comH] = montarLinhas(l.itens.map((i, k) => (k ? i : { ...i, hunterOs: 900, hunterN: "900" })), new Map([[l.grupo, [resp("Makita", 90)]]]));
+ok(comH.qtd === l.qtd - l.itens[0].qtd && !soHunter(comH) && soHunter({ itens: [comH.itens[0]] }), "a reservada do Hunter sai da quantidade a pedir", comH.qtd);
+ok(valorDaLinha(comH, r) === 90 * comH.qtd && dividir(comH, r).partes.map((x) => x.fornecedor).sort().join() === "Hunter,Makita", "Hunter sem custo para uma OS, compra para a outra", valorDaLinha(comH, r));
 const nao = (f: string) => cot(f, { respondido: true, naoTem: true });
 ok(proximoNivel(com([nao("Makita")])).join() === "Gama" && !proximoNivel(com([nao("Makita"), cot("Gama")])).length, "não tem: passa para o próximo fornecedor");
 ok(ninguemTem(com(["Makita", "Gama", "ATD", "Santos"].map(nao))) && !ninguemTem(com([nao("Makita")])), "ninguém tem");

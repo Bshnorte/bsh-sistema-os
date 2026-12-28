@@ -11,11 +11,12 @@ import {
   carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
 import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
+import { presaNoHunter } from "@/lib/hunter-reservas";
 import { dentroDoCorte, falta, porSaida } from "@/lib/oficina";
 import { chegou, comprou } from "@/lib/entradas-servidor";
 import type { R } from "../acoes";
@@ -114,12 +115,26 @@ export async function marcarFornecedor(id: number, grupo: string, fornecedor: st
   });
 }
 
-export async function usarHunter(id: number, grupo: string, doadora: number | null): Promise<R> {
-  return agir(async ({ admin, lote }) => {
-    const l = acharLinha(await lote(id), grupo);
-    if (l.estoque) throw new Aviso("O Hunter é só para peça de OS.");
-    checar((await admin.from("compras_itens").update({ hunter_os: doadora }).in("id", l.itens.map((i) => i.id))).error);
-    return { ok: doadora ? "Peça usada do Hunter, sem custo." : "Voltou para a compra." };
+/** Reserva a peça de uma máquina parada para UMA OS (28/12/2026). A mesma peça em outra OS continua na compra ou usa outra máquina. */
+export async function usarHunter(id: number, itemId: number, doadora: number | null): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    const i = (await lote(id)).itens.find((x) => x.id === itemId && x.situacao === "cotando");
+    if (!i) throw new Aviso("Esta peça não está mais no lote. Atualize a tela.");
+    if (i.os == null) throw new Aviso("O Hunter é só para peça de OS.");
+    const gravar = async (d: number | null) => checar((await admin.from("compras_itens").update({ hunter_os: d }).eq("id", itemId).eq("situacao", "cotando")).error);
+    if (doadora == null) {
+      await gravar(null);
+      return { ok: "Voltou para a compra. A peça do Hunter ficou livre." };
+    }
+    if (!Number.isSafeInteger(doadora) || doadora === i.os) throw new Aviso("Escolha outra máquina do Hunter.");
+    const codigo = i.usado || i.codigo, presa = await presaNoHunter(doadora, codigo, i.os);
+    if (presa) throw new Aviso(presa);
+    await gravar(doadora);
+    // Dois toques ao mesmo tempo em OS diferentes: quem descobre a outra reserva desiste da sua.
+    const outra = await presaNoHunter(doadora, codigo, i.os).catch(async (e) => { await gravar(i.hunterOs); throw e; });
+    if (outra) { await gravar(i.hunterOs); throw new Aviso(outra); }
+    await registrar(admin, primeiro(eu.nome), `Peça do Hunter reservada: ${i.nome}`, { id: i.os, chave: i.chave, lote: id });
+    return { ok: `Reservada para a OS ${i.n}, sem custo.` };
   });
 }
 export async function usarCompativel(id: number, grupo: string, compativelId: number): Promise<R> {
@@ -127,7 +142,7 @@ export async function usarCompativel(id: number, grupo: string, compativelId: nu
     const l = acharLinha(await lote(id), grupo);
     const { data: c } = await admin.from("pecas_compativeis").select("compativel, original_chave").eq("id", compativelId).eq("situacao", "aprovada").maybeSingle();
     if (!c || c.original_chave !== chaveCodigo(l.original)) throw new Aviso("Esta compatível não está aprovada para a peça.");
-    checar((await admin.from("compras_itens").update({ codigo_usado: c.compativel, hunter_os: null }).in("id", l.itens.map((i) => i.id))).error);
+    checar((await admin.from("compras_itens").update({ codigo_usado: c.compativel }).in("id", l.itens.filter((i) => !i.hunterOs).map((i) => i.id))).error);
     await marcarFaltantes(admin, id, r);
     return { ok: `Usando a compatível ${c.compativel}.` };
   });
@@ -160,7 +175,7 @@ export async function mudarQtd(id: number, itemId: number, qtd: number): Promise
 export async function marcarEnviado(id: number, fornecedor: string, quantidades: Record<string, number> = {}): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
     const pedidas = Object.keys(quantidades);
-    const l = await lote(id), linhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado) && (!pedidas.length || pedidas.includes(x.grupo)));
+    const l = await lote(id), linhas = l.linhas.filter((x) => !soHunter(x) && x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado) && (!pedidas.length || pedidas.includes(x.grupo)));
     if (!linhas.length) throw new Aviso("Nenhuma peça marcada para este fornecedor.");
     const { error } = await admin.from("compras_cotacoes").upsert(linhas.map((x) => {
       const q = Number(quantidades[x.grupo]);
@@ -180,7 +195,7 @@ export async function enviarPedidoKommo(id: number, fornecedor: string, quantida
     const contato = CONTATO_FORNECEDOR[fornecedor];
     if (!contato) throw new Aviso(`A ${fornecedor} não recebe pelo Kommo. Copie o texto e mande.`);
     const l = await lote(id);
-    const linhas = l.linhas.filter((x) => Object.hasOwn(quantidades, x.grupo) && !x.itens.some((i) => i.hunterOs) && x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado))
+    const linhas = l.linhas.filter((x) => Object.hasOwn(quantidades, x.grupo) && !soHunter(x) && x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado))
       .map((x) => ({ x, qtd: Number(quantidades[x.grupo]) }));
     if (!linhas.length || linhas.length !== Object.keys(quantidades).length) throw new Aviso("A lista mudou. Feche, abra o pedido de novo e confira.");
     if (linhas.some((y) => !(y.qtd > 0 && y.qtd <= 999))) throw new Aviso("Confira as quantidades.");
@@ -261,7 +276,7 @@ export async function escolhaDoSistema(id: number): Promise<R> {
 export async function pedirAceite(id: number, grupo: string): Promise<R> {
   return agir(async ({ of, lote }) => {
     const l = acharLinha(await lote(id), grupo);
-    for (const i of l.itens) {
+    for (const i of l.itens.filter((x) => !x.hunterOs)) {
       const o = of.entrada.os.find((x) => x.id === i.os);
       if (o) await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: ${i.nome} não tem na praça. Só pela internet, mais de 10 dias. Combine o novo prazo com o cliente e avise o PCP se ele aceitar.`, { os: o.n, id: o.id });
     }
@@ -270,15 +285,15 @@ export async function pedirAceite(id: number, grupo: string): Promise<R> {
 }
 export async function clienteAceitou(id: number, grupo: string): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
-    const l = acharLinha(await lote(id), grupo);
-    checar((await admin.from("compras_itens").update({ cliente_aceitou_em: new Date().toISOString() }).in("id", l.itens.map((i) => i.id))).error);
-    for (const i of l.itens) if (i.os) await registrar(admin, primeiro(eu.nome), `Cliente aceitou esperar ${i.nome} da internet`, { id: i.os, chave: i.chave });
+    const itens = acharLinha(await lote(id), grupo).itens.filter((i) => !i.hunterOs);
+    checar((await admin.from("compras_itens").update({ cliente_aceitou_em: new Date().toISOString() }).in("id", itens.map((i) => i.id))).error);
+    for (const i of itens) if (i.os) await registrar(admin, primeiro(eu.nome), `Cliente aceitou esperar ${i.nome} da internet`, { id: i.os, chave: i.chave });
     return { ok: "Anotado: o cliente aceitou." };
   });
 }
 export async function passarAgora(id: number, grupo: string): Promise<R> {
   return agir(async ({ eu, admin, r, lote }) => {
-    const l = await lote(id), n = await passarParaProximo(admin, l, acharLinha(l, grupo).itens.map((i) => i.id), eu.id, r, { internet: true });
+    const l = await lote(id), n = await passarParaProximo(admin, l, acharLinha(l, grupo).itens.filter((i) => !i.hunterOs).map((i) => i.id), eu.id, r, { internet: true });
     return { ok: `Foi para o lote ${n}, com sugestão de internet.` };
   });
 }

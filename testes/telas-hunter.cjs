@@ -72,6 +72,8 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   const browser = await chromium.launch();
   const p = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 })).newPage();
   p.on('pageerror', (e) => ok(false, 'erro na página: ' + e.message));
+  // Com a escrita no Bling desligada, a tela pede para anotar na OS doadora: aqui a pessoa sempre anota.
+  await p.addInitScript(() => setInterval(() => [...document.querySelectorAll('.botao-usei button')].find((b) => b.textContent === 'Já anotei')?.click(), 150));
   await p.goto(B + '/login');
   await p.fill('#email', 'marcus.teste@exemplo.com'); await p.fill('#senha', 'Gestor-12345');
   await p.click('button[type=submit]'); await p.waitForURL(B + '/');

@@ -41,18 +41,18 @@ export function TabelaDaCompra({ linhas, os, ocupado, escolher, retorno, corrigi
       <thead><tr><th scope="col" className="tb-o">OS</th><th scope="col" className="tb-p">Peça</th><th scope="col">Fornecedores e preço</th><th scope="col" className="tb-c">Comprar de</th></tr></thead>
       {blocos(linhas, os).map((b) => {
         const atrasa = b.linhas.some(({ l, i }) => l.partes.some((p) => p.item === i.id && l.avisos[p.fornecedor]?.tarde.includes(i.n ?? "")));
-        const espera = b.linhas.some(({ l }) => l.cotacoes.some((c) => c.marcado && !c.respondido));
+        const espera = b.linhas.some(({ l, i }) => !i.hunterOs && l.cotacoes.some((c) => c.marcado && !c.respondido));
         return (
           <tbody key={b.titulo} className={b.os?.tudo ? "v" : undefined} data-teste={`bloco-${b.os?.n ?? "estoque"}`}>
             {b.linhas.map(({ l, i }, k) => {
               const minhas = l.partes.filter((p) => p.item === i.id), marcados = l.cotacoes.filter((c) => c.marcado), falta = l.sobras.find((x) => x.item === i.id)?.qtd ?? 0;
-              const aPerguntar = marcados.filter((c) => !c.enviado && !c.respondido && c.fornecedor !== "Internet"), esperando = marcados.filter((c) => c.enviado && !c.respondido), quantasOs = new Set(l.itens.map((x) => x.os)).size;
+              const aPerguntar = marcados.filter((c) => !c.enviado && !c.respondido && c.fornecedor !== "Internet"), esperando = marcados.filter((c) => c.enviado && !c.respondido), quantasOs = new Set(l.itens.filter((x) => !x.hunterOs).map((x) => x.os)).size;
               return (
                 <tr key={i.id} data-teste={`peca-${l.codigo}-${i.n ?? "estoque"}`}>
                   {k === 0 && <CabecaDaOs b={b} atrasa={atrasa} espera={espera} />}
                   <td className="tb-pe"><b>{br(i.qtd)} × {l.nome}</b><small>{l.codigo}{l.marca && `, ${l.marca}`}{l.codigo !== l.original && `, no lugar de ${l.original}`}</small>
-                    {quantasOs > 1 && <small>a mesma peça em {quantasOs} OS: pedir {br(l.qtd)}</small>}{extras(l, i)}</td>
-                  <td><div className="tb-chs">{i.hunterOs ? <span className="tb-no">usada, da OS {i.hunterN}</span> : marcados.map((c) => <Oferta key={c.fornecedor} c={c} l={l} i={i} q={minhas.find((p) => p.fornecedor === c.fornecedor)?.qtd ?? 0} ocupado={ocupado} escolher={escolher} retorno={retorno} />)}</div></td>
+                    {quantasOs > 1 && !i.hunterOs && <small>a mesma peça em {quantasOs} OS: pedir {br(l.qtd)}</small>}{extras(l, i)}</td>
+                  <td><div className="tb-chs">{i.hunterOs ? <span className="tb-no">usada, reservada na OS {i.hunterN}</span> : marcados.map((c) => <Oferta key={c.fornecedor} c={c} l={l} i={i} q={minhas.find((p) => p.fornecedor === c.fornecedor)?.qtd ?? 0} ocupado={ocupado} escolher={escolher} retorno={retorno} />)}</div></td>
                   <td className="tb-co">
                     {i.hunterOs ? <b>Hunter, sem custo</b> : minhas.length > 0 ? <>{minhas.map((p) => <b key={p.fornecedor} className="tb-l">{(minhas.length > 1 || p.qtd !== 1 || falta > 0) && `${br(p.qtd)} × `}{p.fornecedor}</b>)}<b className="tb-l">{reais(minhas.reduce((s, p) => s + p.valor, 0))}</b></> : null}
                     {falta > 0 && <small data-teste={`falta-${l.codigo}`}>{l.ninguemTem ? "ninguém tem" : esperando.length ? `esperando ${e(esperando.map((c) => c.fornecedor))}` : aPerguntar.length ? `perguntar a ${e(aPerguntar.map((c) => c.fornecedor))}` : minhas.length ? `${falta === 1 ? "falta 1" : `faltam ${br(falta)}`}: fica para a próxima compra` : "fica para a próxima compra"}</small>}

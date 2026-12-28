@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { reservasDoHunter, type ReservaHunter } from "@/lib/hunter-reservas";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { lerLocais } from "@/lib/local-maquina";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
@@ -91,17 +92,18 @@ async function sugerirNomes(admin: ReturnType<typeof clienteAdmin>, lista: OS[])
   }, catalogo)]));
 }
 
-/** Junta as peças orçadas e as peças já usadas às máquinas escolhidas. */
-export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[]): Promise<{ maquinas: (T & MaquinaNaLoja)[]; usadas: Set<string>; destino: Map<string, number | null> }> {
+/** Junta as peças orçadas e as que já saíram às máquinas escolhidas. A reservada na Lista de compra conta como usada: não é oferecida de novo. */
+export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[]): Promise<{ maquinas: (T & MaquinaNaLoja)[]; usadas: Set<string>; destino: Map<string, number | null>; reservas: ReservaHunter[] }> {
   const admin = clienteAdmin();
   const ids = lista.map((m) => m.os);
-  const [itens, usadasLinhas] = await Promise.all([
+  const [itens, usadasLinhas, reservas] = await Promise.all([
     emLotes<{ os_bling_id: number; codigo: string | null; nome: string | null; quantidade: number | null; valor_unitario: number | null }>(ids, (lote) =>
       admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade, valor_unitario").eq("tipo", "peca").in("os_bling_id", lote),
     ),
     emLotes<{ os_bling_id: number; codigo: string; destino_os_bling_id: number | null }>(ids, (lote) =>
       admin.from("hunter_pecas_usadas").select("os_bling_id, codigo, destino_os_bling_id").in("os_bling_id", lote),
     ),
+    reservasDoHunter(ids),
   ]);
   const pecas = new Map<number, PecaOrcada[]>();
   for (const it of itens) {
@@ -114,7 +116,8 @@ export async function comPecas<T extends Omit<MaquinaNaLoja, "pecas">>(lista: T[
   const maquinas = lista.map((m) => ({ ...m, pecas: pecas.get(m.os) ?? [] }));
   return {
     maquinas,
-    usadas: new Set(usadasLinhas.map((u) => chaveUsada(u.os_bling_id, u.codigo))),
+    reservas,
+    usadas: new Set([...usadasLinhas.map((u) => chaveUsada(u.os_bling_id, u.codigo)), ...reservas.map((r) => chaveUsada(r.doadora, r.codigo))]),
     destino: new Map(usadasLinhas.map((u) => [chaveUsada(u.os_bling_id, u.codigo), u.destino_os_bling_id])),
   };
 }
@@ -141,6 +144,8 @@ export type ResultadoPeca = {
   boas: number[];
   pedidas: number[];
   tiradas: { os: number; codigo: string }[];
+  /** Prometidas na Lista de compra: máquina e o número da OS que vai receber. */
+  reservadas: { os: number; para: string }[];
 };
 export type BuscaPeca = { resultado: ResultadoPeca | null; sugestoes: { codigo: string; nome: string }[] };
 
@@ -216,12 +221,13 @@ export async function buscarPeca(codigo: string, base?: BaseDoHunter): Promise<B
   const valor = recentes.find((i) => Number(i.valor_unitario) > 0)?.valor_unitario;
 
   const tensao = tensaoDaPeca(nome);
-  const { maquinas, usadas } = await comPecas(paradas.filter((m) => maquinaUsaPeca(m.tensao, usos.get(m.familia), tensao)));
+  const { maquinas, usadas, reservas } = await comPecas(paradas.filter((m) => maquinaUsaPeca(m.tensao, usos.get(m.familia), tensao)));
   const r = separarPorPeca(maquinas, chaves, usadas);
   const codigoUsado = (os: number) => {
     const u = [...usadas].find((x) => x.startsWith(`${os}|`) && chaves.has(chavePeca(x.slice(x.indexOf("|") + 1))));
     return u ? u.slice(u.indexOf("|") + 1) : digitado;
   };
+  const reservada = (os: number) => reservas.find((x) => x.doadora === os && chaves.has(chavePeca(x.codigo)));
   return {
     resultado: {
       codigo: doCodigo.find((i) => i.codigo)?.codigo?.trim() || naVista?.codigo_formatado || digitado,
@@ -230,7 +236,8 @@ export async function buscarPeca(codigo: string, base?: BaseDoHunter): Promise<B
       tambem: [...textos].filter(([k]) => k !== chave).map(([, t]) => t),
       boas: r.boas.map((m) => m.os),
       pedidas: r.pedidas.map((m) => m.os),
-      tiradas: r.tiradas.map((m) => ({ os: m.os, codigo: codigoUsado(m.os) })),
+      tiradas: r.tiradas.filter((m) => !reservada(m.os)).map((m) => ({ os: m.os, codigo: codigoUsado(m.os) })),
+      reservadas: r.tiradas.flatMap((m) => { const x = reservada(m.os); return x ? [{ os: m.os, para: x.n }] : []; }),
     },
     sugestoes: [],
   };
@@ -342,11 +349,11 @@ export type DetalheMaquina = { pedidas: { codigo: string; nome: string }[]; boas
 /** Peças pedidas para troca na OS e as mais comuns do modelo que NÃO foram pedidas (boas prováveis). */
 export async function detalharMaquina(os: number, modelo: string, tensao: string): Promise<DetalheMaquina> {
   const base = { os, numero: "", situacao: "", prioridade: 0, dias: null, tensao, total: null };
-  const [{ maquinas, usadas }, doModelo] = await Promise.all([comPecas([base]), pecasDoModelo(modelo)]);
+  const [{ maquinas, usadas, reservas }, doModelo] = await Promise.all([comPecas([base]), pecasDoModelo(modelo)]);
   const pedidas = maquinas[0].pecas;
   const fora = new Set(pedidas.map((x) => chavePeca(x.codigo)));
-  const tiradas = [...usadas].map((u) => u.slice(u.indexOf("|") + 1));
-  tiradas.forEach((c) => fora.add(chavePeca(c)));
+  const tiradas = [...usadas].map((u) => u.slice(u.indexOf("|") + 1)).map((c) => { const x = reservas.find((r) => r.codigo === c); return x ? `${c} (reservada para a OS ${x.n})` : c; });
+  [...usadas].map((u) => u.slice(u.indexOf("|") + 1)).forEach((c) => fora.add(chavePeca(c)));
   const serve = (nome: string) => !tensao || !tensaoDaPeca(nome) || tensaoDaPeca(nome) === tensao;
   return {
     pedidas: pedidas.map(({ codigo, nome }) => ({ codigo, nome })),

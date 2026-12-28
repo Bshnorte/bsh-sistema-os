@@ -210,12 +210,13 @@ async function textoDoadoras(modelo: string): Promise<string> {
     return m.length >= 4 && (m.includes(k) || k.includes(m));
   });
   if (!doModelo.length) return `Nenhuma máquina parada na loja com modelo parecido com ${modelo}.`;
-  const { maquinas } = await comPecas(doModelo.slice(0, 30));
+  const { maquinas, usadas } = await comPecas(doModelo.slice(0, 30));
+  const fora = (os: number) => [...usadas].filter((u) => u.startsWith(`${os}|`)).map((u) => u.slice(u.indexOf("|") + 1)).join(", ");
   const porOs = new Map(doModelo.map((p) => [p.os, p]));
   return [`Máquinas paradas na loja parecidas com ${modelo} (com as peças ORÇADAS para troca em cada uma):`,
     ...maquinas.map((m) => {
       const p = porOs.get(m.os);
-      return `- [OS ${m.numero}] ${p?.marca ?? ""} ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | situação ${m.prioridade}. ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}`;
+      return `- [OS ${m.numero}] ${p?.marca ?? ""} ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | situação ${m.prioridade}. ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}${fora(m.os) ? ` | já tiradas ou reservadas para outra OS: ${fora(m.os)}` : ""}`;
     })].join("\n");
 }
 

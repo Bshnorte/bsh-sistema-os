@@ -220,7 +220,7 @@ export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, P
                   <BotaoUsei os={escolhida.os} codigo={p.codigo} usada={false} destino={r.os} aoMarcar={() => void procurar(r.numero)} />
                 </div>
               ))}
-              {semEla.length > 0 && <><h3>Não tirar desta</h3><p className="suave pequeno">Já pedida para troca, já tirada ou de outra tensão.</p><ul>{semEla.map((p) => <li key={p.codigo}><Codigo p={p} /> {p.nome}</li>)}</ul></>}
+              {semEla.length > 0 && <><h3>Não tirar desta</h3><p className="suave pequeno">Já pedida para troca, já tirada, reservada para outra OS ou de outra tensão.</p><ul>{semEla.map((p) => <li key={p.codigo}><Codigo p={p} /> {p.nome}</li>)}</ul></>}
             </section>
           )}
         </div>

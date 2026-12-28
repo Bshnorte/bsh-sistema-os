@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { lerRetorno, passaDoLimite, PRAZOS, reais, textoCompra, textoPedido, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
+import { lerRetorno, passaDoLimite, PRAZOS, reais, soHunter, textoCompra, textoPedido, type Giro, type ItemCompra, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
@@ -29,7 +29,6 @@ const osDaLinha = (l: Linha) => l.estoque ? "Estoque" : [...new Set(l.itens.map(
 const listaCurta = (n: string[]) => `${n.slice(0, 8).join(", ")}${n.length > 8 ? ` e mais ${n.length - 8}` : ""}`;
 const br = (n: number) => String(n).replace(".", ",");
 const seloAtende = (a: OsVista) => a.tudo ? "Completa" : a.vai ? "Em parte" : "Ainda não atende";
-const comHunter = (l: Linha) => l.itens.find((i) => i.hunterOs) ?? null;
 
 export function Compra({ lotes, lote, linhas, fornecedores, os, atende, valorOs, valorEstoque, limite, gestor, pediuHoje }: {
   lotes: { id: number; situacao: SitLote; urgente: boolean; os: string[]; atende: OsVista[] }[]; lote: LoteVista | null; linhas: LinhaVista[]; fornecedores: Fornecedor[];
@@ -75,14 +74,18 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
   const { rodar, ocupado } = acao;
   const [ajuda, setAjuda] = useState<Ajuda | null>(null), [falhou, setFalhou] = useState(false), [vez, setVez] = useState(0);
   const [janela, setJanela] = useState<{ tipo: "pedido" | "retorno" | "corrigir"; f: string[]; grupo?: string } | null>(null);
-  const chave = linhas.map((l) => l.grupo).join("|");
+  // A reserva muda quais máquinas estão livres: procura de novo.
+  const chave = linhas.map((l) => `${l.grupo}:${l.itens.map((i) => i.hunterOs ?? "").join()}`).join("|");
+  // A máquina já escolhida para outra OS desta mesma peça sai da oferta na hora.
+  const livresNoHunter = (l: Linha) => (ajuda?.hunter[l.grupo] ?? []).filter((d) => !l.itens.some((i) => i.hunterOs === d.id));
+  const presasNoHunter = (l: Linha, n?: string | null) => (ajuda?.reservadas[l.grupo] ?? []).filter((x) => x.para !== n).map((x) => `a da OS ${x.n} já está reservada para a OS ${x.para}`).join("; ");
   useEffect(() => {
     let vivo = true;
     ler<Ajuda>(lote.id).then((a) => { if (vivo) { setAjuda(a); setFalhou(false); } }).catch(() => vivo && setFalhou(true));
     return () => { vivo = false; };
   }, [lote.id, chave, vez]);
 
-  const daCompra = linhas.filter((l) => !comHunter(l));
+  const daCompra = linhas.filter((l) => !soHunter(l));
   // Na ordem em que aparecem na lista: A, B, C...
   const usados = [...new Set(daCompra.flatMap((l) => [...l.ordem, ...l.cotacoes.map((c) => c.fornecedor)].filter((f) => l.cotacoes.some((c) => c.fornecedor === f && c.marcado))))];
   const quadros = usados.map((f) => {
@@ -94,14 +97,15 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
 
   // O que aparece junto da peça: usada do Hunter, compatível, internet e o saldo da Makita.
   const extras = (l: LinhaVista, i: ItemCompra) => {
-    const h = comHunter(l), doadora = ajuda?.hunter[l.grupo]?.[0], manaus = ajuda?.manaus[l.grupo], espera = l.cotacoes.some((c) => c.escolhido && c.fornecedor === "Internet") || l.cotacoes.filter((c) => c.marcado && c.respondido && !c.naoTem).every((c) => c.fornecedor === "Internet");
-    const net = !h && !l.estoque && espera && l.cotacoes.some((c) => c.fornecedor === "Internet" && c.respondido && !c.naoTem) && l.itens.some((x) => !x.clienteAceitou);
+    const h = Boolean(i.hunterOs), doadora = livresNoHunter(l)[0], presas = presasNoHunter(l, i.n), manaus = ajuda?.manaus[l.grupo], espera = l.cotacoes.some((c) => c.escolhido && c.fornecedor === "Internet") || l.cotacoes.filter((c) => c.marcado && c.respondido && !c.naoTem).every((c) => c.fornecedor === "Internet");
+    const net = !h && !l.estoque && espera && l.cotacoes.some((c) => c.fornecedor === "Internet" && c.respondido && !c.naoTem) && l.itens.some((x) => !x.hunterOs && !x.clienteAceitou);
     return (
       <>
         {manaus != null && <small>Makita em Manaus: {manaus > 0 ? `${br(manaus)} un.` : "sem estoque"}{ajuda?.planilha && <span className={ajuda.planilha.dias > 1 ? "of-am" : undefined}>, planilha de {ajuda.planilha.data}</span>}</small>}
-        {!h && !l.estoque && doadora && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, l.grupo, doadora.id))} data-teste={`hunter-${l.codigo}`}>Usar a da OS {doadora.n}, do Hunter</button>}
-        {h && <button type="button" className="of-ln" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, l.grupo, null))}>Não usar a do Hunter</button>}
-        {(ajuda?.compativeis[l.grupo] ?? []).map((c) => <button key={c.id} type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarCompativel(lote.id, l.grupo, c.id))}>Usar a compatível {c.codigo}</button>)}
+        {!h && !l.estoque && doadora && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, i.id, doadora.id))} data-teste={`hunter-${l.codigo}-${i.n}`}>Usar a da OS {doadora.n}, do Hunter</button>}
+        {h && <button type="button" className="of-ln" disabled={ocupado} onClick={() => rodar(() => usarHunter(lote.id, i.id, null))} data-teste={`sem-hunter-${l.codigo}-${i.n}`}>Não usar a do Hunter</button>}
+        {!h && !l.estoque && !doadora && presas && <small data-teste={`presa-${l.codigo}-${i.n}`}>Hunter: {presas}.</small>}
+        {!h && (ajuda?.compativeis[l.grupo] ?? []).map((c) => <button key={c.id} type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarCompativel(lote.id, l.grupo, c.id))}>Usar a compatível {c.codigo}</button>)}
         {l.ninguemTem && !h && !l.estoque && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => passarAgora(lote.id, l.grupo))} data-teste={`internet-${l.codigo}`}>Buscar na internet</button>}
         {net && <><small className="of-am">Falta o cliente aceitar o novo prazo.</small><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => pedirAceite(lote.id, l.grupo))}>Avisar o consultor</button><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => clienteAceitou(lote.id, l.grupo))}>O cliente aceitou</button></>}
         {l.estoque && l.itens.length === 1 && <span className="of-acoes"><Quantidade q={i.qtd} ocupado={ocupado} mudar={(q) => rodar(() => mudarQtd(lote.id, i.id, q))} /><button type="button" className="of-ln" disabled={ocupado} onClick={() => rodar(() => mudarQtd(lote.id, i.id, 0))}>Tirar da lista</button></span>}
@@ -122,19 +126,19 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
         </div>
         {linhas.length > 0 && <div className="of-lr h"><span>Código</span><span>Marca</span><span>Qtd.</span><span>OS</span><span className="of-fo"><span>Fornecedor A</span><span>Fornecedor B</span><span>Fornecedor C</span><span>Fornecedor D</span><span>Hunter (usada)</span><span>Outro</span></span></div>}
         {linhas.map((l) => {
-          const h = comHunter(l), doadoras = ajuda?.hunter[l.grupo] ?? [], extras = l.cotacoes.filter((c) => c.marcado && !l.ordem.includes(c.fornecedor)), manaus = ajuda?.manaus[l.grupo];
-          const caixa = (f: string) => { const c = l.cotacoes.find((x) => x.fornecedor === f); return <label key={f} className="of-ch"><input type="checkbox" checked={Boolean(c?.marcado)} disabled={ocupado || Boolean(h)} onChange={(e) => { const sim = e.target.checked; rodar(() => marcarFornecedor(lote.id, l.grupo, f, sim)); }} />{f}</label>; };
+          const h = soHunter(l), livres = livresNoHunter(l), presas = presasNoHunter(l), deOs = l.itens.filter((i) => i.hunterOs || livres.length), extras = l.cotacoes.filter((c) => c.marcado && !l.ordem.includes(c.fornecedor)), manaus = ajuda?.manaus[l.grupo];
+          const caixa = (f: string) => { const c = l.cotacoes.find((x) => x.fornecedor === f); return <label key={f} className="of-ch"><input type="checkbox" checked={Boolean(c?.marcado)} disabled={ocupado || h} onChange={(e) => { const sim = e.target.checked; rodar(() => marcarFornecedor(lote.id, l.grupo, f, sim)); }} />{f}</label>; };
           return (
             <div key={l.grupo} className={`of-lr${l.estoque ? " est" : ""}`} data-teste={`linha-${l.codigo}`}>
-              <span><b>{l.codigo}</b><small>{l.nome}{l.codigo !== l.original && `, no lugar de ${l.original}`}</small></span><span>{l.marca || "–"}</span><span className="q">{l.qtd}</span><span>{osDaLinha(l)}</span>
+              <span><b>{l.codigo}</b><small>{l.nome}{l.codigo !== l.original && `, no lugar de ${l.original}`}</small></span><span>{l.marca || "–"}</span><span className="q">{br(l.itens.reduce((s, i) => s + i.qtd, 0))}</span><span>{osDaLinha(l)}</span>
               <div>
                 <div className="of-fo">
                   {[0, 1, 2, 3].map((i) => l.ordem[i] ? caixa(l.ordem[i]) : <span key={i} className="vz" />)}
-                  {l.estoque ? <span className="vz" /> : h || doadoras.length ? (
-                    <label className="of-ch hu"><input type="checkbox" checked={Boolean(h)} disabled={ocupado} onChange={(e) => { const sim = e.target.checked; rodar(() => usarHunter(lote.id, l.grupo, sim ? doadoras[0].id : null)); }} /><span>Hunter<small>OS {h ? h.hunterN : doadoras.map((x) => x.n).join(" e ")}</small></span></label>
-                  ) : falhou || ajuda?.semBusca.includes(l.grupo) ? <button type="button" className="of-ch hn" onClick={() => { setAjuda(null); setFalhou(false); setVez((x) => x + 1); }} data-teste="hunter-de-novo">não consegui, procurar de novo</button>
-                    : <span className="of-ch hn">{ajuda ? "nenhuma máquina" : "procurando…"}</span>}
-                  <select aria-label={`Outro fornecedor para ${l.codigo}`} value="" disabled={ocupado || Boolean(h)} onChange={(e) => { const f = e.target.value; if (f) rodar(() => marcarFornecedor(lote.id, l.grupo, f, true)); }}>
+                  {l.estoque ? <span className="vz" /> : deOs.length ? <span>{deOs.map((i) => (
+                    <label key={i.id} className="of-ch hu"><input type="checkbox" checked={Boolean(i.hunterOs)} disabled={ocupado} onChange={(e) => { const sim = e.target.checked; rodar(() => usarHunter(lote.id, i.id, sim ? livres[0].id : null)); }} /><span>{l.itens.length > 1 ? `Para a ${i.n}` : "Hunter"}<small>{i.hunterOs ? `reservada na OS ${i.hunterN}` : `OS ${livres.map((x) => x.n).join(" e ")}`}</small></span></label>
+                  ))}</span> : falhou || ajuda?.semBusca.includes(l.grupo) ? <button type="button" className="of-ch hn" onClick={() => { setAjuda(null); setFalhou(false); setVez((x) => x + 1); }} data-teste="hunter-de-novo">não consegui, procurar de novo</button>
+                    : <span className="of-ch hn">{!ajuda ? "procurando…" : presas || "nenhuma máquina"}</span>}
+                  <select aria-label={`Outro fornecedor para ${l.codigo}`} value="" disabled={ocupado || h} onChange={(e) => { const f = e.target.value; if (f) rodar(() => marcarFornecedor(lote.id, l.grupo, f, true)); }}>
                     <option value="">+ outro</option>{fornecedores.filter((f) => !l.ordem.includes(f.nome) && !extras.some((c) => c.fornecedor === f.nome)).map((f) => <option key={f.nome}>{f.nome}</option>)}
                   </select>
                 </div>
