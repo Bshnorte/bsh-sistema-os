@@ -56,7 +56,7 @@ export async function lerConversa(pedido: PedidoKommo, contatos: number[]): Prom
 const semAcesso = (status: number, o: "ler" | "mandar"): string | null =>
   status === 403 || status === 401 ? `A chave do Kommo não tem permissão para ${o === "ler" ? "ler conversas (External chat history)" : "mandar mensagens (Sending to external chats)"}. O gestor libera na integração do Kommo.` : null;
 
-export type AnexoKommo = { type: "picture" | "video"; drive_uuid: string; drive_version_uuid: string };
+export type AnexoKommo = { type: "picture" | "video" | "file"; drive_uuid: string; drive_version_uuid: string };
 /** incerto = não dá para saber se saiu: a tela pede para olhar a conversa antes de repetir. */
 export type Envio = { ok: true; id: string } | { ok: false; incerto: boolean; motivo: string };
 export async function responder(pedido: PedidoKommo, talk: number, texto: string, anexo: AnexoKommo | null): Promise<Envio> {

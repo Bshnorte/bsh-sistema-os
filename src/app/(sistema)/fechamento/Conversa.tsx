@@ -5,7 +5,7 @@ import type { Mensagem } from "@/lib/conversa-kommo";
 import { imagemParaMandar } from "./imagem";
 import type { ConversaAberta, Destino, RespostaEnvio } from "@/lib/conversa-kommo-servidor";
 
-type Anexo = { foto: Blob; oque: string } | { exemplo: number };
+type Anexo = { foto: Blob; oque: string } | { exemplo: number } | { pdf: true } | { /** O valor que o vendedor viu. */ pix: number };
 type Contexto = { conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null> };
 const Ctx = createContext<Contexto>({ conversa: null, pode: false, mandar: async () => "Abra a OS de novo." });
 const DE_NOVO_MS = 30_000, ROTA = "/fechamento/conversa";
@@ -42,6 +42,8 @@ export function ComConversa({ destino, ligada = true, children }: { destino: Des
     f.set(tipo, String(id)); f.set("chave", crypto.randomUUID()); f.set("texto", texto);
     if (anexo && "foto" in anexo) { f.set("foto", new File([anexo.foto], "foto.jpg", { type: anexo.foto.type })); f.set("oque", anexo.oque); }
     if (anexo && "exemplo" in anexo) f.set("exemplo", String(anexo.exemplo));
+    if (anexo && "pdf" in anexo) f.set("pdf", "1");
+    if (anexo && "pix" in anexo) f.set("pix", String(anexo.pix));
     const r = await pedir<RespostaEnvio>(ROTA, { method: "POST", body: f }, 120_000).catch(() => ({ ok: false as const, erro: "Sem conexão: não sei se saiu. Olhe a conversa antes de mandar de novo." }));
     mandando.current = false;
     void ler(); setTimeout(() => void ler(), 3000);
@@ -61,7 +63,7 @@ export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: st
     ocupado.current = true;
     setEstado("Mandando…");
     const p = await preparar().catch(() => null);
-    setEstado(p ? (await mandar(p.texto ?? "", p.anexo)) ?? "Mandado." : "Não consegui preparar a imagem.");
+    setEstado(p ? (await mandar(p.texto ?? "", p.anexo)) ?? "Mandado." : "Não consegui preparar o envio.");
     ocupado.current = false;
   };
   return <><button type="button" className="fc-b ok" disabled={enviando} onClick={clicar} data-teste="mandar">{enviando ? estado : rotulo}</button>{estado && !enviando && <small role="status" data-teste="mandou">{estado}</small>}</>;
