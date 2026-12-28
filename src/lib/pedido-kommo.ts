@@ -7,9 +7,9 @@
 
 import { CAMPO_MENSAGEM, lerLead, resumoResposta, rodarSalesbot, valorCampo, type PedidoKommo } from "./kommo-envio-nucleo.ts";
 
-/** Enquanto for true, o pedido sai SÓ para o celular do gestor e não marca nada como enviado.
- *  Passar para false exige o OK do gestor depois do teste. */
-export const PEDIDO_EM_TESTE = true;
+/** false desde 28/12/2026 (gestor: "ok ligar"): o pedido sai para o fornecedor, sempre com prévia e toque de uma pessoa.
+ *  true volta ao ensaio: só o gestor manda, só para o celular dele, sem marcar nada como enviado. */
+export const PEDIDO_EM_TESTE: boolean = false;
 
 /** Contatos dos fornecedores no Kommo (conta olympio), conferidos em 26/12/2026: todos têm conversa de WhatsApp. */
 export const CONTATO_FORNECEDOR: Record<string, number> = {

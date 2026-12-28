@@ -2,11 +2,11 @@
 // Pedido da compra aprovada pelo Kommo e preço que muda na hora de pedir (gestor, 28/12/2026). Dados FICTÍCIOS (OS 7942xx), banco
 // local e Kommo simulado aqui dentro: nada sai da máquina. Sobe o próprio servidor (precisa do build pronto e do Bling simulado).
 // Uso: node --env-file=.env.local testes/telas-compra-pedido.cjs [pasta-prints]
-// ENVIO_LIGADO=1 confere o envio de verdade contra o simulador: exige um build LOCAL com PEDIDO_EM_TESTE = false, que nunca vai para o git.
+// O envio ao fornecedor está LIGADO: o Kommo daqui é sempre o simulado. ENVIO_LIGADO=0 confere um build local com PEDIDO_EM_TESTE = true.
 const { chromium } = require('playwright'), http = require('http'), { spawn } = require('child_process'), { createClient } = require('@supabase/supabase-js');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
 if (!/^https?:\/\/(127\.0\.0\.1|localhost)/.test(process.env.NEXT_PUBLIC_SUPABASE_URL)) { console.error('Recusado: só no banco local.'); process.exit(2); }
-const PORTA = 3117, B = `http://127.0.0.1:${PORTA}`, prints = process.argv[2], T = 794200, RELOGIO = '2026-12-28T08:30:00-04:00', LIGADO = process.env.ENVIO_LIGADO === '1', GAMA = 12943396;
+const PORTA = 3117, B = `http://127.0.0.1:${PORTA}`, prints = process.argv[2], T = 794200, RELOGIO = '2026-12-28T08:30:00-04:00', LIGADO = process.env.ENVIO_LIGADO !== '0', GAMA = 12943396;
 const t = (x) => `[data-teste="${x}"]`, dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 let falhas = 0;
 const ok = (c, m, x) => { console.log((c ? 'OK    ' : 'FALHA ') + m + (c || x === undefined ? '' : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -62,6 +62,21 @@ const certo = (r) => { if (r.error) throw new Error(JSON.stringify(r.error)); re
       recusa = true; await h.click(t('compra-kommo-Gama')); ok(/não saiu/.test(await aviso(h)) && !(await itens())[0].pedido_em, 'o Kommo recusou: não marca');
       recusa = false; await h.click(t('compra-kommo-Gama')); ok(/mandado para a Gama/.test(await aviso(h)) && Boolean((await itens())[0].pedido_em) && saiu.length === 1 && contatos.at(-1) === GAMA, 'mandou uma vez, para a Gama, e marcou', { saiu, contatos });
     } else ok(saiu.length === 1, 'nada mais foi mandado', saiu);
+    if (LIGADO) {
+      // Pedido de preço: o texto aprovado sai igual ao da tela, uma vez, só com o toque.
+      const l2 = certo(await admin.from('compras_lotes').insert({ urgente: false, situacao: 'cotando' }).select('id').single()).id, antes = saiu.length;
+      certo(await admin.from('compras_itens').insert({ lote_id: l2, bling_id: T + 1, chave: 'ZT02033', codigo: 'ZT-0203-3', nome: 'CABO TESTE', marca: 'Makita', qtd: 2, situacao: 'cotando' }));
+      certo(await admin.from('os_bling_itens').insert({ os_bling_id: T + 1, tipo: 'peca', ordem: 3, codigo: 'ZT-0203-3', nome: 'CABO TESTE', quantidade: 2, valor_unitario: 30 }));
+      certo(await admin.from('compras_cotacoes').upsert({ lote_id: l2, grupo: 'ZT02033', fornecedor: 'Gama', marcado: true }, { onConflict: 'lote_id,grupo,fornecedor' }));
+      const cot = async () => certo(await admin.from('compras_cotacoes').select('enviado_em, qtd_pedida').eq('lote_id', l2).eq('fornecedor', 'Gama').single());
+      await h.goto(`${B}/pcp/compra?lote=${l2}`); await h.click(`${t('pedir-preco-Gama')} button`); const visto = await h.locator('.of-pre').innerText(); if (prints) await h.screenshot({ path: `${prints}/preco-kommo.png` });
+      ok(/^(Bom dia! )?Bia, preciso das peças abaixo:\nZT-0203-3, 2 un\.$/.test(visto), 'pedido de preço: o texto aprovado', visto);
+      ok(saiu.length === antes, 'abrir a prévia não manda nada');
+      recusa = true; await h.click(t('kommo-Gama')); ok(/não saiu/.test(await aviso(h)) && !(await cot()).enviado_em, 'preço: o Kommo recusou, não marca');
+      recusa = false; await h.click(t('kommo-Gama')); ok(/mandado para a Gama/.test(await aviso(h)) && Boolean((await cot()).enviado_em) && Number((await cot()).qtd_pedida) === 2, 'preço: mandou e marcou');
+      ok(saiu.length === antes + 1 && saiu.at(-1) === visto && contatos.at(-1) === GAMA, 'preço: saiu uma vez, para a Gama, igual ao que a tela mostrou', saiu);
+      await h.reload(); ok(await h.locator(t('kommo-Gama')).count() === 0, 'já enviado: o botão some');
+    }
     ok(!erros.length, 'sem erro de tela', erros);
   } catch (e) { ok(false, `parou: ${e.message}`); } finally { await nav.close(); srv.kill(); kommo.close(); await limpar(); }
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo'); process.exit(falhas ? 1 : 0);
