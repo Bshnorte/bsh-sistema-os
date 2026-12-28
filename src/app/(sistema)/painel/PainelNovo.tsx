@@ -445,7 +445,7 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar }: { o: OsPa
   const falou = acaoDoContato(o, datas.hoje), anotado = diaAnotado(o);
   return (
     <tr data-teste="linha-os" data-os={o.numero}>
-      <td className="c-os"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero /></td>
+      <td className="c-os"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero />{o.local !== undefined && <small className={o.local ? "pn-local" : ""} title={o.local ? "Local da máquina (campo Localização do Bling)" : "Sem local na última cópia do campo Localização do Bling"} data-teste="local">{o.local || "sem local"}</small>}</td>
       <td className="c-cli">{o.cliente_id ? <Link href={`/?cliente=${o.cliente_id}`} prefetch={false} title="Abrir o cliente no Atendimento">{o.cliente}</Link> : <span className="pn-sv" title="A OS do Bling não está ligada a um cliente da base nova">{o.cliente}</span>}</td>
       <td className="c-maq"><strong>{o.maquina}</strong>{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) && <small>{o.marca}</small>}</td>
       <td className="c-sit"><span className={`pn-tg ${cor}`}>{o.situacao.charAt(0).toUpperCase() + o.situacao.slice(1)}</span></td>

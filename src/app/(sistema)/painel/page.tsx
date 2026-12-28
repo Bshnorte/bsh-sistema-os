@@ -1,7 +1,9 @@
 import { exigirComercial } from "@/lib/usuario";
 import { cookies } from "next/headers";
 import { hojeManaus } from "@/lib/atendimento";
+import { lerLocais } from "@/lib/local-maquina";
 import { nomeVendedorBling } from "@/lib/os-para-bling";
+import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarPainel, contarEncerradas, MAX_ENCERRADAS, preferenciasDoUsuario, usuariosDoSistema } from "./dados";
 import { carregarResultado } from "./resultado";
 import { carregarContatos } from "./contatos";
@@ -24,7 +26,10 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     cookies(),
   ]);
   const { vendedores } = dados;
-  const contatos = await carregarContatos(new Set(dados.lista.map((o) => o.bling_id)), hoje).catch(() => null);
+  const ids = dados.lista.map((o) => o.bling_id);
+  const [contatos, locais] = await Promise.all([carregarContatos(new Set(ids), hoje).catch(() => null), lerLocais(clienteAdmin(), ids)]);
+  // Nenhum local lido = a leitura falhou: não escreve "sem local" em todas.
+  const lista = !locais.size ? dados.lista : dados.lista.map((o) => ({ ...o, local: (locais.get(o.bling_id) ?? "").trim().toUpperCase() }));
 
   // Vendedor ligado a um código abre já com as dele ("Minhas").
   const meu = [...vendedores.values()].find((v) => v.usuario_id === usuario.id)?.codigo ?? null;
@@ -47,7 +52,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
 
       <PainelNovo
         hoje={hoje} gestor={gestor} meu={meu == null ? "" : String(meu)} sitsGuardadas={lerCookie(guardados.get("painel_sits")?.value)}
-        lista={dados.lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
+        lista={lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
         vendedores={codigos.map((c) => ({ codigo: c, nome: vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`, usuario_id: vendedores.get(c)?.usuario_id ?? null }))}
         mes={dados.mes} resultado={resultado} estadiaDesde={dados.estadia.a_partir_do_dia} cartoes={pref.cartoes} visoes={pref.visoes}
         eu={usuario.id} contatos={contatos}
@@ -59,6 +64,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           Situações do Bling conferidas a cada 5 minutos (a cada 20 das 17:30 às 21:00, sem leitura à noite) e cada OS aberta relida em até ~45 min. Nada aqui muda o Bling nem manda mensagem ao cliente.
           Tempo em vermelho = atrasada; amarelo = vencendo; &quot;≥&quot; = a OS já estava na situação antes de o registro de mudanças começar (11/12), então conta desde a entrada.
           Data combinada = Data prevista da OS no Bling; em vermelho quando já passou ou chega até o próximo dia de loja e a máquina não está pronta.
+          Embaixo do número da OS = local da máquina, copiado do campo Localização do Bling uma vez por dia útil; &quot;sem local&quot; = nada na última cópia.
           Falta receber = total da OS menos o que está escrito como &quot;PG R$&quot; ou &quot;PAGOU R$&quot; nas Observações internas; na recusada, só a taxa de análise.
           Registrar = anota o que o cliente respondeu; a OS sai do &quot;Fazer hoje&quot; e volta no dia indicado. Se a situação mudar no Bling, vale a nova situação.
           Chance = aprovação de OS parecidas nos últimos 2 anos.

@@ -53,6 +53,8 @@ export type OsPainel = {
   taxaReceber: number | null;
   /** Último contato com o cliente; a tela preenche. */
   contato?: ContatoAtual | null;
+  /** Prateleira da máquina (cópia do Bling); vazio = sem local. A página preenche, só nas abertas. */
+  local?: string;
 };
 export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
 export type ResumoMes = { metrica: MetricaMes; aprovacao: number | null; ticket: number | null; hoje: number };
