@@ -2,22 +2,27 @@
 
 import { useState } from "react";
 import { CATEGORIAS_FOTO, ehPdf } from "@/lib/atendimento";
+import { lerServico } from "@/lib/catalogo-maquinas";
+import { semTensao } from "@/lib/exemplos-problemas";
 import type { OsPainel } from "../painel/dados";
-import { VistaColorida } from "../revisao-ia/[blingId]/VistaColorida";
+import { VistaColorida, type DesenhoAberto } from "../revisao-ia/[blingId]/VistaColorida";
 import type { OsAberta } from "./acoes";
+import { Exemplos } from "./Exemplos";
+import { copiarImagem } from "./imagem";
+import { MostrarDesenho } from "./MostrarDesenho";
 import { Abas, reais } from "./Partes";
 
-type Aba = "orcamento" | "fotos" | "vista" | "historico";
+type Aba = "orcamento" | "fotos" | "exemplos" | "vista" | "historico";
 
 /** Orçamento, fotos da máquina do cliente, vista explodida e andamento, sem sair da negociação. */
-export function MioloDaOs({ o, dados, mostraValor }: { o: OsPainel; dados: OsAberta | null; mostraValor: boolean }) {
-  const [aba, setAba] = useState<Aba>("orcamento");
+export function MioloDaOs({ o, dados, mostraValor, gestor }: { o: OsPainel; dados: OsAberta | null; mostraValor: boolean; gestor: boolean }) {
+  const [aba, setAba] = useState<Aba>("orcamento"), [desenho, setDesenho] = useState<DesenhoAberto | null>(null);
   if (!dados) return <div className="fc-miolo"><p role="status">Abrindo a OS…</p></div>;
   if (!dados.ok) return <div className="fc-miolo"><p className="pn-verm" role="alert">{dados.erro}</p></div>;
   const { resumo: r } = dados, fotos = r.fotos.filter((f) => f.categoria !== CATEGORIAS_FOTO.nota_fiscal), pecas = r.itens.filter((i) => i.tipo === "peca");
   return (
     <>
-      <Abas rotulo="Partes da OS" atual={aba} mudar={setAba} abas={[["orcamento", "Orçamento"], ["fotos", "Fotos da máquina", fotos.length], ["vista", "Vista explodida"], ["historico", "Andamento"]]} />
+      <Abas rotulo="Partes da OS" atual={aba} mudar={setAba} abas={[["orcamento", "Orçamento"], ["fotos", "Fotos da máquina", fotos.length], ["exemplos", "Exemplos de problemas"], ["vista", "Vista explodida"], ["historico", "Andamento"]]} />
       <div className="fc-miolo" data-teste={`miolo-${aba}`}>
         {aba === "orcamento" && (
           <>
@@ -39,10 +44,12 @@ export function MioloDaOs({ o, dados, mostraValor }: { o: OsPainel; dados: OsAbe
           </>
         )}
         {aba === "fotos" && (fotos.length ? <div className="fc-fotos">{fotos.map((f) => <Foto key={f.url} f={f} />)}</div> : <p>Esta OS não tem foto no sistema. As fotos entram pela recepção.</p>)}
+        {aba === "exemplos" && <Exemplos maquina={r.maquina} modelo={semTensao(lerServico(r.maquina)?.modelo)} gestor={gestor} />}
         {aba === "vista" && (!dados.vistas.length ? <p>Não achei esta máquina na Biblioteca técnica.</p> : (
           <>
             {!dados.vistaCerta && <p className="fc-nota">Não achei a versão exata. Esta é a mais parecida: confira antes de mostrar.</p>}
-            <VistaColorida soDesenho versoes={dados.vistas} pecas={pecas.map((p) => ({ codigo: p.codigo ?? "", codigoAtual: null, nome: p.nome ?? "" }))} hunter={[]} />
+            <VistaColorida soDesenho versoes={dados.vistas} pecas={pecas.map((p) => ({ codigo: p.codigo ?? "", codigoAtual: null, nome: p.nome ?? "" }))} hunter={[]} onMostrar={setDesenho} />
+            {desenho && <MostrarDesenho d={desenho} onFechar={() => setDesenho(null)} />}
           </>
         ))}
         {aba === "historico" && <ol className="fc-and">{r.andamento.map((a, n) => <li key={n}><small>{a.quando}</small> {a.texto}</li>)}</ol>}
@@ -60,19 +67,8 @@ function Foto({ f }: { f: { url: string; categoria: string } }) {
       {/* eslint-disable-next-line @next/next/no-img-element -- endereço temporário do armazenamento privado */}
       <a href={f.url} target="_blank" rel="noreferrer"><img src={f.url} alt={f.categoria} /></a>
       <figcaption>{f.categoria}</figcaption>
-      <button type="button" className="fc-b" onClick={() => { setEstado("Copiando…"); copiarFoto(f.url).then(() => setEstado("Copiada. Cole na conversa."), () => setEstado("Não consegui copiar. Abra a foto e baixe.")); }} data-teste="copiar-foto">Copiar foto</button>
+      <button type="button" className="fc-b" onClick={() => { setEstado("Copiando…"); copiarImagem(f.url).then(() => setEstado("Copiada. Cole na conversa."), () => setEstado("Não consegui copiar. Abra a foto e baixe.")); }} data-teste="copiar-foto">Copiar foto</button>
       {estado && <small role="status">{estado}</small>}
     </figure>
   );
-}
-/** A área de transferência só aceita PNG. A promessa vai dentro do item: o Safari exige que a cópia comece no clique. */
-async function copiarFoto(url: string): Promise<void> {
-  const png = async () => {
-    const img = await createImageBitmap(await (await fetch(url)).blob()), escala = Math.min(1, 1600 / Math.max(img.width, img.height));
-    const tela = document.createElement("canvas");
-    tela.width = Math.round(img.width * escala); tela.height = Math.round(img.height * escala);
-    tela.getContext("2d")!.drawImage(img, 0, 0, tela.width, tela.height);
-    return new Promise<Blob>((ok, falha) => tela.toBlob((b) => (b ? ok(b) : falha(new Error("sem imagem"))), "image/png"));
-  };
-  await navigator.clipboard.write([new ClipboardItem({ "image/png": png() })]);
 }

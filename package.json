@@ -9,7 +9,7 @@
     "lint": "eslint",
     "teste:catalogo": "node --experimental-strip-types testes/catalogo-maquinas.mts",
     "teste:busca-maquina": "node --experimental-strip-types testes/busca-maquina.mts",
-    "teste:fechamento": "node --experimental-strip-types testes/fechamento.mts",
+    "teste:fechamento": "node --experimental-strip-types testes/fechamento.mts && node --experimental-strip-types testes/exemplos-problemas.mts",
     "teste:painel": "node --experimental-strip-types testes/painel.mts && node --experimental-strip-types testes/painel-filtros.mts && node --experimental-strip-types testes/painel-contatos.mts",
     "teste:lista-comercial": "node --experimental-strip-types testes/lista-comercial.mts",
     "teste:oficina": "node --experimental-strip-types testes/oficina.mts && node --experimental-strip-types testes/oficina-setor.mts && node --experimental-strip-types testes/estoque-os.mts",
