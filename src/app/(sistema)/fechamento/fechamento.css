@@ -112,3 +112,5 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc-conversa li p { margin: 0; white-space: pre-line; } .fc-conversa li small { display: block; font-size: 11.5px; color: #4b6072; }
 .fc-conversa li img { width: 180px; max-width: 100%; height: 130px; object-fit: cover; border-radius: 6px; display: block; } .fc-conversa audio { width: 210px; max-width: 100%; }
 .painel-novo .fc-conversa textarea { width: 100%; font-size: 14px; resize: vertical; margin-bottom: 6px; }
+/* Os lembretes da Chavinha ficavam em cima da conversa: aqui aparece um por vez, sobre o meio da tela. */
+@media (min-width: 1100px) { body:has(.painel-novo.fc) .chv-lembretes { right: 340px; bottom: 90px; } body:has(.painel-novo.fc) .chv-lembrete ~ .chv-lembrete { display: none; } }
