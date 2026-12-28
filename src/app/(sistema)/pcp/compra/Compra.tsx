@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { freteDe, lerRetorno, passaDoLimite, PRAZOS, reais, repartirChegada, soHunter, textoCompra, textoPedido, type Divergencia, type Giro, type ItemCompra, type MotivoFalta, type Linha } from "@/lib/compras";
+import { freteDe, lerRetorno, passaDoLimite, prazoDaResposta, prazoPadrao, PRAZOS, reais, repartirChegada, soHunter, textoCompra, textoPedido, type Divergencia, type Giro, type ItemCompra, type MotivoFalta, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { juntar, leuTudo, type Lida } from "@/lib/resposta-fornecedor";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
@@ -257,7 +257,7 @@ function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number;
 
 type Campo = { naoTem: boolean; preco: string; qtd: string; prazo: string };
 const txt = (n: number | null | undefined) => (n == null ? "" : br(n));
-const campoDe = (c: Linha["cotacoes"][number] | undefined, l: LinhaVista): Campo => ({ naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" });
+const campoDe = (f: string, c: Linha["cotacoes"][number] | undefined, l: LinhaVista): Campo => ({ naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? prazoPadrao(f) });
 const respostaDe = (grupo: string, c: Campo) => ({ grupo, naoTem: c.naoTem, preco: numero(c.preco), qtd: numero(c.qtd), prazo: c.prazo || null });
 function Campos({ codigo, c, muda }: { codigo: string; c: Campo; muda: (m: Partial<Campo>) => void }) {
   return (
@@ -271,7 +271,7 @@ function Campos({ codigo, c, muda }: { codigo: string; c: Campo; muda: (m: Parti
 }
 /** Corrige a resposta de uma peça só, fornecedor por fornecedor. */
 function JanelaCorrigir({ acao, lote, l, fechar }: { acao: Acao; lote: number; l: LinhaVista; fechar: () => void }) {
-  const quem = l.cotacoes.filter((c) => c.marcado), inicio = Object.fromEntries(quem.map((c) => [c.fornecedor, campoDe(c, l)]));
+  const quem = l.cotacoes.filter((c) => c.marcado), inicio = Object.fromEntries(quem.map((c) => [c.fornecedor, campoDe(c.fornecedor, c, l)]));
   const [v, setV] = useState<Record<string, Campo>>(inicio);
   const mudou = quem.map((c) => c.fornecedor).filter((f) => JSON.stringify(v[f]) !== JSON.stringify(inicio[f]) && (v[f].naoTem || v[f].preco.trim()));
   const salvar = async () => { let r: Awaited<ReturnType<typeof salvarRetorno>> = {}; for (const f of mudou) { r = await salvarRetorno(lote, f, [respostaDe(l.grupo, v[f])]); if (r.erro) return { erro: `${f}: ${r.erro}` }; } return r; };
@@ -284,7 +284,7 @@ function JanelaCorrigir({ acao, lote, l, fechar }: { acao: Acao; lote: number; l
   );
 }
 function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: number; f: string; linhas: LinhaVista[]; fechar: () => void }) {
-  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(l.cotacoes.find((x) => x.fornecedor === f), l)])));
+  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(f, l.cotacoes.find((x) => x.fornecedor === f), l)])));
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
   const [lendo, setLendo] = useState(false), [nota, setNota] = useState(CONTATO_FORNECEDOR[f] ? "Procurando a resposta no Kommo…" : ""), [duvidas, setDuvidas] = useState<Record<string, string>>({});
@@ -295,6 +295,18 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
     buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); if (r.texto) setColado((x) => x || r.texto!); }).catch(() => vivo && setNota(""));
     return () => { vivo = false; };
   }, [lote, f]);
+  // Ctrl+V vale em qualquer lugar da janela: ela abre sem o cursor no campo (gestor, 28/12/2026).
+  const { avisar } = acao;
+  useEffect(() => {
+    const colar = (e: ClipboardEvent) => {
+      const t = e.clipboardData?.getData("text/plain") ?? "", campo = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (!t.trim()) { e.preventDefault(); avisar(e.clipboardData?.files.length ? "Você colou uma imagem, e este campo ainda só lê texto. Preencha os preços abaixo." : "Não há texto copiado. Copie a resposta de novo.", true); return; }
+      if (campo) return;
+      e.preventDefault(); setColado((x) => (x.trim() ? `${x.trimEnd()}\n${t}` : t));
+    };
+    document.addEventListener("paste", colar);
+    return () => document.removeEventListener("paste", colar);
+  }, [avisar]);
   // Primeiro a leitura fixa, sem custo. A IA só entra no que ela não deu conta.
   const ler = async () => {
     const codigos = linhas.map((l) => l.codigo), fixa = lerRetorno(colado, codigos);
@@ -304,7 +316,7 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
       try { const ia = await lerComIa(lote, f, colado); if (ia.lidas) r = juntar(fixa, new Map(ia.lidas)); else falhou = ia.erro ?? ""; } catch { falhou = "A IA não respondeu agora."; }
       setLendo(false);
     }
-    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: txt(x.qtd ?? l.qtd), prazo: x.prazo ?? "" }); }
+    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: txt(x.qtd ?? l.qtd), prazo: prazoDaResposta(x.prazo, colado, f) }); }
     const d = Object.fromEntries(linhas.flatMap((l) => { const x = r.get(l.codigo)?.duvida; return x ? [[l.grupo, x]] : []; })), n = linhas.filter((l) => r.has(l.codigo)).length;
     setDuvidas(d);
     acao.avisar(`${falhou && `${falhou} `}${n ? `Li ${n} de ${linhas.length} peças${Object.keys(d).length ? `, ${Object.keys(d).length} com dúvida` : ""}. Confira antes de salvar.` : "Não achei as peças no texto. Preencha à mão."}`, !n);

@@ -49,6 +49,14 @@ const certo = (r) => { if (r.error) throw new Error(JSON.stringify(r.error)); re
     const abrir = async () => { await p.goto(`${B}/pcp/compra?lote=${lote}`); await p.locator(t('retorno-Gama')).first().click(); await p.waitForSelector(t('colar')); };
     const aviso = async () => { const a = p.locator(t('of-aviso')); await a.waitFor(); const x = await a.innerText(); await a.click(); return x; };
 
+    // Colar de verdade, com Ctrl+V (gestor, 28/12/2026: "não está permitindo colar").
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: B }); const caixa = () => p.inputValue(t('colar'));
+    const copiar = (txt) => p.evaluate((x) => navigator.clipboard.writeText(x), txt), foto = () => p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 60; c.height = 20; await navigator.clipboard.write([new ClipboardItem({ 'image/png': await new Promise((r) => c.toBlob(r)) })]); });
+    await abrir(); await p.waitForFunction(() => /52,90/.test(document.querySelector('[data-teste=colar]').value));
+    await p.fill(t('colar'), ''); await copiar('ZT-0101-1 R$ 50,00'); await p.click(t('colar')); await p.keyboard.press('Control+V'); ok(await caixa() === 'ZT-0101-1 R$ 50,00', 'cola com o cursor no campo', await caixa());
+    await p.fill(t('colar'), ''); await p.locator('.of-janela h2').click(); await p.keyboard.press('Control+V'); ok(await caixa() === 'ZT-0101-1 R$ 50,00', 'cola em qualquer lugar da janela, sem clicar no campo', await caixa());
+    await foto(); await p.keyboard.press('Control+V'); ok(/colou uma imagem/.test(await aviso()), 'colar uma foto explica o que fazer');
+    ok(await p.inputValue(t('prazo-ZT-0101-1')) === '2 horas', 'fornecedor de Manaus já vem com 2 horas');
     await abrir(); await p.waitForFunction(() => /52,90/.test(document.querySelector('[data-teste=colar]').value));
     const veio = await p.inputValue(t('colar')); ok(!/boleto/.test(veio) && !/Preciso/.test(veio), 'traz do Kommo só o que o fornecedor escreveu depois do pedido', veio);
     ok(/1 foto ou áudio, que eu não leio/.test(await p.locator(t('nota-kommo')).innerText()), 'avisa do áudio que não foi lido');
