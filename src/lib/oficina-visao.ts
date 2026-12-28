@@ -1,6 +1,6 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
 import {
-  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, textoParcial, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, textoParcial, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
@@ -25,10 +25,10 @@ export function verOs(o: Os, q: Quadro): OsVista {
   const comQuem = (s: { s: number; q: string }) => `${quando(s.s, agora)}, ${nome(s.q)}`;
   const montagem = pl?.m ? comQuem(pl.m) : o.st === "parada" ? "parada" : pj?.m ? `prevista ${quando(pj.m.s, agora)}` : "–";
   const grupos: Grupo[] = ["todas"];
-  // Gestor, 25/12 (18:30): A separar = todas as aprovadas no Bling, com ou sem sacola, até ir para a oficina.
+  // Pode estar nas duas listas: a separar (o que ninguém conferiu) e esperando peça.
   // Sacola gerada e não completa, ou "Aguardando componentes" no Bling (mesmo sem sacola) = esperando peça.
   const aprovada = aberta && /^aprovad/i.test(o.bling.trim()), semSacola = aSeparar && o.sacola == null && !aguardaNoBling(o);
-  if (aprovada || semSacola) grupos.push("separar");
+  if (paraSeparar(o)) grupos.push("separar");
   if (aberta && !completa(o) && !semSacola) grupos.push("peca");
   if (o.st === "separar" && !o.limpa) grupos.push("lavar");
   if (prontaParaOficina(o)) grupos.push("prontas");

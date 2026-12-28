@@ -131,13 +131,14 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   ok(q.pl.os.get(n.id)!.m!.s < q.pl.os.get(v.id)!.m!.s && !critica(v, q) && !sugerir(q).length, "a vencida vai para o fim da fila e sai das críticas");
 }
 
-// A separar = todas as aprovadas, com ou sem sacola (gestor, 25/12 18:30)
+// A separar = aprovadas (gestor, 25/12 18:30) e as que têm peça sem marcar, mesmo Aguardando (gestor, 28/12)
 {
   const g = (m: Partial<Os>, saida: string | null = "2027-01-15") => { const o = os("separar", saida, { bling: "Aprovada", ...m }); return verOs(o, montarQuadro(ent([o]))); };
   const tem = (v: ReturnType<typeof g>, ...l: string[]) => ["separar", "peca"].every((x) => (v.grupos as string[]).includes(x) === l.includes(x));
   ok(tem(g({}), "separar") && g({}).acao === "separar", "aprovada sem sacola = a separar");
   ok(tem(g({ sacola: 3 }), "separar", "peca") && g({ sacola: 3 }).acao === "continuar", "aprovada com sacola incompleta = a separar e esperando peça");
-  ok(tem(g({ bling: "Aguardando componentes" }), "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes no Bling = só esperando peça");
+  ok(tem(g({ bling: "Aguardando componentes" }), "separar", "peca") && g({ bling: "Aguardando componentes" }).acao === "conferir", "Aguardando componentes com peça sem marcar = a separar e esperando peça (gestor, 28/12)");
+  ok(tem(g({ bling: "Aguardando componentes", sacola: 3, pecas: [peca("falta")] }), "peca"), "Aguardando com tudo conferido = só esperando peça");
   ok(tem(g({ sacola: 3, pecas: [peca("falta")] }), "separar", "peca") && tem(g({ sacola: 3, pecas: [peca("ok")] }), "separar"), "aprovada com tudo conferido continua a separar até ir para a oficina");
   ok(tem(g({ pecas: [] }), "separar") && !tem(g({ esperaLavar: true }), "separar"), "aprovada sem peça aparece; já mandada, não");
   ok(!g({}).semData && g({}, null).semData && !g({ bling: "Aguardando componentes" }, null).semData, "sem data prevista: marca só a aprovada");

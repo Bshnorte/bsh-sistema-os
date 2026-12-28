@@ -3,7 +3,7 @@
 // Teste: npm run teste:programacao
 import {
   cadeados, completa, clienteVem, dataNaFila, dataVelha, daTempo, ddmm, diaDe, diaDoIso, diaIso, duracao, encaixa, esperaRemontar, faltam, FIM, FOLGA_MIN, hora, INICIO, janelas, janelasCheias, limite, lojaAbre, montarQuadro, naSacola,
-  nomeDia, NOME_SIT, NOME_TIPO, porSaida, primeiraSaida, prontaParaOficina, quando, salvaNoSabado, semana, semVer, tempoDe, tempoMontar, textoSaida, tipoNaJanela, atrasoDias, vaiEsperar,
+  nomeDia, NOME_SIT, NOME_TIPO, paraSeparar, porSaida, primeiraSaida, prontaParaOficina, quando, salvaNoSabado, semana, semVer, tempoDe, tempoMontar, textoSaida, tipoNaJanela, atrasoDias, vaiEsperar,
   type Entrada, type Os, type Pessoa, type Quadro, type Slot, type Tipo, type Trava, type Travas,
 } from "./oficina.ts";
 
@@ -318,7 +318,7 @@ export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
   const pl = q.pl.os.get(o.id) ?? {}, trava = s && q.x.travas?.[s.k], filtros: Filtro[] = ["todas"];
   const por = (c: boolean, x: Filtro) => { if (c) filtros.push(x); };
   por(sn === "espera", "espera"); por(sn === "folga", "folga"); por(velha, "velha"); por(o.st === "orcar", "orcar");
-  por(o.st === "separar" && semVer(o) > 0, "separar"); por(o.st === "separar" && !semVer(o) && !completa(o), "peca"); por(o.st === "separar" && !o.limpa, "lavar"); por(prontaParaOficina(o), "prontas"); por(o.st === "oficina", "oficina"); por(o.st === "remontar", "remontar");
+  por(paraSeparar(o), "separar"); por(o.st === "separar" && !semVer(o) && !completa(o), "peca"); por(o.st === "separar" && !o.limpa, "lavar"); por(prontaParaOficina(o), "prontas"); por(o.st === "oficina", "oficina"); por(o.st === "remontar", "remontar");
   const falta = dependePeca(o) && !semVer(o) ? faltam(o)[0] : undefined;
   return {
     id: o.id, n: o.n, maq: o.maq, cli: o.cli, local, sacola: o.sacola, sinal: sn, excecao: excecaoSabado(o, q), filtros, lavada: semPeca ? null : o.limpa, pecas: semPeca ? null : [naSacola(o), o.pecas.length],

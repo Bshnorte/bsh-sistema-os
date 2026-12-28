@@ -277,6 +277,8 @@ export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
 export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
 export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
+/** "A separar", igual no Painel de OS e na Programação (gestor, 28/12/2026): toda aprovada no Bling (regra de 25/12) e toda OS com peça que ninguém marcou se tem ou falta, mesmo "Aguardando" no Bling. Até ir para a oficina. */
+export const paraSeparar = (o: Pick<Os, "st" | "esperaLavar" | "bling" | "pecas">) => o.st === "separar" && !o.esperaLavar && (/^aprovad/i.test(o.bling.trim()) || o.pecas.some((p) => p.sit === ""));
 /** No Bling a OS já está "Aguardando componentes/peça/fabricante" e aqui nada foi conferido ainda. */
 export const aguardaNoBling = (o: Pick<Os, "bling" | "sacola" | "pecas">) => /aguardando/i.test(o.bling) && o.sacola == null && o.pecas.length > 0 && o.pecas.every((p) => p.sit === "");
 export type NaOutra = { sacola: number; n: string; qtd: number; origem: string };
