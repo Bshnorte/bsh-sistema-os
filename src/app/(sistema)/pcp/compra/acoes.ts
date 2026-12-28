@@ -272,7 +272,8 @@ export async function salvarRetorno(id: number, fornecedor: string, resp: { grup
       lote_id: id, grupo: y.grupo, codigo: acharLinha(l, y.grupo).codigo, fornecedor, nao_tem: y.nao_tem, preco: y.preco, qtd_tem: y.qtd_tem, prazo: y.prazo, respondido_em: agora, por: eu.id,
     })))).error);
     // Quem respondeu já tinha recebido o pedido, mesmo que ninguém tenha marcado.
-    checar((await admin.from("compras_cotacoes").upsert(linhas, { onConflict: "lote_id,grupo,fornecedor" })).error);
+    // Em dois grupos: juntas, as linhas sem "escolhido" iriam com ele vazio e o banco recusaria tudo.
+    for (const g of [linhas.filter((y) => !y.nao_tem), linhas.filter((y) => y.nao_tem)]) if (g.length) checar((await admin.from("compras_cotacoes").upsert(g, { onConflict: "lote_id,grupo,fornecedor" })).error);
     await admin.from("compras_cotacoes").update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).is("enviado_em", null).not("respondido_em", "is", null);
     const depois = await lote(id), novos = depois.linhas.flatMap((x) => proximoNivel(x).map((f) => ({ lote_id: id, grupo: x.grupo, fornecedor: f, marcado: true })));
     if (novos.length) checar((await admin.from("compras_cotacoes").upsert(novos, { onConflict: "lote_id,grupo,fornecedor" })).error);
