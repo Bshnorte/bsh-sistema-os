@@ -7,6 +7,8 @@ import {
 
 import { chaveBling, situacoesDoBling, temPicking, verOs } from "../src/lib/oficina-visao.ts";
 
+import { montarPecas, montarSacola } from "../src/lib/pecas-da-os.ts";
+
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
 
@@ -255,6 +257,22 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   const r = situacoesDoBling(l);
   ok(r.map((s) => s.nome).join("|") === "Aprovada|Aguardando componentes|Consertar equipamento|Montar equipamento|Impedida", "filtro por situação: uma vez cada, na ordem do trabalho", r);
   ok(l.filter((x) => chaveBling(x.bling) === r[0].chave).length === 2 && !situacoesDoBling([]).length, "filtro por situação: maiúscula e espaço não separam a mesma situação");
+}
+
+// Sacola nos documentos da OS (Painel do comercial, 27/12/2026)
+{
+  const it = (codigo: string, quantidade: number, nome = codigo) => ({ os_bling_id: 1, codigo, nome, quantidade });
+  const itens = [it("A-1", 1), it("B-2", 3), it("B 2", 2), it("C-3", 1), it("D-4", 1)];
+  const est = [
+    { bling_id: 1, chave: "A1", situacao: "ok", origem: "Estoque" }, { bling_id: 1, chave: "B2", situacao: "ok", origem: "Estoque", guardada: 2 },
+    { bling_id: 1, chave: "C3", situacao: "falta" }, { bling_id: 1, chave: "Z9", situacao: "ok", origem: "Estoque", guardada: 1 }, { bling_id: 2, chave: "D4", situacao: "ok" },
+  ];
+  const com = [{ bling_id: 1, chave: "C3", situacao: "comprada", lote_id: 4, prazo: "2 dias", qtd: 1 }];
+  const pecas = [...montarPecas(itens, est, com).get(1)!.values()], s = montarSacola(7, pecas, est.filter((e) => e.bling_id === 1));
+  ok(pecas.length === 4 && pecas[1].qtd === 5, "peças repetidas da OS viram uma linha só", pecas);
+  ok(s.dentro.map((x) => `${x.chave}:${x.qtd}`).join("|") === "A1:1|B2:2 de 5|Z9:1", "sacola: o que está dentro, a parte e a peça que saiu da OS", s.dentro);
+  ok(s.faltam.map((x) => `${x.chave}:${x.qtd}:${x.detalhe}`).join("|") === "B2:3:falta, a comprar|C3:1:comprada, a caminho, chega em 2 dias|D4:1:a separar", "sacola: o que falta e em que pé está", s.faltam);
+  ok(!/pre[cç]o|valor|R\$/i.test(JSON.stringify(s)), "sacola: sem valores");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");

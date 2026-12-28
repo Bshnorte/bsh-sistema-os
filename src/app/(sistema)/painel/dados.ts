@@ -44,7 +44,7 @@ export type OsPainel = {
   vendedor: number | null;
   acao: string;
   /** Documentos que existem para a OS (orçamento sempre). */
-  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null };
+  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null; sacola?: { n: number | null } };
   /** Texto livre usado pela busca (observações internas). */
   textoBusca: string;
   /** Data prevista do Bling = data combinada com o cliente (aaaa-mm-dd). */
@@ -94,6 +94,16 @@ async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resp
     todas.push(...(data ?? []));
   }
   return todas;
+}
+
+/** OS com sacola, ou com peças que já foram da sacola para a oficina (`n` vazio). Sem conseguir ler, o ícone só não aparece. */
+async function lerSacolas(ids: number[]): Promise<Map<number, { n: number | null }>> {
+  const admin = clienteAdmin();
+  const l = await emLotes<{ bling_id: number; oficina_os: { sacola: number | null } | null; oficina_pecas: { chave: string }[] }>(ids, (lote) =>
+    admin.from("os_bling").select("bling_id, oficina_os(sacola), oficina_pecas(chave)").in("bling_id", lote)
+      .eq("oficina_pecas.situacao", "ok").limit(1, { referencedTable: "oficina_pecas" }) as unknown as Resposta<{ bling_id: number; oficina_os: { sacola: number | null } | null; oficina_pecas: { chave: string }[] }>,
+  );
+  return new Map((l ?? []).filter((o) => o.oficina_os?.sacola != null || o.oficina_pecas.length).map((o) => [Number(o.bling_id), { n: o.oficina_os?.sacola ?? null }]));
 }
 
 /** "2026-12-28" ou null (o Bling manda "0000-00-00" quando não há data). */
@@ -159,11 +169,12 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
   const os = (data ?? []) as unknown as Linha[];
   const blingIds = os.map((o) => o.bling_id);
   const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
-  const [padroes, clientes] = await Promise.all([
+  const [padroes, clientes, sacolas] = await Promise.all([
     emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(blingIds, (lote) =>
       admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
     ),
     emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote)),
+    lerSacolas(blingIds),
   ]);
   const padrao = new Map((padroes ?? []).map((x) => [Number(x.os_bling_id), x]));
   const cliente = new Map((clientes ?? []).map((c) => [c.id, c]));
@@ -199,7 +210,7 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
       chance: null,
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: "Encerrada",
-      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: false },
+      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: false, sacola: sacolas.get(o.bling_id) },
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
       dataPrevista: dia(o.data_prevista),
       taxaReceber: null,
@@ -243,7 +254,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
   const ids = os.map((o) => o.bling_id);
 
   const desde = `${Number(hoje.slice(0, 4)) - 2}${hoje.slice(4, 7)}-01`;
-  const [hist, historico, padroes, ordens, coresIa] = await Promise.all([
+  const [hist, historico, padroes, ordens, coresIa, sacolas] = await Promise.all([
     // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
     emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
       admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
@@ -256,6 +267,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     emLotes<{ bling_os_id: number }>(ids, (lote) => sessao.from("ordens_servico").select("bling_os_id").in("bling_os_id", lote)),
     // Cor da última revisão da IA (botão 🤖). Sem a tabela (SQL não aplicado), fica sem cor.
     coresDasOs(ids).catch(() => new Map<number, "verde" | "amarelo" | "vermelho">()),
+    lerSacolas(ids),
   ]);
   const porOs = new Map<number, Mudanca[]>();
   for (const h of hist ?? []) {
@@ -325,7 +337,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
       chance: !garantia && sit.grupo === "negociacao" ? chanceDeFechar(historico.base, { valor, grupo: grupoTexto(o.equipamento), cliente: o.cliente_id }) : null,
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: proximaAcao(sit.chave, dias, limite, estadia),
-      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id), ia: coresIa.get(o.bling_id) ?? null },
+      docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id), ia: coresIa.get(o.bling_id) ?? null, sacola: sacolas.get(o.bling_id) },
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
       dataPrevista: dia(o.data_prevista),
       taxaReceber: sit.grupo === "recusadas" ? taxaAReceber(o.totalServicos, o.observacoes_internas, pagamentos.get(o.numero)?.pago ?? 0) : null,

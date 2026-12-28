@@ -14,7 +14,7 @@ const dataBr = (d: string | null) => (d ? d.slice(0, 10).split("-").reverse().jo
 type Props = {
   blingId: number;
   numero: string;
-  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null };
+  docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null; sacola?: { n: number | null } };
   pago: number;
   falta: number | null;
   conferir: boolean;
@@ -47,6 +47,13 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
       {docs.obs && <button type="button" title="Observações internas" onClick={() => abrir("obs")} data-teste="doc-obs">📝</button>}
       {docs.tecnico && <button type="button" title="Observação do técnico" onClick={() => abrir("tecnico")} data-teste="doc-tecnico">🔧</button>}
       {docs.nf && <button type="button" title="Nota fiscal da máquina e garantia" onClick={() => abrir("nf")} data-teste="doc-nf">🧾</button>}
+      {/* Sacola de peças (gestor, 27/12/2026): só consulta; quem põe e tira peça é o PCP. */}
+      {docs.sacola && (
+        <button type="button" className="doc-sacola" onClick={() => abrir("sacola")} data-teste="doc-sacola"
+          title={docs.sacola.n != null ? `Sacola S${docs.sacola.n}: peças separadas` : "Peças separadas (já foram para a oficina)"}>
+          <span aria-hidden="true">🛍️</span>{docs.sacola.n != null && <b>S{docs.sacola.n}</b>}
+        </button>
+      )}
       {/* Revisão da IA (17/12/2026): abre o relatório da OS (cor da última revisão no título). */}
       <a href={`/revisao-ia/${blingId}`} className={docs.ia ? `ia-${docs.ia}` : "apagado"} title={docs.ia ? `Relatório IA (${docs.ia})` : "Relatório IA (ainda sem revisão: abre para revisar)"} data-teste="doc-ia">🤖</a>
       <BotaoEtiqueta blingId={blingId} numero={numero} compacto />
@@ -62,6 +69,8 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
               <p className="mensagem aviso">{doc.mensagem}</p>
             ) : doc.tipo === "orcamento" ? (
               <Orcamento doc={doc} pago={pago} falta={falta} conferir={conferir} grupo={grupo} />
+            ) : doc.tipo === "sacola" ? (
+              <Sacola doc={doc} />
             ) : doc.tipo === "nf" ? (
               <>
                 <h2>OS {doc.numero} · Nota fiscal e garantia</h2>
@@ -89,6 +98,31 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
         </div>
       )}
     </span>
+  );
+}
+
+function Sacola({ doc }: { doc: Extract<Documento, { tipo: "sacola" }> }) {
+  const { sacola, dentro, faltam } = doc.dados;
+  const lista = (l: typeof dentro, teste: string) => (
+    <table className="tabela-orcamento" data-teste={teste}>
+      <thead><tr><th>Peça</th><th className="num">Qtd</th><th>{l === dentro ? "De onde veio" : "Situação"}</th></tr></thead>
+      <tbody>
+        {l.map((p) => (
+          <tr key={p.chave}><td><span className="suave pequeno">{p.codigo || "sem código"}</span><br />{p.nome}</td><td className="num">{p.qtd}</td><td>{p.detalhe}</td></tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <>
+      <h2>OS {doc.numero} · {sacola != null ? `Sacola S${sacola}` : "Peças separadas"}</h2>
+      {doc.aviso && <p className="suave pequeno texto-atencao" data-teste="aviso-releitura">{doc.aviso}</p>}
+      {sacola == null && dentro.length > 0 && <p className="suave pequeno">As peças já foram para a oficina e o número da sacola ficou livre.</p>}
+      <h3>{sacola != null ? "Na sacola" : "Separadas para esta OS"}</h3>
+      {dentro.length ? lista(dentro, "sacola-dentro") : <p className="suave">Nenhuma peça na sacola agora.</p>}
+      {faltam.length > 0 && <><h3>Faltam</h3>{lista(faltam, "sacola-faltam")}</>}
+      <p className="suave pequeno">Só consulta. Quem põe e tira peça da sacola é o PCP.</p>
+    </>
   );
 }
 
