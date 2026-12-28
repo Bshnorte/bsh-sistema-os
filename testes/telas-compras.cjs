@@ -59,6 +59,8 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     ok(Number(i.qtd) === 3 && i.lote_id === lote, 'lote urgente pede só as 3 que faltam, não as 5', i.qtd);
     await h.goto(`${B}/pcp/compra?lote=${lote}`);
     const responder = async (f, texto) => { await h.locator(t(`retorno-${f}`)).first().click(); await h.fill(t('colar'), texto); await h.click(t('ler-resposta')); await aviso(h); await h.click(t('salvar-retorno')); return aviso(h); };
+    await h.locator(t('ver-sacola-79401')).first().click(); await h.waitForSelector(t('sacola-dentro')); const sac = await h.locator(t('of-janela')).innerText();
+    ok(/Sacola S4, OS 79401/.test(sac) && /2 de 5/.test(sac) && /Faltam/.test(sac) && !/R\$/.test(sac), 'na matriz, a sacola abre as peças dela', sac); await foto(h, 'sacola-na-matriz'); await h.keyboard.press('Escape');
     await h.click(t('enviar-peca-ZT-0009-9')); ok(/ZT-0009-9\t3/.test(await h.locator('.of-pre').first().innerText()), 'enviar esta peça: o texto sai com código e quantidade'); await foto(h, 'enviar-peca'); await h.keyboard.press('Escape');
     await h.click(t('enviar-para-todos')); await h.waitForSelector('.of-pre'); await h.keyboard.press('Escape');
     await responder('Makita', 'ZT-0009-9 R$ 60,00 24 horas');

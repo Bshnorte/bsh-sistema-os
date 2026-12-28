@@ -15,9 +15,11 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import type { SacolaDaOs } from "@/lib/pecas-da-os";
 import type { Reservas } from "@/lib/reservas";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
+import { lerSacolaDaOs } from "@/lib/sacola-da-os";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
@@ -66,6 +68,13 @@ export type Detalhe = {
   posicoes: Record<string, string>;
   anotacoes: { id: number; posicao: string; texto: string; autor: string; em: string }[]; aviso: string | null;
 };
+/** Só consulta: não reserva número nem mexe na sacola. */
+export async function verSacola(id: number): Promise<{ dados?: SacolaDaOs; erro?: string }> {
+  await exigirOficina();
+  if (!Number.isSafeInteger(id)) return { erro: "OS inválida." };
+  const dados = await lerSacolaDaOs(clienteAdmin(), id);
+  return dados ? { dados } : { erro: "Não consegui ler a sacola agora. Tente de novo." };
+}
 export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: string }> {
   await exigirOficina();
   if (!Number.isSafeInteger(id)) return { erro: "OS inválida." };

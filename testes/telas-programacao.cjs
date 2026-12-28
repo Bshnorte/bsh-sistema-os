@@ -75,6 +75,10 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
     await h.click(t('filtro-velha')); ok(await h.locator(`${t('lista')} tbody tr`).count() === 2, 'filtro: 2 vencidas'); ok(await h.locator('.of-br.fora').count() > 0, 'o filtro apaga as outras na linha do tempo');
     await h.click(t('filtro-todas')); ok(await h.locator(`${t('lista')} tbody tr`).count() === 10, 'mostra 10'); await h.click(t('mostrar-todas')); ok(await h.locator(`${t('lista')} tbody tr`).count() >= 13, 'e todas quando pede');
     ok(/B-04/i.test(await h.locator(t('linha-os-79601')).innerText()) && /S11/.test(await h.locator(t('linha-os-79601')).innerText()), 'linha com local e sacola');
+    // Sacola clicável (gestor, 28/12/2026): abre as peças dela, só consulta.
+    await h.locator(`${t('linha-os-79607')} ${t('ver-sacola-79607')}`).click(); await h.waitForSelector(t('sacola-dentro')); const sac = await h.locator(t('of-janela')).innerText();
+    ok(/Sacola S17, OS 79607/.test(sac) && /Estoque/.test(sac) && !/R\$/.test(sac) && await h.locator(`${t('of-janela')} button`).count() === 1, 'a sacola abre as peças dela, sem valores e sem mudar nada', sac); await foto(h, 'programacao-sacola', false);
+    await h.keyboard.press('Escape'); await h.locator(t('of-janela')).waitFor({ state: 'detached' });
 
     // ── A separar: marcar as OS e buscar (gestor, 28/12/2026) ──
     await h.click(t('filtro-separar')); const nSep = await h.locator(`${t('lista')} tbody tr`).count(), mk = (n) => h.getByLabel(`Marcar a OS ${n} para separar`);

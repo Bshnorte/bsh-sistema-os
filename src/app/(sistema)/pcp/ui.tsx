@@ -70,12 +70,12 @@ export function Vivo({ aoAtualizar }: { aoAtualizar?: () => Promise<void> }) {
   return null;
 }
 
-export function Bolsa({ n, cheia }: { n: number; cheia: boolean }) {
+export function Bolsa({ n, cheia }: { n: number | null; cheia: boolean }) {
   const c = cheia ? "#1b6b3a" : "#0b5cad";
   return (
     <svg viewBox="0 0 44 48" aria-hidden="true">
       <path d="M14 16v-5a8 8 0 0 1 16 0v5" fill="none" stroke={c} strokeWidth="3" /><path d="M5 15h34l3 30H2z" fill={c} />
-      <text x="22" y="37" textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">S{n}</text>
+      <text x="22" y="37" textAnchor="middle" fontSize="17" fontWeight="800" fill="#fff">{n != null ? `S${n}` : "✓"}</text>
     </svg>
   );
 }

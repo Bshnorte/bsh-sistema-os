@@ -9,6 +9,7 @@ import { FILTROS, type Barra, type DiaPessoa, type Filtro, type Intencao, type L
 import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "../acoes";
 import { Cadeado, CorpoEfeito, useMudar } from "../Efeito";
 import { JanelaOs, JanelaSeparar } from "../Partes";
+import { BotaoSacola } from "../BotaoSacola";
 import { Janela, useAcao, Vivo } from "../ui";
 import { encerrarPedido, mandarDatas, mudar, type Janela as DadosEfeito } from "./acoes";
 import { Busca, Selo } from "./Busca";
@@ -197,6 +198,7 @@ function Semana({ tempo, dias, abrir, pegar, apagado, desfazer }: Ver & { dias: 
   );
 }
 
+const temSacola = (o: LinhaOs) => o.sacola != null || Boolean(o.pecas?.[0]);
 type Marca = { pode: (l: LinhaOs) => boolean; sim: (id: number) => boolean; cheio: boolean; mudar: (id: number, sim: boolean) => void };
 function Tabela({ l, abrir, fazer, ocupado, marca }: { l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean; marca?: Marca }) {
   const nada = <span className="of-s">–</span>;
@@ -207,7 +209,7 @@ function Tabela({ l, abrir, fazer, ocupado, marca }: { l: LinhaOs[]; abrir: (id:
         <tr key={o.id} className={classe(o.sinal, Boolean(o.velha)).trim()} data-teste={`linha-os-${o.n}`}>
           <td>{marca?.pode(o) && <label className="of-mk"><input type="checkbox" aria-label={`Marcar a OS ${o.n} para separar`} checked={marca.sim(o.id)} disabled={marca.cheio && !marca.sim(o.id)} onChange={(e) => marca.mudar(o.id, e.target.checked)} /></label>}<button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></td>
           <td>{o.maq}<small>{o.cli}</small></td>
-          <td data-l="Local">{o.local ? <b>{o.local}</b> : <span className="of-s">sem local</span>}{o.sacola != null && <span className="of-sac">S{o.sacola}</span>}</td>
+          <td data-l="Local">{o.local ? <b>{o.local}</b> : <span className="of-s">sem local</span>}{temSacola(o) && <BotaoSacola id={o.id} os={o.n} n={o.sacola} cheia={Boolean(o.pecas && o.pecas[0] >= o.pecas[1])} />}</td>
           <td data-l="Lavada">{o.lavada == null ? nada : o.lavada ? <span className="of-o">✓<span className="of-oculto"> sim</span></span> : <span className="of-s">não</span>}</td>
           <td data-l="Peças">{!o.pecas ? nada : o.pecas[0] >= o.pecas[1] ? <span className="of-o">✓<span className="of-oculto"> completas</span></span> : `${o.pecas[0]} de ${o.pecas[1]}`}</td>
           <td data-l="Cliente vem">{o.velha ? (o.velha.proposta ? <>proposta {o.velha.proposta}<small>esperando o consultor</small></> : <>venceu há {o.velha.dias} dias<small>era {o.velha.era}</small></>) : o.vem || nada}</td>

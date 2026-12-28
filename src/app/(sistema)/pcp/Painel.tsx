@@ -10,6 +10,7 @@ import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarM
 import { comprarDasOs } from "./compra/acoes";
 import { Conduz } from "./Conduz";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
+import { BotaoSacola } from "./BotaoSacola";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; motivo: string; espera: boolean; dia: string };
@@ -132,6 +133,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
                 <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}${l.sacolaVazia ? " vz" : ""}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
+                  {l.st !== "separar" && (l.sacola != null || l.naSacola > 0) && <BotaoSacola id={l.id} os={l.n} n={l.sacola} cheia={l.completa} />}
                   {filtro === "criticas" && l.sacola == null && temPicking(l) && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })} data-teste="critica-separar">{l.acao === "conferir" ? "Conferir peças" : "Separar"}</button>}
                   {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
                     : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)

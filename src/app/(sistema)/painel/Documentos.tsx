@@ -5,6 +5,7 @@ import { lerDocumento, type Documento } from "./documentos";
 import BotaoEtiqueta from "../etiqueta/BotaoEtiqueta";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import OrcamentoPdf from "./OrcamentoPdf";
+import { PecasDaSacola } from "@/componentes/PecasDaSacola";
 import { ehPdf } from "@/lib/atendimento";
 
 const reais = (v: number | null | undefined) =>
@@ -102,25 +103,12 @@ export default function Documentos({ blingId, numero, docs, pago, falta, conferi
 }
 
 function Sacola({ doc }: { doc: Extract<Documento, { tipo: "sacola" }> }) {
-  const { sacola, dentro, faltam } = doc.dados;
-  const lista = (l: typeof dentro, teste: string) => (
-    <table className="tabela-orcamento" data-teste={teste}>
-      <thead><tr><th>Peça</th><th className="num">Qtd</th><th>{l === dentro ? "De onde veio" : "Situação"}</th></tr></thead>
-      <tbody>
-        {l.map((p) => (
-          <tr key={p.chave}><td><span className="suave pequeno">{p.codigo || "sem código"}</span><br />{p.nome}</td><td className="num">{p.qtd}</td><td>{p.detalhe}</td></tr>
-        ))}
-      </tbody>
-    </table>
-  );
+  const { sacola } = doc.dados;
   return (
     <>
       <h2>OS {doc.numero} · {sacola != null ? `Sacola S${sacola}` : "Peças separadas"}</h2>
       {doc.aviso && <p className="suave pequeno texto-atencao" data-teste="aviso-releitura">{doc.aviso}</p>}
-      {sacola == null && dentro.length > 0 && <p className="suave pequeno">As peças já foram para a oficina e o número da sacola ficou livre.</p>}
-      <h3>{sacola != null ? "Na sacola" : "Separadas para esta OS"}</h3>
-      {dentro.length ? lista(dentro, "sacola-dentro") : <p className="suave">Nenhuma peça na sacola agora.</p>}
-      {faltam.length > 0 && <><h3>Faltam</h3>{lista(faltam, "sacola-faltam")}</>}
+      <PecasDaSacola dados={doc.dados} />
       <p className="suave pequeno">Só consulta. Quem põe e tira peça da sacola é o PCP.</p>
     </>
   );
