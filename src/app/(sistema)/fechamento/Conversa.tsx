@@ -120,7 +120,7 @@ export function PainelConversa() {
           <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva ao cliente" aria-label="Mensagem ao cliente" data-teste="escrever"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); } }} />
           <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void enviar(a); }} data-teste="arquivo-conversa" />
-          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Mandar foto</button>
+          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
             <button type="button" className="fc-b ok" disabled={mandando || !texto.trim()} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>
         </>
       ) : <><p className="fc-nota" data-teste="impede">{c.impede}</p>{abrir}</>}
