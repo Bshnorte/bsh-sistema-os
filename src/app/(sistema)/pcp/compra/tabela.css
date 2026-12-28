@@ -1,19 +1,14 @@
-/* Tabela única da compra (26/12/2026), no desenho aprovado do protótipo. Tudo com o prefixo tb-. */
+/* Tabela dos pedidos depois da aprovação (26/12/2026) e o cabeçalho de cada OS, que a matriz também usa. Tudo com o prefixo tb-. */
 .of table.tb { border-collapse: collapse; width: 100%; margin-top: 10px; table-layout: fixed; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .of .tb th, .of .tb td { border: 1px solid var(--li); padding: 9px; vertical-align: top; text-align: left; font-size: 13.5px; font-weight: 400; line-height: 1.3; color: var(--ink); background: #fff; overflow-wrap: anywhere; }
 .of .tb thead th { background: #f4f7fb; font-size: 12.5px; font-weight: 600; }
 .of .tb small { display: block; } .tb .tb-o { width: 19%; } .tb .tb-p { width: 19%; } .tb .tb-c { width: 19%; }
 .of .tb tbody { border-top: 3px solid #b9c8d8; } .of .tb tbody.v th, .of .tb tbody.v td { background: var(--ob); border-color: #c5e3d0; } .tb tbody.v .of-tg.o { background: var(--ok); color: #fff; }
 .tb-n { font-size: 16.5px; } .tb-sai { display: block; margin-top: 5px; font-size: 12.5px; } .tb-sai b { display: block; font-size: 14px; } .tb tbody th .of-tg { margin-top: 6px; }
-.tb-chs { display: grid; grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 7px; }
-.of button.tb-ch, .tb-no { width: 100%; min-height: 44px; padding: 6px 8px; font-size: 13px; line-height: 1.3; font-weight: 400; border-radius: 9px; text-align: left; color: var(--ink); background: #fff; border: 1px solid #a9b8c6; }
-.of button.tb-ch:hover { border-color: var(--ac); background: #f7fafd; } .of button.tb-ch.esc { border: 2px solid var(--ok); } .tb-no { border: 1px dashed #c3cfdb; color: var(--su); }
-.tb-ch em { display: block; font-style: normal; font-size: 12px; font-weight: 600; color: var(--am); } .tb-l { display: block; } .tb-cada { font-weight: 400; }
-.tb-cq { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid #8698aa; border-radius: 4px; margin-right: 5px; font-size: 11px; line-height: 1; vertical-align: -3px; background: #fff; } .esc .tb-cq { background: var(--ok); border-color: var(--ok); color: #fff; }
 .of .tb-co .of-b { margin-top: 7px; width: 100%; } .tb-pe .of-b { margin-top: 6px; } .tb-pe .of-acoes { margin: 0; }
 .tb-mais { margin-bottom: 12px; } .tb-mais > summary { cursor: pointer; padding: 10px 14px; font-weight: 500; color: var(--ac); background: #fff; border: 1px solid #dbe4ee; border-radius: 12px; }
 .tb-mais[open] > summary { margin-bottom: 10px; }
 @media (max-width: 720px) {
   .of table.tb, .tb tbody { display: block; } .tb thead { display: none; } .tb tr { display: grid; gap: 8px; padding: 11px; } .of .tb th, .of .tb td { border: 0; padding: 0; background: none; } .of .tb .tb-pe { border-top: 1px solid #cbd8e4; padding-top: 9px; }
-  .of .tb tbody { background: #fff; border: 1px solid var(--li); border-radius: 12px; margin-bottom: 12px; overflow: hidden; } .of .tb tbody.v { background: var(--ob); border-color: #a9d6ba; } .of .tb tbody.v th, .of .tb tbody.v td { background: none; } .tb-chs { grid-template-columns: 1fr 1fr; }
+  .of .tb tbody { background: #fff; border: 1px solid var(--li); border-radius: 12px; margin-bottom: 12px; overflow: hidden; } .of .tb tbody.v { background: var(--ob); border-color: #a9d6ba; } .of .tb tbody.v th, .of .tb tbody.v td { background: none; }
 }

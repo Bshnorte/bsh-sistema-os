@@ -25,7 +25,7 @@ export type Cotacao = {
 export type ItemCompra = {
   id: number; os: number | null; n: string | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; usado: string | null;
   situacao: "cotando" | "marcus" | "comprada" | "chegou" | "passou" | "tirada";
-  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null; recusadaEm?: string | null;
+  fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; hunterConferida?: boolean; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null; recusadaEm?: string | null;
 };
 /** Uma linha da lista: a mesma peça de várias OS é comprada junta. `qtd` = o que é para comprar; a do Hunter fica fora. */
 export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[];
@@ -47,7 +47,11 @@ export function montarLinhas(itens: ItemCompra[], cotacoes: ReadonlyMap<string, 
   return [...m.values()].sort((a, b) => Number(a.estoque) - Number(b.estoque));
 }
 
-export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida" | "porte">>; cal: Calendario; agora: number; regras: RegrasOficina; frete?: number };
+export type Regra = { os: ReadonlyMap<number, Pick<Os, "n" | "saida" | "porte">>; cal: Calendario; agora: number; regras: RegrasOficina; frete?: number;
+  /** Valor real da busca, por fornecedor, quando o Henrique já sabe. */
+  fretes?: Readonly<Record<string, number>> };
+/** Quanto custa buscar neste fornecedor: o valor real deste lote ou a média da loja. Internet entrega; Hunter está na loja. */
+export const freteDe = (r: Pick<Regra, "frete" | "fretes">, f: string): number => f === "Internet" || f === "Hunter" ? 0 : r.fretes?.[f] ?? r.frete ?? 0;
 
 /** Minutos até chegar. Sem prazo escrito = não se sabe. */
 export function minutosDoPrazo(prazo: string | null | undefined): number | null {
@@ -116,7 +120,7 @@ export const lerFrete = (v: unknown): number => { const n = Number((v as { frete
  * fornecedor. A OS que não completa nem comprando de todos não pesa na conta. O toque do Henrique vale sempre.
  */
 export function comFrete(linhas: Linha[], r: Regra): Linha[] {
-  const frete = r.frete ?? 0, vezes = new Map<string, number>();
+  const vezes = new Map<string, number>();
   for (const l of linhas) for (const c of respostas(l)) if (c.fornecedor !== "Internet") vezes.set(c.fornecedor, (vezes.get(c.fornecedor) ?? 0) + 1);
   if (vezes.size < 2) return linhas;
   const fs = [...vezes].sort((a, b) => b[1] - a[1]).map(([f]) => f), livres = fs.slice(0, 9), sempre = new Set(fs.slice(9));
@@ -138,7 +142,7 @@ export function comFrete(linhas: Linha[], r: Regra): Linha[] {
         if (p.item.os != null && b.tarde.get(p.fornecedor)?.has(p.item.os)) atrasa.add(p.item.os);
       }
     }
-    const n = [r3(falta), atrasa.size, Math.round((custo + frete * usados.size) * 100) / 100, usados.size], dif = ganhou ? n.map((x, i) => x - ganhou!.n[i]).find((x) => x) ?? 0 : -1;
+    const n = [r3(falta), atrasa.size, Math.round((custo + [...usados].reduce((s, f) => s + freteDe(r, f), 0)) * 100) / 100, usados.size], dif = ganhou ? n.map((x, i) => x - ganhou!.n[i]).find((x) => x) ?? 0 : -1;
     if (dif < 0) ganhou = { n, usados: [...usados] };
   }
   return linhas.map((l) => ({ ...l, usar: ganhou!.usados }));
@@ -150,7 +154,7 @@ export function porQueNao(l: Linha, r: Regra): string | null {
   if (!c || l.cotacoes.some((x) => x.escolhido)) return null;
   if (chegaTarde(l, c.prazo, r).length) return `A ${c.fornecedor} cobra ${reais(c.preco!)}, mas chega depois do prazo.`;
   if (soTem(l, c) != null) return `A ${c.fornecedor} cobra ${reais(c.preco!)}, mas só tem ${String(c.qtdTem).replace(".", ",")}.`;
-  return `A ${c.fornecedor} cobra ${reais(partes.reduce((s, p) => s + p.qtd * (p.preco - c.preco!), 0))} a menos, mas seria mais uma busca (${reais(r.frete ?? 0)}).`;
+  return `A ${c.fornecedor} cobra ${reais(partes.reduce((s, p) => s + p.qtd * (p.preco - c.preco!), 0))} a menos, mas seria mais uma busca (${reais(freteDe(r, c.fornecedor))}).`;
 }
 /** Previsão de saída com data e hora: "qua 30/12, às 15h". Sem hora no Bling, diz só a data. */
 export function previsaoDeSaida(o: Pick<Os, "saida" | "minuto">): string {

@@ -13,12 +13,14 @@ export async function marcarPecaUsada(os: number, codigo: string, usada: boolean
   const eu = await exigirGestor();
   if (!Number.isSafeInteger(os) || !String(codigo ?? "").trim()) return { erro: "Peça inválida." };
   const supabase = await clienteDaSessao();
+  // "Não serve" nunca foi anotado na OS doadora: desfazer também não anota.
+  const { data: antes } = usada ? { data: null } : await clienteAdmin().from("hunter_pecas_usadas").select("nao_serve").eq("os_bling_id", os).eq("codigo", String(codigo).trim().slice(0, 60)).maybeSingle();
   const { error } = await supabase.rpc("marcar_peca_usada", {
     p_os: os, p_codigo: String(codigo).trim().slice(0, 60), p_usada: Boolean(usada),
     p_destino: Number.isSafeInteger(destino) ? destino : null,
   });
   if (error) return { erro: `Não consegui marcar: ${error.message}` };
-  const anotar = await anotarDoacao({ doadora: os, codigo: String(codigo).trim().slice(0, 60), destino: Number.isSafeInteger(destino) ? destino : null, quem: eu.nome, desfazer: !usada });
+  const anotar = antes?.nao_serve ? null : await anotarDoacao({ doadora: os, codigo: String(codigo).trim().slice(0, 60), destino: Number.isSafeInteger(destino) ? destino : null, quem: eu.nome, desfazer: !usada });
   revalidatePath("/hunter");
   return anotar ? { anotar } : {};
 }

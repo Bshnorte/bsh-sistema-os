@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { carregarLotes, freteDaLoja, pediuHoje, regraDeCompra, type Fornecedor, type Lote } from "@/lib/compras-servidor";
+import { carregarLotes, freteDaLoja, pediuHoje, regraDeCompra, regraDoLote, type Fornecedor, type Lote } from "@/lib/compras-servidor";
 import { atende, chegaTarde, cobertura, comFrete, dividir, LIMITE_ESTOQUE, melhor, ninguemTem, niveis, porQueNao, previsaoDeSaida, pronta, soTem, valorDaLinha } from "@/lib/compras";
 import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
 import { dadosDoSetor, Tela } from "../comum";
@@ -14,13 +14,13 @@ export default async function PaginaCompra({ searchParams }: { searchParams: Pro
   const [lidos, forn, hoje, frete] = of.semSql || of.erro ? [[] as Lote[], { data: [] }, [] as string[], 0] : await Promise.all([
     carregarLotes(), clienteAdmin().from("fornecedores").select("nome, contato, canal").eq("ativo", true).order("nome"), pediuHoje(clienteAdmin()), freteDaLoja(),
   ]);
-  const r = regraDeCompra(of, frete), lotes = lidos.map((l) => (l.situacao === "cotando" ? { ...l, linhas: comFrete(l.linhas, r) } : l));
+  const r = regraDeCompra(of, frete), lotes = lidos.map((l) => (l.situacao === "cotando" ? { ...l, linhas: comFrete(l.linhas, regraDoLote(r, l)) } : l));
   const lote = lotes.find((l) => l.id === pedido) ?? lotes.findLast((l) => l.situacao === "cotando") ?? lotes.at(-1) ?? null;
-  const linhas = lote?.linhas ?? [];
+  const linhas = lote?.linhas ?? [], rl = lote ? regraDoLote(r, lote) : r;
   // De quem comprar e quanto: a mesma peça pode vir de dois fornecedores.
   const parcial = (l: (typeof linhas)[number]) => {
     const d = dividir(l, r);
-    return { partes: d.partes.map((p) => ({ item: p.item.id, fornecedor: p.fornecedor, qtd: p.qtd, valor: p.qtd * p.preco })), sobras: d.sobra.map((x) => ({ item: x.item.id, qtd: x.qtd })), motivo: porQueNao(l, r) };
+    return { partes: d.partes.map((p) => ({ item: p.item.id, fornecedor: p.fornecedor, qtd: p.qtd, valor: p.qtd * p.preco })), sobras: d.sobra.map((x) => ({ item: x.item.id, qtd: x.qtd })), motivo: porQueNao(l, rl) };
   };
   const vista: LinhaVista[] = linhas.map((l) => ({
     ...l, ordem: niveis(l.marca).flat().slice(0, 4), melhor: melhor(l, r)?.fornecedor ?? null, pronta: pronta(l, r), ninguemTem: ninguemTem(l), valor: valorDaLinha(l, r), ...parcial(l),
@@ -37,10 +37,10 @@ export default async function PaginaCompra({ searchParams }: { searchParams: Pro
   return (
     <Tela setor="pcp" titulo="Lista de compra" dados={d}>
       <Compra key={lote?.id ?? 0} lotes={lotes.map((l) => ({ id: l.id, situacao: l.situacao, urgente: l.urgente, os: [...new Set(l.itens.map((i) => i.n).filter((n): n is string => Boolean(n)))], atende: l.situacao === "fim" ? [] : atendidas(l) }))}
-        lote={lote ? { id: lote.id, situacao: lote.situacao, urgente: lote.urgente, motivo: lote.motivo, itens: lote.itens } : null} linhas={vista} fornecedores={(forn.data ?? []) as Fornecedor[]}
+        lote={lote ? { id: lote.id, situacao: lote.situacao, urgente: lote.urgente, motivo: lote.motivo, fretes: lote.fretes, itens: lote.itens } : null} linhas={vista} fornecedores={(forn.data ?? []) as Fornecedor[]}
         os={os.map((o) => ({ id: o.id, n: o.n, saida: textoSaida(o, x.agora).replace(/^sai /, ""), marcada: noLote.has(o.id), corte: dentroDoCorte(o, x) }))}
         atende={lote ? atendidas(lote) : []}
-        pediuHoje={hoje} valorOs={soma(false)} valorEstoque={soma(true)} limite={LIMITE_ESTOQUE} gestor={d.eu.perfil === "gestor"} />
+        pediuHoje={hoje} valorOs={soma(false)} valorEstoque={soma(true)} limite={LIMITE_ESTOQUE} frete={frete} gestor={d.eu.perfil === "gestor"} />
     </Tela>
   );
 }

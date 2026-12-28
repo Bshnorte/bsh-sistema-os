@@ -7,7 +7,7 @@ import type { Admin, Oficina } from "@/lib/oficina-servidor";
 // Lotes de compra do PCP no banco. Quem chama já conferiu o perfil (gestor ou PCP; aprovar, só gestor).
 
 export type SitLote = "cotando" | "marcus" | "comprado" | "fim";
-export type Lote = { id: number; situacao: SitLote; urgente: boolean; motivo: string | null; linhas: Linha[]; itens: ItemCompra[] };
+export type Lote = { id: number; situacao: SitLote; urgente: boolean; motivo: string | null; fretes: Record<string, number>; linhas: Linha[]; itens: ItemCompra[] };
 export type Fornecedor = { nome: string; contato: string | null; canal: string };
 
 const ATIVAS = ["cotando", "marcus", "comprada", "chegou"];
@@ -15,6 +15,9 @@ const ATIVAS = ["cotando", "marcus", "comprada", "chegou"];
 export function regraDeCompra(of: Oficina, frete?: number): Regra {
   return { os: new Map(of.entrada.os.map((o) => [o.id, o])), cal: of.entrada.cal, agora: of.entrada.agora, regras: of.entrada.regras, frete };
 }
+/** A regra com o valor real das buscas deste lote. */
+export const regraDoLote = (r: Regra, l: Pick<Lote, "fretes">): Regra => ({ ...r, fretes: l.fretes });
+const lerFretes = (v: unknown): Record<string, number> => Object.fromEntries(Object.entries((v ?? {}) as Record<string, unknown>).filter(([, x]) => typeof x === "number" && x >= 0) as [string, number][]);
 /** Custo de cada busca de peça, que o gestor ajusta na Gerência. */
 export async function freteDaLoja(): Promise<number> {
   const { data } = await clienteAdmin().from("parametros_loja").select("valor").eq("chave", "compras").maybeSingle();
@@ -45,7 +48,7 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
     const itens = (it.data ?? []).filter((i) => Number(i.lote_id) === id).map((i): ItemCompra => ({
       id: Number(i.id), os: i.bling_id == null ? null : Number(i.bling_id), n: (i.os_bling as { numero?: string } | null)?.numero ?? null, chave: i.chave, codigo: i.codigo,
       nome: i.nome, marca: i.marca, qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
-      prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null, pedidoEm: i.pedido_em ?? null, recusadaEm: i.recusada_em ?? null,
+      prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, hunterConferida: Boolean(i.hunter_conferida_em), clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null, pedidoEm: i.pedido_em ?? null, recusadaEm: i.recusada_em ?? null,
     }));
     const guardadas = (re.data ?? []).filter((x) => Number(x.lote_id) === id).map((x) => ({ grupo: String(x.grupo), fornecedor: String(x.fornecedor), naoTem: Boolean(x.nao_tem), preco: x.preco == null ? null : Number(x.preco) }));
     const m = new Map<string, Cotacao[]>();
@@ -55,7 +58,7 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
         respondido: Boolean(c.respondido_em), naoTem: c.nao_tem, preco: c.preco == null ? null : Number(c.preco), qtdTem: c.qtd_tem == null ? null : Number(c.qtd_tem), prazo: c.prazo, enviadoEm: c.enviado_em ?? null, antes: respostaAnterior(guardadas, c.grupo, c.fornecedor),
       }]);
     }
-    return { id, situacao: l.situacao as SitLote, urgente: l.urgente, motivo: l.motivo ?? null, itens, linhas: montarLinhas(itens, m) };
+    return { id, situacao: l.situacao as SitLote, urgente: l.urgente, motivo: l.motivo ?? null, fretes: lerFretes(l.fretes), itens, linhas: montarLinhas(itens, m) };
   });
 }
 

@@ -8,7 +8,7 @@ import { chaveCodigo } from "@/lib/makita";
 import { roboId } from "@/lib/chavinha-aviso";
 import { avisarEquipe, carregarOficina, darSacola, registrar, type Oficina } from "@/lib/oficina-servidor";
 import {
-  carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, type Lote,
+  carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, regraDoLote, type Lote,
 } from "@/lib/compras-servidor";
 import {
   atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
@@ -38,7 +38,7 @@ async function agir<T extends R>(fn: (c: Ctx) => Promise<T>): Promise<T | { erro
       if (!l) throw new Aviso("Não achei este lote. Atualize a tela.");
       if (l.situacao !== situacao) throw new Aviso(`O lote ${id} já mudou de fase. Atualize a tela.`);
       // A mesma escolha que a tela mostrou: conta a viagem até cada fornecedor.
-      return situacao === "cotando" ? { ...l, linhas: comFrete(l.linhas, r) } : l;
+      return situacao === "cotando" ? { ...l, linhas: comFrete(l.linhas, regraDoLote(r, l)) } : l;
     };
     const res = await fn({ eu, admin: clienteAdmin(), of, r, lote });
     revalidatePath("/pcp", "layout");
@@ -121,7 +121,7 @@ export async function usarHunter(id: number, itemId: number, doadora: number | n
     const i = (await lote(id)).itens.find((x) => x.id === itemId && x.situacao === "cotando");
     if (!i) throw new Aviso("Esta peça não está mais no lote. Atualize a tela.");
     if (i.os == null) throw new Aviso("O Hunter é só para peça de OS.");
-    const gravar = async (d: number | null) => checar((await admin.from("compras_itens").update({ hunter_os: d }).eq("id", itemId).eq("situacao", "cotando")).error);
+    const gravar = async (d: number | null) => checar((await admin.from("compras_itens").update({ hunter_os: d, hunter_conferida_em: null, hunter_conferida_por: null }).eq("id", itemId).eq("situacao", "cotando")).error);
     if (doadora == null) {
       await gravar(null);
       return { ok: "Voltou para a compra. A peça do Hunter ficou livre." };
@@ -135,6 +135,34 @@ export async function usarHunter(id: number, itemId: number, doadora: number | n
     if (outra) { await gravar(i.hunterOs); throw new Aviso(outra); }
     await registrar(admin, primeiro(eu.nome), `Peça do Hunter reservada: ${i.nome}`, { id: i.os, chave: i.chave, lote: id });
     return { ok: `Reservada para a OS ${i.n}, sem custo.` };
+  });
+}
+/** Alguém olhou a peça usada: serve e segue para a sacola, ou não serve e a máquina não é mais oferecida para ela. */
+export async function conferirHunter(id: number, itemId: number, serve: boolean): Promise<R> {
+  return agir(async ({ eu, admin, lote }) => {
+    const i = (await lote(id)).itens.find((x) => x.id === itemId && x.situacao === "cotando");
+    if (!i?.hunterOs) throw new Aviso("Esta peça não está mais reservada no Hunter. Atualize a tela.");
+    if (serve) {
+      checar((await admin.from("compras_itens").update({ hunter_conferida_em: new Date().toISOString(), hunter_conferida_por: eu.id }).eq("id", itemId).eq("hunter_os", i.hunterOs)).error);
+    } else {
+      checar((await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: null, nao_serve: true, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" })).error);
+      checar((await admin.from("compras_itens").update({ hunter_os: null, hunter_conferida_em: null, hunter_conferida_por: null }).eq("id", itemId).eq("hunter_os", i.hunterOs)).error);
+    }
+    if (i.os) await registrar(admin, primeiro(eu.nome), `Peça do Hunter conferida, ${serve ? "serve" : "não serve"}: ${i.nome}`, { id: i.os, chave: i.chave, lote: id });
+    return { ok: serve ? "Conferida: vai para a sacola." : `Voltou para a compra. A da OS ${i.hunterN} não será mais oferecida.` };
+  });
+}
+/** Valor real da busca neste fornecedor, só neste lote. Vazio volta para a média da loja. */
+export async function mudarFrete(id: number, fornecedor: string, valor: number | null): Promise<R> {
+  return agir(async ({ admin, lote }) => {
+    const l = await lote(id), n = valor == null ? null : Math.round(Number(valor) * 100) / 100;
+    if (n != null && !(n >= 0 && n <= 1000)) throw new Aviso("Diga um valor entre R$ 0 e R$ 1.000.");
+    const { data: f } = await admin.from("fornecedores").select("nome").eq("nome", fornecedor).maybeSingle();
+    if (!f) throw new Aviso("Fornecedor não cadastrado.");
+    const fretes = { ...l.fretes };
+    if (n == null) delete fretes[fornecedor]; else fretes[fornecedor] = n;
+    checar((await admin.from("compras_lotes").update({ fretes }).eq("id", id)).error);
+    return { ok: n == null ? `Busca na ${fornecedor}: voltou para a média.` : `Busca na ${fornecedor}: ${reais(n)}.` };
   });
 }
 export async function usarCompativel(id: number, grupo: string, compativelId: number): Promise<R> {
@@ -419,7 +447,7 @@ export async function chegouCompra(id: number, fornecedor: string, veio: Record<
           naSacola.set(k, tem);
           checar((await admin.from("oficina_pecas").upsert({ bling_id: i.os, chave: i.chave, situacao: "ok", origem, guardada: doEstoque || null, recebida: completa ? null : tem - doEstoque, codigo_usado: i.usado, preco: i.preco, sem_nota: Boolean(i.hunterOs), em: agora, por: eu.id }, { onConflict: "bling_id,chave" })).error);
         }
-        if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
+        if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, nao_serve: false, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
         if (i.hunterOs) { const nota = await anotarDoacao({ doadora: i.hunterOs, codigo: i.usado || i.codigo, destino: i.os, quem: eu.nome }); if (nota) notas.push(nota); }
         if (impedida) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o!.n}, que está impedida. Guarde no estoque.`, { os: o!.n });
         else if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);

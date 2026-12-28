@@ -1,0 +1,19 @@
+/* Matriz da compra (28/12/2026), no desenho aprovado do protótipo. Tudo com o prefixo mz-. A primeira coluna fica parada quando a tabela rola. */
+.mz-rola { overflow-x: auto; margin: 12px -14px 0; border-top: 1px solid var(--li); }
+.of table.mz { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
+.of .mz th, .of .mz td { border: 0; border-bottom: 1px solid var(--li); border-right: 1px solid var(--li); padding: 8px 10px; text-align: left; vertical-align: top; font-size: 14px; font-weight: 400; line-height: 1.3; color: var(--ink); background: #fff; }
+.of .mz thead th { background: #f1f5fa; font-weight: 600; vertical-align: bottom; } .of .mz tfoot > tr > * { background: #f1f5fa; }
+.of .mz small { display: block; font-weight: 400; } .of .mz button.of-ln { display: block; margin-top: 4px; padding: 6px 0; min-height: 32px; text-align: left; font-size: 13px; }
+.of .mz .mz-os, .of .mz tbody th { position: sticky; left: 0; z-index: 1; width: 180px; min-width: 180px; } .mz .mz-pe { min-width: 170px; } .mz .mz-f { min-width: 126px; } .of .mz .mz-hu { min-width: 150px; background: #f7f5ff; }
+.of .mz tbody tr:last-child > *, .of .mz tbody th { border-bottom: 2px solid #a9bbcd; } .of .mz tbody.v th { background: var(--ob); } .mz tbody th .of-tg { margin-top: 6px; } .mz tbody.v .of-tg.o { background: var(--ok); color: #fff; }
+.mz-ck { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; font-size: 13.5px; } .mz-ck input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--ac); }
+.of button.mz-of { width: 100%; min-height: 44px; padding: 6px 8px; font-size: 13.5px; font-weight: 400; line-height: 1.3; text-align: left; color: var(--ink); background: #fff; border: 1px solid #a9b8c6; border-radius: 10px; }
+.of button.mz-of:hover { border-color: var(--ac); } .of button.mz-of.esc { border: 2px solid var(--ok); background: var(--ob); } .mz-of b { font-size: 14.5px; } .mz-of.esc b { color: var(--ok); }
+.mz-of em, .mz-am { display: block; font-style: normal; font-weight: 600; font-size: 12.5px; color: var(--am); }
+.mz-no { display: block; padding: 10px 0; color: var(--su); font-size: 13.5px; } .mz .of-b { margin-top: 6px; } .mz-2 { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.mz-fr { display: flex; gap: 5px; align-items: center; margin-top: 6px; font-size: 13px; white-space: nowrap; } .of .mz-fr input { width: 62px; min-height: 40px; padding: 4px 7px; border: 1px solid #a9b8c6; border-radius: 8px; font-size: 15px; }
+.mz-gr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; margin-top: 12px; } .mz-gr > div { border: 1px solid var(--li); border-radius: 12px; padding: 13px; display: grid; gap: 8px; align-content: start; }
+.mz-gr ul { list-style: none; margin: 0; padding: 0; } .mz-gr li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--li); } .mz-gr li b { white-space: nowrap; } .mz-gr li small { display: block; }
+.mz-et { display: flex; gap: 6px; list-style: none; margin: 0 0 12px; padding: 0; } .mz-et li { flex: 1; border-top: 5px solid var(--li); padding-top: 5px; font-size: 13.5px; color: var(--su); } .mz-et .f { border-color: var(--ok); color: var(--ok); } .mz-et .on { border-color: var(--ac); color: var(--ink); font-weight: 700; }
+.of .mz-barra { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -6px 18px #0d2b4a1f; padding-right: 96px; }
+@media (max-width: 720px) { .of .mz .mz-os, .of .mz tbody th { width: 126px; min-width: 126px; } .of .mz-barra { padding-right: 14px; position: static; } .mz-et li { font-size: 12.5px; } }

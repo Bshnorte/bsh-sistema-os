@@ -103,14 +103,18 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     const avisos = certo(await admin.from('chavinha_mensagens').select('texto').ilike('texto', `Faltou peça na entrega da Makita, lote ${lote}:%`)); ok(avisos.length > 0, 'a Chavinha avisa o Marcus do que faltou', avisos);
     await h.waitForSelector(t('ja-chegou')); await veio(1); await h.click(t('outro-Makita')); await h.click(t('chegou-Makita-sem-nota')); const lx = Number((await aviso(h)).match(/lote (\d+)/)?.[1]);
     ok(await sit() === 'chegou:1,chegou:1,cotando:1' && lx > lote, 'mais 1 chegou e a última vai para outro fornecedor', await sit());
-    await h.goto(`${B}/pcp/compra?lote=${lx}`); await h.waitForSelector(t('peca-ZT-0009-9-79401')); const abrir = () => h.locator(t('mudar-lista')).evaluate((d) => { d.open = true; });
+    await h.goto(`${B}/pcp/compra?lote=${lx}`); await h.waitForSelector(t('peca-ZT-0009-9-79401')); 
     ok(await h.locator(t('retorno-Makita')).count() === 0, 'a Makita não é consultada de novo');
     // Dois fornecedores para a mesma peça: OS 2 pede 2 escovas, a Gama tem 1.
     const j = (await item(1)).at(-1); certo(await admin.from('compras_itens').update({ qtd: 3 }).eq('id', j.id)); certo(await admin.from('os_bling_itens').update({ quantidade: 7 }).eq('os_bling_id', T + 1).eq('tipo', 'peca')); await h.reload();
-    await abrir(); if (!await h.locator(t('retorno-Gama')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'Gama' }).click(); }
-    if (!await h.locator(t('retorno-ATD')).count()) { await h.locator(`${t('linha-ZT-0009-9')} label`, { hasText: 'ATD' }).click(); } await h.waitForSelector(t('retorno-ATD'));
+    for (const f of ['Gama', 'ATD']) { if (await h.locator(t(`retorno-${f}`)).count()) continue; if (await h.locator(t(`mais-${f}`)).count()) await h.click(t(`mais-${f}`)); await h.locator(`${t('peca-ZT-0009-9-79401')} ${t(`perguntar-ZT-0009-9-${f}`)}`).click(); await h.waitForSelector(t(`retorno-${f}`)); }
     await responder('Gama', 'ZT-0009-9 tenho 1, R$ 40,00 2 horas'); await responder('ATD', 'ZT-0009-9 tenho 1, R$ 45,00 2 horas');
-    await h.waitForFunction((x) => /1 × ?\s*Gama/.test(document.querySelector(x)?.innerText ?? '') && /1 × ?\s*ATD/.test(document.querySelector(x).innerText), t('peca-ZT-0009-9-79401')); const tl = await h.locator(t('peca-ZT-0009-9-79401')).innerText(); if (!/falta 1|esperando|perguntar|ninguém tem/.test(tl)) ok(false, 'diz o que falta', tl); ok(true, 'mostra 1 na Gama, 1 na ATD e 1 que falta'); await foto(h, 'dividida');
+    for (const f of ['Gama', 'ATD']) await h.locator(t(`oferta-ZT-0009-9-${f}`), { hasText: '1 de 3 daqui' }).waitFor(); const tl = await h.locator(t('peca-ZT-0009-9-79401')).innerText(); if (!/falta 1|esperando|perguntar|ninguém tem/.test(tl)) ok(false, 'diz o que falta', tl); ok(true, 'mostra 1 na Gama, 1 na ATD e 1 que falta'); await foto(h, 'dividida');
+    // Frete real por fornecedor: muda o total e fica guardado no lote.
+    ok(/R\$\s52,00/.test(await h.locator(t('total-Gama')).innerText()), 'total da Gama: R$ 40 mais a busca de R$ 12', await h.locator(t('total-Gama')).innerText());
+    await h.fill(t('busca-Gama'), '20,5'); await h.locator(t('busca-Gama')).press('Enter'); await aviso(h); await h.locator(t('total-Gama'), { hasText: '60,50' }).waitFor();
+    ok(/R\$\s117,50/.test(await h.locator('.of-total').innerText()), 'o total soma peças e as duas buscas', await h.locator('.of-total').innerText());
+    ok(certo(await admin.from('compras_lotes').select('fretes').eq('id', lx).single()).fretes.Gama === 20.5, 'o valor real da busca fica no lote');
     await h.click(t('liberar-lote')); await aviso(h);
     const lz = (await item(1)).filter((x) => ['marcus', 'cotando'].includes(x.situacao)).map((x) => `${x.situacao}:${x.fornecedor}:${Number(x.qtd)}:${x.preco}`).sort().join();
     ok(lz === 'cotando:null:1:null,marcus:ATD:1:45,marcus:Gama:1:40', 'cada parte com o seu fornecedor, quantidade e preço; a que sobra vai para o próximo lote', lz);
