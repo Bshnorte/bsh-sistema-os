@@ -61,7 +61,7 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   const p = await entrar(contas.vend);
   const txt = async (s, x = p) => (await x.locator(s).first().innerText()).replace(/\s+/g, ' ');
   const foto = async (nome) => { if (shots) await p.screenshot({ path: `${shots}/${nome}.png` }); };
-  const abrir = async (n, s = 'conversa') => { await p.goto(`${B}/fechamento?os=${762000 + n}`); await p.waitForSelector(t(s)); };
+  const abrir = async (n, s = 'conversa') => { await p.goto(`${B}/fechamento?os=${762000 + n}`); await p.waitForSelector(t(s), { state: 'attached' }); };
   const banco = () => psql("select coalesce(string_agg(situacao || ':' || coalesce(anexo, '-') || ':' || coalesce(kommo_id, '-'), ' ' order by id), '') from public.fechamento_mensagens");
   const mandou = async (n) => { for (let k = 0; k < 60; k++) { const s = await sim(); if (s.enviados.length >= n) return s; await new Promise((x) => setTimeout(x, 100)); } return sim(); };
 
@@ -167,16 +167,17 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await abrir(1); ok(await p.locator(t('escrever')).count() === 1, 'e pela OS continua mandando');
   psql("alter table public.fechamento_mensagens rename column cliente_id_x to cliente_id; notify pgrst, 'reload schema'"); await p.waitForTimeout(1000);
   // A Chavinha não cobre nada da tela
-  for (const [w, h] of [[1366, 768], [1536, 695], [1000, 700]]) {
+  for (const [w, h] of [[1366, 768], [1536, 695], [1100, 700], [1000, 700]]) {
     await p.setViewportSize({ width: w, height: h });
-    const cobre = await p.evaluate(() => { const c = document.createElement('div'); c.className = 'chv-lembretes'; c.innerHTML = '<div class="chv-lembrete"><div><div><b>Sem resposta</b> · Pessoa Teste</div><div class="chv-txt">Verificar a OS de teste, com um texto comprido que não cabe em uma linha só da faixa de cima da tela</div></div><div class="chv-acoes"><button>Responder</button><button>✕</button></div></div><div class="chv-lembrete">b</div>'; document.body.append(c); const caixas = [c, document.querySelector('.chv-botao')].map((x) => x.getBoundingClientRect()), alvos = [...document.querySelectorAll('main, .topo a, .topo button')].map((x) => [x.className || x.tagName, x.getBoundingClientRect()]); return caixas.flatMap((k) => alvos.filter(([, a]) => k.left < a.right && k.right > a.left && k.top < a.bottom && k.bottom > a.top).map(([n]) => n)).concat([...c.children].filter((x) => x.offsetHeight).length === 1 ? [] : ['mais de um']).join(); });
+    const cobre = await p.evaluate(() => { const c = document.createElement('div'); c.className = 'chv-lembretes'; c.innerHTML = '<div class="chv-lembrete"><div><div><b>Sem resposta</b> · Pessoa Teste</div><div class="chv-txt">Verificar a OS de teste, com um texto comprido que não cabe em uma linha só da faixa de cima da tela</div></div><div class="chv-acoes"><button>Responder</button><button>✕</button></div></div><div class="chv-lembrete">b</div>'; document.body.append(c); const caixas = [c, document.querySelector('.chv-botao')].map((x) => x.getBoundingClientRect()), alvos = [...document.querySelectorAll('main, .topo a, .topo button, .fc-barra button')].map((x) => [x.className || x.tagName, x.getBoundingClientRect()]); return caixas.flatMap((k) => alvos.filter(([, a]) => k.left < a.right && k.right > a.left && k.top < a.bottom && k.bottom > a.top).map(([n]) => n)).concat([...c.children].filter((x) => x.offsetHeight).length === 1 ? [] : ['mais de um']).join(); });
+    ok(await p.evaluate(() => { const r = document.querySelector('[data-teste=aprovar]').getBoundingClientRect(), c = document.querySelector('.fc-os').getBoundingClientRect(); return r.bottom <= c.bottom && r.bottom <= innerHeight; }), `"Cliente aprovou" sempre à vista em ${w}×${h}`);
     await foto(`chavinha-${w}`); await p.evaluate(() => document.querySelector('.chv-lembretes:last-child').remove());
     ok(!cobre, `Chavinha não cobre a tela nem o menu em ${w}×${h}`, cobre);
   }
   await p.setViewportSize({ width: 1366, height: 768 });
 
   // Celular, PCP e sem o SQL
-  await p.setViewportSize({ width: 390, height: 844 }); await abrir(1); await p.locator(t('escrever')).scrollIntoViewIfNeeded(); await foto('celular');
+  await p.setViewportSize({ width: 390, height: 844 }); await abrir(1); await p.click('.fc-vistas [data-vista=conversa]'); await p.locator(t('escrever')).scrollIntoViewIfNeeded(); await foto('celular');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'celular sem rolagem lateral');
   const q = await entrar(contas.pcp); const pr = await q.request.get(B + '/fechamento/conversa?os=762001', { maxRedirects: 0 });
   ok(pr.status() >= 300 && !(await pr.text()).includes('Quanto fica'), 'PCP não lê a conversa', pr.status());

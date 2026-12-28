@@ -1,13 +1,27 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Mensagem } from "@/lib/conversa-kommo";
+import { AumentarConversa } from "./Arranjo";
 import { imagemParaMandar } from "./imagem";
 import type { ConversaAberta, Destino, RespostaEnvio } from "@/lib/conversa-kommo-servidor";
 
 type Anexo = { foto: Blob; oque: string } | { exemplo: number } | { pdf: true } | { /** O valor que o vendedor viu. */ pix: number };
-type Contexto = { conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null> };
-const Ctx = createContext<Contexto>({ conversa: null, pode: false, mandar: async () => "Abra a OS de novo." });
+/** O que foi escrito ou colado fica guardado por conversa: trocar de cliente ou mudar as colunas não apaga. Some ao fechar a aba. */
+type Rascunho = { texto: string; colada: { arquivo: File; url: string } | null };
+const VAZIO: Rascunho = { texto: "", colada: null }, rascunhos = new Map<string, Rascunho>(), avisar = new Set<() => void>();
+const ouvir = (f: () => void) => { avisar.add(f); return () => { avisar.delete(f); }; };
+function rascunhar(chave: string, p: Partial<Rascunho>) {
+  const antes = rascunhos.get(chave) ?? VAZIO, novo = { ...antes, ...p };
+  if (antes.colada && antes.colada !== novo.colada) URL.revokeObjectURL(antes.colada.url);
+  if (novo.texto || novo.colada) rascunhos.set(chave, novo); else rascunhos.delete(chave);
+  avisar.forEach((f) => f());
+}
+/** Conversas com mensagem saindo. Vale mesmo se a pessoa trocar de cliente e voltar no meio do envio. */
+const saindo = new Set<string>();
+
+type Contexto = { chave: string; conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null> };
+const Ctx = createContext<Contexto>({ chave: "", conversa: null, pode: false, mandar: async () => "Abra a OS de novo." });
 const DE_NOVO_MS = 30_000, ROTA = "/fechamento/conversa";
 /** Por rota, e não por ação de tela: o Next faz as ações uma de cada vez, e o Kommo demorado travaria os botões. */
 async function pedir<T>(url: string, init: RequestInit, limite: number): Promise<T> {
@@ -34,10 +48,10 @@ export function ComConversa({ destino, ligada = true, children }: { destino: Des
     const agora = setTimeout(() => void ler(), 0), t = setInterval(() => { if (!document.hidden) void ler(); }, DE_NOVO_MS);
     return () => { vale.current = false; clearTimeout(agora); clearInterval(t); };
   }, [ler, ligada]);
-  const mandando = useRef(false);
   const mandar = useCallback(async (texto: string, anexo?: Anexo) => {
-    if (mandando.current) return "Espere a mensagem anterior sair.";
-    mandando.current = true;
+    const chave = `${tipo}:${id}`;
+    if (saindo.has(chave)) return "Espere a mensagem anterior sair.";
+    saindo.add(chave);
     const f = new FormData();
     f.set(tipo, String(id)); f.set("chave", crypto.randomUUID()); f.set("texto", texto);
     if (anexo && "foto" in anexo) { f.set("foto", new File([anexo.foto], "foto.jpg", { type: anexo.foto.type })); f.set("oque", anexo.oque); }
@@ -45,11 +59,11 @@ export function ComConversa({ destino, ligada = true, children }: { destino: Des
     if (anexo && "pdf" in anexo) f.set("pdf", "1");
     if (anexo && "pix" in anexo) f.set("pix", String(anexo.pix));
     const r = await pedir<RespostaEnvio>(ROTA, { method: "POST", body: f }, 120_000).catch(() => ({ ok: false as const, erro: "Sem conexão: não sei se saiu. Olhe a conversa antes de mandar de novo." }));
-    mandando.current = false;
+    saindo.delete(chave);
     void ler(); setTimeout(() => void ler(), 3000);
     return r.ok ? null : r.erro;
   }, [tipo, id, ler]);
-  const valor = useMemo(() => ({ conversa, pode: Boolean(conversa?.ok && !conversa.impede), mandar }), [conversa, mandar]);
+  const valor = useMemo(() => ({ chave: `${tipo}:${id}`, conversa, pode: Boolean(conversa?.ok && !conversa.impede), mandar }), [tipo, id, conversa, mandar]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
@@ -90,12 +104,16 @@ function Balao({ m }: { m: Mensagem }) {
   );
 }
 
+/** O alto da coluna da conversa: com quem é, o telefone e o botão de aumentar. */
+export function CabConversa({ fone }: { fone?: string | null }) {
+  return <header className="fc-cabc"><h2>Conversa</h2><span>{fone}</span><AumentarConversa /></header>;
+}
+
 /** A conversa do Kommo ao lado da negociação. */
 export function PainelConversa() {
-  const { conversa: c, pode, mandar } = useContext(Ctx), [texto, setTexto] = useState(""), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
-  const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), [colada, setColada] = useState<{ arquivo: File; url: string } | null>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
+  const { chave, conversa: c, pode, mandar } = useContext(Ctx), { texto, colada } = useSyncExternalStore(ouvir, () => rascunhos.get(chave) ?? VAZIO, () => VAZIO), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
+  const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
   useEffect(() => { const l = lista.current; if (l) l.scrollTop = l.scrollHeight; }, [ultima]);
-  useEffect(() => () => { if (colada) URL.revokeObjectURL(colada.url); }, [colada]);
   if (!c) return <p role="status">Abrindo a conversa…</p>;
   // Ctrl+V: a imagem aparece antes de sair. Texto copiado do Excel ou do Word traz uma figura junto: aí vale o texto.
   const colar = (e: React.ClipboardEvent) => {
@@ -104,7 +122,7 @@ export function PainelConversa() {
     e.preventDefault();
     const a = itens.find((x) => x.type.startsWith("image/"));
     setErro(a ? "" : "Aqui só dá para colar imagem.");
-    if (a) setColada({ arquivo: a, url: URL.createObjectURL(a) });
+    if (a) rascunhar(chave, { colada: { arquivo: a, url: URL.createObjectURL(a) } });
   };
   const enviar = async (escolhido?: File) => {
     const arquivo = escolhido ?? colada?.arquivo;
@@ -118,7 +136,8 @@ export function PainelConversa() {
     setMandando(false);
     if (e) return setErro(e);
     // Só limpa o que saiu: o que foi escrito ou colado durante o envio fica.
-    setTexto((t) => (t === texto ? "" : t)); setColada((x) => (x === colada ? null : x));
+    const agora = rascunhos.get(chave) ?? VAZIO;
+    rascunhar(chave, { ...(agora.texto === texto ? { texto: "" } : {}), ...(agora.colada === colada ? { colada: null } : {}) });
   };
   const abrir = c.link && <a className="fc-link" href={c.link} target="_blank" rel="noreferrer" data-teste="kommo">Abrir no Kommo</a>;
   if (!c.ok) return <><p className="pn-verm" role="alert">{c.erro}</p>{abrir}</>;
@@ -132,11 +151,11 @@ export function PainelConversa() {
       ) : <p>Nenhuma mensagem ainda.</p>}
       {pode ? (
         <>
-          <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} onPaste={colar} placeholder="Escreva ou cole uma imagem" aria-label="Mensagem ao cliente" data-teste="escrever"
+          <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => rascunhar(chave, { texto: e.target.value })} onPaste={colar} placeholder="Escreva ou cole uma imagem" aria-label="Mensagem ao cliente" data-teste="escrever"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); } }} />
           {colada && <div className="fc-colada" data-teste="colada">
             {/* eslint-disable-next-line @next/next/no-img-element -- imagem colada, ainda só neste navegador */}
-            <img src={colada.url} alt="Imagem colada, ainda não mandada" /><button type="button" className="fc-b" disabled={mandando} onClick={() => setColada(null)} data-teste="tirar-colada">Tirar</button></div>}
+            <img src={colada.url} alt="Imagem colada, ainda não mandada" /><button type="button" className="fc-b" disabled={mandando} onClick={() => rascunhar(chave, { colada: null })} data-teste="tirar-colada">Tirar</button></div>}
           <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void enviar(a); }} data-teste="arquivo-conversa" />
           <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando || Boolean(colada)} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
             <button type="button" className="fc-b ok" disabled={mandando || (!texto.trim() && !colada)} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>

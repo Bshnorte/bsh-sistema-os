@@ -19,7 +19,7 @@ import { Abas, reais } from "./Partes";
 type Aba = "orcamento" | "fotos" | "exemplos" | "vista" | "historico";
 
 /** Orçamento, fotos da máquina do cliente, vista explodida e andamento, sem sair da negociação. */
-export function MioloDaOs({ o, dados, mostraValor, gestor, reler }: { o: OsPainel; dados: OsAberta | null; mostraValor: boolean; gestor: boolean; reler: () => void }) {
+export function MioloDaOs({ o, dados, mostraValor, gestor, reler, contatos }: { o: OsPainel; dados: OsAberta | null; mostraValor: boolean; gestor: boolean; reler: () => void; /** Os contatos registrados desta OS, no alto do andamento. */ contatos: React.ReactNode }) {
   const [aba, setAba] = useState<Aba>("orcamento"), [desenho, setDesenho] = useState<DesenhoAberto | null>(null), [janela, setJanela] = useState<"" | "pix" | "desconto">("");
   if (!dados) return <div className="fc-miolo"><p role="status">Abrindo a OS…</p></div>;
   if (!dados.ok) return <div className="fc-miolo"><p className="pn-verm" role="alert">{dados.erro}</p></div>;
@@ -60,6 +60,7 @@ export function MioloDaOs({ o, dados, mostraValor, gestor, reler }: { o: OsPaine
             {desenho && <MostrarDesenho d={desenho} onFechar={() => setDesenho(null)} />}
           </>
         ))}
+        {aba === "historico" && contatos}
         {aba === "historico" && <ol className="fc-and">{r.andamento.map((a, n) => <li key={n}><small>{a.quando}</small> {a.texto}</li>)}</ol>}
       </div>
     </>

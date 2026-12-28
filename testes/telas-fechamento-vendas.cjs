@@ -108,7 +108,11 @@ const limpar = () => psql("delete from public.fechamento_vendas_contatos; delete
   await p.click(t('vender-cliente')); await p.waitForSelector(t('mesa-venda')); ok(/Fulano/.test(await txt(`${t('mesa-venda')} h2`)), 'nova venda pela ficha já com o cliente');
   await p.fill(t('busca'), 'Beltrana'); await p.click(t('no-bling')); await p.waitForSelector(`${t('clientes-achados')} li button`); ok(/Beltrana Teste/.test(await txt(t('clientes-achados'))), 'procura no cadastro do Bling');
   await p.fill(t('busca'), ''); await p.click(t('nova-venda')); await p.waitForFunction(() => document.querySelector('[data-teste=mesa-venda] h2')?.textContent === 'Nova venda'); await foto('vazia');
-  const abertas = psql('select count(*) from public.fechamento_vendas'); await p.click(t('nova-venda')); await p.waitForTimeout(800); ok(psql('select count(*) from public.fechamento_vendas') === abertas, 'clicar de novo aproveita a venda em branco');
+  const quantas = () => Number(psql('select count(*) from public.fechamento_vendas')), eram = quantas(); await p.click(t('nova-venda')); await p.waitForTimeout(1000); await p.click(t('nova-venda')); await p.waitForTimeout(500);
+  ok(quantas() === eram && psql("select count(*) from public.fechamento_vendas where cliente_nome is null and itens = '[]'::jsonb") === '0', 'abrir venda nova não grava nada vazio');
+  await p.fill(t('produto'), 'ZT-7000-1'); await p.click(t('buscar-produto')); await p.waitForSelector(t('item-cotacao')); await salvo(); await p.waitForFunction(() => /venda=\d+/.test(location.search));
+  ok(quantas() === eram + 1 && await p.getAttribute(t('mesa-venda'), 'data-venda') === new URL(p.url()).searchParams.get('venda'), 'o primeiro produto grava uma venda só, e ela ganha endereço');
+  await p.click(`${t('item-cotacao')} [aria-label=Mais]`); await p.waitForTimeout(1500); ok(quantas() === eram + 1 && /1\.000,00/.test(await txt(t('total-venda'))), 'e segue salvando na mesma venda');
   ok((await escritas()).length === antes + 1, 'nada mais foi ao Bling');
   // Celular
   await p.setViewportSize({ width: 390, height: 844 }); await p.goto(`${B}/fechamento?venda=${v1}`); await p.waitForSelector(t('mesa-venda')); await foto('venda-celular');

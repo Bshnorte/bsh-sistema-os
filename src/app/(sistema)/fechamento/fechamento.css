@@ -1,8 +1,21 @@
 /* Central de Fechamento, etapa 1. Usa a base .painel-novo do Painel; só o que é desta tela fica aqui. */
-.fc-mesa { display: grid; grid-template-columns: 310px minmax(0, 1fr) 300px; gap: 12px; flex: 1; min-height: 440px; }
-main:has(.fc) { padding-bottom: 14px; }
+.fc-mesa { display: grid; grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 400px; }
+.fc-fila { grid-area: 1 / 1; } .fc-os { grid-area: 1 / 3; } .fc-lado { grid-area: 1 / 5; } .fc-div.fila { grid-area: 1 / 2; } .fc-div.conversa { grid-area: 1 / 4; }
+.fc-mesa:not(:has(.fc-lado)) .fc-os { grid-column: 3 / 6; } .fc-mesa:not(:has(.fc-lado)) .fc-div.conversa { display: none; }
+.fc .fc-div { display: grid; place-items: center; background: none; border: 0; border-radius: 6px; padding: 0; cursor: col-resize; touch-action: none; }
+.fc-div::after { content: ""; width: 4px; height: 46px; border-radius: 3px; background: #a9b8c7; } .fc-div:hover::after, .fc-div:focus-visible::after { background: var(--pn-az); height: 90px; }
+/* Fila recolhida: fica só a tira com o botão de abrir. */
+.fc .fc-fila .fc-mostrar { display: none; writing-mode: vertical-rl; margin: 8px auto; padding: 12px 5px; font-size: 13px; }
+.fc .fc-recolher, .fc .fc-aumentar { padding: 5px 10px; font-size: 13px; }
+/* O alto da tela: uma faixa azul só. O menu das outras telas abre no botão. */
+.fc-barra { display: flex; align-items: center; gap: 8px; }
+.fc .fc-barra > button { background: #fff; color: #0d4d85; border: 1px solid #b9cfe3; border-radius: 8px; padding: 6px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.fc-barra .pn-seg button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+.fc-vistas { display: none; }
+main:has(.fc) { padding: 10px 14px; }
 /* A mesa ocupa o que sobra abaixo do menu, que no gestor tem duas ou três linhas. */
-@media (min-width: 1151px) {
+@media (min-width: 1001px) {
+  .fc .sem-fila .fc-fila .fc-mostrar { display: block; } .fc-mesa.sem-fila .fc-fila > :not(.fc-mostrar) { display: none; } .fc-mesa.sem-fila .fc-div.fila { visibility: hidden; }
   body:has(.fc) { display: flex; flex-direction: column; height: 100dvh; }
   body:has(.fc) > main { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
   .painel-novo.fc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -19,8 +32,8 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc .fc-topo .fc-b { padding: 6px 11px; }
 .fc-fila .fc-abas button { flex: 1 1 auto; padding: 5px 3px; font-size: 13px; white-space: nowrap; }
 .fc-fila .fc-abas em { margin-left: 3px; font-size: 12px; }
-.fc-os .fc-abas { align-self: flex-start; margin-top: 10px; }
-.fc-os .fc-abas button { padding: 5px 8px; font-size: 13.5px; }
+.fc-os .fc-abas { align-self: flex-start; margin-top: 10px; max-width: calc(100% - 24px); flex-wrap: wrap; }
+.fc-os .fc-abas button { padding: 5px 8px; font-size: 13.5px; white-space: nowrap; flex: none; }
 .fc-lista { overflow: auto; padding: 0 0 12px; flex: 1; }
 .fc-lista h3, .fc-lista > p { margin: 14px 12px 6px; }
 .fc-lista ul, .fc-outras { list-style: none; margin: 0; padding: 0; }
@@ -42,7 +55,9 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc-faixa ol { margin: 4px 0; padding-left: 20px; }
 .fc-faixa.am { background: #fff6da; } .fc-faixa.vm { background: #fdeeec; } .fc-faixa.az { background: var(--pn-azc); }
 .fc-nota { margin: 8px 12px 0; font-size: 13.5px; color: #3f5468; }
-.fc-miolo { flex: 1 1 200px; overflow: auto; padding: 12px 14px; min-height: 160px; }
+/* O meio rola inteiro: o nome do cliente e os botões de decisão ficam sempre à vista. */
+.fc-mesa .fc-os { overflow: auto; } .fc-os > * { flex: none; } .fc-os > .fc-cab, .fc-os > .fc-pe { position: sticky; z-index: 3; background: #fff; } .fc-os > .fc-cab { top: 0; } .fc-os > .fc-pe { bottom: 0; }
+.fc-os > .fc-miolo { flex: 1 0 auto; } .fc-miolo { overflow-x: auto; padding: 12px 14px; }
 .fc-itens { width: 100%; border-collapse: collapse; }
 .fc-itens th { text-align: left; font-size: 13px; color: var(--pn-sv); font-weight: 600; }
 .fc-itens th, .fc-itens td { padding: 7px 4px; border-bottom: 1px solid #e6ecf2; }
@@ -78,10 +93,16 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc .fc-b.ok { background: #14704a; border-color: #14704a; color: #fff; }
 .fc .fc-b.ok:hover { background: #0f5a3b; }
 .fc .fc-link { background: none; border: 0; color: var(--pn-az); text-decoration: underline; padding: 0 0 0 8px; font-size: 13px; }
-.fc-lado { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.fc-lado .pn-cx { flex: none; padding: 12px 14px; }
+.fc-lado { display: flex; flex-direction: column; overflow: hidden; }
+.fc-lado .pn-cx { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; }
+.fc-cabc { display: flex; align-items: center; gap: 8px; } .fc-cabc span { flex: 1; color: var(--pn-sv); font-size: 13px; }
 .fc-lado p { margin: 6px 0; } .fc-lado .fc-nota { margin: 8px 0 0; }
 .fc .fc-outras button { padding: 8px 6px; border-top: 1px solid #e6ecf2; border-left: 0; }
+.fc-tira { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; padding: 7px 14px; border-bottom: 1px solid var(--pn-bd); font-size: 13.5px; color: #3f5468; flex: none; } .fc-tira .fc-link { padding: 0; } .fc-tira > span:empty { display: none; }
+.fc-loja { gap: 6px; max-height: 92px; overflow: auto; background: #fffaf0; }
+.fc .fc-loja button { background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 4px 9px; font-size: 13px; font-weight: 400; text-align: left; } .fc .fc-loja button:hover { border-color: var(--pn-az); }
+.fc-msg-recusa { margin: 8px 14px 0; }
+.fc-cliente-venda { margin-bottom: 12px; }
 .fc-copiar { margin-top: 10px; }
 .fc-copiar pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13.5px; background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 9px 11px; margin: 0 0 7px; }
 .fc-copiar small { margin-left: 8px; }
@@ -95,17 +116,22 @@ main:has(.fc) { padding-bottom: 14px; }
 .painel-novo .fc-campo { width: 100%; margin-top: 8px; font-size: 15px; }
 .fc-vazia { padding: 20px; }
 
-@media (max-width: 1150px) { .fc-mesa { grid-template-columns: 250px minmax(0, 1fr); } .fc-fila { max-height: calc(100vh - 96px); position: sticky; top: 8px; grid-row: span 2; } .fc-lado { grid-column: 2; } }
+@media (max-width: 1000px) {
+  .fc-mesa { grid-template-columns: 250px minmax(0, 1fr) !important; grid-template-rows: auto; gap: 12px; align-items: start; }
+  .fc-fila { max-height: calc(100vh - 96px); position: sticky; top: 8px; grid-area: 1 / 1 / 3 / 2; } .fc-mesa .fc-os, .fc-mesa:not(:has(.fc-lado)) .fc-os { grid-area: 1 / 2; } .fc-lado { grid-area: 2 / 2; }
+  .fc .fc-div, .fc-modos, .fc .fc-recolher, .fc .fc-aumentar { display: none; }
+}
 @media (max-width: 760px) {
-  .fc-mesa { display: flex; flex-direction: column; min-height: 0; }
-  .fc-fila { position: static; max-height: 46vh; }
+  .fc-mesa { display: flex; flex-direction: column; align-items: stretch; min-height: 0; }
+  .fc-fila { position: static; max-height: none; }
+  .fc .fc-menu { display: none; } .fc-barra { flex-wrap: wrap; margin-bottom: 10px; } .fc-vistas { display: flex; flex: 1 1 100%; } .fc-vistas button { flex: 1; min-height: 42px; }
+  .fc:not([data-vista=fila]) .fc-fila, .fc:not([data-vista=mesa]) .fc-os, .fc:not([data-vista=conversa]) .fc-lado { display: none; }
   .fc-tres { grid-template-columns: 1fr; }
   .fc .fc-pe .fc-b { flex: 1 1 100%; margin: 0; min-height: 44px; }
 }
 .painel-novo.fc .pn-jan { margin: auto; }
-.fc-lado .cot-linha { flex-wrap: wrap; }
-.fc-lado .cot-linha input { flex: 1 1 100%; }
-.fc-conversa ol { list-style: none; margin: 6px 0; padding: 8px; max-height: 300px; overflow: auto; background: #eef3f7; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.fc-conversa { flex: 1; min-height: 0; display: flex; flex-direction: column; } .fc-conversa > * { flex: none; }
+.fc-conversa ol { list-style: none; margin: 6px 0; padding: 8px; flex: 1 1 0; min-height: 120px; overflow: auto; background: #eef3f7; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .fc-conversa li { max-width: 88%; padding: 6px 9px; border-radius: 9px; background: #fff; font-size: 13.5px; overflow-wrap: anywhere; }
 .fc-conversa li.nossa { align-self: flex-end; background: #dcf1e4; } .fc-conversa li.dele { align-self: flex-start; }
 .fc-conversa li.dia { align-self: center; background: none; padding: 2px; font-size: 12px; color: var(--pn-sv); }
@@ -119,16 +145,22 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc-brindes form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; } .fc-brindes label { flex: 1 1 130px; font-size: 13px; margin: 0; } .fc-brindes ul { margin: 6px 0; padding-left: 18px; }
 .fc-colada { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 8px; }
 .fc-colada img { max-width: 170px; max-height: 110px; border: 1px solid var(--pn-bd); border-radius: 6px; display: block; }
-@media (min-width: 1151px) { .fc-conversa ol { max-height: clamp(150px, calc(100dvh - 450px), 300px); } }
+@media (max-width: 1000px) { .fc-conversa ol { flex: none; max-height: 56dvh; } }
+.fc-mesa[data-modo=conversa] .fc-conversa li { max-width: min(80%, 620px); font-size: 15px; } .fc-mesa[data-modo=conversa] .fc-conversa li img { width: 260px; height: 190px; } .painel-novo .fc-mesa[data-modo=conversa] .fc-conversa textarea { min-height: 92px; font-size: 15px; }
 /* A Chavinha cobria a conversa e os botões: nesta tela o mascote e o lembrete (um por vez) ficam na faixa azul, ao lado do logo. */
 @media (min-width: 761px) {
   body:has(.painel-novo.fc) .topo .marca { margin-right: calc(100% - 220px); }
+  body:has(.painel-novo.fc:not(.com-menu)) :is(.topo .abas, .topo-direita) { display: none; }
+  .fc-barra { position: absolute; top: 11px; left: 200px; z-index: 1; }
   body:has(.painel-novo.fc) .chv-botao { position: absolute; top: 5px; right: 18px; bottom: auto; width: 54px; height: 46px; }
   body:has(.painel-novo.fc) .chv-botao img { width: 42px; }
-  body:has(.painel-novo.fc) .chv-lembretes { position: absolute; top: 5px; right: 88px; bottom: auto; width: min(620px, calc(100vw - 310px)); }
+  body:has(.painel-novo.fc) .chv-lembretes { position: absolute; top: 5px; right: 88px; bottom: auto; width: min(620px, calc(100vw - 790px)); }
   body:has(.painel-novo.fc) .chv-lembrete { align-items: center; padding: 4px 10px; box-shadow: none; }
   body:has(.painel-novo.fc) .chv-lembrete .chv-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body:has(.painel-novo.fc) .chv-lembrete .chv-acoes { flex-direction: row; }
   body:has(.painel-novo.fc) .chv-lembrete ~ .chv-lembrete { display: none; }
+  body:has(.painel-novo.fc) .chv-lembrete .chv-acoes button { white-space: nowrap; }
 }
+@media (min-width: 761px) and (max-width: 1000px) { body:has(.painel-novo.fc) .chv-lembretes { width: calc(100vw - 500px); } }
+@media (min-width: 1001px) and (max-width: 1200px) { body:has(.painel-novo.fc) .chv-lembrete .chv-txt { display: none; } }
 @media (max-width: 760px) { main:has(.fc) { padding-bottom: 96px; } }

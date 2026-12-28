@@ -157,7 +157,7 @@ const limpar = () => psql(`delete from public.exemplos_problemas where titulo li
   await p.waitForSelector('[data-teste=recusa]');
   ok(recusaNoBanco(760001) === 'Preço|motoboy|t|105.00|30.00|f|depois|t|ap|nao_vai|t', 'recusa e contato gravados juntos: ' + recusaNoBanco(760001));
   const falta = await txt('[data-teste=falta-bling]');
-  ok(/Montar equipamento/.test(falta) && /RECEBER NA ENTREGA/.test(falta) && /motoboy R\$ 30,00, total R\$ 135,00/.test(await txt('[data-teste=cliente]')), 'passos do Bling e mensagem ao cliente');
+  ok(/Montar equipamento/.test(falta) && /RECEBER NA ENTREGA/.test(falta) && /motoboy R\$ 30,00, total R\$ 135,00/.test(await p.locator('.fc-msg-recusa').textContent()), 'passos do Bling e mensagem ao cliente');
   await p.click('[data-teste=falta-bling] [data-teste=copiar]');
   ok((await p.evaluate(() => navigator.clipboard.readText())).startsWith('RECUSA DEFINITIVA'), 'copiar para o Bling');
   await foto('recusada');

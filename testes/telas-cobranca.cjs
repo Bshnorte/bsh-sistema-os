@@ -39,7 +39,7 @@ const limpar = () => psql("delete from public.fechamento_mensagens; delete from 
   const ida = await g.request.get(B + '/api/bling/conectar', { maxRedirects: 0 });
   await g.goto(`${B}/api/bling/retorno?code=codigo-ok&state=${new URL(ida.headers().location).searchParams.get('state')}`);
   const p = await entrar('vendedora.painel@exemplo.com', 'Vendedor-12345');
-  const abrir = async (n, x = p) => { await x.goto(`${B}/fechamento?os=${763000 + n}`); await x.waitForSelector(t('miolo-orcamento')); await x.waitForSelector(t('conversa')); };
+  const abrir = async (n, x = p) => { await x.goto(`${B}/fechamento?os=${763000 + n}`); await x.waitForSelector(t('miolo-orcamento')); await x.waitForSelector(t('conversa'), { state: 'attached' }); };
   const pix = async (n, x = p) => { await abrir(n, x); await x.click(t('cobrar-pix')); await x.waitForSelector('.pn-jan [data-teste=pix-valor], .pn-jan [role=alert], .pn-jan [data-teste=chave-pix]'); return (await x.locator('.pn-jan').innerText()).replace(/\s+/g, ' '); };
   const foto = async (nome, x = p) => { if (shots) await x.screenshot({ path: `${shots}/${nome}.png` }); };
 
