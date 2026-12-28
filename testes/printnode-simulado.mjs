@@ -16,7 +16,7 @@ http.createServer((req, res) => {
   if (url.pathname === "/_trabalhos") return json(200, trabalhos);
   if (req.headers.authorization !== `Basic ${Buffer.from("chave-de-teste:").toString("base64")}`) return json(401, { message: "sem chave" });
   let m;
-  if ((m = /^\/printers\/(\d+)$/.exec(url.pathname))) return json(200, [{ id: Number(m[1]), name: "Argox OS-214 plus", state: "online", computer: { id: 1, name: "BALCAO", state: pc } }]);
+  if ((m = /^\/printers\/(\d+)$/.exec(url.pathname))) return json(200, [{ id: Number(m[1]), name: m[1] === "76071879" ? "MP-4200 TH" : "Argox OS-214 plus", state: "online", computer: { id: 1, name: "BALCAO", state: pc } }]);
   if (url.pathname === "/printjobs" && req.method === "POST") {
     let corpo = "";
     req.on("data", (c) => (corpo += c));

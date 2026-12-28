@@ -1,15 +1,17 @@
 // Picking na térmica MP-4200 TH (comandos ESC/POS). Nada é impresso.
 // Uso: node --experimental-strip-types testes/picking-termica.mts
-import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, textoEstoque, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
+import { comandosPicking, impressoraErrada, juntarColeta, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, quebrar, SEM_SACOLAS, textoEstoque, textoTermica, type PapelTermica } from "../src/lib/picking-termica.ts";
 
 import { lerLocal, ordemRota, ROTA, textoLocal } from "../src/lib/rota-estoque.ts";
+import type { Reserva } from "../src/lib/reservas.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
 const cortes = (s: string) => s.split("\x1bi").length - 1;
 
 const p = (chave: string, qtd: number, local: string, sit = "") => ({ chave, codigo: chave, nome: `Peça ${chave}`, qtd, sit, local, saldo: 3 });
-const lote: PapelTermica = { lote: 12, folhas: [
+const na = (sacola: number, qtd = 1, mais: Partial<Reserva> = {}): Reserva => ({ sacola, qtd, n: String(sacola), maq: "", saida: null, origem: "Estoque", conta: true, ...mais });
+const lote: PapelTermica = { lote: 12, sacolas: { X: [na(2)], Y: [na(8, 1, { conta: false, origem: "Hunter OS 90000" }), na(6, 1, { conta: false, entrada: "falta", origem: "Compra Loja" })] }, folhas: [
   { n: "94254", maq: "SERRA MÁRMORE", sacola: 1, saida: "sai seg 28/12", pecas: [p("X", 1, "B-2"), p("Y", 1, ""), p("Z", 1, "A-1", "ok")] },
   { n: "95081", maq: "FURADEIRA", sacola: 2, saida: "sai ter 29/12", pecas: [p("X", 2, "B-2")] },
 ] };
@@ -24,9 +26,19 @@ ok(tudo.includes("1o / LOTE 12") && tudo.includes("2o / LOTE 12"), "ordem e lote
 const c = juntarColeta(lote.folhas);
 ok(c.length === 2 && c[0].codigo === "X" && c[0].qtd === 3 && c[1].codigo === "Y", "coleta soma a peça igual, pula a que já está na sacola e deixa sem local no fim");
 ok(juntarColeta([{ pecas: [{ ...p("X", 2, "B"), sit: "falta", tem: 1 }] }])[0].qtd === 1, "coleta não pede de novo o que já está na sacola");
-ok(um.includes("estoque 8, 5 livres, S5/2 S9/1\n") && !comandosPicking({ ...lote, folhas: [{ ...lote.folhas[0], pecas: [{ ...p("X", 1, ""), saldo: null }] }] }, "pickings").includes("estoque"), "estoque em letra pequena, com as outras sacolas; sem leitura do Bling não aparece");
-ok(textoEstoque({ saldo: null, outras: "S5/1" }) === "S5/1" && textoEstoque({ saldo: 0, outras: "" }) === "estoque 0", "sem o Bling, a sacola aparece mesmo assim");
-ok(juntarColeta([{ pecas: [{ ...p("X", 1, "B"), outras: "S2/1 S5/1" }] }, { pecas: [{ ...p("X", 1, "B"), outras: "S5/1 S9/1" }] }])[0].outras === "S2/1 S5/1 S9/1", "coleta junta as sacolas das OS sem repetir");
+// Os três números em todo papel (gestor, 28/12/2026).
+const plano = (t: string) => t.replace(/\x1d![\s\S]|\x1bE[\s\S]/g, "").replace(/\n/g, " ");
+for (const tipo of ["pickings", "coleta"] as const) {
+  const onde = tipo === "coleta" ? "supermercado" : "picking", papel = plano(comandosPicking(lote, tipo));
+  ok(papel.includes("estoque 3, livres 2, sacolas S2/1"), `${onde}: estoque, livres e sacolas`);
+  ok(papel.includes("estoque 3, livres 3, sacolas S8/1 Hunter, S6/1 sem entrada"), `${onde}: peça do Hunter e comprada sem entrada aparecem e não descontam`);
+  ok(plano(comandosPicking({ ...lote, sacolas: {} }, tipo)).includes("estoque 3, livres 3, sem sacola"), `${onde}: sem sacola, diz que não tem`);
+  const falhou = plano(comandosPicking({ ...lote, sacolas: null }, tipo));
+  ok(falhou.includes(textoTermica(SEM_SACOLAS)) && falhou.includes("estoque 3, sacolas nao lidas") && !falhou.includes("livres"), `${onde}: leitura das sacolas falhou, o papel avisa e não inventa o livre`);
+  ok(!papel.includes(textoTermica(SEM_SACOLAS)), `${onde}: com a leitura certa, sem aviso`);
+}
+ok(plano(comandosPicking(lote, "coleta")).startsWith("\x1b@") && plano(comandosPicking(lote, "coleta")).includes("SUPERMERCADO"), "a lista conferida é a do supermercado");
+ok(textoEstoque({ chave: "X", saldo: null }, { X: [na(5)] }) === "estoque ?, sacolas S5/1" && textoEstoque({ chave: "X", saldo: 0 }, {}) === "estoque 0, livres 0, sem sacola", "sem o Bling, a sacola aparece mesmo assim");
 ok(textoTermica("Ação – peça\x1bi\n2º") === "Acao - peca i 2o", "sem acento e sem comando escondido no nome");
 ok(quebrar("A".repeat(45), 40).join("|") === `${"A".repeat(40)}|${"A".repeat(5)}`, "código comprido não estoura a bobina");
 // Nenhuma linha passa da largura, contando o tamanho da letra.

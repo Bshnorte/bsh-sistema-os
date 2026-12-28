@@ -15,7 +15,7 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
-import { deOutras, livre, type Reservas, textoReservas } from "@/lib/reservas";
+import type { Reservas } from "@/lib/reservas";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
@@ -130,14 +130,12 @@ export async function apagarAnotacao(notaId: number): Promise<R> {
 // ───────────── separar ─────────────
 
 export type LinhaSeparar = {
-  chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; livre: number | null; lote: number | null;
-  /** "S5/1 oficina/1": a mesma peça separada para outra OS. */
-  outras: string;
+  chave: string; codigo: string; nome: string; qtd: number; tem: number; sit: string; texto: string; origem: string | null; local: string; saldo: number | null; lote: number | null;
   /** A mesma peça está na sacola de uma OS que sai depois. */
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
 };
-export type FolhaOs = { id: number; n: string; maq: string; cli: string; sacola: number; saida: string; pecas: LinhaSeparar[] };
-export type Separacao = { folhas: FolhaOs[]; semBling: boolean; lote: number | null };
+export type FolhaOs = { id: number; n: string; maq: string; cli: string; sacola: number; saida: string; dia: string | null; pecas: LinhaSeparar[] };
+export type Separacao = { folhas: FolhaOs[]; semBling: boolean; lote: number | null; /** Por peça, todas as sacolas onde ela está, também as destas OS. null = não consegui ler. */ sacolas: Reservas | null };
 
 /** Abre a separação de uma ou mais OS: reserva a sacola, lê saldo e local no Bling. */
 export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao; erro?: string }> {
@@ -148,22 +146,23 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
     let semBling = false;
     const [produtos, reservas] = await Promise.all([
       produtosPorCodigo(codigos).catch(() => { semBling = true; return new Map<string, { id: number; saldo: number }>(); }),
-      carregarReservas().catch(() => ({}) as Reservas),
+      carregarReservas().catch((e) => { console.error("separação, sacolas", e instanceof Error ? e.message : e); return null; }),
     ]);
     const idsProd = codigos.map((c) => produtos.get(chaveCodigo(c))?.id).filter((x): x is number => Boolean(x));
     const locais: Record<number, string> = {};
     for (let i = 0; i < idsProd.length; i += 30) Object.assign(locais, await locaisPorId(idsProd.slice(i, i + 30)).catch(() => ({})));
-    const folhas: FolhaOs[] = [];
+    const folhas: FolhaOs[] = [], sacolas: Reservas | null = reservas && {};
     for (const o of alvo) {
       const sacola = await darSacola(admin, o.id);
       folhas.push({
-        id: o.id, n: o.n, maq: o.maq, cli: o.cli, sacola, saida: textoSaida(o, of.entrada.agora),
+        id: o.id, n: o.n, maq: o.maq, cli: o.cli, sacola, saida: textoSaida(o, of.entrada.agora), dia: o.saida,
         pecas: o.pecas.map((p) => {
-          const prod = produtos.get(chaveCodigo(p.codigo)), presas = deOutras(reservas[chaveCodigo(p.codigo) || p.chave], o.n).filter((r) => r.conta), saldo = semBling ? null : prod ? prod.saldo : 0;
+          const prod = produtos.get(chaveCodigo(p.codigo)), saldo = semBling ? null : prod ? prod.saldo : 0;
+          if (sacolas) sacolas[p.chave] = reservas![chaveCodigo(p.codigo) || p.chave] ?? [];
           const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
             chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
-            local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo, livre: saldo == null ? null : livre(saldo, presas), outras: textoReservas(presas),
+            local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo,
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
         }).sort(ordemRota),
@@ -175,7 +174,7 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
       if (error) throw new Error(error.message);
       lote = Number(data.id);
     }
-    return { dados: { folhas, semBling, lote } };
+    return { dados: { folhas, semBling, lote, sacolas } };
   });
 }
 
