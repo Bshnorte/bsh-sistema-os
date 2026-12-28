@@ -23,7 +23,7 @@ import { lerSacolaDaOs } from "@/lib/sacola-da-os";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote, regraDeCompra } from "@/lib/compras-servidor";
 import {
-  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mudaNoBling, podeLiberarSacola, NOME_SIT, nomeDia, numero,
+  AGUARDANDO, chaveAviso, conferirPrazo, CONSERTAR, dentroDoCorte, deveAguardar, diaDe, diaDoIso, esperaRemontar, falta, faltam, filaDaSituacao, IMPEDIDA, janelas, montarQuadro, MOTIVO_COM_PECA, MOTIVOS_IMPEDIDA, MOTIVOS_PARADA, mudaNoBling, podeLiberarSacola, nomeDia, situacaoDaPeca, numero,
   outrasSacolas, paraIso, podeImpedir, porSaida, quando, sugerir, textoDivergencia, textoParcial, textoSaida, type Os, type Tipo,
 } from "@/lib/oficina";
 
@@ -170,7 +170,7 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
           if (sacolas) sacolas[p.chave] = reservas![chaveCodigo(p.codigo) || p.chave] ?? [];
           const outra = p.sit === "ok" ? undefined : of.entrada.os.filter((x) => x.id !== o.id && x.st === "separar" && porSaida(x, o) > 0 && x.pecas.some((y) => y.chave === p.chave && y.sit === "ok" && y.qtd >= falta(p))).sort(porSaida).at(-1);
           return {
-            chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${NOME_SIT[p.sit]}`, origem: p.origem, lote: p.lote,
+            chave: p.chave, codigo: p.codigo, nome: p.nome, qtd: p.qtd, tem: p.tem, sit: p.sit, texto: p.sit === "ok" ? `${p.origem ?? "Estoque"}, na sacola` : `${textoParcial(p)}${situacaoDaPeca(p, of.entrada.agora)}`, origem: p.origem, lote: p.lote,
             local: prod ? textoLocal(locais[prod.id] ?? "") : "", saldo,
             outra: outra ? { id: outra.id, n: outra.n, sacola: outra.sacola, saida: textoSaida(outra, of.entrada.agora) } : null,
           };
@@ -357,7 +357,7 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     if (o.st !== "separar") throw new Aviso(`A OS ${n} não está esperando ir para a oficina.`);
     if (o.esperaLavar) throw new Aviso(`A OS ${n} já foi mandada. Só falta lavar.`);
     const f = faltam(o);
-    if (f.length && !o.semPecaOk && !liberar) return { id: o.id, faltando: f.map((p) => ({ nome: p.nome, texto: NOME_SIT[p.sit] })) };
+    if (f.length && !o.semPecaOk && !liberar) return { id: o.id, faltando: f.map((p) => ({ nome: p.nome, texto: situacaoDaPeca(p, of.entrada.agora) })) };
     const agora = new Date().toISOString();
     await gravarOs(admin, o.id, {
       na_oficina_em: agora, na_oficina_por: eu.id, sacola: null,

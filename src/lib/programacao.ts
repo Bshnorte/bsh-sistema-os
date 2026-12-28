@@ -3,7 +3,7 @@
 // Teste: npm run teste:programacao
 import {
   cadeados, completa, clienteVem, dataNaFila, dataVelha, daTempo, ddmm, diaDe, diaDoIso, diaIso, duracao, encaixa, esperaRemontar, faltam, FIM, FOLGA_MIN, hora, INICIO, janelas, janelasCheias, limite, lojaAbre, montarQuadro, naSacola,
-  nomeDia, NOME_SIT, NOME_TIPO, paraSeparar, porSaida, primeiraSaida, prontaParaOficina, quando, salvaNoSabado, semana, semVer, tempoDe, tempoMontar, textoSaida, tipoNaJanela, atrasoDias, vaiEsperar,
+  nomeDia, textoSit, NOME_TIPO, paraSeparar, porSaida, primeiraSaida, prontaParaOficina, quando, salvaNoSabado, semana, semVer, tempoDe, tempoMontar, textoSaida, tipoNaJanela, atrasoDias, vaiEsperar,
   type Entrada, type Os, type Pessoa, type Quadro, type Slot, type Tipo, type Trava, type Travas,
 } from "./oficina.ts";
 
@@ -324,7 +324,7 @@ export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
     id: o.id, n: o.n, maq: o.maq, cli: o.cli, local, sacola: o.sacola, sinal: sn, excecao: excecaoSabado(o, q), filtros, lavada: semPeca ? null : o.limpa, pecas: semPeca ? null : [naSacola(o), o.pecas.length],
     vem: o.saida ? vemTx(o, agora) : "", velha: velha ? { dias: atrasoDias(o, agora), era: ddmm(diaDoIso(o.saida!)), proposta: o.novaData ? dataTx(diaDoIso(o.novaData), null, hoje) : null } : null,
     pronta: textoPronta(o, q), prevista: Boolean(f?.prev), acao: acaoDe(o, q, s), situacao: situacaoCurta(o, q), segura: g,
-    sit: falta ? `falta ${falta.nome.toLowerCase()}, ${falta.previsto ? `chega ${quando(falta.previsto, agora)}` : NOME_SIT[falta.sit].replace(/^falta, /, "")}` : s && !s.fazendo ? `${NOME_TIPO[s.t]} ${quando(s.s, agora)}` : g ? g.que.toLowerCase() : "",
+    sit: falta ? `falta ${falta.nome.toLowerCase()}, ${falta.previsto ? `chega ${quando(falta.previsto, agora)}` : textoSit(falta).replace(/^falta, /, "")}` : s && !s.fazendo ? `${NOME_TIPO[s.t]} ${quando(s.s, agora)}` : g ? g.que.toLowerCase() : "",
     slot: s && !s.fazendo ? { k: s.k, q: s.q, dia: diaDe(s.s), texto: `${maiuscula(NOME_TIPO[s.t])} ${textoSlot(q, s)}`, preso: Boolean(s.preso), ate: s.preso && trava?.ate != null ? nomeDia(trava.ate, hoje) : null } : null,
     servicos: (["l", "o", "m", "r"] as Tipo[]).flatMap((t) => { const y = pl[t] ?? (t === "m" ? q.pj.os.get(o.id)?.m : undefined); return y ? [`${maiuscula(NOME_TIPO[t])}: ${pl[t] ? "" : "prevista "}${y.fazendo ? `agora, até ${hora(y.e)}` : quando(y.s, agora)}, ${nomeDe(q, y.q)}`] : []; }),
     busca: semAcento([o.n, o.maq, o.cli, local ?? "", ...o.pecas.flatMap((p) => [p.nome, p.codigo])].join(" ")), ordem: (velha ? 3 : sn === "espera" ? 0 : sn === "folga" ? 1 : 2) * 1e9 + (o.saida ? diaDoIso(o.saida) * DIA + (o.minuto ?? FIM) : 9e8),

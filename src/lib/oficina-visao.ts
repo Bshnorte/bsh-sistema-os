@@ -1,6 +1,6 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
 import {
-  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, NOME_SIT, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, textoParcial, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, situacaoDaPeca, textoParcial, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
@@ -49,7 +49,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
     pecas: o.pecas.map((p) => ({
       chave: p.chave, codigo: p.usado || p.codigo, nome: p.nome, qtd: p.qtd,
-      texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${textoParcial(p)}${NOME_SIT[p.sit]}${p.lote ? `, lote ${p.lote}` : ""}${p.chega ? `, chega em ${p.chega}` : ""}`,
+      texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${textoParcial(p)}${situacaoDaPeca(p, agora)}`,
       tom: p.sit === "ok" ? "ok" : p.sit === "comprada" ? "caminho" : p.sit ? "falta" : "",
     })),
   };

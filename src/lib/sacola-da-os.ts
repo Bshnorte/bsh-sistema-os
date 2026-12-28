@@ -7,7 +7,7 @@ export async function lerSacolaDaOs(admin: ReturnType<typeof clienteAdmin>, id: 
     admin.from("oficina_os").select("sacola").eq("bling_id", id).maybeSingle(),
     admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").eq("os_bling_id", id).order("ordem"),
     admin.from("oficina_pecas").select("*").eq("bling_id", id),
-    admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, codigo_usado, qtd").eq("bling_id", id).in("situacao", ["cotando", "marcus", "comprada"]),
+    admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, codigo_usado, qtd, fornecedor, pedido_em").eq("bling_id", id).in("situacao", ["cotando", "marcus", "comprada"]),
   ]);
   if (nossa.error || itens.error || estados.error || compras.error) return null;
   const pecas = [...(montarPecas(itens.data, estados.data, compras.data).get(id)?.values() ?? [])];

@@ -2,7 +2,7 @@
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, porFornecedor, resumir, vencimento, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
   atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
-  proximoNivel, receber, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
+  proximoNivel, receber, repartirChegada, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
 
@@ -75,6 +75,8 @@ const escolhida = dividir({ ...varias, cotacoes: varias.cotacoes.map((c) => ({ .
 ok(escolhida.partes.map((x) => `${x.fornecedor}${x.qtd}`).join() === "Gama3,Xavier2" && !escolhida.sobra.length, "escolhida a que tem 3: as outras 2 vêm do próximo, nunca da internet", escolhida.partes);
 ok(cobertura([{ ...inteira, itens: l.itens.map((i) => ({ ...i, fornecedor: "Gama" })) }], r, false).size === 2 && cobertura([{ ...inteira, itens: l.itens.map((i) => ({ ...i, fornecedor: "Gama", situacao: "chegou" as const })) }], r, false).size === 0, "depois de liberada vale o gravado; o que já chegou não conta de novo");
 ok(receber([{ id: 1, qtd: 3 }, { id: 2, qtd: 1 }, { id: 3, qtd: 2 }], { 1: 2, 2: 9 }).map((x) => `${x.veio}/${x.falta}`).join() === "2/1,1/0,0/2", "recebe parte, nunca mais do que pediu");
+const chegaram = (total: number) => { const x = repartirChegada([{ id: 9, qtd: 1 }, { id: 2, qtd: 2 }, { id: 5, qtd: 1 }], total); return [x[9], x[2], x[5]].join(); };
+ok(chegaram(2) === "1,1,0" && chegaram(9) === "1,2,1" && chegaram(0) === "0,0,0", "veio menos: quem sai antes leva primeiro, estoque por último", chegaram(2));
 ok(textoCompra("Gama", [{ codigo: "A", qtd: 1, preco: 10 }, { codigo: "A", qtd: 2, preco: 10 }], "Bia Souza").replace(/\s/g, " ") === "Bia, pode separar para a BSH Norte: A, 3 un., R$ 10,00 cada" && textoCompra("Makita", [{ codigo: "A", qtd: 1, preco: 10 }]) === "A\t1", "texto do pedido de compra");
 ok(unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: 1, recebida: 2 }, 5) === 3 && unidadesNaSacola({ situacao: "ok", origem: "Compra Gama", guardada: 1 }, 5) === 5 && unidadesNaSacola({ situacao: "ok", origem: "Estoque", guardada: 2 }, 5) === 2, "sacola soma estoque e a parte que chegou");
 // Escolha do lote todo, contando a busca em cada fornecedor.
