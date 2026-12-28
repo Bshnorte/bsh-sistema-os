@@ -19,6 +19,7 @@ const fixa = lerRetorno("ZT-1 R$ 50,00 2 horas\nZT-2 não tenho", ["ZT-1", "ZT-2
 ok(leuTudo(fixa, ["ZT-1", "ZT-2"]) && !leuTudo(fixa, ["ZT-1", "ZT-2", "ZT-3"]), "leitura fixa completa não gasta IA");
 const j = juntar(fixa, new Map([["ZT-1", { naoTem: false, preco: 55, qtd: null, prazo: null, duvida: null }]]));
 ok(/duas leituras/.test(j.get("ZT-1")!.duvida ?? "") && j.get("ZT-1")!.prazo === "2 horas" && j.get("ZT-2")!.naoTem, "as duas leituras discordam: o PCP confere", j.get("ZT-1"));
+ok(lerDaIa(JSON.stringify({ pecas: [{ n: 1, tem: true, preco: 40, duvida: "só o eixo." }] }), "40", P)!.get("ZT-1")!.duvida === "só o eixo", "a dúvida não termina com dois pontos finais");
 const env = textoParaLer("tenho", P);
 ok(/1\. código ZT-1, ROTOR, 2 un\./.test(env) && !/OS |cliente/i.test(env), "para a IA vão só código, nome e quantidade", env);
 
