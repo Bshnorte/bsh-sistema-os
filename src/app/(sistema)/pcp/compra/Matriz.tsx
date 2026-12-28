@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { freteDe, reais, type Cotacao, type ItemCompra } from "@/lib/compras";
+import { freteDe, mudaTudo, reais, type Cotacao, type ItemCompra } from "@/lib/compras";
 import type { Fornecedor } from "@/lib/compras-servidor";
 import type { LinhaVista } from "./Compra";
 import { blocos, CabecaDaOs, e, type OsVista } from "./Tabela";
@@ -19,7 +19,7 @@ export function colunas(linhas: LinhaVista[], mais: string[]): string[] {
 }
 
 type Acoes = {
-  perguntar: (l: LinhaVista, f: string, sim: boolean) => void; escolher: (l: LinhaVista, f: string) => void; retorno: (f: string) => void; corrigir: (l: LinhaVista) => void;
+  perguntar: (l: LinhaVista, f: string, sim: boolean) => void; tudo: (f: string, sim: boolean) => void; escolher: (l: LinhaVista, f: string) => void; retorno: (f: string) => void; corrigir: (l: LinhaVista) => void;
   enviar: (l: LinhaVista) => void; frete: (f: string, v: number | null) => void;
 };
 
@@ -38,7 +38,8 @@ export function Matriz({ linhas, os, fornecedores, fretes, frete, ocupado, hunte
         <span className="of-acoes">{topo}{fornecedores.filter((f) => !cols.includes(f.nome)).map((f) => <button key={f.nome} type="button" className="of-b" onClick={() => setMais([...mais, f.nome])} data-teste={`mais-${f.nome}`}>+ {f.nome}</button>)}</span></div>
       <div className="mz-rola" tabIndex={0} role="region" aria-label="Peças de cada OS e fornecedores"><table className="mz" data-teste="tabela-compra">
         <thead><tr><th scope="col" className="mz-os">OS, por data de saída</th><th scope="col" className="mz-pe">Peça</th><th scope="col" className="mz-hu">Hunter<small>peça usada, sem custo</small></th>
-          {cols.map((f) => <th key={f} scope="col" className="mz-f">{f}{pendente(f) && <button type="button" className="of-ln" onClick={() => acoes.retorno(f)} data-teste={`retorno-${f}`}>pôr a resposta</button>}</th>)}</tr></thead>
+          {cols.map((f) => <th key={f} scope="col" className="mz-f">{f}{pendente(f) && <button type="button" className="of-ln" onClick={() => acoes.retorno(f)} data-teste={`retorno-${f}`}>pôr a resposta</button>}
+            {[true, false].map((sim) => mudaTudo(linhas, f, sim).length > 0 && <button key={String(sim)} type="button" className="of-ln" disabled={ocupado} aria-label={`${sim ? "Marcar" : "Desmarcar"} tudo na ${f}`} onClick={() => acoes.tudo(f, sim)} data-teste={`${sim ? "marcar" : "desmarcar"}-tudo-${f}`}>{sim ? "marcar tudo" : "desmarcar tudo"}</button>)}</th>)}</tr></thead>
         {blocos(linhas, os).map((b) => {
           const atrasa = b.linhas.some(({ l, i }) => l.partes.some((p) => p.item === i.id && l.avisos[p.fornecedor]?.tarde.includes(i.n ?? "")));
           const espera = b.linhas.some(({ l, i }) => !i.hunterOs && l.cotacoes.some((c) => c.marcado && !c.respondido));

@@ -2,12 +2,12 @@
 // preço, texto do pedido, leitura da resposta, melhor preço e o que passa para o próximo lote.
 // Só contas: sem banco e sem tela. Uso nos testes: node --experimental-strip-types testes/compras.mts
 
-import { diaDe, diaDoIso, hora, limite, nomeDia, quando, tempoMontar, type Calendario, type Os, type RegrasOficina } from "./oficina.ts";
+import { diaDoIso, hora, limite, nomeDia, quando, tempoMontar, type Calendario, type Os, type RegrasOficina } from "./oficina.ts";
 
 /** Ordem de consulta por marca, em níveis: o próximo nível só entra se o anterior não tiver. */
 export const ORDEM_FORNECEDORES: Record<string, string[][]> = {
   Bosch: [["TV Lar", "Xavier"], ["ABA", "Gama"]],
-  Makita: [["Makita"], ["Gama"], ["ATD"], ["Santos"]],
+  Makita: [["Makita", "Gama"], ["ATD"], ["Santos"]],
   DeWalt: [["Xavier", "Gama"]],
 };
 export const niveis = (marca: string): string[][] =>
@@ -180,15 +180,15 @@ export function proximoNivel(l: Linha): string[] {
   return niveis(l.marca).find((g) => g.some((f) => !l.cotacoes.some((c) => c.fornecedor === f && (c.marcado || c.respondido))))
     ?.filter((f) => !l.cotacoes.some((c) => c.fornecedor === f && c.respondido)) ?? [];
 }
-/** Marcação inicial: 1º nível; Makita que precisa ficar pronta hoje ou amanhã já pede na Gama também. */
-export function marcarInicial(l: Pick<Linha, "marca" | "itens">, r: Regra): string[] {
-  const n = niveis(l.marca);
-  const apertada = l.itens.some((i) => {
-    const o = i.os == null ? null : r.os.get(i.os), lim = o ? limite(o, r.cal) : null;
-    return lim != null && diaDe(lim) <= diaDe(r.agora) + 1;
-  });
-  return apertada && n[0].length === 1 && n[1] ? [...n[0], ...n[1]] : n[0];
-}
+/** Marcação inicial: o 1º nível da marca. Makita: Makita e Gama, sempre as duas (gestor, 28/12/2026). */
+export const marcarInicial = (l: Pick<Linha, "marca">): string[] => niveis(l.marca)[0];
+/** Marca da peça: a que está no começo do nome dela ("MAKITA - ROTOR") vale mais que a da máquina no cadastro. */
+export const marcaDaPeca = (nome: string, daMaquina: string): string => { const m = /^\s*(bosch|makita|dewalt)\b/i.exec(nome)?.[1].toLowerCase(); return Object.keys(ORDEM_FORNECEDORES).find((x) => x.toLowerCase() === m) ?? daMaquina; };
+/** Marcar ou desmarcar tudo num fornecedor (gestor, 28/12/2026): só o que a pessoa poderia mudar uma a uma. O já pedido ou respondido fica. */
+export const mudaTudo = (linhas: Pick<Linha, "grupo" | "qtd" | "cotacoes">[], f: string, sim: boolean): string[] => linhas.filter((l) => {
+  const c = l.cotacoes.find((x) => x.fornecedor === f);
+  return l.qtd > 0 && (sim ? !c?.marcado && !(c?.respondido && (c.naoTem || c.preco == null)) : Boolean(c?.marcado && !c.enviado && !c.respondido));
+}).map((l) => l.grupo);
 
 export const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const valorDaLinha = (l: Linha, r: Regra): number => dividir(l, r).partes.reduce((s, p) => s + p.preco * p.qtd, 0);

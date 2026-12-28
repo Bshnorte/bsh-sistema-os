@@ -1,6 +1,6 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { grupoDoItem, lerFrete, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type Divergencia, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { grupoDoItem, lerFrete, marcaDaPeca, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type Divergencia, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
 import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
@@ -47,7 +47,7 @@ export async function carregarLotes(so?: number): Promise<Lote[]> {
     const id = Number(l.id);
     const itens = (it.data ?? []).filter((i) => Number(i.lote_id) === id).map((i): ItemCompra => ({
       id: Number(i.id), os: i.bling_id == null ? null : Number(i.bling_id), n: (i.os_bling as { numero?: string } | null)?.numero ?? null, chave: i.chave, codigo: i.codigo,
-      nome: i.nome, marca: i.marca, qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
+      nome: i.nome, marca: marcaDaPeca(i.nome, i.marca), qtd: Number(i.qtd), usado: i.codigo_usado, situacao: i.situacao, fornecedor: i.fornecedor, preco: i.preco == null ? null : Number(i.preco),
       prazo: i.prazo, hunterOs: i.hunter_os == null ? null : Number(i.hunter_os), hunterN: numero.get(Number(i.hunter_os)) ?? null, hunterConferida: Boolean(i.hunter_conferida_em), clienteAceitou: Boolean(i.cliente_aceitou_em), origem: i.origem, decididoEm: i.decidido_em ?? null, pedidoEm: i.pedido_em ?? null, recusadaEm: i.recusada_em ?? null,
     }));
     const guardadas = (re.data ?? []).filter((x) => Number(x.lote_id) === id).map((x) => ({ grupo: String(x.grupo), fornecedor: String(x.fornecedor), naoTem: Boolean(x.nao_tem), preco: x.preco == null ? null : Number(x.preco) }));
@@ -75,21 +75,21 @@ export async function loteQueRecebe(admin: Admin, por: string | null, depoisDe =
 
 export type NovoItem = { bling_id: number | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; origem?: "pcp" | "ia" };
 /** Põe peças no lote e já marca os fornecedores da regra. Peça que está em outro lote é pulada. */
-export async function porNoLote(admin: Admin, lote: number, novos: NovoItem[], r: Regra): Promise<number> {
+export async function porNoLote(admin: Admin, lote: number, novos: NovoItem[]): Promise<number> {
   let n = 0;
   for (const i of novos) {
     const { error } = await admin.from("compras_itens").insert({ lote_id: lote, ...i, codigo: i.codigo || i.nome });
     if (!error) n++;
     else if (error.code !== "23505") throw new Error(error.message);
   }
-  if (n) await marcarFaltantes(admin, lote, r);
+  if (n) await marcarFaltantes(admin, lote);
   return n;
 }
 /** Linhas do lote que ainda não têm nenhum fornecedor marcado recebem a marcação da regra. */
-export async function marcarFaltantes(admin: Admin, lote: number, r: Regra): Promise<void> {
+export async function marcarFaltantes(admin: Admin, lote: number): Promise<void> {
   const [l] = await carregarLotes(lote);
   const linhas = (l?.linhas ?? []).filter((x) => !x.cotacoes.length)
-    .flatMap((x) => marcarInicial(x, r).map((f) => ({ lote_id: lote, grupo: x.grupo, fornecedor: f, marcado: true })));
+    .flatMap((x) => marcarInicial(x).map((f) => ({ lote_id: lote, grupo: x.grupo, fornecedor: f, marcado: true })));
   if (linhas.length) {
     const { error } = await admin.from("compras_cotacoes").upsert(linhas, { onConflict: "lote_id,grupo,fornecedor", ignoreDuplicates: true });
     if (error) throw new Error(error.message);
@@ -126,7 +126,7 @@ export async function passarParaProximo(admin: Admin, de: Lote, ids: number[], p
     const { error: e } = await admin.from("compras_cotacoes").upsert(levar, { onConflict: "lote_id,grupo,fornecedor", ignoreDuplicates: true });
     if (e) throw new Error(e.message);
   }
-  await marcarFaltantes(admin, para, r);
+  await marcarFaltantes(admin, para);
   return para;
 }
 

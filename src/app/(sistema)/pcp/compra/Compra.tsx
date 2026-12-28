@@ -13,7 +13,7 @@ import { Matriz } from "./Matriz";
 import { Anexos, juntarArquivos, preparar, TETO_ENVIO, type Arquivo } from "./Anexos";
 import { e, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, conferirPedido, devolvida, enviarCompraKommo, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
+  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, conferirPedido, devolvida, enviarCompraKommo, enviarPedidoKommo, liberarNaoChegou, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, marcarTudo, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
@@ -157,7 +157,7 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
           <Matriz linhas={linhas} os={atende} fornecedores={fornecedores} fretes={lote.fretes} frete={frete} ocupado={ocupado} hunter={colunaHunter} extras={extras}
             topo={linhas.some((l) => l.cotacoes.some((c) => c.escolhido)) && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => escolhaDoSistema(lote.id))} data-teste="escolha-do-sistema">Voltar à escolha do sistema</button>}
             acoes={{
-              perguntar: (l, f, sim) => rodar(() => marcarFornecedor(lote.id, l.grupo, f, sim)), escolher: (l, f) => rodar(() => escolher(lote.id, l.grupo, f)), retorno: (f) => setJanela({ tipo: "retorno", f: [f] }),
+              perguntar: (l, f, sim) => rodar(() => marcarFornecedor(lote.id, l.grupo, f, sim)), tudo: (f, sim) => rodar(() => marcarTudo(lote.id, f, sim)), escolher: (l, f) => rodar(() => escolher(lote.id, l.grupo, f)), retorno: (f) => setJanela({ tipo: "retorno", f: [f] }),
               corrigir: (l) => setJanela({ tipo: "corrigir", f: [], grupo: l.grupo }), frete: (f, v) => rodar(() => mudarFrete(lote.id, f, v)),
               enviar: (l) => setJanela({ tipo: "pedido", f: l.cotacoes.filter((c) => c.marcado && !c.enviado && !c.respondido && c.fornecedor !== "Internet").map((c) => c.fornecedor), grupo: l.grupo }),
             }} />
@@ -293,12 +293,12 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
   const [lendo, setLendo] = useState(false), [nota, setNota] = useState(CONTATO_FORNECEDOR[f] ? "Procurando a resposta no Kommo…" : ""), [duvidas, setDuvidas] = useState<Record<string, string>>({});
-  const [anexos, setAnexos] = useState<Arquivo[]>([]), [aberta, setAberta] = useState<string | null>(null), [origens, setOrigens] = useState<Record<string, string>>({}), [conferi, setConferi] = useState(false);
+  const [anexos, setAnexos] = useState<Arquivo[]>([]), [aberta, setAberta] = useState<string | null>(null), [origens, setOrigens] = useState<Record<string, string>>({}), [conferi, setConferi] = useState(false), [naoChegou, setNaoChegou] = useState<string[]>([]);
   // Traz sozinho o que o fornecedor escreveu, sem passar por cima do que já foi colado.
   useEffect(() => {
     if (!CONTATO_FORNECEDOR[f]) return;
     let vivo = true;
-    buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); if (r.texto) setColado((x) => x || r.texto!); setAnexos((x) => juntarArquivos(x, (r.anexos ?? []).map((a) => ({ id: a.id, tipo: a.tipo, ver: a.link, quando: a.quando })))); }).catch(() => vivo && setNota(""));
+    buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); setNaoChegou(r.naoChegou ?? []); if (r.texto) setColado((x) => x || r.texto!); setAnexos((x) => juntarArquivos(x, (r.anexos ?? []).map((a) => ({ id: a.id, tipo: a.tipo, ver: a.link, quando: a.quando })))); }).catch(() => vivo && setNota(""));
     return () => { vivo = false; };
   }, [lote, f]);
   // Ctrl+V vale em qualquer lugar da janela: ela abre sem o cursor no campo (gestor, 28/12/2026).
@@ -351,6 +351,8 @@ function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: nu
   return (
     <Janela titulo={`Retorno: ${f}`} fechar={fechar} larga>
       <label htmlFor="of-colar">Cole aqui a resposta do fornecedor, texto ou foto, ou preencha abaixo</label>
+      {naoChegou.length > 0 && <div className="of-am" role="alert" data-teste="nao-chegou"><b>O pedido não chegou à {f}.</b> O Kommo deu erro na entrega: {naoChegou.join(", ")}.
+        <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarNaoChegou(lote, f), fechar)} data-teste="liberar-nao-chegou">Liberar para mandar de novo</button></div></div>}
       {nota && <p className="of-s" data-teste="nota-kommo">{nota}</p>}
       <textarea id="of-colar" value={colado} onChange={(e) => setColado(e.target.value)} data-teste="colar" />
       <Anexos l={anexos} aberta={aberta} abrir={setAberta} tirar={(x) => setAnexos((y) => y.filter((z) => z.rotulo !== x))} escolher={anexar} travado={lendo} />

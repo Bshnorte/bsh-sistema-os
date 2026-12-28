@@ -41,9 +41,9 @@ export function converter(m: MensagemApi): Mensagem {
   };
 }
 
-/** Últimas conversas dos contatos com este celular, numa linha do tempo só (o Kommo quebra a conversa em várias). */
-export async function lerConversa(pedido: PedidoKommo, contatos: number[]): Promise<Leitura> {
-  if (!contatos.length) return { ok: true, conversa: { mensagens: [], aberta: null, lead: null } };
+export type TalkLida = { talk: number; contato: number; aberta: boolean; lead: number | null; /** null = conversa antiga, não lida. */ mensagens: Mensagem[] | null };
+/** Todas as conversas destes contatos, da mais recente para a mais antiga, com as mensagens das últimas. */
+export async function lerTalks(pedido: PedidoKommo, contatos: number[]): Promise<{ ok: true; talks: TalkLida[] } | { ok: false; motivo: string }> {
   try {
     const t = await pedido(`/api/v4/talks?${contatos.map((c) => `filter[contact_id][]=${c}`).join("&")}&limit=250`);
     if (t.status !== 200 && t.status !== 204) return { ok: false, motivo: semAcesso(t.status, "ler") ?? `O Kommo não abriu a conversa (${resumoResposta(t)}).` };
@@ -52,21 +52,30 @@ export async function lerConversa(pedido: PedidoKommo, contatos: number[]): Prom
     const lidas = await Promise.all(talks.slice(0, TALKS).map((x) => pedido(`/api/v4/talks/${x.talk_id}/messages?limit=${POR_TALK}`)));
     const ruim = lidas.find((r) => r.status !== 200 && r.status !== 204);
     if (ruim) return { ok: false, motivo: semAcesso(ruim.status, "ler") ?? `O Kommo não abriu as mensagens (${resumoResposta(ruim)}).` };
-    const todas = new Map<string, Mensagem>();
-    for (const r of lidas) for (const m of (r.json as { _embedded?: { messages?: MensagemApi[] } } | null)?._embedded?.messages ?? []) todas.set(String(m.id), converter(m));
-    const aberta = talks.find((x) => x.is_in_work === true || x.status === "in_work"), comLead = talks.find((x) => x.entity_type === "lead" && x.entity_id);
-    return { ok: true, conversa: {
-      mensagens: [...todas.values()].sort((a, b) => a.quando - b.quando).slice(-120),
-      aberta: aberta ? { talk: aberta.talk_id, contato: Number(aberta.contact_id) } : null, lead: comLead?.entity_id ?? null,
-    } };
+    return { ok: true, talks: talks.map((x, i) => ({
+      talk: x.talk_id, contato: Number(x.contact_id), aberta: x.is_in_work === true || x.status === "in_work", lead: x.entity_type === "lead" && x.entity_id ? x.entity_id : null,
+      mensagens: lidas[i] ? ((lidas[i].json as { _embedded?: { messages?: MensagemApi[] } } | null)?._embedded?.messages ?? []).map(converter) : null,
+    })) };
   } catch { return { ok: false, motivo: "O Kommo não respondeu agora. Tente de novo." }; }
+}
+
+/** Últimas conversas dos contatos com este celular, numa linha do tempo só (o Kommo quebra a conversa em várias). */
+export async function lerConversa(pedido: PedidoKommo, contatos: number[]): Promise<Leitura> {
+  if (!contatos.length) return { ok: true, conversa: { mensagens: [], aberta: null, lead: null } };
+  const r = await lerTalks(pedido, contatos);
+  if (!r.ok) return r;
+  const todas = new Map(r.talks.flatMap((x) => (x.mensagens ?? []).map((m) => [m.id, m] as const))), aberta = r.talks.find((x) => x.aberta);
+  return { ok: true, conversa: {
+    mensagens: [...todas.values()].sort((a, b) => a.quando - b.quando).slice(-120),
+    aberta: aberta ? { talk: aberta.talk, contato: aberta.contato } : null, lead: r.talks.find((x) => x.lead)?.lead ?? null,
+  } };
 }
 const semAcesso = (status: number, o: "ler" | "mandar"): string | null =>
   status === 403 || status === 401 ? `A chave do Kommo não tem permissão para ${o === "ler" ? "ler conversas (External chat history)" : "mandar mensagens (Sending to external chats)"}. O gestor libera na integração do Kommo.` : null;
 
 export type AnexoKommo = { type: "picture" | "video" | "file"; drive_uuid: string; drive_version_uuid: string };
 /** incerto = não dá para saber se saiu: a tela pede para olhar a conversa antes de repetir. */
-export type Envio = { ok: true; id: string } | { ok: false; incerto: boolean; motivo: string };
+export type Envio = { ok: true; id: string } | { ok: false; incerto: boolean; motivo: string; semCota?: true };
 export async function responder(pedido: PedidoKommo, talk: number, texto: string, anexo: AnexoKommo | null): Promise<Envio> {
   let r;
   try { r = await pedido(`/api/v4/talks/${talk}/send_message`, { method: "POST", body: JSON.stringify({ ...(texto ? { text: texto } : {}), ...(anexo ? { attachment: anexo } : {}) }) }); }
@@ -77,7 +86,7 @@ export async function responder(pedido: PedidoKommo, talk: number, texto: string
     ?? (r.status === 402 ? "Acabaram os envios do mês no Kommo (500 no plano Pro). O gestor compra mais na área de cobrança do Kommo."
       : r.status === 422 || r.status === 404 ? "A conversa está fechada no Kommo. Abra por lá para continuar."
       : `O Kommo recusou (${resumoResposta(r)}).`);
-  return { ok: false, incerto: false, motivo: `${motivo} Nada foi enviado.` };
+  return { ok: false, incerto: false, motivo: `${motivo} Nada foi enviado.`, ...(r.status === 402 ? { semCota: true as const } : {}) };
 }
 
 /** Por que não dá para mandar por aqui, ou null se dá. */
