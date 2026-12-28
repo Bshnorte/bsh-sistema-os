@@ -1,4 +1,5 @@
 import { hojeManaus } from "@/lib/atendimento";
+import { lerVendas } from "@/lib/fechamento-vendas-servidor";
 import { lerFeriados } from "./feriados";
 import { momentoDa } from "@/lib/fechamento";
 import { lerLocais } from "@/lib/local-maquina";
@@ -13,13 +14,15 @@ import MesaFechamento from "./MesaFechamento";
 // Central de Fechamento Comercial, etapa 1 (gestor, 27/12/2026, P0, sobre o protótipo v1.1): a estação do vendedor
 // com a fila, a OS, as outras máquinas do cliente, a aprovação e a recusa definitiva. A lista é a mesma do Painel.
 // Nada muda no Bling e nenhuma mensagem é enviada. Tem valores: o PCP não abre (exigirComercial).
-export default async function PaginaFechamento({ searchParams }: { searchParams: Promise<{ os?: string | string[] }> }) {
+export default async function PaginaFechamento({ searchParams }: { searchParams: Promise<{ os?: string | string[]; venda?: string | string[]; cliente?: string | string[] }> }) {
   const usuario = await exigirComercial();
-  const { os } = await searchParams;
+  const { os, venda, cliente } = await searchParams, idVenda = Number(venda) || 0;
   const hoje = hojeManaus();
   const [dados, feriados] = await Promise.all([carregarPainel(), lerFeriados()]);
   const ids = dados.lista.map((o) => o.bling_id);
-  const [contatos, locais, recusas] = await Promise.all([carregarContatos(new Set(ids), hoje).catch(() => null), lerLocais(clienteAdmin(), ids), lerRecusas(ids)]);
+  const [contatos, locais, recusas, abertas, pedida] = await Promise.all([carregarContatos(new Set(ids), hoje).catch(() => null), lerLocais(clienteAdmin(), ids), lerRecusas(ids), lerVendas(), idVenda ? lerVendas({ id: idVenda }) : null]);
+  // A venda do endereço abre mesmo já encerrada.
+  const vendas = abertas && [...(pedida ?? []).filter((v) => !abertas.some((a) => a.id === v.id)), ...abertas];
   const lista = dados.lista.map((o) => ({ ...o, local: (locais.get(o.bling_id) ?? "").trim().toUpperCase() }));
   const recusadas = lista.filter((o) => { const m = momentoDa(o); return m === "recusada" || (m === "negociar" && recusas?.has(o.bling_id)); });
   const contas = await contasDasRecusadas(recusadas, recusas ?? new Map(), dados.estadia, hoje).catch((e) => { console.error("[fechamento] estadia:", e instanceof Error ? e.message : e); return {}; });
@@ -29,7 +32,7 @@ export default async function PaginaFechamento({ searchParams }: { searchParams:
   return (
     <MesaFechamento
       hoje={hoje} feriados={feriados} estadia={dados.estadia} lista={lista} contatos={contatos} contas={contas}
-      recusas={recusas ? Object.fromEntries(recusas) : null} inicial={Number(Array.isArray(os) ? os[0] : os) || null} meu={meu}
+      recusas={recusas ? Object.fromEntries(recusas) : null} vendas={vendas} vendaInicial={idVenda || null} clienteInicial={typeof cliente === "string" ? cliente : null} inicial={Number(Array.isArray(os) ? os[0] : os) || null} meu={meu}
       vendedores={Object.fromEntries(codigos.map((c) => [c, dados.vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`]))}
       eu={{ id: usuario.id, nome: usuario.nome, gestor: usuario.perfil === "gestor" }}
     />

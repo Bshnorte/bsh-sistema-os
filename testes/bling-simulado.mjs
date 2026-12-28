@@ -43,12 +43,15 @@ const OS = [
 
 // Produtos fictícios para a aba Makita / Bling (códigos de teste ZT-).
 const PRODUTOS = [
+  { id: 6101, codigo: "ZT-7000-1", nome: "Furadeira teste ZT7000 220V", tipo: "P", situacao: "A", formato: "S", preco: 500, precoCusto: 300, estoque: { saldoVirtualTotal: 4, localizacao: "LOJA B2" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }] },
   { id: 6001, codigo: "ZT100Z", nome: "Parafusadeira teste ZT100 18V", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 3, localizacao: "LOJA A1" }, depositos: [{ id: 1, saldoFisico: 3, saldoVirtual: 3 }] },
   { id: 6002, codigo: "ZT-0001-1", nome: "Rotor teste ZT100", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 1, localizacao: "GAVETA 7" }, depositos: [{ id: 1, saldoFisico: 1, saldoVirtual: 1 }] },
   { id: 6094, codigo: "ZT-0009-9", nome: "Induzido teste com custo", tipo: "P", situacao: "A", formato: "S", precoCusto: 40, estoque: { saldoVirtualTotal: 0, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 0, saldoVirtual: 0 }] },
   // Cadastrado no Bling sem o traço.
   { id: 6003, codigo: "ZT00022", nome: "Escova teste", tipo: "P", situacao: "A", formato: "S", estoque: { saldoVirtualTotal: 5, localizacao: "" }, depositos: [{ id: 1, saldoFisico: 4, saldoVirtual: 4 }, { id: 2, saldoFisico: 1, saldoVirtual: 1 }] },
 ];
+// Pedidos de venda (Cotação rápida e Central de Fechamento). O 88001 é uma compra antiga do cliente 9001.
+const PEDIDOS = [{ id: 88001, numero: 301, data: diasAtras(90), total: 230, contato: { id: 9001 }, observacoesInternas: "" }];
 const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }];
 const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1, padrao: true }, { id: 2, descricao: "Oficina", situacao: 1 }];
 
@@ -138,6 +141,13 @@ const servidor = http.createServer((req, res) => {
       ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
       return json(res, 201, { data: { id } });
     }
+    if (req.method === "POST" && u.pathname === "/pedidos/vendas") {
+      const b = JSON.parse(corpo || "{}"), n = PEDIDOS.length + 1;
+      if (!b.contato?.id || !b.itens?.length) return json(res, 400, { error: { type: "VALIDATION_ERROR", description: "Pedido inválido." } });
+      PEDIDOS.push({ ...b, id: 88000 + n, numero: 300 + n, total: b.itens.reduce((s, i) => s + i.quantidade * i.valor, 0) });
+      ESCRITAS.push({ metodo: "POST", caminho: u.pathname, corpo: b });
+      return json(res, 201, { data: { id: 88000 + n, numero: 300 + n } });
+    }
     // Lançamento direto no estoque, como a API v3: 201 com o id.
     if (req.method === "POST" && u.pathname === "/estoques") {
       if (falhaEstoque) return json(res, falhaEstoque, { error: { type: "FORBIDDEN" } });
@@ -197,7 +207,7 @@ const servidor = http.createServer((req, res) => {
     if (m) { const c = CONTATOS.find((x) => x.id === Number(m[1])); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }
     if (u.pathname === "/produtos" && q.getAll("codigos[]").length) {
       const cs = q.getAll("codigos[]");
-      const l = PRODUTOS.filter((p) => cs.includes(p.codigo)).map(({ id, codigo, nome, tipo, situacao, formato, precoCusto, estoque }) => ({ id, codigo, nome, tipo, situacao, formato, precoCusto, estoque: { saldoVirtualTotal: estoque.saldoVirtualTotal } }));
+      const l = PRODUTOS.filter((p) => cs.includes(p.codigo)).map(({ id, codigo, nome, tipo, situacao, formato, preco, precoCusto, estoque }) => ({ id, codigo, nome, tipo, situacao, formato, preco, precoCusto, estoque: { saldoVirtualTotal: estoque.saldoVirtualTotal } }));
       return json(res, 200, { data: l });
     }
     m = u.pathname.match(/^\/produtos\/(\d+)$/);
@@ -207,6 +217,12 @@ const servidor = http.createServer((req, res) => {
       const l = PRODUTOS.filter((p) => ids.includes(p.id)).map((p) => ({ produto: { id: p.id, codigo: p.codigo }, saldoFisicoTotal: p.depositos.reduce((s, d) => s + d.saldoFisico, 0), saldoVirtualTotal: p.estoque.saldoVirtualTotal, depositos: p.depositos }));
       return json(res, 200, { data: l });
     }
+    if (u.pathname === "/pedidos/vendas") {
+      const de = q.get("dataInicial") ?? "", ate = q.get("dataFinal") ?? "9999";
+      return json(res, 200, { data: paginar(PEDIDOS.filter((p) => p.contato.id === Number(q.get("idContato")) && p.data >= de && p.data <= ate).map(({ id, numero, data, total, contato }) => ({ id, numero, data, total, contato }))) });
+    }
+    m = u.pathname.match(/^\/pedidos\/vendas\/(\d+)$/);
+    if (m) { const p = PEDIDOS.find((x) => x.id === Number(m[1])); return p ? json(res, 200, { data: p }) : json(res, 404, {}); }
     if (u.pathname === "/depositos") return json(res, 200, { data: DEPOSITOS });
     if (u.pathname === "/produtos") {
       const l = SERVICOS.filter((s) => !q.get("tipo") || s.tipo === q.get("tipo"));
