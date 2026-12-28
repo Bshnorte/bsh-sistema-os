@@ -7,7 +7,7 @@ import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { carregarLotes } from "@/lib/compras-servidor";
 import { livre } from "@/lib/reservas";
 import { carregarReservas } from "@/lib/reservas-servidor";
-import { sugerirEstoque, type Giro } from "@/lib/compras";
+import { soHunter, sugerirEstoque, type Giro } from "@/lib/compras";
 import { baseDoHunter, buscarPeca } from "../../hunter/dados";
 
 // Leituras demoradas da Lista de compra: Hunter, Manaus, compatíveis e reposição. Saem pela rota
@@ -17,12 +17,14 @@ import { baseDoHunter, buscarPeca } from "../../hunter/dados";
 export type Ajuda = {
   /** Peças em que a busca no Hunter falhou: não é o mesmo que "nenhuma máquina". */
   semBusca: string[];
-  hunter: Record<string, { id: number; n: string }[]>; manaus: Record<string, number>;
+  hunter: Record<string, { id: number; n: string }[]>;
+  /** Máquinas que têm a peça, mas ela já está reservada para outra OS. */
+  reservadas: Record<string, { n: string; para: string }[]>; manaus: Record<string, number>;
   /** De quando é a planilha do estoque Makita: saldo velho engana. */
   planilha: { data: string; dias: number } | null; compativeis: Record<string, { id: number; codigo: string }[]>;
 };
 export async function ajudaDoLote(id: number): Promise<Ajuda> {
-  const vazia: Ajuda = { semBusca: [], hunter: {}, manaus: {}, planilha: null, compativeis: {} };
+  const vazia: Ajuda = { semBusca: [], hunter: {}, reservadas: {}, manaus: {}, planilha: null, compativeis: {} };
   try {
     const [l] = await carregarLotes(id);
     if (!l || l.situacao !== "cotando") return vazia;
@@ -34,23 +36,25 @@ export async function ajudaDoLote(id: number): Promise<Ajuda> {
       temMakita ? planilhaEstoqueMakita().catch(() => null) : null,
     ]);
     const donos = new Set<number>();
-    const achados: (readonly [string, number[]])[] = [], semBusca: string[] = [];
+    const achados: (readonly [string, number[], { os: number; para: string }[]])[] = [], semBusca: string[] = [];
     // As máquinas paradas e as vistas são lidas uma vez só; três peças por vez, para não segurar o banco.
     const base = linhas.length ? await baseDoHunter() : undefined;
     for (let i = 0; i < linhas.length; i += 3) achados.push(...await Promise.all(linhas.slice(i, i + 3).map(async (x) => {
       const r = await buscarPeca(x.codigo, base).catch(() => null);
       if (!r) semBusca.push(x.grupo);
       const boas = (r?.resultado?.boas ?? []).filter((b) => !x.itens.some((y) => y.os === b)).slice(0, 3);
-      boas.forEach((b) => donos.add(b));
-      return [x.grupo, boas] as const;
+      const presas = (r?.resultado?.reservadas ?? []).slice(0, 3);
+      [...boas, ...presas.map((p) => p.os)].forEach((b) => donos.add(b));
+      return [x.grupo, boas, presas] as const;
     })));
     const { data: nums } = donos.size ? await admin.from("os_bling").select("bling_id, numero").in("bling_id", [...donos]) : { data: [] };
     const n = new Map((nums ?? []).map((x) => [Number(x.bling_id), String(x.numero)]));
     return {
       semBusca, planilha: planilha && { data: planilha.data, dias: planilha.dias },
       hunter: Object.fromEntries(achados.map(([g, b]) => [g, b.map((x) => ({ id: x, n: n.get(x) ?? "?" }))])),
+      reservadas: Object.fromEntries(achados.map(([g, , p]) => [g, p.map((x) => ({ n: n.get(x.os) ?? "?", para: x.para }))])),
       manaus: Object.fromEntries(linhas.flatMap((x) => { const s = mk.get(chaveCodigo(x.codigo))?.saldo; return s == null ? [] : [[x.grupo, s]]; })),
-      compativeis: Object.fromEntries(linhas.map((x) => [x.grupo, x.itens.some((i) => i.usado) ? [] : (comp.data ?? []).filter((c) => c.original_chave === chaveCodigo(x.original)).map((c) => ({ id: Number(c.id), codigo: String(c.compativel) }))])),
+      compativeis: Object.fromEntries(linhas.map((x) => [x.grupo, x.itens.some((i) => i.usado) || soHunter(x) ? [] : (comp.data ?? []).filter((c) => c.original_chave === chaveCodigo(x.original)).map((c) => ({ id: Number(c.id), codigo: String(c.compativel) }))])),
     };
   } catch (e) {
     console.error("compra ajuda", e instanceof Error ? e.message : e);

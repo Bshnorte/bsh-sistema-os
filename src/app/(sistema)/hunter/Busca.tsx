@@ -248,6 +248,9 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
                 </button>
               )}
             </div>
+            {modo === "peca" && r && r.reservadas.length > 0 && (
+              <p className="suave pequeno" data-teste="reservadas">Reservada na Lista de compra (não sugere mais): {r.reservadas.map((x) => `a da OS ${porOs.get(x.os)?.numero ?? "?"} vai para a OS ${x.para}`).join("; ")}.</p>
+            )}
             {modo === "peca" && r && r.tiradas.length > 0 && (
               <div className="ja-usadas">
                 <p className="suave pequeno">Já tirada (não sugere mais):</p>

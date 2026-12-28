@@ -337,15 +337,17 @@ async function doadorasDoModelo(modelo: string, blingId: number): Promise<{ text
   const { paradas } = await carregarParadas();
   const iguais = paradas.filter((p) => p.os !== blingId && (chaveHunter(p.modelo).includes(k) || k.includes(chaveHunter(p.modelo))) && chaveHunter(p.modelo).length >= 4);
   if (!iguais.length) return { textos: [], info: [] };
-  const { maquinas } = await comPecas(iguais.slice(0, 12));
+  const { maquinas, usadas } = await comPecas(iguais.slice(0, 12));
+  // Tirada ou reservada para outra OS: a máquina não tem mais esta peça para dar.
+  const semEstas = (os: number) => [...usadas].filter((u) => u.startsWith(`${os}|`)).map((u) => u.slice(u.indexOf("|") + 1));
   const porOs = new Map(iguais.map((p) => [p.os, p]));
   const info: Doadora[] = maquinas.map((m) => ({
     os: m.os, numero: String(m.numero), modelo: porOs.get(m.os)?.modelo ?? "", tensao: m.tensao || "", situacao: m.situacao,
-    dias: m.dias ?? null, trocas: m.pecas.map((x) => String(x.codigo ?? "")).filter(Boolean),
+    dias: m.dias ?? null, trocas: [...m.pecas.map((x) => String(x.codigo ?? "")).filter(Boolean), ...semEstas(m.os)],
   }));
   const textos = maquinas.map((m) => {
     const p = porOs.get(m.os);
-    return `- [OS ${m.numero}] ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas para troca: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}`;
+    return `- [OS ${m.numero}] ${p?.modelo ?? ""} ${m.tensao || "tensão?"} | ${m.situacao} | parada há ${m.dias ?? "?"} dias | orçadas para troca: ${m.pecas.map((x) => `${x.codigo} ${x.nome}`).join("; ") || "nenhuma"}${semEstas(m.os).length ? ` | já tiradas ou reservadas para outra OS: ${semEstas(m.os).join(", ")}` : ""}`;
   });
   return { textos, info };
 }

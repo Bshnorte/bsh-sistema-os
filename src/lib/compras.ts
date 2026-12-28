@@ -27,11 +27,12 @@ export type ItemCompra = {
   situacao: "cotando" | "marcus" | "comprada" | "chegou" | "passou" | "tirada";
   fornecedor: string | null; preco: number | null; prazo: string | null; hunterOs: number | null; hunterN: string | null; clienteAceitou: boolean; origem: "pcp" | "ia"; decididoEm?: string | null; pedidoEm?: string | null; recusadaEm?: string | null;
 };
-/** Uma linha da lista: a mesma peça de várias OS é comprada junta. */
+/** Uma linha da lista: a mesma peça de várias OS é comprada junta. `qtd` = o que é para comprar; a do Hunter fica fora. */
 export type Linha = { grupo: string; codigo: string; original: string; nome: string; marca: string; estoque: boolean; qtd: number; itens: ItemCompra[]; cotacoes: Cotacao[];
   /** Fornecedores que valem a viagem neste lote (`comFrete`). Vêm antes dos outros. */
   usar?: string[] };
 
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const chaveDe = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 export const grupoDoItem = (i: Pick<ItemCompra, "os" | "codigo" | "usado">) => `${i.os == null ? "E:" : ""}${chaveDe(i.usado || i.codigo)}`;
 export function montarLinhas(itens: ItemCompra[], cotacoes: ReadonlyMap<string, Cotacao[]>): Linha[] {
@@ -39,7 +40,7 @@ export function montarLinhas(itens: ItemCompra[], cotacoes: ReadonlyMap<string, 
   for (const i of itens) {
     const g = grupoDoItem(i);
     const l = m.get(g) ?? { grupo: g, codigo: i.usado || i.codigo, original: i.codigo, nome: i.nome, marca: i.marca, estoque: i.os == null, qtd: 0, itens: [], cotacoes: cotacoes.get(g) ?? [] };
-    l.qtd += i.qtd;
+    if (!i.hunterOs) l.qtd = r3(l.qtd + i.qtd);
     l.itens.push(i);
     m.set(g, l);
   }
@@ -78,7 +79,6 @@ export function emOrdem(l: Linha, r: Regra): Cotacao[] {
 export const melhor = (l: Linha, r: Regra): Cotacao | null => emOrdem(l, r)[0] ?? null;
 
 export type Parte = { item: ItemCompra; fornecedor: string; qtd: number; preco: number; prazo: string | null };
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const saiAntes = (l: Linha, r: Regra) => {
   const sai = (i: ItemCompra) => { const o = i.os == null ? null : r.os.get(i.os); return (o ? limite(o, r.cal) : null) ?? (i.os == null ? Infinity : Number.MAX_SAFE_INTEGER); };
   return l.itens.map((i) => ({ i, t: sai(i) })).sort((a, b) => (a.t === b.t ? a.i.id - b.i.id : a.t - b.t)).map((x) => x.i);
@@ -157,6 +157,8 @@ export function previsaoDeSaida(o: Pick<Os, "saida" | "minuto">): string {
   if (!o.saida) return "sem data no Bling";
   return `${nomeDia(diaDoIso(o.saida), -1)}${o.minuto != null ? `, às ${hora(o.minuto)}` : ", sem hora"}`;
 }
+/** Todas as peças da linha saem do Hunter: nada a perguntar a fornecedor. */
+export const soHunter = (l: Pick<Linha, "itens">) => l.itens.every((i) => i.hunterOs);
 /** Pode ir para a aprovação? Basta ter de quem comprar uma parte. Internet espera o cliente aceitar o novo prazo. */
 export const pronta = (l: Linha, r: Regra): boolean => dividir(l, r).partes.length > 0;
 /** Todos os fornecedores da marca já disseram que não têm. */
