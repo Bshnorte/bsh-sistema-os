@@ -32,6 +32,7 @@ export function Avaliar({ d }: { d: ParaAprovar }) {
     <div data-teste="aprovacao">
       <h1>Compra {d.lote}{d.urgente && <span className="of-tg r">urgente</span>}</h1>
       <p className="of-s">{d.quem ? `${d.quem} enviou` : "Enviada"}{d.enviado && ` em ${d.enviado}`}, já com preço.{d.decidaAte && <b> Decida até {d.decidaAte} para não atrasar a OS mais apertada.</b>}</p>
+      {d.porque && <p className="of-av v" data-teste="porque-voltou"><b>Esta compra voltou.</b> {d.porque}</p>}
       {d.semCusto && <p className="of-av v">Não consegui ler os custos no Bling agora: a margem das OS com peça do estoque não aparece.</p>}
       <div className="of-cx av-nums">{numeros.map(([a, b, x]) => <div key={a}><span>{a}</span><b>{b}</b><small>{x}</small></div>)}</div>
       <div className="of-entre av-visao"><p className="of-s">Margem das peças: <b>{c.margem == null ? "–" : `${c.margem}%`}</b>. Faturamento das completas: <b>{reais(c.faturamento)}</b>.{c.incompletas > 0 && <> Em OS que continua incompleta: <b className="of-r">{reais(c.incompletas)}</b>.</>}</p>
