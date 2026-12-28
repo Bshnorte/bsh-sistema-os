@@ -1,0 +1,25 @@
+// Desconto ou brinde: cor da margem, contas e textos. Dados FICTÍCIOS. Uso: node --experimental-strip-types testes/desconto.mts
+import { conferirBrinde, conferirCombinado, corDaMargem, lerReais, margemQueSobra, orcamentoMudou, passosDoCombinado, resumoDoCombinado, textoDoCombinado, type Combinado } from "../src/lib/desconto.ts";
+import { cobranca, textoDoPix } from "../src/lib/pix.ts";
+let falhas = 0;
+const ok = (c: boolean, t: string, d?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || d === undefined ? "" : ` → ${JSON.stringify(d)}`)); if (!c) falhas++; };
+ok([40.1, 40, 35, 34.9, 30, 29.9, -5].map(corDaMargem).join() === "azul,verde,verde,laranja,laranja,vermelho,vermelho", "faixas do gestor: acima de 40, 40 a 35, 35 a 30, abaixo de 30");
+ok(margemQueSobra(400, 230) === 42.5 && margemQueSobra(360, 230) === 36.1 && margemQueSobra(400, 252) === 37, "os exemplos dados ao gestor; o brinde entra como custo");
+ok(corDaMargem(margemQueSobra(10000, 5996)) === "verde", "40,04% aparece 40,0% e é verde: a cor combina com o número");
+ok(lerReais("1.234,50") === 1234.5 && lerReais("R$ 40") === 40 && lerReais("40.5") === 40.5 && lerReais("") === null && lerReais("abc") === null && lerReais("-3") === null, "lê o valor digitado");
+const lista = [{ id: 3, nome: "Jogo de discos", custo: 22, venda: 80 }];
+const erro = (p: object) => { const r = conferirCombinado({ cheio: 400, ...p }, 400, lista); return r.ok ? "" : r.erro; };
+ok(erro({ desconto: 40 }) === "" && erro({ brinde: 3 }) === "" && /um desconto ou um brinde/.test(erro({ desconto: 40, brinde: 3 })) && /um desconto ou um brinde/.test(erro({})), "desconto ou brinde, nunca os dois");
+ok(/passar do valor/.test(erro({ desconto: 400 })) && /Escolha/.test(erro({ desconto: 0 })) && /Escolha/.test(erro({ desconto: NaN })) && /saiu da lista/.test(erro({ brinde: 9 })) && erro({ desconto: 390 }) === "", "desconto alto não trava; só o que zera a OS");
+ok(/mudou no Bling/.test(erro({ desconto: 40, cheio: 380 })) && orcamentoMudou({ cheio: 400 }, 420) && !orcamentoMudou({ cheio: 400 }, 400.01), "orçamento mudou desde a prévia");
+ok(conferirBrinde({ nome: " Jogo  de discos ", custo: 22, venda: 80 }).ok && !conferirBrinde({ nome: "Jogo", custo: null, venda: 80 }).ok && !conferirBrinde({ nome: "", custo: 1, venda: 1 }).ok, "brinde precisa de nome, custo e preço");
+const d: Combinado = { id: 1, tipo: "desconto", cheio: 400, desconto: 40, brinde: null }, b: Combinado = { id: 2, tipo: "brinde", cheio: 400, desconto: 0, brinde: "Jogo de discos" };
+ok(/Colocar R\$ 40,00 de desconto.*R\$ 360,00/.test(passosDoCombinado(d, 400, "").passos[0]) && passosDoCombinado(d, 360, "").passos.length === 0, "passo do desconto some quando o Bling fica igual");
+ok(passosDoCombinado(b, 400, "").linhas === "BRINDE COMBINADO: Jogo de discos" && passosDoCombinado(b, 400, "x\nBRINDE COMBINADO: Jogo de discos").passos.length === 0 && passosDoCombinado(b, 380, "").passos.length === 2, "brinde: anotar no Bling, e tirar o desconto que houver");
+const v = (total: number, desconto: number, combinado: number | null, pago = 0) => JSON.stringify(cobranca({ total, desconto, pago, combinado }));
+ok(v(400, 0, 360) === '{"valor":360,"cheio":400}' && v(360, 40, 360) === '{"valor":360,"cheio":400}', "Pix cobra o combinado, sem mais 5%, antes e depois de mudar no Bling");
+ok(v(400, 0, 400) === '{"valor":400,"cheio":400}' && v(400, 0, 360, 100) === '{"valor":260,"cheio":null}' && v(400, 0, null) === '{"valor":380,"cheio":400}', "brinde sem desconto; parte paga cobra a diferença; sem combinado segue como antes");
+const agora = Date.parse("2026-12-28T14:30:00Z"), td = textoDoCombinado({ numero: "96401", maquina: "MARTELETE", combinado: d, agora }), tb = textoDoCombinado({ numero: "96401", maquina: "", combinado: b, agora });
+ok(/pagando até 29\/12 às 10:30.*\*R\$ 360,00\*.*economiza R\$ 40,00.*retirada: R\$ 400,00/.test(td) && /R\$ 400,00.*brinde: \*Jogo de discos\*/.test(tb), "textos do cliente", [td, tb]);
+ok(![td, tb, resumoDoCombinado(b), textoDoPix({ numero: "1", maquina: "", valor: 400, cheio: 400, nome: "X", brinde: "Jogo de discos", agora })].some((t) => /margem|custo|22,00/i.test(t)), "nenhum texto fala de margem ou custo");
+console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo."); process.exit(falhas ? 1 : 0);
