@@ -84,6 +84,8 @@ main:has(.painel-novo) { max-width: 1720px; }
 .painel-novo .pn-tabela tr > :first-child { padding-left: 14px; }
 .pn-tabela tbody tr:hover { background: #eff7fe; }
 .pn-tabela small { display: block; }
+.pn-tabela .c-os small { max-width: 110px; overflow-wrap: anywhere; }
+.painel-novo .pn-tabela .c-os .pn-local { color: #14293d; font-weight: 700; }
 .pn-tabela small.pn-tg { width: fit-content; font-size: 12px; margin: 2px 0 0 auto; }
 .painel-novo .pn-tabela .num { text-align: right; white-space: nowrap; }
 .pn-tabela .num small { white-space: normal; }

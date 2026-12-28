@@ -72,6 +72,7 @@ const itens = [
   const r = await admin.from('os_bling').insert([...OS.map((o, i) => ({ ...o, cliente_id: cli && i < 6 ? cli[i % 2].id : null })), ...HIST]);
   if (r.error) throw r.error;
   if ((await admin.from('os_bling_itens').insert(itens)).error) throw new Error('itens');
+  if ((await admin.from('os_bling_localizacao').insert({ os_bling_id: 770001, local: 'b-04' })).error) throw new Error('localizacao');
   // OS antigas: já estavam na situação antes do registro. OS 97007 virou Orçada há 2 dias (exato).
   psql(`update public.os_bling_situacoes set origem = 'inicio_registro' where bling_id between 770001 and 770015;
         update public.os_bling_situacoes set origem = 'mudanca', visto_em = now() - interval '2 days' where bling_id = 770007;`);
@@ -97,6 +98,7 @@ const itens = [
   ok(n.includes('97010') && n.includes('97011') && n.length === 14, 'todas as abertas, com as recusadas: ' + n.length);
   const cab = await p.locator('[data-teste=lista-painel] th').allInnerTexts();
   ok(cab.join('|') === 'OS|Cliente|Máquina|Situação|Tempo · prazo|Data combinada|Falta receber|Chance|Próxima ação|Documentos|Contato', 'as 9 colunas de sempre mais Data combinada: ' + cab.join('|'));
+  ok((await linha('97001').locator('[data-teste=local]').innerText()) === 'B-04' && (await linha('97002').locator('[data-teste=local]').innerText()) === 'sem local', 'local da máquina embaixo do número da OS');
   const conc = await txt('[data-teste=cartao-concluidas]');
   ok(conc.includes('R$ 530') && conc.includes('2 OS'), 'Prontas: falta receber 280 + 250 (sinal sem valor não abate): ' + conc);
   const comp = await txt('[data-teste=cartao-componente]');
