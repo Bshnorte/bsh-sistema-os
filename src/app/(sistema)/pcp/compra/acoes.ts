@@ -15,9 +15,11 @@ import {
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
-import { chamarIaChavinha } from "@/lib/chavinha-ia-servidor";
+import { baixarAnexo } from "@/lib/anexo-kommo";
+import { chamarIaChavinha, ouvirChavinha } from "@/lib/chavinha-ia-servidor";
+import type { ImagemIA } from "@/lib/ia-porta";
 import { lerConversa } from "@/lib/conversa-kommo";
-import { INSTRUCOES_RESPOSTA, lerDaIa, textoParaLer, type Lida } from "@/lib/resposta-fornecedor";
+import { INSTRUCOES_RESPOSTA, lerDaIa, MAX_ANEXOS, pedidoNaConversa, respostaNaConversa, textoParaLer, tipoDoArquivo, type AnexoDele, type Lida } from "@/lib/resposta-fornecedor";
 import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { presaNoHunter } from "@/lib/hunter-reservas";
 import { dentroDoCorte, falta, porSaida } from "@/lib/oficina";
@@ -219,7 +221,7 @@ export async function marcarEnviado(id: number, fornecedor: string, quantidades:
 }
 
 /** Manda o pedido pelo Kommo, depois da prévia. Em teste: só o gestor, só para o celular dele, sem marcar nada. */
-export async function enviarPedidoKommo(id: number, fornecedor: string, quantidades: Record<string, number>, textoVisto: string): Promise<R> {
+export async function enviarPedidoKommo(id: number, fornecedor: string, quantidades: Record<string, number>, textoVisto: string, repetir = false): Promise<R> {
   return agir(async ({ eu, admin, lote }) => {
     if (PEDIDO_EM_TESTE && eu.perfil !== "gestor") throw new Aviso("O envio pelo Kommo ainda está em teste com o Marcus. Copie o texto e mande.");
     if (!kommoConfigurado()) throw new Aviso("O Kommo não está ligado neste endereço do sistema.");
@@ -233,6 +235,10 @@ export async function enviarPedidoKommo(id: number, fornecedor: string, quantida
     const [hoje, { data: f }] = await Promise.all([pediuHoje(admin), admin.from("fornecedores").select("contato").eq("nome", fornecedor).maybeSingle()]);
     const texto = textoPedido(fornecedor, linhas.map(({ x, qtd }) => ({ codigo: x.codigo, qtd })), { contato: f?.contato, primeiro: !hoje.includes(fornecedor) });
     if (texto !== textoVisto) throw new Aviso("O texto mudou depois que você abriu. Feche, abra de novo e confira.");
+    if (!repetir) {
+      const j = await jaPedidas(fornecedor, linhas.map(({ x }) => x.codigo));
+      if (j) throw new Aviso(`Não mandei: ${j.codigos.join(", ")} já ${j.codigos.length === 1 ? "foi pedida" : "foram pedidas"} à ${fornecedor} na conversa do Kommo. Feche e abra o pedido de novo.`);
+    }
     if (PEDIDO_EM_TESTE) {
       const r = await enviarPedidoPeloKommo(pedidoKommo, CONTATO_KOMMO_ENSAIO, texto);
       if (!r.ok) throw new Aviso(`O teste não saiu: ${r.motivo}`);
@@ -256,33 +262,80 @@ export async function enviarPedidoKommo(id: number, fornecedor: string, quantida
   });
 }
 
-/** O que o fornecedor escreveu no Kommo desde o pedido. Só leitura: não responde nem marca como lida. */
-export async function buscarNoKommo(id: number, fornecedor: string): Promise<{ texto?: string; nota?: string }> {
+/** Pedido feito por fora vale até este tempo atrás. */
+const DIAS_CONVERSA = 3 * 86400000;
+/** Peças já pedidas na conversa do Kommo, mesmo por fora do sistema (gestor, 28/12/2026). Sem conversa ou sem Kommo, não sabe: vazio. */
+async function jaPedidas(fornecedor: string, codigos: string[]): Promise<{ quando: number; codigos: string[] } | null> {
+  const contato = CONTATO_FORNECEDOR[fornecedor];
+  if (!contato || !kommoConfigurado()) return null;
+  const c = await lerConversa(pedidoKommo, [contato]).catch(() => null);
+  return c?.ok ? pedidoNaConversa(c.conversa.mensagens, codigos, Date.now() - DIAS_CONVERSA) : null;
+}
+const diaHora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+/** Aviso da janela do pedido, antes de mandar. */
+export async function conferirPedido(id: number, fornecedor: string, grupos: string[]): Promise<string | null> {
+  await exigirOficina();
+  const [l] = Number.isSafeInteger(id) ? await carregarLotes(id) : [], codigos = (l?.linhas ?? []).filter((x) => grupos.includes(x.grupo)).map((x) => x.codigo);
+  const j = codigos.length ? await jaPedidas(fornecedor, codigos) : null;
+  return j && `Já ${j.codigos.length === 1 ? "foi pedida" : "foram pedidas"} à ${fornecedor} na conversa do Kommo, em ${diaHora.format(j.quando)}: ${j.codigos.join(", ")}.`;
+}
+
+/** O que o fornecedor mandou no Kommo desde o pedido, feito pelo sistema ou por fora. Só leitura: não responde nem marca como lida. */
+export async function buscarNoKommo(id: number, fornecedor: string): Promise<{ texto?: string; nota?: string; anexos?: AnexoDele[] }> {
   await exigirOficina();
   const contato = CONTATO_FORNECEDOR[fornecedor];
   if (!contato || !kommoConfigurado()) return {};
   try {
     const [l] = Number.isSafeInteger(id) ? await carregarLotes(id) : [];
     if (!l) return {};
-    const enviados = l.linhas.flatMap((x) => x.cotacoes.filter((c) => c.fornecedor === fornecedor && c.enviadoEm).map((c) => Date.parse(c.enviadoEm!)));
-    if (!enviados.length) return { nota: "O pedido ainda não foi marcado como enviado. Cole a resposta." };
+    const minhas = l.linhas.filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado));
     const c = await lerConversa(pedidoKommo, [contato]);
     if (!c.ok) return { nota: c.motivo };
-    const dele = c.conversa.mensagens.filter((m) => m.doCliente && m.quando >= Math.min(...enviados)), texto = dele.map((m) => m.texto).filter(Boolean).join("\n"), outras = dele.filter((m) => !m.texto).length;
-    const mudas = outras ? ` ${outras === 1 ? "Ele também mandou 1 foto ou áudio, que eu não leio" : `Ele também mandou ${outras} fotos ou áudios, que eu não leio`}: veja no Kommo.` : "";
-    return { texto: texto.slice(0, 6000), nota: texto ? `Veio do Kommo, desde o pedido.${mudas}` : `Nenhuma resposta escrita no Kommo desde o pedido.${mudas}` };
+    const enviados = minhas.flatMap((x) => x.cotacoes.filter((y) => y.fornecedor === fornecedor && y.enviadoEm).map((y) => Date.parse(y.enviadoEm!)));
+    const porFora = pedidoNaConversa(c.conversa.mensagens, minhas.map((x) => x.codigo), Date.now() - DIAS_CONVERSA), desde = Math.min(...enviados, ...(porFora ? [porFora.quando] : []));
+    if (!Number.isFinite(desde)) return { nota: "Não achei o pedido na conversa. Cole a resposta." };
+    const r = respostaNaConversa(c.conversa.mensagens, desde), tem = r.texto || r.anexos.length;
+    return {
+      texto: r.texto.slice(0, 6000), anexos: r.anexos,
+      nota: `${tem ? "Veio do Kommo, desde o pedido" : "Nenhuma resposta no Kommo desde o pedido"} de ${diaHora.format(desde)}.${r.mudas ? ` Há mais ${r.mudas} ${r.mudas === 1 ? "mensagem que eu não leio" : "mensagens que eu não leio"}: veja no Kommo.` : ""}`,
+    };
   } catch (e) { console.error("resposta no kommo", e instanceof Error ? e.message : e); return { nota: "O Kommo não respondeu agora. Cole a resposta." }; }
 }
-/** A IA lê a resposta que a leitura fixa não deu conta. Recebe código, nome e quantidade das peças e o texto do fornecedor: nunca cliente, OS nem valor de venda. */
-export async function lerComIa(id: number, fornecedor: string, resposta: string): Promise<{ lidas?: [string, Lida][]; erro?: string }> {
-  const eu = await exigirOficina(), texto = String(resposta ?? "").trim();
-  if (!texto) return { erro: "Cole a resposta primeiro." };
+/**
+ * A IA lê a resposta que a leitura fixa não deu conta: texto, fotos e áudios. Recebe código, nome e quantidade das peças e o que o
+ * fornecedor mandou: nunca cliente, OS nem valor de venda. `itens`: um por foto ou áudio, com o rótulo da tela, e o id da mensagem
+ * do Kommo, o nome do arquivo no formulário ou o que já foi ouvido. O link do Kommo é relido aqui, não vem da tela.
+ */
+export async function lerComIa(f: FormData): Promise<{ lidas?: [string, Lida][]; ouvidos?: Record<string, string>; aviso?: string; erro?: string }> {
+  const eu = await exigirOficina(), id = Number(f.get("lote")), fornecedor = String(f.get("fornecedor") ?? ""), texto = String(f.get("texto") ?? "").trim();
+  let itens: { rotulo: string; id?: string; arquivo?: string; ouvido?: string }[] = [];
+  try { itens = (JSON.parse(String(f.get("itens") ?? "[]")) as typeof itens).filter((x) => /^(Foto|Áudio) \d{1,2}$/.test(x.rotulo)).slice(0, MAX_ANEXOS); } catch { return { erro: "Atualize a tela e tente de novo." }; }
+  if (!texto && !itens.length) return { erro: "Cole a resposta primeiro." };
   const [l] = Number.isSafeInteger(id) ? await carregarLotes(id) : [], pecas = [...new Map((l?.linhas ?? []).filter((x) => x.cotacoes.some((c) => c.fornecedor === fornecedor && c.marcado)).map((x) => [x.codigo, { codigo: x.codigo, nome: x.nome, qtd: x.qtd }])).values()].slice(0, 60);
   if (!pecas.length) return { erro: "A lista mudou. Atualize a tela." };
-  const r = await chamarIaChavinha(INSTRUCOES_RESPOSTA, textoParaLer(texto, pecas), eu.id, 40_000);
-  if ("motivo" in r) return { erro: r.motivo === "limite" ? "A IA chegou ao limite de gasto do mês." : "A IA não respondeu agora." };
-  const lidas = lerDaIa(r.texto, texto, pecas);
-  return lidas ? { lidas: [...lidas] } : { erro: "A IA não conseguiu ler este texto." };
+  const contato = CONTATO_FORNECEDOR[fornecedor], doKommo = itens.some((x) => x.id && !x.ouvido) && contato && kommoConfigurado() ? await lerConversa(pedidoKommo, [contato]) : null;
+  const links = new Map(doKommo?.ok ? doKommo.conversa.mensagens.filter((m) => m.doCliente && m.anexo).map((m) => [m.id, m.anexo!.link]) : []);
+  let limite = false;
+  const lidos = await Promise.all(itens.map(async (x): Promise<{ rotulo: string; imagem?: ImagemIA; ouvido?: string }> => {
+    const { rotulo } = x;
+    if (x.ouvido) return { rotulo, ouvido: String(x.ouvido).slice(0, 3000) };
+    const a = x.arquivo ? f.get(x.arquivo) : null, link = x.id ? links.get(x.id) : undefined;
+    const b = a instanceof File ? new Uint8Array(await a.arrayBuffer()) : link ? await baixarAnexo(link) : null, tipo = b && tipoDoArquivo(b);
+    if (!b || !tipo) return { rotulo };
+    // A IA recusa foto acima de 5 MB já codificada.
+    if ("foto" in tipo) return b.length > 3_700_000 ? { rotulo } : { rotulo, imagem: { rotulo, tipo: tipo.foto, base64: Buffer.from(b).toString("base64") } };
+    const r = await ouvirChavinha(b, `audio.${tipo.audio}`, pecas.flatMap((p) => [p.codigo, p.nome]).slice(0, 60), eu.id);
+    if ("motivo" in r) { limite ||= r.motivo === "limite"; return { rotulo }; }
+    return { rotulo, ouvido: r.texto.slice(0, 3000) };
+  }));
+  const imagens = lidos.flatMap((x) => (x.imagem ? [x.imagem] : [])), ouvi = lidos.filter((x) => x.ouvido), nao = lidos.filter((x) => !x.imagem && !x.ouvido).map((x) => x.rotulo);
+  const ouvidos = Object.fromEntries(ouvi.map((x) => [x.rotulo, x.ouvido!])), aviso = nao.length ? `Não consegui ler: ${nao.join(", ")}.` : undefined;
+  if (!texto && !imagens.length && !ouvi.length) return { erro: limite ? "A IA chegou ao limite de gasto do mês." : aviso };
+  const tudo = [texto, ...ouvi.map((x) => `[${x.rotulo}]\n${x.ouvido}`)].filter(Boolean).join("\n\n");
+  const r = await chamarIaChavinha(INSTRUCOES_RESPOSTA, textoParaLer(tudo, pecas, imagens.length), eu.id, imagens.length ? 90_000 : 40_000, imagens);
+  if ("motivo" in r) return { ouvidos, erro: r.motivo === "limite" ? "A IA chegou ao limite de gasto do mês." : "A IA não respondeu agora." };
+  const lidas = lerDaIa(r.texto, tudo, pecas, lidos.filter((x) => x.imagem || x.ouvido).map((x) => x.rotulo));
+  return lidas ? { lidas: [...lidas], ouvidos, aviso } : { ouvidos, erro: "A IA não conseguiu ler esta resposta." };
 }
 
 export async function salvarRetorno(id: number, fornecedor: string, resp: { grupo: string; naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null }[]): Promise<R> {

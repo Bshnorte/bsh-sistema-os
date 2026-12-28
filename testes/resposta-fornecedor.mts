@@ -1,6 +1,6 @@
 // A IA lê a resposta do fornecedor: só contas, sem chamar IA. Uso: npm run teste:compras
 import { lerRetorno } from "../src/lib/compras.ts";
-import { juntar, lerDaIa, leuTudo, textoParaLer } from "../src/lib/resposta-fornecedor.ts";
+import { juntar, lerDaIa, leuTudo, pedidoNaConversa, respostaNaConversa, textoParaLer, tipoDoArquivo } from "../src/lib/resposta-fornecedor.ts";
 
 let falhas = 0;
 const ok = (c: boolean, m: string, x?: unknown) => { console.log(`${c ? "OK    " : "FALHA "}${m}${c || x === undefined ? "" : ` → ${JSON.stringify(x)}`}`); if (!c) falhas++; };
@@ -21,4 +21,15 @@ const j = juntar(fixa, new Map([["ZT-1", { naoTem: false, preco: 55, qtd: null, 
 ok(/duas leituras/.test(j.get("ZT-1")!.duvida ?? "") && j.get("ZT-1")!.prazo === "2 horas" && j.get("ZT-2")!.naoTem, "as duas leituras discordam: o PCP confere", j.get("ZT-1"));
 const env = textoParaLer("tenho", P);
 ok(/1\. código ZT-1, ROTOR, 2 un\./.test(env) && !/OS |cliente/i.test(env), "para a IA vão só código, nome e quantidade", env);
+
+const f = lerDaIa(JSON.stringify({ pecas: [{ n: 1, tem: true, preco: 77, origem: "Foto 1" }, { n: 2, tem: true, preco: 88, origem: "Foto 9" }] }), "", P, ["Foto 1"])!;
+ok(f.get("ZT-1")!.duvida === null && f.get("ZT-1")!.origem === "Foto 1" && f.get("ZT-2")!.origem === null && f.get("ZT-2")!.duvida !== null, "preço de foto diz de qual foto veio; foto que não existe vira dúvida", [...f]);
+const msg = (id: string, doCliente: boolean, quando: number, texto: string, tipo = "text") => ({ id, doCliente, quem: "", texto, quando, tipo, anexo: tipo === "text" ? null : { link: `https://drive-g.kommo.com/${id}`, nome: "" }, entrega: "lida" as const });
+const conv = [msg("a", false, 10, "tem ZT-1 e ZT-2?"), msg("b", true, 20, "*Fulana:*\n", "picture"), msg("c", true, 30, "*Fulana:*\ntenho sim"), msg("d", true, 40, "", "voice"), msg("e", true, 50, "", "video")];
+const rc = respostaNaConversa(conv, 10);
+ok(rc.texto === "tenho sim" && rc.anexos.map((x) => x.tipo).join() === "foto,audio" && rc.mudas === 1, "separa texto, foto com assinatura, áudio e o que não dá para ler", rc);
+const pc = pedidoNaConversa(conv, ["ZT-1", "ZT-3"], 0);
+ok(pc?.quando === 10 && pc.codigos.join() === "ZT-1" && pedidoNaConversa(conv, ["ZT-1"], 11) === null && pedidoNaConversa(conv, ["ZT-3"], 0) === null, "acha o pedido feito por fora do sistema", pc);
+const by = (...x: number[]) => tipoDoArquivo(new Uint8Array([...x, ...Array(12).fill(0)]));
+ok(JSON.stringify([by(0xff, 0xd8), by(0x4f, 0x67, 0x67, 0x53), by(0x25, 0x50, 0x44, 0x46)]) === '[{"foto":"image/jpeg"},{"audio":"ogg"},null]', "reconhece o arquivo pelo conteúdo");
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo"); process.exit(falhas ? 1 : 0);

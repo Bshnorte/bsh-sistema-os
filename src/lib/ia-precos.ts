@@ -39,6 +39,11 @@ export function custoUSD(idModelo: string, tokensEntrada: number, tokensSaida: n
   return (Math.max(0, tokensEntrada) * m.entrada + Math.max(0, tokensSaida) * m.saida) / 1_000_000;
 }
 
+/** Transcrição de áudio: US$ 0,0045 por minuto (developers.openai.com, modelo gpt-transcribe, consultado em 28/12/2026). */
+export const MODELO_AUDIO = "gpt-transcribe";
+/** Sem a duração na resposta, estima pelo tamanho (2 KB por segundo, áudio de WhatsApp), para nunca contar zero. */
+export const custoAudioUSD = (segundos: number | null, bytes: number): number => ((segundos ?? bytes / 2000) / 60) * 0.0045;
+
 export type ConfigTarefa = { provedor: Provedor | null; modelo_openai: string; modelo_anthropic: string };
 export type ConfigIA = { teto_usd: number; reserva: boolean; tarefas: Record<Tarefa, ConfigTarefa> };
 
