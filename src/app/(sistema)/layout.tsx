@@ -28,6 +28,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/conta", rotulo: "Minha conta" }] : [
             { href: "/", rotulo: "Atendimento" },
             { href: "/painel", rotulo: "Painel" },
+            { href: "/fechamento", rotulo: "Fechamento" },
             { href: "/consultor", rotulo: "Consultor" },
             { href: "/bling-gravar", rotulo: "Gravar no Bling" },
             { href: "/clientes", rotulo: "Clientes" },

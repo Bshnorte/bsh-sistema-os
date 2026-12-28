@@ -7,7 +7,7 @@ import type { OsPainel } from "./dados";
 import { registrarContato } from "./contatos-acoes";
 
 /** Janela por cima da tela (Esc e o botão Fechar fecham). */
-function Janela({ titulo, sobre, onFechar, children }: { titulo: string; sobre: string; onFechar: () => void; children: React.ReactNode }) {
+export function Janela({ titulo, sobre, onFechar, children }: { titulo: string; sobre: string; onFechar: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
   return (
@@ -19,7 +19,7 @@ function Janela({ titulo, sobre, onFechar, children }: { titulo: string; sobre: 
 }
 
 type PropsLista = { contatos: Contato[]; hoje: string; eu: string; gestor: boolean; desfazer: (c: Contato) => void };
-function Linhas({ contatos, hoje, eu, gestor, desfazer }: PropsLista) {
+export function Linhas({ contatos, hoje, eu, gestor, desfazer }: PropsLista) {
   return (
     <ul className="pn-hist">
       {contatos.map((c) => (

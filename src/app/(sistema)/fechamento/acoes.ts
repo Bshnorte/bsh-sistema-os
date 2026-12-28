@@ -1,0 +1,115 @@
+"use server";
+
+import { hojeManaus } from "@/lib/atendimento";
+import { relerSeAntiga, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { conferirRecusa, momentoDa, type PedidoRecusa } from "@/lib/fechamento";
+import { versoesParaVista } from "@/lib/ia-casos";
+import { demolidorGrande, porteDaMaquina } from "@/lib/oficina";
+import { quadroDaOficina } from "@/lib/oficina-servidor";
+import { opcoesDeBusca } from "@/lib/oficina-setor";
+import { listaExcecao } from "@/lib/orcamento-servidor";
+import { diaManaus, ehManutencaoInviavel, lerPagamento, situacaoDoPainel, taxaAReceber } from "@/lib/painel";
+import { proximoAberto } from "@/lib/painel-filtros";
+import { cabecalhoDaOs } from "@/lib/revisao-ia-servidor";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { exigirComercial } from "@/lib/usuario";
+import { lerResumo, type Resumo } from "../resumo/acoes";
+import { lerFeriados } from "./feriados";
+
+// Central de Fechamento, etapa 1. Grava só nas nossas tabelas: nada vai ao Bling e nenhuma mensagem sai para o
+// cliente; a tela mostra o que falta mudar no Bling e o texto para copiar. Só gestor e vendedor.
+const valida = (id: number) => Number.isSafeInteger(id) && id > 0;
+
+/** O que a recusa precisa saber da OS, lido na hora de gravar. */
+async function lerParaRecusar(blingId: number) {
+  const { data: os, error } = await clienteAdmin().from("os_bling")
+    .select("numero, situacao_id, situacao_nome, contato_bling_id, observacoes_internas, totalServicos:bruto->totalServicos").eq("bling_id", blingId).maybeSingle();
+  if (error || !os) return null;
+  const obs = os.observacoes_internas as string | null, s = situacaoDoPainel(os.situacao_nome);
+  const chave = ehManutencaoInviavel(obs) && ["negociacao", "recusadas"].includes(s.grupo) ? "inviavel" : s.chave;
+  return {
+    numero: String(os.numero), situacao: String(os.situacao_nome ?? ""), chave, contato: Number(os.contato_bling_id),
+    encerrada: SITUACOES_FINAIS.includes(Number(os.situacao_id)), taxa: taxaAReceber(os.totalServicos as number | string | null, obs, lerPagamento(obs).pago),
+  };
+}
+/** Recusa vale para quem está negociando e para a que já está recusada no Bling e ainda não foi remontada. */
+const podeRecusar = (o: { chave: string; situacao: string; encerrada: boolean }) => !o.encerrada && (momentoDa(o) === "negociar" || o.chave === "nao_aprovada" || o.chave === "montar");
+
+export type OsAberta =
+  | { ok: true; resumo: Extract<Resumo, { tipo: "ok" }>; celular: string | null; kommo: string | null; semWhats: boolean; taxa: number; podeRecusar: boolean; vistas: { id: string; nome: string; etiqueta: string | null }[]; vistaCerta: boolean; aviso: string | null }
+  | { ok: false; erro: string };
+/** Tudo da OS para a mesa de fechamento. Relê do Bling (só leitura) se a cópia tem mais de 1 minuto. */
+export async function abrirOs(blingId: number): Promise<OsAberta> {
+  await exigirComercial();
+  if (!valida(blingId)) return { ok: false, erro: "OS inválida." };
+  const relida = await relerSeAntiga(blingId, 60);
+  const [resumo, cab, o, excecao] = await Promise.all([lerResumo(blingId), cabecalhoDaOs(blingId), lerParaRecusar(blingId), listaExcecao()]);
+  if (resumo.tipo !== "ok") return { ok: false, erro: resumo.mensagem };
+  if (!o) return { ok: false, erro: "Não consegui ler a OS agora. Tente de novo." };
+  const vista = await versoesParaVista(resumo.maquina).catch(() => ({ versoes: [], certa: false }));
+  return {
+    ok: true, resumo, celular: resumo.cliente.celular ?? cab.celular, kommo: cab.kommo, semWhats: excecao.has(o.contato), taxa: o.taxa, podeRecusar: podeRecusar(o),
+    vistas: vista.versoes, vistaCerta: vista.certa, aviso: relida.erro ? `${relida.erro} Mostrando a última cópia.` : null,
+  };
+}
+
+export type DiaDeSaida = { iso: string; ocupacao: number | null; cheio: boolean };
+/** Dias em que a oficina consegue remontar antes (a mesma conta da agenda). null = sem a agenda: a tela oferece os dias de loja. */
+export async function diasDeSaida(blingId: number): Promise<DiaDeSaida[] | null> {
+  await exigirComercial();
+  if (!valida(blingId)) return null;
+  try {
+    const { of, q } = await quadroDaOficina();
+    if (of.semSql || of.erro) return null;
+    const { data } = await clienteAdmin().from("os_bling").select("equipamento").eq("bling_id", blingId).maybeSingle();
+    const maquina = String(data?.equipamento ?? "").split(/\r?\n/)[0];
+    return opcoesDeBusca(q, { id: blingId, porte: porteDaMaquina(maquina), demolidor: demolidorGrande(maquina) }, 8).map((d) => ({ iso: d.iso, ocupacao: d.depois, cheio: d.cheio }));
+  } catch (e) {
+    console.error("[fechamento] dias da oficina:", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+export type RespostaRecusa = { ok: true; id: number } | { ok: false; erro: string };
+export async function recusar(blingId: number, p: PedidoRecusa): Promise<RespostaRecusa> {
+  const usuario = await exigirComercial();
+  if (!valida(blingId)) return { ok: false, erro: "OS inválida." };
+  const admin = clienteAdmin(), hoje = hojeManaus();
+  const [o, lista] = await Promise.all([lerParaRecusar(blingId), lerFeriados().catch(() => null)]);
+  if (!o || !lista) return { ok: false, erro: "Não consegui ler a OS agora. Tente de novo." };
+  if (!podeRecusar(o)) return { ok: false, erro: `A OS está em "${o.situacao}". Atualize a tela.` };
+  const feriados = new Set(lista);
+  const c = conferirRecusa(p ?? ({} as PedidoRecusa), o.taxa, hoje, feriados);
+  if (!c.ok) return c;
+  const r = c.recusa, negociando = momentoDa(o) === "negociar";
+  const { data: id, error } = await admin.rpc("fechamento_recusar", {
+    p_usuario: usuario.id,
+    p: {
+      bling_id: blingId, numero: o.numero, motivo: r.motivo, detalhe: r.detalhe, destino: r.destino, dia: r.dia, taxa: r.taxa, motoboy: r.motoboy, isenta: r.isenta, porque_isentou: r.porqueIsentou, pagamento: r.pagamento,
+      // O mesmo registro do Painel: quem negociava passa a "não vai consertar"; a já recusada sai da recuperação.
+      ...(negociando ? { fila: "ap", resultado: "nao_vai", motivo_contato: r.motivo, volta: proximoAberto(hoje, feriados) } : { fila: "re", resultado: "nao_quer" }),
+    },
+  });
+  if (error || id == null) {
+    if (error?.code === "23505") return { ok: false, erro: "Esta recusa já está registrada. Atualize a tela." };
+    console.error("[fechamento] recusar:", error?.message);
+    return { ok: false, erro: "Não consegui salvar. Tente de novo." };
+  }
+  return { ok: true, id: Number(id) };
+}
+
+/** Quem registrou desfaz no mesmo dia; o gestor, em qualquer dia. A linha fica guardada como desfeita. */
+export async function desfazerRecusa(id: number): Promise<{ ok: boolean; erro?: string }> {
+  const usuario = await exigirComercial();
+  if (!valida(id)) return { ok: false, erro: "Registro inválido." };
+  const admin = clienteAdmin();
+  const { data, error } = await admin.from("fechamento_recusas").select("feito_por, feito_em, desfeito_em").eq("id", id).maybeSingle();
+  if (error || !data) return { ok: false, erro: "Não consegui desfazer. Tente de novo." };
+  if (data.desfeito_em) return { ok: true };
+  if (usuario.perfil !== "gestor") {
+    if (data.feito_por !== usuario.id) return { ok: false, erro: "Só quem registrou ou o gestor desfaz." };
+    if (diaManaus(data.feito_em) !== hojeManaus()) return { ok: false, erro: "Depois do dia do registro, só o gestor desfaz." };
+  }
+  const { error: e2 } = await admin.rpc("fechamento_desfazer_recusa", { p_id: id, p_usuario: usuario.id });
+  return e2 ? { ok: false, erro: "Não consegui desfazer. Tente de novo." } : { ok: true };
+}

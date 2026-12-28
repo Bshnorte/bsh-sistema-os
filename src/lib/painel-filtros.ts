@@ -174,9 +174,12 @@ export const FILAS: Record<string, { rotulo: string; explica: string; regra: (o:
 };
 /** Filtro "Voltam outro dia": já falamos com o cliente e há um dia para voltar. */
 export const VOLTAM = "de";
+/** Situação "Liberado para negociação" do Bling: o consultor já conferiu, a venda começa. */
+export const liberadaParaNegociar = (situacao: string | null | undefined) => /^liberad[ao] (para|p\/) negocia/.test(norm(situacao ?? ""));
 /** Assunto do contato com o cliente, pela situação da OS ("" = não há o que registrar). */
-export function assuntoDe(o: Pick<OsFiltravel, "chave">): string {
-  if (o.chave === "aguardando_aprovacao") return "ap";
+export function assuntoDe(o: Pick<OsFiltravel, "chave"> & { situacao?: string }): string {
+  // "Liberado para negociação" conta junto com Orçada no Painel, mas já se negocia nela (gestor, 27/12/2026).
+  if (o.chave === "aguardando_aprovacao" || (o.chave === "orcada" && liberadaParaNegociar(o.situacao))) return "ap";
   if (A_ENTREGAR.has(o.chave)) return "ri";
   if (o.chave === "servico_concluido") return "pr";
   if (o.chave === "nao_aprovada" || o.chave === "montar") return "re";

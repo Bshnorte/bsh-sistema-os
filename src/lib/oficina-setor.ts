@@ -187,7 +187,7 @@ export function diaDeRemontar(dia: number, equipe: Pessoa[], cal: Calendario): n
 }
 export type OpcaoDia = { iso: string; titulo: string; remonta: string; antes: number; depois: number; cheio: boolean };
 /** Dias em que o cliente pode buscar, com a ocupação da remontagem antes e depois desta máquina. */
-export function opcoesDeBusca(q: Quadro, o: Os, quantos = 12): OpcaoDia[] {
+export function opcoesDeBusca(q: Quadro, o: Pick<Os, "id" | "porte" | "demolidor">, quantos = 12): OpcaoDia[] {
   const { x } = q, hoje = diaDe(x.agora), l: OpcaoDia[] = [];
   const carga = new Map<number, number>();
   for (const y of x.os) {
