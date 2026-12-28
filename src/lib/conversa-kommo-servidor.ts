@@ -1,4 +1,5 @@
 import "server-only";
+import { pdfDaOs, pixDaOs } from "@/lib/cobranca-servidor";
 import { CONVERSA_EM_TESTE, lerConversa, MAX_TEXTO, porqueNaoManda, responder, type AnexoKommo, type Conversa, type Mensagem } from "@/lib/conversa-kommo";
 import { legendaDoExemplo, MAX_ARQUIVO, TIPOS_ARQUIVO } from "@/lib/exemplos-problemas";
 import { formatarCelular } from "@/lib/formatos";
@@ -88,7 +89,7 @@ async function lerExemplo(id: number): Promise<{ arquivo: Arquivo; texto: string
   return { arquivo: { bytes: new Uint8Array(await b.arrayBuffer()), nome: `exemplo.${TIPOS_ARQUIVO[mime].ext}`, mime }, texto: legendaDoExemplo(e) };
 }
 
-/** Campos: os, venda ou cliente, chave (uma por clique), texto, e foto (arquivo) ou exemplo (id). */
+/** Campos: os, venda ou cliente, chave (uma por clique), texto, e foto (arquivo), exemplo (id), pdf (da OS) ou pix (o valor visto na prévia). */
 export async function mandarMensagem(f: FormData, por: string): Promise<RespostaEnvio> {
   const nao = (erro: string): RespostaEnvio => ({ ok: false, erro });
   const d = lerDestino(f);
@@ -105,25 +106,48 @@ export async function mandarMensagem(f: FormData, por: string): Promise<Resposta
     if (!e) return nao("Este exemplo não está liberado ou não abriu.");
     arquivo = e.arquivo; texto = e.texto; anexo = `Exemplo ${exemplo}`;
   }
+  let codigo: string | null = null;
+  if (f.get("pdf") || f.get("pix")) {
+    if (!("os" in d)) return nao("Só dá para mandar o orçamento ou o Pix de uma OS.");
+    if (f.get("pdf")) {
+      const p = await pdfDaOs(d.os);
+      if (!p.ok) return p;
+      arquivo = { bytes: p.bytes, nome: p.nome, mime: "application/pdf" }; anexo = "Orçamento em PDF";
+    } else {
+      const p = await pixDaOs(d.os);
+      if (!p.ok) return nao(p.erro);
+      // O valor sai do Bling agora. Se mudou desde a prévia, o vendedor precisa ver antes.
+      if (Math.abs(p.valor - Number(f.get("pix"))) > 0.009) return nao("O valor desta OS mudou no Bling. Feche e abra o Pix de novo.");
+      texto = p.texto; codigo = p.codigo; anexo = `Pix R$ ${p.valor.toFixed(2).replace(".", ",")}`;
+    }
+  }
   if (!texto && !arquivo) return nao("Escreva a mensagem.");
   const a = await abrir(d);
   if ("erro" in a) return nao(a.erro);
   if (a.impede || !a.conversa.aberta) return nao(a.impede ?? "A conversa está fechada no Kommo.");
   const { talk, contato } = a.conversa.aberta, admin = clienteAdmin();
-  const { data: linha, error } = await admin.from("fechamento_mensagens")
-    .insert({ chave, ...("os" in d ? { bling_id: d.os } : "venda" in d ? { venda_id: d.venda } : { cliente_id: d.cliente }), talk_id: talk, contato_kommo_id: contato, texto, anexo, feito_por: por }).select("id").single();
-  if (error) { if (error.code !== "23505") console.error("[conversa] registrar:", error.message); return nao(error.code === "23505" ? "Esta mensagem já foi mandada." : "Não consegui registrar. Nada foi enviado."); }
-  const fechar = (campos: Record<string, unknown>) => admin.from("fechamento_mensagens").update(campos).eq("id", linha.id);
-  let subido: AnexoKommo | null = null;
-  try { if (arquivo) subido = await subirAnexo(arquivo.bytes, arquivo.nome, arquivo.mime); }
-  catch (e) {
-    const m = e instanceof Error && /Kommo/.test(e.message) ? e.message : "O arquivo não chegou ao Kommo.";
-    await fechar({ situacao: "recusada", erro: m });
-    return nao(`${m} Nada foi enviado.`);
-  }
-  const r = await responder(pedidoKommo, talk, texto, subido);
-  await fechar(r.ok ? { situacao: "enviada", kommo_id: r.id || null } : { situacao: r.incerto ? "incerta" : "recusada", erro: r.motivo.slice(0, 400) });
-  return r.ok ? { ok: true } : { ok: false, erro: r.motivo, incerto: r.incerto };
+  const alvo = "os" in d ? { bling_id: d.os } : "venda" in d ? { venda_id: d.venda } : { cliente_id: d.cliente };
+  const enviar = async (chave: string, texto: string, arquivo: Arquivo | null, anexo: string | null): Promise<RespostaEnvio> => {
+    const { data: linha, error } = await admin.from("fechamento_mensagens")
+      .insert({ chave, ...alvo, talk_id: talk, contato_kommo_id: contato, texto, anexo, feito_por: por }).select("id").single();
+    if (error) { if (error.code !== "23505") console.error("[conversa] registrar:", error.message); return nao(error.code === "23505" ? "Esta mensagem já foi mandada." : "Não consegui registrar. Nada foi enviado."); }
+    const fechar = (campos: Record<string, unknown>) => admin.from("fechamento_mensagens").update(campos).eq("id", linha.id);
+    let subido: AnexoKommo | null = null;
+    try { if (arquivo) subido = await subirAnexo(arquivo.bytes, arquivo.nome, arquivo.mime); }
+    catch (e) {
+      const m = e instanceof Error && /Kommo/.test(e.message) ? e.message : "O arquivo não chegou ao Kommo.";
+      await fechar({ situacao: "recusada", erro: m });
+      return nao(`${m} Nada foi enviado.`);
+    }
+    const r = await responder(pedidoKommo, talk, texto, subido);
+    await fechar(r.ok ? { situacao: "enviada", kommo_id: r.id || null } : { situacao: r.incerto ? "incerta" : "recusada", erro: r.motivo.slice(0, 400) });
+    return r.ok ? { ok: true } : { ok: false, erro: r.motivo, incerto: r.incerto };
+  };
+  const primeira = await enviar(chave, texto, arquivo, anexo);
+  if (!primeira.ok || !codigo) return primeira;
+  // O código vai sozinho, para o cliente copiar sem levar o texto junto.
+  const segunda = await enviar(crypto.randomUUID(), codigo, null, "Código Pix");
+  return segunda.ok ? segunda : { ...segunda, erro: `O texto saiu, mas o código não: ${segunda.erro.replace(" Nada foi enviado.", "")} Copie o código e mande pela conversa.` };
 }
 
 // O anexo vai pelo armazenamento do Kommo (escopo "Access to files"): abre a sessão, sobe em partes e usa o arquivo na mensagem.
@@ -148,5 +172,5 @@ async function subirAnexo(bytes: Uint8Array<ArrayBuffer>, nome: string, mime: st
     url = String(fim.next_url ?? "");
   }
   if (!fim.uuid || !fim.version_uuid) throw new Error("O Kommo não confirmou o arquivo.");
-  return { type: mime.startsWith("video/") ? "video" : "picture", drive_uuid: String(fim.uuid), drive_version_uuid: String(fim.version_uuid) };
+  return { type: mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "picture" : "file", drive_uuid: String(fim.uuid), drive_version_uuid: String(fim.version_uuid) };
 }

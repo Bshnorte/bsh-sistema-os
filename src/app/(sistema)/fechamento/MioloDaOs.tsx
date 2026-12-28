@@ -4,11 +4,13 @@ import { useState } from "react";
 import { CATEGORIAS_FOTO, ehPdf } from "@/lib/atendimento";
 import { lerServico } from "@/lib/catalogo-maquinas";
 import { semTensao } from "@/lib/exemplos-problemas";
+import { momentoDa } from "@/lib/fechamento";
 import type { OsPainel } from "../painel/dados";
 import { VistaColorida, type DesenhoAberto } from "../revisao-ia/[blingId]/VistaColorida";
 import type { OsAberta } from "./acoes";
 import { Exemplos } from "./Exemplos";
 import { Mandar } from "./Conversa";
+import { CobrarPix } from "./Pix";
 import { copiarImagem, imagemParaMandar } from "./imagem";
 import { MostrarDesenho } from "./MostrarDesenho";
 import { Abas, reais } from "./Partes";
@@ -17,7 +19,7 @@ type Aba = "orcamento" | "fotos" | "exemplos" | "vista" | "historico";
 
 /** Orçamento, fotos da máquina do cliente, vista explodida e andamento, sem sair da negociação. */
 export function MioloDaOs({ o, dados, mostraValor, gestor }: { o: OsPainel; dados: OsAberta | null; mostraValor: boolean; gestor: boolean }) {
-  const [aba, setAba] = useState<Aba>("orcamento"), [desenho, setDesenho] = useState<DesenhoAberto | null>(null);
+  const [aba, setAba] = useState<Aba>("orcamento"), [desenho, setDesenho] = useState<DesenhoAberto | null>(null), [pix, setPix] = useState(false);
   if (!dados) return <div className="fc-miolo"><p role="status">Abrindo a OS…</p></div>;
   if (!dados.ok) return <div className="fc-miolo"><p className="pn-verm" role="alert">{dados.erro}</p></div>;
   const { resumo: r } = dados, fotos = r.fotos.filter((f) => f.categoria !== CATEGORIAS_FOTO.nota_fiscal), pecas = r.itens.filter((i) => i.tipo === "peca");
@@ -40,6 +42,8 @@ export function MioloDaOs({ o, dados, mostraValor, gestor }: { o: OsPainel; dado
                 {o.pago > 0 && o.grupo !== "recusadas" && <><dt>Já pago</dt><dd>{reais(o.pago)}</dd><dt>Falta</dt><dd>{reais(o.falta)}</dd></>}
               </dl>
             )}
+            {momentoDa(o) === "negociar" && r.itens.length > 0 && <div className="pn-l fc-cobrar"><button type="button" className="fc-b" onClick={() => setPix(true)} data-teste="cobrar-pix">Cobrar por Pix</button><Mandar rotulo="Mandar o orçamento em PDF" preparar={async () => ({ anexo: { pdf: true } })} /></div>}
+            {pix && <CobrarPix o={o} gestor={gestor} onFechar={() => setPix(false)} />}
             {r.obs.tecnico.trim() && <><h3>O que o técnico encontrou</h3><p className="fc-texto">{r.obs.tecnico.trim()}</p></>}
             {r.entrada.filter((e) => /^(Defeito|Pedidos|Acess|Condi)/.test(e.rotulo)).map((e, n) => <p key={n} className="fc-texto"><strong>{e.rotulo}:</strong> {e.valor}</p>)}
           </>
