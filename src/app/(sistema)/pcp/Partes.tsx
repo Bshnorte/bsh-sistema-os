@@ -9,8 +9,8 @@ import { passarDeSacola, porNaSacola, type Reserva, sacolasDaPeca, textoLivres, 
 import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra,
-  type Detalhe, type FolhaOs, type Obs, type RMandar, type Separacao,
+  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra,
+  type Detalhe, type Divergente, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { useMudar } from "./Efeito";
 import { Janela, PecasDaOs, useAcao } from "./ui";
@@ -190,29 +190,57 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
   const [d, setD] = useState<Separacao | null>(null);
   const [erro, setErro] = useState("");
   const [imprimir, setImprimir] = useState<TipoPapel | null>(null);
+  // Falta marcada só vira aviso para a Patricia no "Fechar a sacola". `aFechar`: há marca esperando isso.
+  const [aFechar, setAFechar] = useState(false), [naoBate, setNaoBate] = useState<Divergente[] | null>(null);
   const termica = useTermica();
   const chave = ids.join(",");
   useEffect(() => {
     let vivo = true;
-    abrirSeparacao(chave.split(",").map(Number)).then((r) => { if (vivo) { if (r.dados) setD(r.dados); else setErro(r.erro ?? "Não consegui abrir."); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
+    abrirSeparacao(chave.split(",").map(Number)).then((r) => { if (vivo) { if (r.dados) { setD(r.dados); setAFechar(r.dados.aFechar); } else setErro(r.erro ?? "Não consegui abrir."); } }).catch(() => vivo && setErro("Não consegui abrir agora."));
     return () => { vivo = false; };
   }, [chave]);
   const responder = (f: FolhaOs, p: FolhaOs["pecas"][number], r: "tem" | "nao" | "desfazer" | number | { de: number; n: string }) =>
     acao.rodar(() => (typeof r !== "object" ? marcarPeca(f.id, p.chave, r) : usarDeOutra(f.id, p.chave, r.de)), (res) => {
       const parte = typeof r === "number" && r < p.qtd, sit = r === "nao" || parte ? "falta" : r === "desfazer" ? "" : "ok";
       const texto = r === "nao" || parte ? (res.ok ?? "falta, a comprar") : r === "desfazer" ? "a separar" : typeof r !== "object" ? "Estoque, na sacola" : `Veio da OS ${r.n}, na sacola`;
+      if (sit === "falta") setAFechar(true);
       // Muda na hora, sem ler o Bling de novo.
       const dona = { n: f.n, maq: f.maq, sacola: f.sacola, saida: f.dia }, naSacola = r === "tem" ? p.qtd : typeof r === "number" ? r : 0;
       const sacolas = (l: Reserva[]) => (typeof r === "object" ? passarDeSacola(l, r.n, dona, p.qtd - p.tem) : porNaSacola(l, dona, naSacola));
       setD((x) => x && { ...x, sacolas: x.sacolas && { ...x.sacolas, [p.chave]: sacolas(x.sacolas[p.chave] ?? []) }, folhas: x.folhas.map((y) => (y.id !== f.id ? y : { ...y, pecas: y.pecas.map((z) => (z.chave === p.chave ? { ...z, sit, texto, tem: r === "nao" || r === "desfazer" ? 0 : typeof r === "number" ? r : z.qtd, outra: sit === "ok" ? null : z.outra } : z)) })) });
     });
   const liberar = (f: FolhaOs) => acao.rodar(() => liberarSacola(f.id), () => {
-    if ((d?.folhas.length ?? 0) < 2) return fechar();
+    // Sacola vazia também pode ter divergência: passa pela conferência antes de sair.
+    if ((d?.folhas.length ?? 0) < 2) return sair();
     setD((x) => x && { ...x, folhas: x.folhas.filter((y) => y.id !== f.id) });
   });
   const varias = (d?.folhas.length ?? ids.length) > 1, f0 = d?.folhas[0];
+  const fecharMesmo = () => acao.rodar(() => fecharSacola(ids), fechar);
+  const conferir = () => acao.rodar(async () => {
+    const r = await conferirFechamento(ids);
+    // O Bling fora do ar não prende ninguém na janela: a marca fica anotada para a próxima vez.
+    if (r.erro) setAFechar(false);
+    return r;
+  }, (r) => { if (r.itens?.length) setNaoBate(r.itens); else fecharMesmo(); });
+  // Sair pelo "Fechar", pelo Esc ou por fora, com falta marcada, passa pela mesma conferência.
+  const sair = () => { if (aFechar && !naoBate) { if (!acao.ocupado) conferir(); } else fechar(); };
+  const nomeSacola = varias ? `as ${d?.folhas.length ?? ids.length} sacolas` : `a sacola S${f0?.sacola}`;
+  if (naoBate) return (
+    <Janela titulo={`Fechar ${nomeSacola}?`} fechar={fechar}>
+      <div data-teste="confirmar-fechar">
+        <p>O Bling mostra peça que você não achou. Ao confirmar, a Patricia recebe:</p>
+        <ul className="of-lista">{naoBate.map((x) => <li key={`${x.os}|${x.codigo}`}><span><b>{x.nome}</b><small>{x.codigo}, OS {x.os}{x.sacola != null && `, S${x.sacola}`}</small></span><span className="of-am">Bling {String(x.saldo).replace(".", ",")}, você achou {String(x.achou).replace(".", ",")}</span></li>)}</ul>
+        <p className="of-s">Se marcou errado, volte e toque em “Desfazer”. Nada foi avisado ainda.</p>
+        <div className="of-acoes">
+          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => setNaoBate(null)} data-teste="voltar-corrigir">Voltar e corrigir</button>
+          <button type="button" className="of-b" disabled={acao.ocupado} onClick={fechar} data-teste="sair-sem-fechar">Sair sem fechar</button>
+          <button type="button" className="of-b p" disabled={acao.ocupado} onClick={fecharMesmo} data-teste="confirmar-divergencia">Confirmar e avisar a Patricia</button>
+        </div>
+      </div>
+    </Janela>
+  );
   return (
-    <Janela titulo={varias ? `Supermercado${d?.lote ? ` do lote ${d.lote}` : ""}` : f0 ? `Sacola S${f0.sacola}, OS ${f0.n}` : "Separar"} fechar={fechar} larga>
+    <Janela titulo={varias ? `Supermercado${d?.lote ? ` do lote ${d.lote}` : ""}` : f0 ? `Sacola S${f0.sacola}, OS ${f0.n}` : "Separar"} fechar={sair} larga>
       {erro && <p className="of-r">{erro}</p>}
       {!d && !erro && <p className="of-s">Lendo o saldo e o local no Bling…</p>}
       {d && (
@@ -258,6 +286,8 @@ export function JanelaSeparar({ ids, fechar, acao }: { ids: number[]; fechar: ()
               ))}
             </div>
           ))}
+          {d.folhas.length > 0 && <div className="of-acoes"><button type="button" className="of-b ok" disabled={acao.ocupado || d.folhas.some((f) => f.pecas.some((p) => p.sit === ""))} onClick={conferir} data-teste="fechar-sacola">Fechar {nomeSacola}</button>
+            {d.folhas.some((f) => f.pecas.some((p) => p.sit === "")) && <span className="of-s">Marque todas as peças para fechar.</span>}</div>}
           <details><summary>Ver o papel antes de imprimir</summary><Papelada d={d} o="tudo" /></details>
         </>
       )}

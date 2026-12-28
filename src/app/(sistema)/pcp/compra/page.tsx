@@ -6,6 +6,7 @@ import { dentroDoCorte, porSaida, textoSaida } from "@/lib/oficina";
 import { dadosDoSetor, Tela } from "../comum";
 import { Compra, type LinhaVista } from "./Compra";
 
+export const maxDuration = 180; // a IA lê fotos e áudios do fornecedor
 export const metadata: Metadata = { title: "PCP · Lista de compra" };
 
 export default async function PaginaCompra({ searchParams }: { searchParams: Promise<{ lote?: string }> }) {

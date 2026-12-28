@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { freteDe, lerRetorno, passaDoLimite, PRAZOS, reais, repartirChegada, soHunter, textoCompra, textoPedido, type Divergencia, type Giro, type ItemCompra, type MotivoFalta, type Linha } from "@/lib/compras";
+import { freteDe, lerRetorno, passaDoLimite, prazoDaResposta, prazoPadrao, PRAZOS, reais, repartirChegada, soHunter, textoCompra, textoPedido, type Divergencia, type Giro, type ItemCompra, type MotivoFalta, type Linha } from "@/lib/compras";
 import { CONTATO_FORNECEDOR, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { juntar, leuTudo, type Lida } from "@/lib/resposta-fornecedor";
 import type { Fornecedor, SitLote } from "@/lib/compras-servidor";
 import { Janela, useAcao, Vivo } from "../ui";
 import { NotasACobrar } from "@/componentes/Entradas";
 import { Matriz } from "./Matriz";
+import { Anexos, juntarArquivos, preparar, TETO_ENVIO, type Arquivo } from "./Anexos";
 import { e, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, devolvida, enviarCompraKommo, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
+  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, conferirPedido, devolvida, enviarCompraKommo, enviarPedidoKommo, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
@@ -242,14 +243,18 @@ function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number;
   const quanto = (l: LinhaVista) => numero(qtd[l.grupo] ?? "") ?? l.qtd, quantidades = () => Object.fromEntries(linhas.map((l) => [l.grupo, quanto(l)]));
   const texto = textoPedido(q.f, linhas.map((l) => ({ codigo: l.codigo, qtd: quanto(l) })), { contato: q.info?.contato, primeiro });
   const pelo = Boolean(CONTATO_FORNECEDOR[q.f]) && (PEDIDO_EM_TESTE ? gestor : !q.sit);
+  // Já pediram por fora? Avisa antes, para o fornecedor não receber duas vezes (gestor, 28/12/2026).
+  const [ja, setJa] = useState<string | null>(null), pedidos = linhas.map((l) => l.grupo).join();
+  useEffect(() => { let vivo = true; if (pelo && pedidos) conferirPedido(lote, q.f, pedidos.split(",")).then((x) => vivo && setJa(x)).catch(() => {}); return () => { vivo = false; }; }, [lote, q.f, pelo, pedidos]);
   const copiar = async () => { try { await navigator.clipboard.writeText(texto); acao.avisar("Texto copiado."); } catch { acao.avisar("Não consegui copiar. Selecione o texto e use Ctrl+C.", true); } };
   return (
     <div className="of-sep"><div className="of-entre"><h3>{q.f}{q.info?.contato && ` (${q.info.contato})`}</h3>{q.sit && <span className="of-tg o">já enviado</span>}</div>
       {linhas.map((l) => <div key={l.grupo} className="of-pq"><span><b>{l.codigo}</b> {l.nome}</span><input aria-label={`Quantidade de ${l.codigo} para ${q.f}`} inputMode="decimal" value={qtd[l.grupo] ?? String(l.qtd)} onChange={(e) => setQtd({ ...qtd, [l.grupo]: e.target.value })} />
         <button type="button" className="of-ln" disabled={acao.ocupado} onClick={() => acao.rodar(() => marcarFornecedor(lote, l.grupo, q.f, false))}>Tirar</button></div>)}
       <pre className="of-pre">{texto}</pre>
+      {ja && <p className="of-am" data-teste={`ja-pedido-${q.f}`}>{ja} Se é o mesmo pedido, toque em “Já mandei”.</p>}
       <div className="of-acoes">
-        {pelo && <button type="button" className={`of-b${PEDIDO_EM_TESTE ? "" : " p"}`} disabled={acao.ocupado} onClick={() => acao.rodar(() => enviarPedidoKommo(lote, q.f, quantidades(), texto))} data-teste={`kommo-${q.f}`}>{PEDIDO_EM_TESTE ? "Testar o Kommo no meu celular" : "Mandar pelo Kommo"}</button>}
+        {pelo && <button type="button" className={`of-b${PEDIDO_EM_TESTE || ja ? "" : " p"}`} disabled={acao.ocupado} onClick={() => acao.rodar(() => enviarPedidoKommo(lote, q.f, quantidades(), texto, Boolean(ja)))} data-teste={`kommo-${q.f}`}>{PEDIDO_EM_TESTE ? "Testar o Kommo no meu celular" : ja ? "Mandar de novo pelo Kommo" : "Mandar pelo Kommo"}</button>}
         <button type="button" className={`of-b${pelo && !PEDIDO_EM_TESTE ? "" : " p"}`} onClick={copiar}>Copiar o texto</button><button type="button" className="of-b ok" disabled={acao.ocupado} onClick={() => acao.rodar(() => marcarEnviado(lote, q.f, quantidades()))} data-teste={`ja-mandei-${q.f}`}>Já mandei</button></div>
     </div>
   );
@@ -257,7 +262,7 @@ function Pedido({ acao, lote, q, gestor, primeiro }: { acao: Acao; lote: number;
 
 type Campo = { naoTem: boolean; preco: string; qtd: string; prazo: string };
 const txt = (n: number | null | undefined) => (n == null ? "" : br(n));
-const campoDe = (c: Linha["cotacoes"][number] | undefined, l: LinhaVista): Campo => ({ naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? "" });
+const campoDe = (f: string, c: Linha["cotacoes"][number] | undefined, l: LinhaVista): Campo => ({ naoTem: Boolean(c?.naoTem), preco: c?.preco == null ? "" : c.preco.toFixed(2).replace(".", ","), qtd: txt(c?.qtdTem ?? c?.qtdPedida ?? l.qtd), prazo: c?.prazo ?? prazoPadrao(f) });
 const respostaDe = (grupo: string, c: Campo) => ({ grupo, naoTem: c.naoTem, preco: numero(c.preco), qtd: numero(c.qtd), prazo: c.prazo || null });
 function Campos({ codigo, c, muda }: { codigo: string; c: Campo; muda: (m: Partial<Campo>) => void }) {
   return (
@@ -271,7 +276,7 @@ function Campos({ codigo, c, muda }: { codigo: string; c: Campo; muda: (m: Parti
 }
 /** Corrige a resposta de uma peça só, fornecedor por fornecedor. */
 function JanelaCorrigir({ acao, lote, l, fechar }: { acao: Acao; lote: number; l: LinhaVista; fechar: () => void }) {
-  const quem = l.cotacoes.filter((c) => c.marcado), inicio = Object.fromEntries(quem.map((c) => [c.fornecedor, campoDe(c, l)]));
+  const quem = l.cotacoes.filter((c) => c.marcado), inicio = Object.fromEntries(quem.map((c) => [c.fornecedor, campoDe(c.fornecedor, c, l)]));
   const [v, setV] = useState<Record<string, Campo>>(inicio);
   const mudou = quem.map((c) => c.fornecedor).filter((f) => JSON.stringify(v[f]) !== JSON.stringify(inicio[f]) && (v[f].naoTem || v[f].preco.trim()));
   const salvar = async () => { let r: Awaited<ReturnType<typeof salvarRetorno>> = {}; for (const f of mudou) { r = await salvarRetorno(lote, f, [respostaDe(l.grupo, v[f])]); if (r.erro) return { erro: `${f}: ${r.erro}` }; } return r; };
@@ -284,46 +289,80 @@ function JanelaCorrigir({ acao, lote, l, fechar }: { acao: Acao; lote: number; l
   );
 }
 function JanelaRetorno({ acao, lote, f, linhas, fechar }: { acao: Acao; lote: number; f: string; linhas: LinhaVista[]; fechar: () => void }) {
-  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(l.cotacoes.find((x) => x.fornecedor === f), l)])));
+  const [v, setV] = useState<Record<string, Campo>>(() => Object.fromEntries(linhas.map((l) => [l.grupo, campoDe(f, l.cotacoes.find((x) => x.fornecedor === f), l)])));
   const [colado, setColado] = useState("");
   const muda = (g: string, m: Partial<Campo>) => setV((x) => ({ ...x, [g]: { ...x[g], ...m } }));
   const [lendo, setLendo] = useState(false), [nota, setNota] = useState(CONTATO_FORNECEDOR[f] ? "Procurando a resposta no Kommo…" : ""), [duvidas, setDuvidas] = useState<Record<string, string>>({});
+  const [anexos, setAnexos] = useState<Arquivo[]>([]), [aberta, setAberta] = useState<string | null>(null), [origens, setOrigens] = useState<Record<string, string>>({}), [conferi, setConferi] = useState(false);
   // Traz sozinho o que o fornecedor escreveu, sem passar por cima do que já foi colado.
   useEffect(() => {
     if (!CONTATO_FORNECEDOR[f]) return;
     let vivo = true;
-    buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); if (r.texto) setColado((x) => x || r.texto!); }).catch(() => vivo && setNota(""));
+    buscarNoKommo(lote, f).then((r) => { if (!vivo) return; setNota(r.nota ?? ""); if (r.texto) setColado((x) => x || r.texto!); setAnexos((x) => juntarArquivos(x, (r.anexos ?? []).map((a) => ({ id: a.id, tipo: a.tipo, ver: a.link, quando: a.quando })))); }).catch(() => vivo && setNota(""));
     return () => { vivo = false; };
   }, [lote, f]);
+  // Ctrl+V vale em qualquer lugar da janela: ela abre sem o cursor no campo (gestor, 28/12/2026).
+  const { avisar } = acao;
+  const anexar = useCallback(async (fs: File[]) => {
+    const novos = await preparar(fs);
+    setAnexos((x) => juntarArquivos(x, novos));
+    if (novos.length < fs.length) avisar("Só leio foto e áudio. O resto ficou de fora.", true);
+  }, [avisar]);
+  useEffect(() => {
+    const colar = (e: ClipboardEvent) => {
+      const t = e.clipboardData?.getData("text/plain") ?? "", campo = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (!t.trim()) { const fs = [...(e.clipboardData?.files ?? [])]; e.preventDefault(); if (fs.length) void anexar(fs); else avisar("Não há texto nem foto copiada. Copie a resposta de novo.", true); return; }
+      if (campo) return;
+      e.preventDefault(); setColado((x) => (x.trim() ? `${x.trimEnd()}\n${t}` : t));
+    };
+    document.addEventListener("paste", colar);
+    return () => document.removeEventListener("paste", colar);
+  }, [avisar, anexar]);
   // Primeiro a leitura fixa, sem custo. A IA só entra no que ela não deu conta.
   const ler = async () => {
     const codigos = linhas.map((l) => l.codigo), fixa = lerRetorno(colado, codigos);
     let r: Map<string, Lida> = juntar(fixa, new Map()), falhou = "";
     if (!leuTudo(fixa, codigos)) {
       setLendo(true);
-      try { const ia = await lerComIa(lote, f, colado); if (ia.lidas) r = juntar(fixa, new Map(ia.lidas)); else falhou = ia.erro ?? ""; } catch { falhou = "A IA não respondeu agora."; }
+      const envio = new FormData();
+      envio.set("lote", String(lote)); envio.set("fornecedor", f); envio.set("texto", colado);
+      envio.set("itens", JSON.stringify(anexos.map((x) => ({ rotulo: x.rotulo, id: x.id, ouvido: x.ouvido, arquivo: x.arquivo && !x.ouvido ? x.rotulo : undefined }))));
+      for (const x of anexos) if (x.arquivo && !x.ouvido) envio.set(x.rotulo, x.arquivo, x.rotulo);
+      try {
+        if (anexos.reduce((n, x) => n + (x.ouvido ? 0 : x.arquivo?.size ?? 0), 0) > TETO_ENVIO) falhou = "Os arquivos colados são grandes demais. Tire alguns e leia em duas vezes.";
+        else {
+          const ia = await lerComIa(envio);
+          if (ia.ouvidos) setAnexos((x) => x.map((y) => (ia.ouvidos![y.rotulo] ? { ...y, ouvido: ia.ouvidos![y.rotulo] } : y)));
+          if (ia.lidas) { r = juntar(fixa, new Map(ia.lidas)); falhou = ia.aviso ?? ""; } else falhou = ia.erro ?? "";
+        }
+      } catch { falhou = "A IA não respondeu agora."; }
       setLendo(false);
     }
-    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: txt(x.qtd ?? l.qtd), prazo: x.prazo ?? "" }); }
+    for (const l of linhas) { const x = r.get(l.codigo); if (x) muda(l.grupo, { naoTem: x.naoTem, preco: x.preco == null ? "" : x.preco.toFixed(2).replace(".", ","), qtd: txt(x.qtd ?? l.qtd), prazo: prazoDaResposta(x.prazo, `${colado} ${x.duvida ?? ""}`, f) }); }
     const d = Object.fromEntries(linhas.flatMap((l) => { const x = r.get(l.codigo)?.duvida; return x ? [[l.grupo, x]] : []; })), n = linhas.filter((l) => r.has(l.codigo)).length;
-    setDuvidas(d);
-    acao.avisar(`${falhou && `${falhou} `}${n ? `Li ${n} de ${linhas.length} peças${Object.keys(d).length ? `, ${Object.keys(d).length} com dúvida` : ""}. Confira antes de salvar.` : "Não achei as peças no texto. Preencha à mão."}`, !n);
+    setDuvidas(d); setConferi(false);
+    setOrigens(Object.fromEntries(linhas.flatMap((l) => { const o = r.get(l.codigo)?.origem; return o ? [[l.grupo, o]] : []; })));
+    acao.avisar(`${falhou && `${falhou} `}${n ? `Li ${n} de ${linhas.length} peças${Object.keys(d).length ? `, ${Object.keys(d).length} com dúvida` : ""}. Confira antes de salvar.` : "Não achei as peças na resposta. Preencha à mão."}`, !n);
   };
   const certo = (g: string) => setDuvidas((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== g)));
   // Só vai o que foi respondido: preço ou "não tem". O resto continua esperando.
+  const deArquivo = linhas.some((l) => origens[l.grupo]);
   const resp = linhas.filter((l) => v[l.grupo]?.naoTem || v[l.grupo]?.preco.trim());
   return (
     <Janela titulo={`Retorno: ${f}`} fechar={fechar} larga>
-      <label htmlFor="of-colar">Cole aqui a resposta do fornecedor, ou preencha abaixo</label>
+      <label htmlFor="of-colar">Cole aqui a resposta do fornecedor, texto ou foto, ou preencha abaixo</label>
       {nota && <p className="of-s" data-teste="nota-kommo">{nota}</p>}
       <textarea id="of-colar" value={colado} onChange={(e) => setColado(e.target.value)} data-teste="colar" />
-      <div className="of-acoes"><button type="button" className="of-b" disabled={!colado.trim() || lendo} onClick={ler} data-teste="ler-resposta">{lendo ? "A IA está lendo…" : "Ler a resposta"}</button></div>
+      <Anexos l={anexos} aberta={aberta} abrir={setAberta} tirar={(x) => setAnexos((y) => y.filter((z) => z.rotulo !== x))} escolher={anexar} travado={lendo} />
+      <div className="of-acoes"><button type="button" className="of-b" disabled={(!colado.trim() && !anexos.length) || lendo} onClick={ler} data-teste="ler-resposta">{lendo ? "A IA está lendo…" : "Ler a resposta"}</button></div>
       {linhas.map((l) => { const c = v[l.grupo]; return !c ? null : (
         <div key={l.grupo} className="of-it"><span><b>{l.codigo}</b><small>{l.nome}, pedido {l.qtd}{l.estoque && ", Estoque"}</small></span>
           <Campos codigo={l.codigo} c={c} muda={(m) => { muda(l.grupo, m); certo(l.grupo); }} />
-          {duvidas[l.grupo] && <p className="of-am of-duvida" data-teste={`duvida-${l.codigo}`}>Confira: {duvidas[l.grupo]}. <button type="button" className="of-b" onClick={() => certo(l.grupo)}>Está certo</button></p>}</div>
+          {duvidas[l.grupo] && <p className="of-am of-duvida" data-teste={`duvida-${l.codigo}`}>Confira: {duvidas[l.grupo]}. <button type="button" className="of-b" onClick={() => certo(l.grupo)}>Está certo</button></p>}
+          {origens[l.grupo] && <p className="of-s of-duvida">Lido {origens[l.grupo].startsWith("Foto") ? "na" : "no"} {origens[l.grupo]}.{origens[l.grupo].startsWith("Foto") && <> <button type="button" className="of-ln" onClick={() => setAberta(origens[l.grupo])}>Ver a foto</button></>}</p>}</div>
       ); })}
-      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || lendo || !resp.length || Object.keys(duvidas).length > 0} data-teste="salvar-retorno"
+      {deArquivo && <label className="cp-conferi"><input type="checkbox" checked={conferi} onChange={(e) => setConferi(e.target.checked)} data-teste="conferi" />Conferi os preços com as fotos e os áudios</label>}
+      <div className="of-acoes"><button type="button" className="of-b p" disabled={acao.ocupado || lendo || !resp.length || Object.keys(duvidas).length > 0 || (deArquivo && !conferi)} data-teste="salvar-retorno"
         onClick={() => acao.rodar(() => salvarRetorno(lote, f, resp.map((l) => respostaDe(l.grupo, v[l.grupo]))), fechar)}>Salvar o retorno</button></div>
     </Janela>
   );
