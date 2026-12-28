@@ -33,8 +33,8 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     if (l.length) certo(await admin.from('compras_lotes').delete().in('id', l));
     certo(await admin.from('os_bling').delete().gte('bling_id', T).lte('bling_id', T + 99));
   };
-  await limpar();
-  certo(await admin.from('os_bling').insert([os(1, dia(2)), os(2, dia(6))]));
+  await limpar(); certo(await admin.from('fornecedores').update({ condicao: null, prazo_dias: null }).neq('nome', ''));
+  certo(await admin.from('os_bling').insert([{ ...os(1, dia(2)), observacoes_internas: 'PG R$ 120,00 no Pix' }, os(2, dia(6))].map((o) => ({ observacoes_internas: null, ...o }))));
   // OS 1: 5 rotores, 2 já na sacola. Peças 5 x 80; mão de obra 100: o total de 500 não tem desconto.
   certo(await admin.from('os_bling_itens').insert([peca(1, 1, ROTOR[0], ROTOR[2], 5), peca(1, 1, null, 'MAO DE OBRA TESTE', 1, 100, 'servico'), peca(2, 1, ESCOVA[0], ESCOVA[2], 2)]));
   certo(await admin.from('oficina_os').insert([{ bling_id: T + 1, sacola: 4, prazo_decidido_em: new Date(Math.max(AGORA, Date.now()) + 864e5).toISOString() }]));
@@ -77,7 +77,12 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     await m.goto(`${B}/gerencia/compras?lote=${lote}`); await m.waitForSelector(t('avaliar-79401'));
     const linha = await m.locator(t('avaliar-79401')).innerText(), alto = await m.locator('.av-nums').innerText(), det = await m.locator(`.av-lado ${t('detalhe-os')}`).innerText();
     ok(/43%/.test(linha) && /1 de 1/.test(linha) && /fica completa no prazo/.test(linha), 'margem só das peças: 2 a R$ 40 e 3 a R$ 50, venda R$ 80', linha);
-    ok(/R\$\s150,00/.test(alto) && /R\$\s500,00/.test(alto) && /38%/.test(alto), 'compra, faturamento e margem no alto', alto);
+    ok(/R\$\s162,00/.test(alto) && /R\$\s150,00 em peças, R\$\s12,00 em buscas/.test(alto) && /falta a condição de R\$\s150,00/.test(alto) && /38%/.test(await m.locator('.av-visao').innerText()), 'compra com a busca, caixa e margem no alto', alto);
+    ok(/Valor da OS R\$\s500,00[\s\S]*Já recebido R\$\s120,00[\s\S]*Falta receber R\$\s380,00/.test(linha), 'saldo da OS na linha', linha);
+    // Condição de pagamento: só o gestor preenche; separa hoje de depois.
+    await m.locator(`${t('condicoes')} summary`).click(); await m.fill(t('condicao-Makita'), 'Boleto'); await m.fill(t('dias-Makita'), '30'); await m.click(t('salvar-condicao-Makita')); await m.waitForFunction(() => /Vence depois\s*R\$\s150,00/.test(document.querySelector('.av-nums').innerText));
+    ok(/Sai do caixa hoje\s*R\$\s12,00/.test(await m.locator('.av-nums').innerText()), 'boleto vence depois; hoje só a busca'); await m.click(t('visao-fornecedor')); const mk = await m.locator(t('fornecedor-Makita')).innerText();
+    ok(/3 × INDUZIDO TESTE/.test(mk) && /R\$\s162,00/.test(mk) && /Boleto, vence 27\/01/.test(mk), 'visão por fornecedor', mk); await foto(m, 'por-fornecedor'); await m.click(t('visao-os'));
     ok(/Makita, /.test(det) && /já na sacola/.test(det) && /lucro bruto de R\$\s170,00/.test(det), 'análise peça por peça', det);
     await foto(m, 'aprovar'); await m.setViewportSize({ width: 390, height: 800 }); await foto(m, 'aprovar-celular');
     ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cabe no celular'); await m.setViewportSize({ width: 1126, height: 900 });
@@ -133,6 +138,6 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     await h.setViewportSize({ width: 390, height: 800 }); await foto(h, 'celular'); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a tabela cabe no celular');
     ok(!erros.length, 'sem erro de tela', erros);
   } catch (e) { ok(false, `parou: ${e.message}`); }
-  await nav.close(); await limpar();
+  await nav.close(); await limpar(); await admin.from('fornecedores').update({ condicao: null, prazo_dias: null }).neq('nome', '');
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo'); process.exit(falhas ? 1 : 0);
 })();

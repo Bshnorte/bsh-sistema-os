@@ -29,3 +29,12 @@
   .av-li .n::before, .av-pc .n::before { content: attr(data-l); display: block; font-size: 12px; font-weight: 500; color: var(--su); }
   .av-barra { padding-right: 84px; } .av-barra small { display: none; } .av-barra .of-b { padding-inline: 12px; }
 }
+.av-visao { margin: 12px 0; } .av-visao p { margin: 0; }
+.av-din { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--su); } .av-din b { color: var(--ink); }
+.av-forn { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; align-items: start; } .av-forn .of-cx { margin: 0; } .av-forn h2 { margin: 0 0 6px; } .av-forn p { margin: 6px 0 0; }
+.av-forn ul { list-style: none; margin: 0; padding: 0; } .av-forn li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--li); } .av-forn li small { display: block; } .av-forn li b { white-space: nowrap; }
+.av-cond { display: grid; grid-template-columns: 90px minmax(0, 1fr) 110px auto; gap: 10px; align-items: end; padding: 8px 0; border-top: 1px solid var(--li); } .av-cond > b { align-self: center; } .av-cond label { font-size: 13px; } .av-cond input { display: block; width: 100%; min-height: 40px; }
+@media (max-width: 620px) { .av-cond { grid-template-columns: minmax(0, 1fr) 100px; } .av-cond > b { grid-column: 1 / -1; } .av-cond .of-b { grid-column: 1 / -1; } }
+.av-forn { margin-bottom: 12px; }
+/* O lembrete da Chavinha não pode cobrir Recusar, Pedir revisão e Aprovar. */
+body:has(.av-barra) .chv-lembretes { bottom: 100px; max-height: calc(100vh - 132px); }

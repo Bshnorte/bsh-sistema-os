@@ -1,5 +1,5 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
-import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, resumir, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
+import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, porFornecedor, resumir, vencimento, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
   atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
   proximoNivel, receber, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
@@ -102,7 +102,7 @@ ok(respostaAnterior([guardada("Gama", 90), guardada("Gama", null, true)], "A", "
 // Aprovação na Gerência: tudo muda com o que o gestor marca.
 const pt = (id: number, qtd: number, preco: number, tarde = false): ParteAvaliada => ({ id, fornecedor: "Gama", qtd, preco, chega: "2 horas", tarde, ultima: null });
 const pa = (chave: string, qtd: number, tem: number, venda: number, custo: number | null, partes: ParteAvaliada[]): PecaAvaliada => ({ chave, codigo: chave, nome: chave, qtd, tem, venda, custo, partes });
-const oa = (id: number, mao: number, pecas: PecaAvaliada[]): OsAvaliada => ({ id, n: String(id), maq: "", saida: "", mao, recusada: false, pecas, avisos: [] });
+const oa = (id: number, mao: number, pecas: PecaAvaliada[]): OsAvaliada => ({ id, n: String(id), maq: "", saida: "", mao, total: 500, recebido: 200, conferir: false, recusada: false, pecas, avisos: [] });
 const O1 = oa(1, 100, [pa("A", 5, 2, 80, 40, [pt(1, 3, 50)])]), O2 = oa(2, 60, [pa("B", 1, 0, 100, null, [pt(2, 1, 70, true)]), pa("C", 1, 0, 30, null, [])]), est = [{ ...pt(3, 1, 30), codigo: "E", nome: "E" }];
 ok(marcacaoInicial([O1, O2], est).join() === "1,3", "a OS que não fica completa vem desmarcada");
 ok(margemDaOs(O1, new Set([1]))?.pct === 43 && margemDaOs(O1, new Set([1]))?.lucro === 170 && margemDaOs(O1, new Set()) === null, "margem da OS: 3 compradas a R$ 50 e 2 da sacola a R$ 40", margemDaOs(O1, new Set([1])));
@@ -113,6 +113,13 @@ const rb = resumir([O1, O2], est, new Set([1, 2]));
 ok(rb.total === 220 && rb.completas === 1 && rb.incompletas === 70 && rb.estoque === 0 && !rb.passaEstoque, "comprar para OS que não completa aparece como dinheiro parado", rb);
 const O4 = oa(4, 50, [pa("B", 1, 0, 100, 60, [pt(4, 1, 70, true)])]), rt = resumir([O4], [], new Set([4]));
 ok(rt.completas === 1 && rt.tarde === 1 && rt.faturamento === 150, "completa, mas depois do prazo", rt);
+ok(ra.aReceber === 300 && resumir([{ ...O1, recebido: 900 }], [], new Set([1])).aReceber === 0, "a receber só das completas, nunca negativo", ra.aReceber);
+const cond = (fornecedor: string, dias: number | null, busca = 12) => ({ fornecedor, condicao: null, dias, busca });
+const Xav = (id: number) => ({ ...pt(id, 1, 100), fornecedor: "Xavier" }), Hun = { ...pt(9, 1, 0), fornecedor: "Hunter, OS 9" };
+const O5 = oa(5, 0, [pa("A", 2, 0, 80, null, [pt(5, 1, 50), Xav(6)]), pa("H", 1, 0, 80, null, [Hun])]), cxa = porFornecedor([O1, O5], est, new Set([1, 3, 5, 6, 9]), [cond("Gama", 0), cond("Xavier", 28, 20)]);
+ok(cxa.pecas === 330 && cxa.buscas === 32 && cxa.hoje === 262 && cxa.depois === 100 && cxa.semCondicao === 0, "caixa: à vista e buscas hoje, boleto depois", cxa);
+ok(cxa.fornecedores.map((x) => x.fornecedor).join() === "Gama,Xavier" && cxa.fornecedores[0].itens[0].qtd === 4 && cxa.fornecedores[0].itens[0].os.join() === "OS 1,OS 5", "mesma peça somada; Hunter fica fora", cxa.fornecedores);
+ok(porFornecedor([O1], [], new Set([1]), [cond("Gama", null)]).semCondicao === 150 && vencimento(28, Date.parse("2026-12-28T23:00:00-04:00")) === "25/01", "sem condição não entra em hoje nem em depois");
 const r0 = resumir([O1], [], new Set());
 ok(r0.total === 0 && r0.margem === null && r0.completas === 0 && pecasFaltando(O1, new Set()).length === 1 && faltaDaPeca(O1.pecas[0], new Set()) === 3, "nada marcado");
 
