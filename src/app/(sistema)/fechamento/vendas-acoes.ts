@@ -8,7 +8,6 @@ import { buscarClientes } from "@/lib/cotacao-pedido";
 import { conferirPerda, conferirRetorno, limparCliente, limparDados, totalDaVenda, type DadosVenda, type PedidoRetorno, type Venda } from "@/lib/fechamento-vendas";
 import { lerVendas } from "@/lib/fechamento-vendas-servidor";
 import { maquinasDoHistorico, primeiraLinha, resumoFicha, type MaquinaHistorico, type OsFicha, type ResumoFicha } from "@/lib/ficha-cliente";
-import { linkKommoDoCliente } from "@/lib/kommo";
 import { listaExcecao } from "@/lib/orcamento-servidor";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
 import { cabecalhoDaOs } from "@/lib/revisao-ia-servidor";
@@ -125,7 +124,7 @@ export async function acharClientes(termo: string, noBling: boolean): Promise<{ 
 
 export type Compra = { id: number; numero: string; data: string; total: number };
 export type FichaAberta =
-  | { ok: true; id: string; cliente: ClienteCotacao | null; nome: string; celular: string; documento: boolean; kommo: string | null; semWhats: boolean; resumo: ResumoFicha; maquinas: MaquinaHistorico[]; consertos: { numero: string; data: string | null; maquina: string; situacao: string; total: number | null }[] }
+  | { ok: true; id: string; cliente: ClienteCotacao | null; nome: string; celular: string; documento: boolean; semWhats: boolean; resumo: ResumoFicha; maquinas: MaquinaHistorico[]; consertos: { numero: string; data: string | null; maquina: string; situacao: string; total: number | null }[] }
   | { ok: false; erro: string };
 /** O que o cliente já fez na loja, pelas OS que temos. As compras vêm à parte, porque são lidas no Bling. */
 export async function abrirFicha(id: string): Promise<FichaAberta> {
@@ -133,7 +132,7 @@ export async function abrirFicha(id: string): Promise<FichaAberta> {
   if (!/^[0-9a-f-]{36}$/i.test(String(id))) return { ok: false, erro: "Cliente inválido." };
   const supabase = await clienteDaSessao();
   const [{ data: c }, { data: os, error }, excecao] = await Promise.all([
-    supabase.from("clientes").select("id, nome, celular, documento, bling_contato_id, kommo_contato_id").eq("id", id).maybeSingle(),
+    supabase.from("clientes").select("id, nome, celular, documento, bling_contato_id").eq("id", id).maybeSingle(),
     supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, servicos, pecas, total").eq("cliente_id", id).order("data", { ascending: false }).limit(300),
     listaExcecao(),
   ]);
@@ -141,7 +140,7 @@ export async function abrirFicha(id: string): Promise<FichaAberta> {
   const lista = (os ?? []) as unknown as OsFicha[];
   return {
     ok: true, id: c.id, nome: c.nome, celular: c.celular, documento: Boolean(c.documento), cliente: limparCliente({ blingId: Number(c.bling_contato_id), nome: c.nome, celular: c.celular }),
-    kommo: linkKommoDoCliente(c), semWhats: excecao.has(Number(c.bling_contato_id)), resumo: resumoFicha(lista), maquinas: maquinasDoHistorico(lista).slice(0, 8),
+    semWhats: excecao.has(Number(c.bling_contato_id)), resumo: resumoFicha(lista), maquinas: maquinasDoHistorico(lista).slice(0, 8),
     consertos: lista.slice(0, 6).map((o) => ({ numero: o.numero, data: o.data, maquina: primeiraLinha(o.equipamento), situacao: o.situacao_nome ?? "", total: o.total == null ? null : Number(o.total) })),
   };
 }

@@ -1,4 +1,4 @@
-import { abrirConversa, mandarMensagem } from "@/lib/conversa-kommo-servidor";
+import { abrirConversa, lerDestino, mandarMensagem } from "@/lib/conversa-kommo-servidor";
 import { exigirComercial } from "@/lib/usuario";
 
 // Conversa do Kommo na Central de Fechamento. GET lê; POST manda, só no clique do vendedor.
@@ -6,8 +6,7 @@ export const maxDuration = 120; // vídeo de exemplo sobe em partes
 
 export async function GET(req: Request) {
   await exigirComercial();
-  const q = new URL(req.url).searchParams;
-  return Response.json(await abrirConversa(q.has("os") ? { os: Number(q.get("os")) } : { venda: Number(q.get("venda")) }), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await abrirConversa(lerDestino(new URL(req.url).searchParams)), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {

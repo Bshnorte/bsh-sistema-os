@@ -16,10 +16,10 @@ async function pedir<T>(url: string, init: RequestInit, limite: number): Promise
   return r.json();
 }
 
-/** Uma conversa por OS ou venda. O painel mostra; as fotos, os exemplos e o desenho mandam por aqui com um clique. */
+/** Uma conversa por OS, venda ou cliente. O painel mostra; as fotos, os exemplos e o desenho mandam por aqui com um clique. */
 export function ComConversa({ destino, ligada = true, children }: { destino: Destino; ligada?: boolean; children: React.ReactNode }) {
   const [conversa, setConversa] = useState<ConversaAberta | null>(null), vale = useRef(true), lendo = useRef(false);
-  const tipo = "os" in destino ? "os" : "venda", id = "os" in destino ? destino.os : destino.venda;
+  const [tipo, id] = Object.entries(destino)[0] as [string, string | number];
   const ler = useCallback(async () => {
     if (lendo.current) return;
     lendo.current = true;
@@ -79,7 +79,7 @@ function Balao({ m }: { m: Mensagem }) {
       {m.anexo ? m.tipo === "picture" && !semFoto
         // eslint-disable-next-line @next/next/no-img-element -- arquivo da conversa, guardado no Kommo
         ? <a href={m.anexo.link} target="_blank" rel="noreferrer"><img src={m.anexo.link} alt="Foto da conversa" loading="lazy" onError={() => setSemFoto(true)} /></a>
-        : (m.tipo === "voice" || m.tipo === "audio") ? <audio src={m.anexo.link} controls preload="none" aria-label="Áudio da conversa" />
+        : (m.tipo === "voice" || m.tipo === "audio") ? <audio src={m.anexo.link} controls preload="metadata" aria-label="Áudio da conversa" />
         : <a href={m.anexo.link} target="_blank" rel="noreferrer">{nome}: abrir</a>
         : m.tipo !== "text" && <em>{nome}</em>}
       {m.texto && <p>{m.texto}</p>}

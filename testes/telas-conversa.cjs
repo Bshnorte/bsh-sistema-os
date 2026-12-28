@@ -144,6 +144,18 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await p.goto(B + '/fechamento?os=762001'); await p.click(t('vender-junto')); await p.waitForSelector(t('mesa-venda')); await p.waitForSelector(t('conversa'));
   ok(/Conversa Teste Loja/.test(await txt(t('mesa-venda'))), 'vender mais para este cliente: já vem com ele, e com a conversa');
 
+  // Pela ficha do cliente, sem OS nem venda
+  await p.goto(`${B}/fechamento?cliente=${loja}`); await p.waitForSelector(t('conversa')); await p.fill(t('escrever'), 'Falando pela ficha'); await p.click(t('enviar-texto'));
+  await p.waitForFunction(() => /Falando pela ficha/.test(document.querySelector('[data-teste=conversa] ol')?.innerText)); await foto('ficha-conversa');
+  ok(psql(`select situacao from public.fechamento_mensagens where cliente_id = '${loja}'`) === 'enviada', 'pela ficha do cliente também lê, manda e registra');
+  await p.goto(`${B}/fechamento?cliente=${real}`); await p.waitForSelector(t('impede')); ok(/Em teste/.test(await txt(t('impede'))), 'ficha de cliente real: lê e não manda');
+  psql("alter table public.fechamento_mensagens rename column cliente_id to cliente_id_x; notify pgrst, 'reload schema'"); await p.waitForTimeout(1500);
+  await p.goto(`${B}/fechamento?cliente=${loja}`); await p.waitForSelector(t('impede')); ok(/SQL/.test(await txt(t('impede'))), 'sem o SQL da ficha: a ficha lê e não manda');
+  await abrir(1); ok(await p.locator(t('escrever')).count() === 1, 'e pela OS continua mandando');
+  psql("alter table public.fechamento_mensagens rename column cliente_id_x to cliente_id; notify pgrst, 'reload schema'"); await p.waitForTimeout(1000);
+  // Lembretes da Chavinha não cobrem a conversa
+  ok(await p.evaluate(() => { const c = document.createElement('div'); c.className = 'chv-lembretes'; c.innerHTML = '<div class="chv-lembrete">a</div><div class="chv-lembrete">b</div>'; document.body.append(c); const r = c.getBoundingClientRect().right, l = document.querySelector('.fc-lado').getBoundingClientRect().left, n = [...c.children].filter((x) => x.offsetHeight).length; c.remove(); return r <= l && n === 1; }), 'lembrete da Chavinha: um por vez, fora da conversa');
+
   // Celular, PCP e sem o SQL
   await p.setViewportSize({ width: 390, height: 844 }); await abrir(1); await p.locator(t('escrever')).scrollIntoViewIfNeeded(); await foto('celular');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'celular sem rolagem lateral');

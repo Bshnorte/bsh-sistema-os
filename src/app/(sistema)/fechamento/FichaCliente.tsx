@@ -5,6 +5,7 @@ import type { ClienteCotacao } from "@/lib/cotacao";
 import { resumoDaVenda, type Venda } from "@/lib/fechamento-vendas";
 import { diaBr } from "@/lib/painel-filtros";
 import type { OsPainel } from "../painel/dados";
+import { ComConversa, PainelConversa } from "./Conversa";
 import { reais } from "./Partes";
 import { abrirFicha, comprasDoCliente, type Compra, type FichaAberta } from "./vendas-acoes";
 
@@ -44,7 +45,7 @@ export function FichaCliente({ id, hoje, lista, vendas, abrirOs, abrirVenda, ven
         </div>
         <footer className="fc-pe"><a className="fc-b" href={`/clientes/${f.id}`}>Cadastro completo</a>{vender && f.cliente && <button type="button" className="fc-b ok" onClick={() => vender(f.cliente!)} data-teste="vender-cliente">Nova venda</button>}</footer>
       </section>
-      <aside className="fc-lado"><section className="pn-cx"><h2>Falar com o cliente</h2><p>{f.celular}</p>{f.semWhats && <p className="fc-nota">Empresa da lista de exceção: fale por e-mail, sem WhatsApp.</p>}{f.kommo && !f.semWhats && <a className="fc-b" href={f.kommo} target="_blank" rel="noreferrer">Abrir a conversa no Kommo</a>}</section></aside>
+      <aside className="fc-lado"><section className="pn-cx"><h2>Falar com o cliente</h2><p>{f.celular}</p>{f.semWhats && <p className="fc-nota">Empresa da lista de exceção: fale por e-mail.</p>}<ComConversa destino={{ cliente: id }}><PainelConversa /></ComConversa></section></aside>
     </>
   );
 }

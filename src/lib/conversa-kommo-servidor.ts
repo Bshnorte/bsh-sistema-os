@@ -9,11 +9,16 @@ import { listaExcecao } from "@/lib/orcamento-servidor";
 import { pessoaDeContato } from "@/lib/os-para-bling";
 import { cabecalhoDaOs } from "@/lib/revisao-ia-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { clienteDaSessao } from "@/lib/supabase/servidor";
 
-// Etapa 3 da Central de Fechamento: a conversa do Kommo na tela. Quem recebe sai sempre da OS ou da venda, lida aqui no
+// Etapa 3 da Central de Fechamento: a conversa do Kommo na tela. Quem recebe sai sempre da OS, da venda ou do cadastro, lido aqui no
 // servidor: a tela nunca diz para qual contato mandar. Nada sai sozinho: só no clique do vendedor.
-export type Destino = { os: number } | { venda: number };
-const valido = (d: Destino): boolean => { const n = d && ("os" in d ? d.os : d.venda); return Number.isSafeInteger(n) && n > 0; };
+export type Destino = { os: number } | { venda: number } | { cliente: string };
+/** Lê o destino do endereço ou do formulário: os, venda ou cliente (o id do nosso cadastro). */
+export function lerDestino(d: { get(nome: string): unknown }): Destino | null {
+  const cliente = String(d.get("cliente") ?? ""), os = Number(d.get("os")), venda = Number(d.get("venda")), id = (n: number) => Number.isSafeInteger(n) && n > 0;
+  return id(os) ? { os } : id(venda) ? { venda } : /^[0-9a-f-]{36}$/i.test(cliente) ? { cliente } : null;
+}
 
 type Pessoa = { celular: string | null; semWhats: boolean; /** Pessoa de contato da OS, quando não é o celular do cadastro. */ contato: string | null };
 /** Pessoa de contato da OS vem antes do cadastro, inclusive para empresa da lista de exceção (regra do gestor, 20/12). */
@@ -22,6 +27,10 @@ async function quemRecebe(d: Destino): Promise<Pessoa | null> {
   if ("venda" in d) {
     const { data } = await admin.from("fechamento_vendas").select("contato_bling_id, celular").eq("id", d.venda).maybeSingle();
     return data ? { celular: data.celular || null, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null } : null;
+  }
+  if ("cliente" in d) {
+    const { data } = await (await clienteDaSessao()).from("clientes").select("celular, bling_contato_id").eq("id", d.cliente).maybeSingle();
+    return data ? { celular: data.celular || null, semWhats: excecao.has(Number(data.bling_contato_id)), contato: null } : null;
   }
   // Sem juntar com `clientes`: em produção a chave do servidor não lê essa tabela (403) e a consulta toda falha.
   const { data, error } = await admin.from("os_bling").select("observacoes_internas, contato_bling_id").eq("bling_id", d.os).maybeSingle();
@@ -33,8 +42,8 @@ async function quemRecebe(d: Destino): Promise<Pessoa | null> {
 }
 
 type Aberta = { pessoa: Pessoa; contatos: number[]; conversa: Conversa; impede: string | null; link: string | null };
-async function abrir(d: Destino): Promise<Aberta | { erro: string; link: string | null }> {
-  if (!valido(d)) return { erro: "Conversa inválida.", link: null };
+async function abrir(d: Destino | null): Promise<Aberta | { erro: string; link: string | null }> {
+  if (!d) return { erro: "Conversa inválida.", link: null };
   const pessoa = await quemRecebe(d);
   if (!pessoa) return { erro: "Não consegui ler o cliente. Tente de novo.", link: null };
   const busca = pessoa.semWhats ? null : linkBuscaKommo(pessoa.celular);
@@ -44,7 +53,7 @@ async function abrir(d: Destino): Promise<Aberta | { erro: string; link: string 
   catch { return { erro: "O Kommo não respondeu agora. Tente de novo.", link: busca }; }
   const [l, sql, finais] = await Promise.all([
     lerConversa(pedidoKommo, contatos),
-    clienteAdmin().from("fechamento_mensagens").select("id").limit(1),
+    clienteAdmin().from("fechamento_mensagens").select("cliente" in d ? "cliente_id" : "id").limit(1),
     CONVERSA_EM_TESTE ? finaisDoContatoEnsaio().catch(() => [] as string[]) : [],
   ]);
   const link = pessoa.semWhats ? null : l.ok && l.conversa.lead ? linkLeadKommo(l.conversa.lead) : contatos[0] ? linkContatoKommo(contatos[0]) : busca;
@@ -54,7 +63,7 @@ async function abrir(d: Destino): Promise<Aberta | { erro: string; link: string 
 }
 
 export type ConversaAberta = { ok: true; contato: string | null; mensagens: Mensagem[]; impede: string | null; link: string | null } | { ok: false; erro: string; link: string | null };
-export async function abrirConversa(d: Destino): Promise<ConversaAberta> {
+export async function abrirConversa(d: Destino | null): Promise<ConversaAberta> {
   const a = await abrir(d);
   if ("erro" in a) return { ok: false, ...a };
   const ids = a.conversa.mensagens.filter((m) => !m.doCliente).map((m) => m.id), admin = clienteAdmin();
@@ -79,13 +88,13 @@ async function lerExemplo(id: number): Promise<{ arquivo: Arquivo; texto: string
   return { arquivo: { bytes: new Uint8Array(await b.arrayBuffer()), nome: `exemplo.${TIPOS_ARQUIVO[mime].ext}`, mime }, texto: legendaDoExemplo(e) };
 }
 
-/** Campos: os ou venda, chave (uma por clique), texto, e foto (arquivo) ou exemplo (id). */
+/** Campos: os, venda ou cliente, chave (uma por clique), texto, e foto (arquivo) ou exemplo (id). */
 export async function mandarMensagem(f: FormData, por: string): Promise<RespostaEnvio> {
   const nao = (erro: string): RespostaEnvio => ({ ok: false, erro });
-  const d: Destino = f.has("os") ? { os: Number(f.get("os")) } : { venda: Number(f.get("venda")) };
+  const d = lerDestino(f);
   const chave = String(f.get("chave") ?? ""), foto = f.get("foto"), exemplo = Number(f.get("exemplo") ?? 0);
   let texto = String(f.get("texto") ?? "").replace(/\r\n/g, "\n").trim(), arquivo: Arquivo | null = null, anexo: string | null = null;
-  if (!/^[0-9a-f-]{36}$/i.test(chave)) return nao("Atualize a tela e tente de novo.");
+  if (!d || !/^[0-9a-f-]{36}$/i.test(chave)) return nao("Atualize a tela e tente de novo.");
   if (texto.length > MAX_TEXTO) return nao("O texto está longo demais.");
   if (foto instanceof File) {
     const bytes = new Uint8Array(await foto.arrayBuffer());
@@ -102,7 +111,7 @@ export async function mandarMensagem(f: FormData, por: string): Promise<Resposta
   if (a.impede || !a.conversa.aberta) return nao(a.impede ?? "A conversa está fechada no Kommo.");
   const { talk, contato } = a.conversa.aberta, admin = clienteAdmin();
   const { data: linha, error } = await admin.from("fechamento_mensagens")
-    .insert({ chave, ...("os" in d ? { bling_id: d.os } : { venda_id: d.venda }), talk_id: talk, contato_kommo_id: contato, texto, anexo, feito_por: por }).select("id").single();
+    .insert({ chave, ...("os" in d ? { bling_id: d.os } : "venda" in d ? { venda_id: d.venda } : { cliente_id: d.cliente }), talk_id: talk, contato_kommo_id: contato, texto, anexo, feito_por: por }).select("id").single();
   if (error) { if (error.code !== "23505") console.error("[conversa] registrar:", error.message); return nao(error.code === "23505" ? "Esta mensagem já foi mandada." : "Não consegui registrar. Nada foi enviado."); }
   const fechar = (campos: Record<string, unknown>) => admin.from("fechamento_mensagens").update(campos).eq("id", linha.id);
   let subido: AnexoKommo | null = null;
