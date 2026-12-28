@@ -1,6 +1,12 @@
 /* Central de Fechamento, etapa 1. Usa a base .painel-novo do Painel; só o que é desta tela fica aqui. */
-.fc-mesa { display: grid; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 12px; height: calc(100vh - 92px); min-height: 520px; }
+.fc-mesa { display: grid; grid-template-columns: 310px minmax(0, 1fr) 300px; gap: 12px; flex: 1; min-height: 440px; }
 main:has(.fc) { padding-bottom: 14px; }
+/* A mesa ocupa o que sobra abaixo do menu, que no gestor tem duas ou três linhas. */
+@media (min-width: 1151px) {
+  body:has(.fc) { display: flex; flex-direction: column; height: 100dvh; }
+  body:has(.fc) > main { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+  .painel-novo.fc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+}
 .fc-mesa > *, .fc .fc-lado .pn-cx { margin: 0; }
 .fc-fila, .fc-os { display: flex; flex-direction: column; overflow: hidden; }
 .fc h3 { font-size: 13px; margin: 14px 0 6px; color: #3f5468; }
@@ -10,8 +16,10 @@ main:has(.fc) { padding-bottom: 14px; }
 .painel-novo .fc-topo input { flex: 1 1 100%; padding: 9px 11px; font-size: 15px; }
 .fc-abas { margin: 0 12px; flex: none; }
 .fc-fila .fc-abas { flex-wrap: nowrap; }
-.fc-fila .fc-abas button { flex: 1 1 auto; padding: 5px 4px; font-size: 13px; white-space: nowrap; }
+.fc-fila .fc-abas button { flex: 1 1 auto; padding: 5px 3px; font-size: 13px; white-space: nowrap; }
+.fc-fila .fc-abas em { margin-left: 3px; font-size: 12px; }
 .fc-os .fc-abas { align-self: flex-start; margin-top: 10px; }
+.fc-os .fc-abas button { padding: 5px 8px; font-size: 13.5px; }
 .fc-lista { overflow: auto; padding: 0 0 12px; flex: 1; }
 .fc-lista h3, .fc-lista > p { margin: 14px 12px 6px; }
 .fc-lista ul, .fc-outras { list-style: none; margin: 0; padding: 0; }
@@ -44,6 +52,14 @@ main:has(.fc) { padding-bottom: 14px; }
 .fc-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .fc-fotos figure { margin: 0; } .fc-fotos figcaption { font-size: 13px; margin: 4px 0; }
 .fc-fotos img { width: 100%; height: 170px; object-fit: cover; border-radius: 8px; display: block; }
+.fc-fotos video { width: 100%; height: 170px; background: #10202e; border-radius: 8px; display: block; }
+.fc-fotos figcaption small { display: block; } .fc-fotos .pn-l { gap: 6px; }
+.fc .fc-fotos .fc-b { padding: 7px 10px; font-size: 13px; }
+.fc-fotos .fc-nota { margin: 6px 0 0; } .fc .fc-fotos .fc-link { padding: 6px 8px 0 0; }
+.fc-mais { margin-top: 16px; } .fc-mais summary { cursor: pointer; margin-bottom: 10px; font-weight: 600; }
+.fc-desenho { position: relative; width: 100%; margin: 8px auto; background: #fff; border: 1px solid var(--pn-bd); }
+.fc-desenho img, .fc-desenho svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fc-desenho svg { cursor: crosshair; touch-action: none; }
 .fc-and { list-style: none; margin: 0; padding: 0; } .fc-and li { padding: 5px 0; }
 .fc-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 11px 14px; border-top: 1px solid var(--pn-bd); }
 .fc-pe:empty { display: none; }
@@ -72,7 +88,7 @@ main:has(.fc) { padding-bottom: 14px; }
 .painel-novo .fc-campo { width: 100%; margin-top: 8px; font-size: 15px; }
 .fc-vazia { padding: 20px; }
 
-@media (max-width: 1150px) { .fc-mesa { grid-template-columns: 250px minmax(0, 1fr); height: auto; } .fc-fila { max-height: calc(100vh - 96px); position: sticky; top: 8px; grid-row: span 2; } .fc-lado { grid-column: 2; } }
+@media (max-width: 1150px) { .fc-mesa { grid-template-columns: 250px minmax(0, 1fr); } .fc-fila { max-height: calc(100vh - 96px); position: sticky; top: 8px; grid-row: span 2; } .fc-lado { grid-column: 2; } }
 @media (max-width: 760px) {
   .fc-mesa { display: flex; flex-direction: column; min-height: 0; }
   .fc-fila { position: static; max-height: 46vh; }

@@ -10,10 +10,12 @@ import { casarVista, marcadasPorPagina, type PecaDaOs } from "@/lib/vista-revisa
 // mestre): vermelho = peça pedida pelo técnico; contorno verde = Hunter possível. Só leitura,
 // sem IA. Peça sem posição confiável no desenho fica na lista como pendência, sem marcar.
 
+/** O desenho que está na tela, com as peças da OS marcadas, para mostrar ao cliente (Central de Fechamento). */
+export type DesenhoAberto = { url: string; largura: number; altura: number; nome: string; caixas: [number, number, number, number][] };
 type Versao = { id: string; nome: string; etiqueta: string | null };
 
-/** `soDesenho`: tela do técnico, sem a vista completa (que mostra preços). */
-export function VistaColorida({ versoes, pecas, hunter, soDesenho = false }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[]; soDesenho?: boolean }) {
+/** `soDesenho`: tela do técnico, sem a vista completa (que mostra preços). `onMostrar`: põe o botão "Mostrar ao cliente". */
+export function VistaColorida({ versoes, pecas, hunter, soDesenho = false, onMostrar }: { versoes: Versao[]; pecas: PecaDaOs[]; hunter: string[]; soDesenho?: boolean; onMostrar?: (d: DesenhoAberto) => void }) {
   const [escolhida, setEscolhida] = useState(versoes[0]?.id ?? "");
   // Escolher peças (gestor, 22/12/2026, OS 95084): a vista colorida só marca as peças da OS; para tocar em
   // qualquer peça do desenho (procurar, ver código, lista rápida com preço) abre a vista completa da Biblioteca.
@@ -38,12 +40,12 @@ export function VistaColorida({ versoes, pecas, hunter, soDesenho = false }: { v
         </p>
       )}
       {escolhida && completa && <VistaExplodida key={`c-${escolhida}`} versaoId={escolhida} />}
-      {escolhida && !completa && <VistaDaVersao key={escolhida} versaoId={escolhida} versaoNome={versoes.find((v) => v.id === escolhida)?.nome ?? ""} pecas={pecas} hunter={hunter} />}
+      {escolhida && !completa && <VistaDaVersao key={escolhida} versaoId={escolhida} versaoNome={versoes.find((v) => v.id === escolhida)?.nome ?? ""} pecas={pecas} hunter={hunter} onMostrar={onMostrar} />}
     </>
   );
 }
 
-function VistaDaVersao({ versaoId, versaoNome, pecas, hunter }: { versaoId: string; versaoNome: string; pecas: PecaDaOs[]; hunter: string[] }) {
+function VistaDaVersao({ versaoId, versaoNome, pecas, hunter, onMostrar }: { versaoId: string; versaoNome: string; pecas: PecaDaOs[]; hunter: string[]; onMostrar?: (d: DesenhoAberto) => void }) {
   const [dados, setDados] = useState<BibliotecaAberta | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, iniciar] = useTransition();
@@ -73,6 +75,10 @@ function VistaDaVersao({ versaoId, versaoNome, pecas, hunter }: { versaoId: stri
     const ponto = dados.pecas.find((v) => v.pagina === pg && v.posicao === posicao && v.caixa);
     if (ponto?.caixa) setFoco({ x: (ponto.caixa[0] + ponto.caixa[2]) / 2, y: (ponto.caixa[1] + ponto.caixa[3]) / 2, chave: `${pg}-${ponto.ordem}-${foco?.chave.endsWith("a") ? "b" : "a"}` });
   };
+  const mostrar = (d: { pagina: number; url: string; largura: number; altura: number }) => onMostrar?.({
+    url: d.url, largura: d.largura, altura: d.altura, nome: versaoNome,
+    caixas: dados.pecas.flatMap((v) => (v.pagina === d.pagina && v.caixa && casado.marcas.has(`${v.pagina}-${v.ordem}`) ? [v.caixa] : [])),
+  });
   const marcadas = casado.pecas.filter((p) => p.situacao === "marcada").length;
 
   return (
@@ -80,6 +86,7 @@ function VistaDaVersao({ versaoId, versaoNome, pecas, hunter }: { versaoId: stri
       <div className="biblio-cabeca pequeno">
         <strong>{versaoNome}</strong> · {marcadas} de {casado.pecas.length} peças da OS marcadas no desenho
         <span className="biblio-acoes">
+          {onMostrar && desenho?.url && !grande && <button type="button" onClick={() => mostrar({ ...desenho, url: desenho.url! })} data-teste="mostrar-desenho">Mostrar ao cliente</button>}
           <button type="button" className={grande ? "" : "secundario"} onClick={() => setGrande(!grande)}>{grande ? "✕ Fechar tela cheia" : "⛶ Ampliar"}</button>
         </span>
         {dados.paginas.length > 1 && (

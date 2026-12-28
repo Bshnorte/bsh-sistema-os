@@ -47,13 +47,17 @@ export default function MesaFechamento(x: Props) {
 
   const [vend, setVend] = useState(x.meu != null ? "minhas" : "todas"), [busca, setBusca] = useState("");
   const minhas = useMemo(() => lista.filter((o) => vend !== "minhas" || o.vendedor === x.meu), [lista, vend, x.meu]);
+  /** O que a recusada ainda tem a pagar: taxa, motoboy e estadia. */
+  const devido = useCallback((o: OsPainel) => combinadoAReceber(recusaDe(o.bling_id), o.taxaReceber) + (x.contas[o.bling_id]?.estadia ?? 0), [recusaDe, x.contas]);
   const filas = useMemo(() => {
     const negociar = ordenarPainel(minhas.filter((o) => momento(o) === "negociar"), "", datas);
     return {
       hoje: negociar.filter((o) => !emEspera(o, hoje) && !ehAntiga(o, hoje)), voltam: negociar.filter((o) => emEspera(o, hoje)), antigas: negociar.filter((o) => !emEspera(o, hoje) && ehAntiga(o, hoje)),
-      prontas: ordenarPainel(minhas.filter((o) => momento(o) === "pronta"), "paradas", datas), recusadas: ordenarPainel(minhas.filter((o) => momento(o) === "recusada"), "paradas", datas),
+      prontas: ordenarPainel(minhas.filter((o) => momento(o) === "pronta"), "paradas", datas),
+      // Quem deve mais primeiro; as sem nada a receber (como as que já são da BSH) no fim.
+      recusadas: ordenarPainel(minhas.filter((o) => momento(o) === "recusada"), "paradas", datas).sort((a, b) => devido(b) - devido(a)),
     };
-  }, [minhas, momento, datas, hoje]);
+  }, [minhas, momento, datas, hoje, devido]);
   const achadas = useMemo(() => (busca.trim() ? ordenarPainel(lista.filter(testeDaBusca(busca)), "", datas).slice(0, 40) : null), [busca, lista, datas]);
 
   const abaDe = (o: OsPainel | undefined): Aba => { const m = o ? momento(o) : "negociar"; return m === "pronta" ? "prontas" : m === "recusada" ? "recusadas" : "negociar"; };
@@ -94,7 +98,7 @@ export default function MesaFechamento(x: Props) {
   };
 
   const item = (l: OsPainel) => {
-    const m = momento(l), r = recusaDe(l.bling_id), conta = x.contas[l.bling_id], valor = m === "recusada" ? combinadoAReceber(r, l.taxaReceber) + (conta?.estadia ?? 0) : m === "aguarda" ? null : l.falta;
+    const m = momento(l), r = recusaDe(l.bling_id), conta = x.contas[l.bling_id], valor = m === "recusada" ? devido(l) || null : m === "aguarda" ? null : l.falta;
     const nota = m === "recusada" ? r?.destino === "fica" ? "Fica com a BSH" : conta?.aviso ?? "Recusada" : m === "negociar" ? contatoVale(l)?.texto || (l.dias ? `${l.estimado ? "≥ " : ""}${l.dias} ${l.dias === 1 ? "dia" : "dias"} sem resposta` : l.dias === 0 ? "Entrou hoje na negociação" : l.situacao) : m === "pronta" ? l.acao : resumoDaOutra(l);
     return (
       <li key={l.bling_id}><button type="button" className={l.bling_id === sel ? "on" : ""} aria-current={l.bling_id === sel} onClick={() => abrir(l.bling_id)} data-teste="fila-os" data-os={l.numero}>
@@ -156,7 +160,7 @@ export default function MesaFechamento(x: Props) {
               {recusa?.destino === "fica" && <p className="fc-nota">Para passar a máquina à BSH, abra o resumo da OS (📋) e registre com a foto da conversa em que o cliente confirma.</p>}
               {m === "recusada" && !recusa && <p className="fc-faixa vm"><strong>Recusada no Bling.</strong> {combinado > 0 ? `Taxa de análise a receber: ${reais(combinado)}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}.` : conta ? `${conta.aviso}.` : ""}</p>}
 
-              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} />
+              <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} />
 
               <footer className="fc-pe">
                 {(m === "negociar" || m === "recusada") && x.recusas && x.contatos && !recusa && dados?.ok && dados.podeRecusar && <button type="button" className="fc-b" onClick={() => setJanela("recusar")} data-teste="recusar">Não aprovado em definitivo</button>}
