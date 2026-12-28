@@ -23,11 +23,13 @@ async function quemRecebe(d: Destino): Promise<Pessoa | null> {
     const { data } = await admin.from("fechamento_vendas").select("contato_bling_id, celular").eq("id", d.venda).maybeSingle();
     return data ? { celular: data.celular || null, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null } : null;
   }
-  const { data } = await admin.from("os_bling").select("observacoes_internas, contato_bling_id, clientes(celular)").eq("bling_id", d.os).maybeSingle();
+  // Sem juntar com `clientes`: em produção a chave do servidor não lê essa tabela (403) e a consulta toda falha.
+  const { data, error } = await admin.from("os_bling").select("observacoes_internas, contato_bling_id").eq("bling_id", d.os).maybeSingle();
+  if (error) console.error("[conversa] ler a OS:", error.message);
   if (!data) return null;
-  const p = pessoaDeContato(data.observacoes_internas), c = data.clientes as unknown as { celular: string | null } | null;
+  const p = pessoaDeContato(data.observacoes_internas);
   if (p) return { celular: p.celular, semWhats: false, contato: `${p.nome} ${formatarCelular(p.celular)}`.trim() };
-  return { celular: c?.celular || (await cabecalhoDaOs(d.os)).celular, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null };
+  return { celular: (await cabecalhoDaOs(d.os)).celular, semWhats: excecao.has(Number(data.contato_bling_id)), contato: null };
 }
 
 type Aberta = { pessoa: Pessoa; contatos: number[]; conversa: Conversa; impede: string | null; link: string | null };
