@@ -1,4 +1,13 @@
+import { createHmac } from "node:crypto";
 import type { NextConfig } from "next";
+
+// O nome interno de cada ação (salvar, imprimir…) nasce desta chave. Sem uma chave fixa, cada
+// publicação troca os nomes e a tela que já estava aberta para de funcionar até o F5
+// (OS 95117, 28/12/2026). Sai da chave do servidor por HMAC: não há segredo novo para guardar.
+const segredo = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY && segredo) {
+  process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = createHmac("sha256", segredo).update("bsh-acoes-do-servidor-v1").digest("base64");
+}
 
 // Sistema interno: todas as telas dependem do login, então nada é
 // pré-gerado nem guardado em cache entre pessoas.
