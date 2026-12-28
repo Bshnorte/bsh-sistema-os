@@ -4,7 +4,8 @@ import { exigirComercial } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
-import { montarPecas, montarSacola, type SacolaDaOs } from "@/lib/pecas-da-os";
+import type { SacolaDaOs } from "@/lib/pecas-da-os";
+import { lerSacolaDaOs } from "@/lib/sacola-da-os";
 
 // Documentos da OS que abrem por cima do painel (coluna Documentos). Só leitura.
 export type ItemOrcamento = { tipo: "peca" | "servico"; codigo: string | null; nome: string | null; quantidade: number; valor_unitario: number; desconto: number };
@@ -32,15 +33,8 @@ export async function lerDocumento(blingId: number, tipo: string): Promise<Docum
   if (tipo === "obs") return { tipo: "obs", numero: os.numero, texto: os.observacoes_internas ?? "", aviso };
   if (tipo === "tecnico") return { tipo: "tecnico", numero: os.numero, texto: os.observacoes_servico ?? "", aviso };
   if (tipo === "sacola") {
-    const [nossa, itens, estados, compras] = await Promise.all([
-      admin.from("oficina_os").select("sacola").eq("bling_id", blingId).maybeSingle(),
-      admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").eq("os_bling_id", blingId).order("ordem"),
-      admin.from("oficina_pecas").select("*").eq("bling_id", blingId),
-      admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, codigo_usado, qtd").eq("bling_id", blingId).in("situacao", ["cotando", "marcus", "comprada"]),
-    ]);
-    if (nossa.error || itens.error || estados.error || compras.error) return { tipo: "erro", mensagem: "Não consegui ler a sacola agora. Tente de novo." };
-    const pecas = [...(montarPecas(itens.data, estados.data, compras.data).get(blingId)?.values() ?? [])];
-    return { tipo: "sacola", numero: os.numero, dados: montarSacola(nossa.data?.sacola == null ? null : Number(nossa.data.sacola), pecas, estados.data), aviso };
+    const dados = await lerSacolaDaOs(admin, blingId);
+    return dados ? { tipo: "sacola", numero: os.numero, dados, aviso } : { tipo: "erro", mensagem: "Não consegui ler a sacola agora. Tente de novo." };
   }
   if (tipo === "nf") {
     const sessao = await clienteDaSessao();

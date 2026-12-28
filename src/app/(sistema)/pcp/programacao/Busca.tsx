@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { achar, ehPergunta, SUGESTOES, type ItemResposta, type Resposta } from "@/lib/busca-pcp";
 import { maiuscula, NOME_SINAL, type LinhaOs } from "@/lib/programacao";
-import { Bolsa } from "../ui";
+import { BotaoSacola } from "../BotaoSacola";
 import { perguntar } from "./acoes";
 
 // Um campo só (gestor, 26/12/2026): acha a OS enquanto digita e responde perguntas no Enter. Regras primeiro; a IA só no
@@ -94,7 +94,7 @@ export function Busca({ linhas, texto, mudar, abrir, fazer, liberar, mandar, ocu
 
 /** Tudo o que se pergunta sobre uma OS, sem abrir nada. */
 function Ficha({ l, frase, abrir, fazer, ocupado }: { l: LinhaOs; frase: string; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean }) {
-  const dados: [string, React.ReactNode][] = [["Local", l.local ?? "sem local"], ["Sacola", l.sacola != null ? <span className="of-bolsa"><Bolsa n={l.sacola} cheia={Boolean(l.pecas && l.pecas[0] >= l.pecas[1])} /></span> : "–"]];
+  const dados: [string, React.ReactNode][] = [["Local", l.local ?? "sem local"], ["Sacola", l.sacola != null || l.pecas?.[0] ? <BotaoSacola id={l.id} os={l.n} n={l.sacola} cheia={Boolean(l.pecas && l.pecas[0] >= l.pecas[1])} /> : "–"]];
   if (l.lavada != null) dados.push(["Lavada", l.lavada ? "sim" : "não"]);
   if (l.pecas?.[1]) dados.push(["Peças", `${l.pecas[0]} de ${l.pecas[1]} na sacola`]);
   dados.push(["Cliente vem", l.velha ? `venceu há ${l.velha.dias} dias` : l.vem || "sem data"], ["Fica pronta", l.pronta ? maiuscula(l.pronta) : "sem previsão"]);

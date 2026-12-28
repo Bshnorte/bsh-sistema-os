@@ -31,7 +31,7 @@ export default async function PaginaCompra({ searchParams }: { searchParams: Pro
   // Cada lote: as OS dele e se a compra atende cada uma por completo.
   const atendidas = (l: Lote) => {
     const ids = new Set(l.itens.map((i) => i.os)), chaves = cobertura(l.linhas, r, l.situacao === "cotando");
-    return x.os.filter((o) => ids.has(o.id)).sort(porSaida).map((o) => ({ id: o.id, n: o.n, maq: o.maq, saida: previsaoDeSaida(o), sacola: o.pecas.filter((p) => p.sit === "ok").map((p) => p.nome), ...atende(o, chaves.get(o.id), l.situacao === "cotando" || l.situacao === "marcus") }));
+    return x.os.filter((o) => ids.has(o.id)).sort(porSaida).map((o) => ({ id: o.id, n: o.n, maq: o.maq, saida: previsaoDeSaida(o), sacola: o.pecas.filter((p) => p.sit === "ok").map((p) => p.nome), bolsa: o.sacola, dentro: o.pecas.some((p) => p.tem > 0), ...atende(o, chaves.get(o.id), l.situacao === "cotando" || l.situacao === "marcus") }));
   };
   const soma = (e: boolean) => vista.filter((l) => l.estoque === e && l.pronta).reduce((s, l) => s + l.valor, 0);
   return (

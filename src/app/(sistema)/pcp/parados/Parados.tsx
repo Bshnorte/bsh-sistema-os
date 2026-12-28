@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import type { OsVista } from "@/lib/oficina-visao";
 import { resolverParada } from "../acoes";
+import { BotaoSacola } from "../BotaoSacola";
 import { Maquina, useAcao, Vivo } from "../ui";
 
 export function Parados({ lista }: { lista: OsVista[] }) {
@@ -15,7 +16,7 @@ export function Parados({ lista }: { lista: OsVista[] }) {
         const peca = o.pecas.find((p) => p.chave === o.parou?.peca);
         return (
           <section key={o.id} className="of-cx r" data-teste={`parada-${o.n}`}>
-            <div className="of-entre"><h2>OS {o.n}, {o.maq}</h2><Maquina maq={o.maq} marca={o.marca} /></div>
+            <div className="of-entre"><h2>OS {o.n}, {o.maq}</h2><span className="of-acoes">{(o.sacola != null || o.naSacola > 0) && <BotaoSacola id={o.id} os={o.n} n={o.sacola} cheia={o.completa} />}<Maquina maq={o.maq} marca={o.marca} /></span></div>
             <p>{o.cli}. <b>{o.saida[0].toUpperCase()}{o.saida.slice(1)}</b></p>
             <p><span className="of-r">{o.parou?.motivo}</span>{peca && <>: {peca.nome}, {peca.codigo} <span className="of-s">({peca.texto})</span></>}</p>
             <p>“{o.parou?.texto}” <span className="of-s">{o.parou?.quem}</span></p>
