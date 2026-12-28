@@ -27,7 +27,7 @@ export async function registrarContato(p: Pedido & { blingId: number }): Promise
   // A situação pode ter mudado no Bling com a tela aberta: a resposta tem de servir para a de agora.
   const s = situacaoDoPainel(os.situacao_nome);
   const chave = ehManutencaoInviavel(os.observacoes_internas) && ["negociacao", "recusadas"].includes(s.grupo) ? "inviavel" : s.chave;
-  if (SITUACOES_FINAIS.includes(Number(os.situacao_id)) || assuntoDe({ chave }) !== p.fila) return { ok: false, erro: `A OS mudou para "${os.situacao_nome}". Atualize a tela.` };
+  if (SITUACOES_FINAIS.includes(Number(os.situacao_id)) || assuntoDe({ chave, situacao: os.situacao_nome }) !== p.fila) return { ok: false, erro: `A OS mudou para "${os.situacao_nome}". Atualize a tela.` };
   const feriados = new Set(Array.isArray(param?.valor) ? (param.valor as unknown[]).map(String) : []);
   const c = conferirContato(p, hojeManaus(), feriados);
   if (!c.ok) return c;

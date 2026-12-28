@@ -1,0 +1,81 @@
+/* Central de Fechamento, etapa 1. Usa a base .painel-novo do Painel; só o que é desta tela fica aqui. */
+.fc-mesa { display: grid; grid-template-columns: 290px minmax(0, 1fr) 300px; gap: 12px; height: calc(100vh - 92px); min-height: 520px; }
+main:has(.fc) { padding-bottom: 14px; }
+.fc-mesa > *, .fc .fc-lado .pn-cx { margin: 0; }
+.fc-fila, .fc-os { display: flex; flex-direction: column; overflow: hidden; }
+.fc h3 { font-size: 13px; margin: 14px 0 6px; color: #3f5468; }
+.fc em { font-style: normal; color: var(--pn-sv); margin-left: 5px; }
+.fc-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; }
+.painel-novo .fc-topo h1 { font-size: 20px; }
+.painel-novo .fc-topo input { flex: 1 1 100%; padding: 9px 11px; font-size: 15px; }
+.fc-abas { margin: 0 12px; flex: none; }
+.fc-fila .fc-abas { flex-wrap: nowrap; }
+.fc-fila .fc-abas button { flex: 1 1 auto; padding: 5px 4px; font-size: 13px; white-space: nowrap; }
+.fc-os .fc-abas { align-self: flex-start; margin-top: 10px; }
+.fc-lista { overflow: auto; padding: 0 0 12px; flex: 1; }
+.fc-lista h3, .fc-lista > p { margin: 14px 12px 6px; }
+.fc-lista ul, .fc-outras { list-style: none; margin: 0; padding: 0; }
+.fc .fc-lista button, .fc .fc-outras button { display: block; width: 100%; text-align: left; background: none; color: inherit; border: 0; border-left: 4px solid transparent; border-radius: 0; padding: 9px 12px; font-weight: 400; font-size: 14px; }
+.fc .fc-lista button:hover, .fc .fc-outras button:hover { background: #f3f8fd; }
+.fc .fc-lista button.on { background: var(--pn-azc); border-left-color: var(--pn-az); }
+.fc-lista small, .fc-outras small, .fc-outras strong { display: block; }
+.fc-lista small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-i1 { display: flex; justify-content: space-between; gap: 8px; }
+.fc-i1 strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-i1 b { flex: none; }
+.fc-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-bottom: 1px solid var(--pn-bd); }
+.fc-cab > div { flex: 1 1 220px; }
+.painel-novo .fc-cab h2 { font-size: 20px; }
+.fc-cab p { margin: 2px 0 0; }
+.painel-novo .fc-cab .documentos { display: flex; max-width: none; }
+.fc-faixa { margin: 10px 12px 0; padding: 10px 12px; border-radius: 8px; flex: none; }
+.fc-faixa p { margin: 0 0 3px; }
+.fc-faixa ol { margin: 4px 0; padding-left: 20px; }
+.fc-faixa.am { background: #fff6da; } .fc-faixa.vm { background: #fdeeec; } .fc-faixa.az { background: var(--pn-azc); }
+.fc-nota { margin: 8px 12px 0; font-size: 13.5px; color: #3f5468; }
+.fc-miolo { flex: 1 1 200px; overflow: auto; padding: 12px 14px; min-height: 160px; }
+.fc-itens { width: 100%; border-collapse: collapse; }
+.fc-itens th { text-align: left; font-size: 13px; color: var(--pn-sv); font-weight: 600; }
+.fc-itens th, .fc-itens td { padding: 7px 4px; border-bottom: 1px solid #e6ecf2; }
+.fc-itens th:not(:first-child), .fc-itens td:not(:first-child) { text-align: right; white-space: nowrap; }
+.fc-total { display: grid; grid-template-columns: 1fr auto; gap: 3px 14px; margin: 10px 4px 0; text-align: right; }
+.fc-total dt { color: var(--pn-sv); } .fc-total dd { margin: 0; font-weight: 700; }
+.fc-texto { white-space: pre-line; overflow-wrap: anywhere; margin: 4px 0; }
+.fc-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.fc-fotos figure { margin: 0; } .fc-fotos figcaption { font-size: 13px; margin: 4px 0; }
+.fc-fotos img { width: 100%; height: 170px; object-fit: cover; border-radius: 8px; display: block; }
+.fc-and { list-style: none; margin: 0; padding: 0; } .fc-and li { padding: 5px 0; }
+.fc-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 11px 14px; border-top: 1px solid var(--pn-bd); }
+.fc-pe:empty { display: none; }
+.fc-pe .ok { margin-left: auto; }
+.fc-pe small { flex: 1 1 200px; }
+.pn-jc .fc-pe { padding: 12px 0 0; margin-top: 14px; }
+.fc .fc-b { display: inline-block; background: #fff; color: #0d4d85; border: 1px solid #b9cfe3; border-radius: 8px; padding: 9px 13px; font-size: 14px; font-weight: 600; text-decoration: none; }
+.fc .fc-b:hover { background: var(--pn-azc); border-color: var(--pn-az); }
+.fc .fc-b.ok { background: #14704a; border-color: #14704a; color: #fff; }
+.fc .fc-b.ok:hover { background: #0f5a3b; }
+.fc .fc-link { background: none; border: 0; color: var(--pn-az); text-decoration: underline; padding: 0 0 0 8px; font-size: 13px; }
+.fc-lado { display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.fc-lado .pn-cx { flex: none; padding: 12px 14px; }
+.fc-lado p { margin: 6px 0; } .fc-lado .fc-nota { margin: 8px 0 0; }
+.fc .fc-outras button { padding: 8px 6px; border-top: 1px solid #e6ecf2; border-left: 0; }
+.fc-copiar { margin-top: 10px; }
+.fc-copiar pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13.5px; background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 9px 11px; margin: 0 0 7px; }
+.fc-copiar small { margin-left: 8px; }
+.fc .fc-op button { background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 8px; padding: 9px 12px; font-size: 14px; font-weight: 600; }
+.fc .fc-op button:hover { border-color: var(--pn-az); }
+.fc .fc-op button.on { background: var(--pn-azc); border-color: var(--pn-az); color: #0d4d85; }
+.fc-op button small { display: block; font-weight: 400; } .fc-op button:disabled { opacity: .5; }
+.fc-op label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.painel-novo .fc-op input { width: 150px; padding: 8px; font-size: 14px; }
+.fc-tres { grid-template-columns: repeat(3, 1fr); margin-top: 0; }
+.painel-novo .fc-campo { width: 100%; margin-top: 8px; font-size: 15px; }
+.fc-vazia { padding: 20px; }
+
+@media (max-width: 1150px) { .fc-mesa { grid-template-columns: 250px minmax(0, 1fr); height: auto; } .fc-fila { max-height: calc(100vh - 96px); position: sticky; top: 8px; grid-row: span 2; } .fc-lado { grid-column: 2; } }
+@media (max-width: 760px) {
+  .fc-mesa { display: flex; flex-direction: column; min-height: 0; }
+  .fc-fila { position: static; max-height: 46vh; }
+  .fc-tres { grid-template-columns: 1fr; }
+  .fc .fc-pe .fc-b { flex: 1 1 100%; margin: 0; min-height: 44px; }
+}
