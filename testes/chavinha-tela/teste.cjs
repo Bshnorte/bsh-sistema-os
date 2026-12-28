@@ -261,6 +261,21 @@ const B = process.env.BASE_URL || 'http://127.0.0.1:8766';
   ok(await p.isVisible('[data-teste=chavinha-contador]'), 'loja fechada: a mensagem continua no contador');
   await loja(true); await como('P');
   ok(await p.isVisible('[data-teste=chavinha-lembretes]'), 'loja aberta: o lembrete aparece');
+  // Texto comprido (28/12/2026: a lista do Neto cobriu a tela e escondeu os botões).
+  const comprida = (nivel) => p.evaluate((n) => { const d = JSON.parse(localStorage.getItem('chv_falso'));
+    d.msgs = d.msgs.filter((m) => !/^lg/.test(m.id)); for (let i = 0; i < 3; i++) d.msgs.push({ id: 'lg' + i, fio_id: null, autor_id: 'R', para_usuario_id: 'G', para_setor_id: null, nivel: n, texto: 'Bom dia, Neto. Por onde começar:\n' + 'EMPRESA DE TESTE LTDA, 3 OS, R$ 1.000\n'.repeat(25), anexos: [], criado_em: new Date().toISOString(), recebido_em: null, resolvido_em: null });
+    localStorage.setItem('chv_falso', JSON.stringify(d)); sessionStorage.clear(); }, nivel);
+  const naTela = (sel) => p.locator(sel).evaluateAll((l) => l.length > 0 && l.every((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; }));
+  for (const [w, h] of [[1366, 600], [360, 740]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await comprida('normal'); await como('G');
+    ok(await naTela('[data-teste=chavinha-lembretes] button'), `lembrete comprido ${w}x${h}: Responder e ✕ à vista`);
+    if (w > 400) await foto('13-lembrete-comprido');
+    const antes = await p.locator('.chv-lembrete').count(); await p.locator('.chv-lembrete button', { hasText: '✕' }).first().click();
+    ok((await p.locator('.chv-lembrete').count()) === antes - 1, 'lembrete comprido: o ✕ esconde');
+    await comprida('critico'); await como('G');
+    ok(await naTela('[data-teste=chavinha-trava] button'), `crítica comprida ${w}x${h}: respostas à vista`);
+  }
   ok(erros.length === 0, 'sem erro na página' + (erros.length ? ': ' + erros.join(' | ') : ''));
   await b.close();
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTUDO OK');
