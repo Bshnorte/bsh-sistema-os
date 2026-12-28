@@ -26,6 +26,8 @@ export type Cotacao = {
   naoTem: boolean; preco: number | null; qtdTem: number | null; prazo: string | null; enviadoEm?: string | null;
   /** A resposta anterior deste fornecedor neste lote, quando ele mudou de preço ou de ideia. */
   antes?: { naoTem: boolean; preco: number | null } | null;
+  /** Quando o sistema preencheu sozinho, pela planilha da Makita. Se uma pessoa corrigir, fica vazio. */
+  daPlanilha?: string | null;
 };
 export type ItemCompra = {
   id: number; os: number | null; n: string | null; chave: string; codigo: string; nome: string; marca: string; qtd: number; usado: string | null;
@@ -182,6 +184,17 @@ export function proximoNivel(l: Linha): string[] {
 }
 /** Marcação inicial: o 1º nível da marca. Makita: Makita e Gama, sempre as duas (gestor, 28/12/2026). */
 export const marcarInicial = (l: Pick<Linha, "marca">): string[] => niveis(l.marca)[0];
+/**
+ * A Makita responde pela planilha que o gestor envia (gestor, 28/12/2026: "se tiver já preenche a tabela Makita com o valor, o que
+ * não tiver marque como não tem", e ele assume a diferença até a próxima planilha). null = não muda: já está assim, uma pessoa
+ * respondeu, ou a Makita tem e a tabela não traz o preço.
+ */
+export function respostaDaPlanilha(l: Pick<Linha, "qtd" | "cotacoes">, saldo: number, preco: number | null): { naoTem: boolean; preco: number | null; qtd: number | null } | null {
+  const c = l.cotacoes.find((x) => x.fornecedor === "Makita");
+  if (!(l.qtd > 0) || !c?.marcado || (c.respondido && !c.daPlanilha) || (saldo > 0 && !preco)) return null;
+  const r = saldo > 0 ? { naoTem: false, preco, qtd: saldo } : { naoTem: true, preco: null, qtd: null };
+  return c.respondido && c.naoTem === r.naoTem && c.preco === r.preco && c.qtdTem === r.qtd ? null : r;
+}
 /** Marca da peça: a que está no começo do nome dela ("MAKITA - ROTOR") vale mais que a da máquina no cadastro. */
 export const marcaDaPeca = (nome: string, daMaquina: string): string => { const m = /^\s*(bosch|makita|dewalt)\b/i.exec(nome)?.[1].toLowerCase(); return Object.keys(ORDEM_FORNECEDORES).find((x) => x.toLowerCase() === m) ?? daMaquina; };
 /** Marcar ou desmarcar tudo num fornecedor (gestor, 28/12/2026): só o que a pessoa poderia mudar uma a uma. O já pedido ou respondido fica. */

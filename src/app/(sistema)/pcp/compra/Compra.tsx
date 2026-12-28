@@ -13,7 +13,7 @@ import { Matriz } from "./Matriz";
 import { Anexos, juntarArquivos, preparar, TETO_ENVIO, type Arquivo } from "./Anexos";
 import { e, TabelaDoPedido, type OsVista } from "./Tabela";
 import {
-  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, conferirPedido, devolvida, enviarCompraKommo, enviarPedidoKommo, liberarNaoChegou, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, marcarTudo, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque,
+  buscarNoKommo, chegouCompra, clienteAceitou, conferirHunter, conferirPedido, devolvida, enviarCompraKommo, enviarPedidoKommo, liberarNaoChegou, escolhaDoSistema, escolher, lerComIa, liberarLote, marcarEnviado, marcarFornecedor, marcarTudo, mudarFrete, mudarQtd, novoLote, osDosProximosDias, osNoLote, passarAgora, pedidoFeito, precoMudou, pedirAceite, porEstoque, preencherMakita,
   salvarRetorno, usarCompativel, usarHunter,
 } from "./acoes";
 import type { Ajuda } from "./ajuda-servidor";
@@ -92,6 +92,9 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
     ler<Ajuda>(lote.id).then((a) => { if (vivo) { setAjuda(a); setFalhou(false); } }).catch(() => vivo && setFalhou(true));
     return () => { vivo = false; };
   }, [lote.id, chave, vez]);
+  // Marcou a Makita, ou chegou planilha nova: a coluna dela se preenche sozinha (gestor, 28/12/2026).
+  const naMakita = linhas.filter((l) => l.qtd > 0 && l.cotacoes.some((c) => c.fornecedor === "Makita" && c.marcado && !c.respondido)).map((l) => l.grupo).join("|"), makitaNova = Boolean(ajuda?.makitaNova);
+  useEffect(() => { if (naMakita || makitaNova) rodar(() => preencherMakita(lote.id)); }, [naMakita, makitaNova, lote.id, rodar]);
 
   const daCompra = linhas.filter((l) => !soHunter(l));
   // Na ordem em que aparecem na lista: A, B, C...
@@ -125,7 +128,8 @@ function Cotando({ acao, lote, linhas, fornecedores, os, atende, valorOs, valorE
     const net = !l.estoque && espera && l.cotacoes.some((c) => c.fornecedor === "Internet" && c.respondido && !c.naoTem) && l.itens.some((x) => !x.hunterOs && !x.clienteAceitou);
     return (
       <>
-        {manaus != null && <small>Makita em Manaus: {manaus > 0 ? `${br(manaus)} un.` : "sem estoque"}{ajuda?.planilha && <span className={ajuda.planilha.dias > 1 ? "of-am" : undefined}>, planilha de {ajuda.planilha.data}</span>}</small>}
+        {manaus != null && <small>Makita em Manaus: {manaus > 0 ? `${br(manaus)} un.` : "sem estoque"}{ajuda?.planilha && `, planilha de ${ajuda.planilha.data}`}</small>}
+        {ajuda?.foraDaTabela.includes(l.grupo) && <small className="of-am" data-teste={`fora-${l.codigo}`}>Este código não está nas planilhas da Makita: confira.</small>}
         {(ajuda?.compativeis[l.grupo] ?? []).map((c) => <button key={c.id} type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => usarCompativel(lote.id, l.grupo, c.id))}>Usar a compatível {c.codigo}</button>)}
         {l.ninguemTem && !l.estoque && <button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => passarAgora(lote.id, l.grupo))} data-teste={`internet-${l.codigo}`}>Buscar na internet</button>}
         {net && <><small className="of-am">Falta o cliente aceitar o novo prazo.</small><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => pedirAceite(lote.id, l.grupo))}>Avisar o consultor</button><button type="button" className="of-b" disabled={ocupado} onClick={() => rodar(() => clienteAceitou(lote.id, l.grupo))}>O cliente aceitou</button></>}
