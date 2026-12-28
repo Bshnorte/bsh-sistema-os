@@ -9,6 +9,7 @@ import { diaBr, somarDias } from "@/lib/painel-filtros";
 import { buscarItens, itensPorCodigo } from "../cotacao/acoes";
 import { BlocoCliente, Fechamento as PedidoEEnvio, LinhaItem, Resultados, useLocais } from "../cotacao/Cotacao";
 import { Janela } from "../painel/Contatos";
+import { ComConversa, PainelConversa } from "./Conversa";
 import { abrirVenda, combinarRetorno, perderVenda, reabrirVenda, salvarVenda, type RespostaVenda } from "./vendas-acoes";
 
 type Achados = { itens: ItemCotacao[]; aviso?: string; texto: string };
@@ -110,7 +111,10 @@ export function MesaVenda({ inicial, hoje, feriados, mudou, fechar }: { inicial:
         )}
       </section>
       <aside className="fc-lado">
-        <section className="pn-cx" data-teste="cliente-venda"><h2>Cliente</h2>{aberta ? <BlocoCliente cliente={cliente} setCliente={(c) => { setCliente(c); mexeu(); }} /> : <p>{cliente ? `${cliente.nome} ${cliente.celular}` : "Sem cliente"}</p>}</section>
+        <section className="pn-cx" data-teste="cliente-venda"><h2>Cliente</h2>{aberta ? <BlocoCliente cliente={cliente} setCliente={(c) => { setCliente(c); mexeu(); }} /> : <p>{cliente ? `${cliente.nome} ${cliente.celular}` : "Sem cliente"}</p>}
+          {/* A conversa é a do cliente já salvo na venda: trocou o cliente, abre outra. */}
+          {v.cliente && <ComConversa key={`${v.cliente.blingId}-${v.cliente.celular}`} destino={{ venda: v.id }}><PainelConversa /></ComConversa>}
+        </section>
         {u && (
           <section className="pn-cx"><h2>Conversas</h2><ul className="pn-hist">{v.contatos.map((c, n) => <li key={c.id}><strong>{n ? "Combinado para" : "Volta"} {diaBr(c.volta, hoje)}</strong>{c.segura ? ` · ${c.segura}` : ""}{c.obs ? ` · ${c.obs}` : ""}<small>{c.quem}, {diaBr(c.quando, hoje)}</small></li>)}</ul></section>
         )}

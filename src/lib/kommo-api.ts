@@ -12,6 +12,7 @@ import { soDigitos } from "@/lib/formatos";
 // (decisão do gestor, 09/12/2026: mensagens continuam só pelo Make).
 // Exceção única: o ENSAIO de boas-vindas (src/lib/kommo-envio.ts, autorizado por
 // Marcus em 20/12/2026), travado no cliente TESTE BSH e no contato Kommo de Marcus.
+// A conversa da Central de Fechamento (src/lib/conversa-kommo-servidor.ts) manda por outro caminho, só no clique do vendedor.
 
 const SIMULADO = process.env.KOMMO_API_SIMULADO_LOCAL ?? "";
 export const KOMMO_API = /^http:\/\/127\.0\.0\.1:\d+$/.test(SIMULADO) ? SIMULADO : `https://${KOMMO_SUBDOMINIO}.kommo.com`;

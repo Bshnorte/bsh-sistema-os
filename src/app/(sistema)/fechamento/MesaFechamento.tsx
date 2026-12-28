@@ -18,6 +18,7 @@ import { abrirOs, desfazerRecusa, type OsAberta } from "./acoes";
 import { Aprovar } from "./Aprovar";
 import type { RecusaFeita } from "./dados";
 import { MioloDaOs } from "./MioloDaOs";
+import { ComConversa, PainelConversa } from "./Conversa";
 import { FichaCliente } from "./FichaCliente";
 import { MesaVenda } from "./MesaVenda";
 import { Recusar } from "./Recusar";
@@ -213,7 +214,7 @@ export default function MesaFechamento(x: Props) {
         {foco && "cliente" in foco ? <FichaCliente key={foco.cliente} id={foco.cliente} hoje={hoje} lista={lista} vendas={x.vendas ? vendas : null} abrirOs={(id) => { abrir(id); setAba(abaDe(lista.find((l) => l.bling_id === id))); }} abrirVenda={abrirVenda} vender={x.vendas ? (c) => void vender(c) : null} />
           : foco ? vendaAberta ? <MesaVenda key={vendaAberta.id} inicial={vendaAberta} hoje={hoje} feriados={feriados} mudou={mudouVenda} fechar={() => { setFoco(null); window.history.replaceState(null, "", "/fechamento"); }} /> : <section className="pn-cx fc-os fc-vazia"><p>Não achei essa venda.</p></section>
           : !o ? <section className="pn-cx fc-os fc-vazia"><p>{escolhida != null ? "Esta OS não está entre as abertas. Ela pode ter sido encerrada no Bling." : "Escolha uma OS na fila."}</p></section> : (
-          <>
+          <ComConversa key={o.bling_id} destino={{ os: o.bling_id }}>
             <section className="pn-cx fc-os" aria-label={`OS ${o.numero}`} data-teste="mesa" data-os={o.numero}>
               <header className="fc-cab">
                 <div><h2>{o.cliente}</h2><p><strong>OS {o.numero}</strong> · {o.maquina}{o.local ? ` · Prateleira ${o.local}` : ""}</p></div>
@@ -250,8 +251,8 @@ export default function MesaFechamento(x: Props) {
                 {!dados ? <p role="status">Abrindo…</p> : !dados.ok ? <p className="pn-verm" role="alert">{dados.erro}</p> : (
                   <>
                     <p>{dados.celular ?? "Sem celular no cadastro"}</p>
-                    {dados.semWhats && <p className="fc-nota">Empresa da lista de exceção: fale por e-mail, sem WhatsApp, e não cobre estadia.</p>}
-                    {dados.kommo && !dados.semWhats && <a className="fc-b" href={dados.kommo} target="_blank" rel="noreferrer" data-teste="kommo">Abrir a conversa no Kommo</a>}
+                    {dados.semWhats && <p className="fc-nota">Empresa da lista de exceção: fale por e-mail, ou com a pessoa de contato da OS, e não cobre estadia.</p>}
+                    <PainelConversa />
                     {recusa && <Copiar texto={mensagemDaRecusaFeita(recusa, o, hoje, x.estadia, dados.semWhats)} rotulo="Copiar mensagem da recusa" />}
                   </>
                 )}
@@ -272,7 +273,7 @@ export default function MesaFechamento(x: Props) {
               )}
               {destaOs.length > 0 && <section className="pn-cx"><h2>Contatos desta OS</h2><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa ? () => setAviso("Para desfazer, use o Desfazer da recusa.") : desfazer} /></section>}
             </aside>
-          </>
+          </ComConversa>
         )}
       </div>
 
