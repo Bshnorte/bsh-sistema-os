@@ -98,6 +98,19 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await p.waitForFunction(() => { const l = document.querySelector('[data-teste=conversa] ol'); return /Olhe a foto/.test(l.innerText) && l.scrollHeight - l.scrollTop - l.clientHeight < 5; }); ok(true, 'a última mensagem fica à vista'); await foto('foto-anexada');
   await p.waitForFunction(() => !document.querySelector('[data-teste=escrever]').value);
 
+  // Ctrl+V: mostra antes de mandar, dá para tirar, e só sai com Mandar ou Enter
+  const colar = (tipo, textoJunto) => p.evaluate(([b64, tipo, textoJunto]) => { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob(b64), (x) => x.charCodeAt(0))], 'image.png', { type: tipo })); if (textoJunto) d.setData('text/plain', textoJunto); const e = new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }); document.querySelector('[data-teste=escrever]').dispatchEvent(e); return e.defaultPrevented; }, [png.toString('base64'), tipo, textoJunto]);
+  await colar('image/png'); await p.waitForFunction(() => document.querySelector('[data-teste=colada] img')?.naturalWidth > 0); await foto('colada');
+  ok(await p.evaluate(() => { const b = document.querySelector('[data-teste=enviar-texto]').getBoundingClientRect(), l = document.querySelector('.fc-lado'); return document.documentElement.scrollHeight <= innerHeight + 1 && b.right <= l.getBoundingClientRect().right; }) && (await sim()).enviados.length === 4, 'imagem colada aparece e ainda não saiu');
+  await p.click(t('tirar-colada')); ok(await p.locator(t('colada')).count() === 0 && await p.locator(t('enviar-texto')).isDisabled(), 'dá para tirar a imagem colada');
+  ok(!(await colar('image/png', 'R$ 10,00')) && await p.locator(t('colada')).count() === 0, 'texto do Excel, que traz figura junto: cola o texto');
+  await colar('application/pdf'); ok(/só dá para colar imagem/.test(await txt(`${t('conversa')} [role=alert]`)), 'arquivo que não é imagem: avisa');
+  await colar('image/png'); await p.waitForSelector(t('colada')); await p.fill(t('escrever'), 'Veja o print'); await sim({ envio: 402 }); await p.press(t('escrever'), 'Enter'); await p.waitForSelector(`${t('conversa')} [role=alert]`);
+  ok(await p.locator(t('colada')).count() === 1 && await p.inputValue(t('escrever')) === 'Veja o print', 'não saiu: a imagem e o texto continuam lá'); await sim({});
+  await p.press(t('escrever'), 'Enter'); s = await mandou(5);
+  ok(s.enviados.length === 5 && s.enviados[4].text === 'Veja o print' && s.enviados[4].attachment?.type === 'picture', 'Enter manda a imagem colada com o texto, uma vez', JSON.stringify(s.enviados[4]));
+  await p.waitForFunction(() => !document.querySelector('[data-teste=colada]') && !document.querySelector('[data-teste=escrever]').value); ok(psql("select anexo from public.fechamento_mensagens where situacao = 'enviada' order by id desc limit 1") === 'Imagem colada', 'registrada como imagem colada, e o campo limpo');
+
   // Chegou resposta do cliente: aparece sozinha
   await sim({ talk: 72, chegou: 'Pode aprovar!' });
   await p.waitForFunction(() => /Pode aprovar!/.test(document.querySelector('[data-teste=conversa] ol').innerText), null, { timeout: 40000 }); ok(true, 'resposta do cliente chega sem atualizar a página');
@@ -153,8 +166,14 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await p.goto(`${B}/fechamento?cliente=${loja}`); await p.waitForSelector(t('impede')); ok(/SQL/.test(await txt(t('impede'))), 'sem o SQL da ficha: a ficha lê e não manda');
   await abrir(1); ok(await p.locator(t('escrever')).count() === 1, 'e pela OS continua mandando');
   psql("alter table public.fechamento_mensagens rename column cliente_id_x to cliente_id; notify pgrst, 'reload schema'"); await p.waitForTimeout(1000);
-  // Lembretes da Chavinha não cobrem a conversa
-  ok(await p.evaluate(() => { const c = document.createElement('div'); c.className = 'chv-lembretes'; c.innerHTML = '<div class="chv-lembrete">a</div><div class="chv-lembrete">b</div>'; document.body.append(c); const r = c.getBoundingClientRect().right, l = document.querySelector('.fc-lado').getBoundingClientRect().left, n = [...c.children].filter((x) => x.offsetHeight).length; c.remove(); return r <= l && n === 1; }), 'lembrete da Chavinha: um por vez, fora da conversa');
+  // A Chavinha não cobre nada da tela
+  for (const [w, h] of [[1366, 768], [1536, 695], [1000, 700]]) {
+    await p.setViewportSize({ width: w, height: h });
+    const cobre = await p.evaluate(() => { const c = document.createElement('div'); c.className = 'chv-lembretes'; c.innerHTML = '<div class="chv-lembrete"><div><div><b>Sem resposta</b> · Pessoa Teste</div><div class="chv-txt">Verificar a OS de teste, com um texto comprido que não cabe em uma linha só da faixa de cima da tela</div></div><div class="chv-acoes"><button>Responder</button><button>✕</button></div></div><div class="chv-lembrete">b</div>'; document.body.append(c); const caixas = [c, document.querySelector('.chv-botao')].map((x) => x.getBoundingClientRect()), alvos = [...document.querySelectorAll('main, .topo a, .topo button')].map((x) => [x.className || x.tagName, x.getBoundingClientRect()]); return caixas.flatMap((k) => alvos.filter(([, a]) => k.left < a.right && k.right > a.left && k.top < a.bottom && k.bottom > a.top).map(([n]) => n)).concat([...c.children].filter((x) => x.offsetHeight).length === 1 ? [] : ['mais de um']).join(); });
+    await foto(`chavinha-${w}`); await p.evaluate(() => document.querySelector('.chv-lembretes:last-child').remove());
+    ok(!cobre, `Chavinha não cobre a tela nem o menu em ${w}×${h}`, cobre);
+  }
+  await p.setViewportSize({ width: 1366, height: 768 });
 
   // Celular, PCP e sem o SQL
   await p.setViewportSize({ width: 390, height: 844 }); await abrir(1); await p.locator(t('escrever')).scrollIntoViewIfNeeded(); await foto('celular');

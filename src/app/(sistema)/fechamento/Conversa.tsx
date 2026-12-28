@@ -91,19 +91,32 @@ function Balao({ m }: { m: Mensagem }) {
 /** A conversa do Kommo ao lado da negociação. */
 export function PainelConversa() {
   const { conversa: c, pode, mandar } = useContext(Ctx), [texto, setTexto] = useState(""), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
-  const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
+  const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), [colada, setColada] = useState<{ arquivo: File; url: string } | null>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
   useEffect(() => { const l = lista.current; if (l) l.scrollTop = l.scrollHeight; }, [ultima]);
+  useEffect(() => () => { if (colada) URL.revokeObjectURL(colada.url); }, [colada]);
   if (!c) return <p role="status">Abrindo a conversa…</p>;
-  const enviar = async (arquivo?: File) => {
+  // Ctrl+V: a imagem aparece antes de sair. Texto copiado do Excel ou do Word traz uma figura junto: aí vale o texto.
+  const colar = (e: React.ClipboardEvent) => {
+    const itens = [...e.clipboardData.files];
+    if (!itens.length || e.clipboardData.getData("text/plain").trim()) return;
+    e.preventDefault();
+    const a = itens.find((x) => x.type.startsWith("image/"));
+    setErro(a ? "" : "Aqui só dá para colar imagem.");
+    if (a) setColada({ arquivo: a, url: URL.createObjectURL(a) });
+  };
+  const enviar = async (escolhido?: File) => {
+    const arquivo = escolhido ?? colada?.arquivo;
     if ((!texto.trim() && !arquivo) || ocupado.current) return;
     ocupado.current = true;
     setMandando(true); setErro("");
     const url = arquivo && URL.createObjectURL(arquivo), foto = url && await imagemParaMandar(url).catch(() => null);
     if (url) URL.revokeObjectURL(url);
-    const e = arquivo && !foto ? "Não consegui abrir esta foto. Use JPG ou PNG." : await mandar(texto, foto ? { foto, oque: "Foto anexada" } : undefined);
+    const e = arquivo && !foto ? "Não consegui abrir esta foto. Use JPG ou PNG." : await mandar(texto, foto ? { foto, oque: escolhido ? "Foto anexada" : "Imagem colada" } : undefined);
     ocupado.current = false;
     setMandando(false);
-    if (e) setErro(e); else setTexto("");
+    if (e) return setErro(e);
+    // Só limpa o que saiu: o que foi escrito ou colado durante o envio fica.
+    setTexto((t) => (t === texto ? "" : t)); setColada((x) => (x === colada ? null : x));
   };
   const abrir = c.link && <a className="fc-link" href={c.link} target="_blank" rel="noreferrer" data-teste="kommo">Abrir no Kommo</a>;
   if (!c.ok) return <><p className="pn-verm" role="alert">{c.erro}</p>{abrir}</>;
@@ -117,11 +130,14 @@ export function PainelConversa() {
       ) : <p>Nenhuma mensagem ainda.</p>}
       {pode ? (
         <>
-          <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} placeholder="Escreva ao cliente" aria-label="Mensagem ao cliente" data-teste="escrever"
+          <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => setTexto(e.target.value)} onPaste={colar} placeholder="Escreva ou cole uma imagem" aria-label="Mensagem ao cliente" data-teste="escrever"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); } }} />
+          {colada && <div className="fc-colada" data-teste="colada">
+            {/* eslint-disable-next-line @next/next/no-img-element -- imagem colada, ainda só neste navegador */}
+            <img src={colada.url} alt="Imagem colada, ainda não mandada" /><button type="button" className="fc-b" disabled={mandando} onClick={() => setColada(null)} data-teste="tirar-colada">Tirar</button></div>}
           <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void enviar(a); }} data-teste="arquivo-conversa" />
-          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
-            <button type="button" className="fc-b ok" disabled={mandando || !texto.trim()} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>
+          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando || Boolean(colada)} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
+            <button type="button" className="fc-b ok" disabled={mandando || (!texto.trim() && !colada)} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>
         </>
       ) : <><p className="fc-nota" data-teste="impede">{c.impede}</p>{abrir}</>}
       {erro && <p className="pn-verm" role="alert">{erro}</p>}
