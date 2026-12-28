@@ -97,7 +97,7 @@ const PECAS = [
     const marcar = async (n, i, q) => { await h.locator(`${t('separar-' + n)} .of-sep-p`).nth(i).locator(q === 'tem' ? `${t('tem')}, ${t('separar-qtd')}` : t(q)).click(); return aviso(h); };
     await marcar(79001, 0, 'tem'); await marcar(79001, 1, 'tem'); await marcar(79002, 0, 'tem');
     ok(/lote de compra \d+/.test(await marcar(79002, 1, 'nao-tem')), 'peça que falta vai para o lote de compra');
-    await marcar(79003, 0, 'nao-tem'); await foto(h, 'separar'); await h.keyboard.press('Escape');
+    await marcar(79003, 0, 'nao-tem'); await foto(h, 'separar'); await h.click(t('fechar-sacola')); await h.waitForSelector(`${t('confirmar-divergencia')}, ${t('of-aviso')}`); if (await h.locator(t('confirmar-divergencia')).count()) await h.click(t('confirmar-divergencia')); await h.waitForSelector(t('of-janela'), { state: 'detached' }); ok(/3 sacolas fechadas/.test(await aviso(h)), 'fechou as três sacolas');
     await h.waitForFunction(() => /2 de 2/.test(document.querySelector('[data-teste="os-79001"]').innerText));
     ok(true, 'sacola da 79001 mostra 2 de 2');
 

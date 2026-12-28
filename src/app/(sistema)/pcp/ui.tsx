@@ -20,7 +20,8 @@ export function useAcao() {
     iniciar(async () => {
       try {
         const r = await acao();
-        setAviso(r.erro ? { texto: r.erro, erro: true } : r.ok ? { texto: r.ok, erro: false } : null);
+        // Ação sem recado não apaga o recado bom da anterior: ele some sozinho.
+        setAviso((x) => (r.erro ? { texto: r.erro, erro: true } : r.ok ? { texto: r.ok, erro: false } : x?.erro ? null : x));
         if (!r.erro) depois?.(r);
       } catch {
         setAviso({ texto: "Sem resposta do sistema. Confira a internet e tente de novo.", erro: true });

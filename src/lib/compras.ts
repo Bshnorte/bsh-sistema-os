@@ -13,6 +13,11 @@ export const ORDEM_FORNECEDORES: Record<string, string[][]> = {
 export const niveis = (marca: string): string[][] =>
   ORDEM_FORNECEDORES[Object.keys(ORDEM_FORNECEDORES).find((m) => m.toLowerCase() === marca.trim().toLowerCase()) ?? ""] ?? [["Gama"]];
 export const PRAZOS = ["2 horas", "24 horas", "3 dias", "12 dias"];
+/** Quando chega, se ninguém disser outra coisa (gestor, 28/12/2026): fornecedor de Manaus em 2 horas. Makita pelo portal, 24 horas; internet, 12 dias. */
+export const prazoPadrao = (fornecedor: string): string => (fornecedor === "Makita" ? "24 horas" : fornecedor === "Internet" ? "12 dias" : "2 horas");
+/** O prazo que ele escreveu, ou o padrão. Se a resposta fala em encomenda ou em outro dia, fica vazio para o PCP escolher. */
+export const prazoDaResposta = (lido: string | null, texto: string, fornecedor: string): string =>
+  lido ?? (/encomenda|(?:somente|s[óo])\s*(?:pra|para|por|sob)\s*pedido|amanh[ãa]|semana|segunda|ter[çc]a|quarta|quinta|sexta/i.test(texto) ? "" : prazoPadrao(fornecedor));
 /** Reposição de estoque (IA + PCP) até 10% do valor das peças das OS. */
 export const LIMITE_ESTOQUE = 0.1;
 

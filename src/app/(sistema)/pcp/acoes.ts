@@ -144,7 +144,7 @@ export type LinhaSeparar = {
   outra: { id: number; n: string; sacola: number | null; saida: string } | null;
 };
 export type FolhaOs = { id: number; n: string; maq: string; cli: string; sacola: number; saida: string; dia: string | null; pecas: LinhaSeparar[] };
-export type Separacao = { folhas: FolhaOs[]; semBling: boolean; lote: number | null; /** Por peça, todas as sacolas onde ela está, também as destas OS. null = não consegui ler. */ sacolas: Reservas | null };
+export type Separacao = { folhas: FolhaOs[]; semBling: boolean; lote: number | null; /** Por peça, todas as sacolas onde ela está, também as destas OS. null = não consegui ler. */ sacolas: Reservas | null; /** Falta marcada antes e sacola não fechada. */ aFechar: boolean };
 
 /** Abre a separação de uma ou mais OS: reserva a sacola, lê saldo e local no Bling. */
 export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao; erro?: string }> {
@@ -183,31 +183,91 @@ export async function abrirSeparacao(ids: number[]): Promise<{ dados?: Separacao
       if (error) throw new Error(error.message);
       lote = Number(data.id);
     }
-    return { dados: { folhas, semBling, lote, sacolas } };
+    return { dados: { folhas, semBling, lote, sacolas, aFechar: (await anotadas(admin, alvo)).length > 0 } };
   });
 }
 
-/** O Bling tem saldo e o PCP não achou: a Patricia recebe, com as outras sacolas onde a peça está. Devolve o recado para a tela. */
-async function avisarDivergencia(admin: ReturnType<typeof clienteAdmin>, quem: string, of: Oficina, o: Os, p: Os["pecas"][number], achou: number): Promise<string> {
-  if (!p.codigo) return "";
-  try {
-    const [prods, paradas] = await Promise.all([produtosPorCodigo([p.codigo]), carregarSacolas(of)]);
-    const saldo = prods.get(chaveCodigo(p.codigo))?.saldo ?? 0;
+// A divergência só vai para a Patricia quando o PCP FECHA a sacola, nunca no clique: "um clique errado já vai para
+// a Patricia, não pode isso" (gestor, 28/12/2026). Até lá fica anotada aqui, e desfazer a marca apaga a anotação.
+const semCerquilha = (chave: string) => chave.replaceAll("#", "");
+const anotada = (id: number, chave: string) => `fechar:${id}:${semCerquilha(chave)}`;
+async function anotarFalta(admin: Ctx["admin"], id: number, chave: string, falta: boolean): Promise<void> {
+  const l = admin.from("oficina_sugestoes"), { error } = falta ? await l.upsert({ chave: anotada(id, chave) }, { onConflict: "chave", ignoreDuplicates: true }) : await l.delete().eq("chave", anotada(id, chave));
+  if (error) throw new Error(error.message);
+}
+async function anotadas(admin: Ctx["admin"], alvo: Os[]): Promise<{ o: Os; p: Os["pecas"][number] }[]> {
+  const todas = alvo.flatMap((o) => o.pecas.map((p) => ({ o, p })));
+  if (!todas.length) return [];
+  const { data, error } = await admin.from("oficina_sugestoes").select("chave").in("chave", todas.map(({ o, p }) => anotada(o.id, p.chave)));
+  if (error) throw new Error(error.message);
+  const tem = new Set((data ?? []).map((x) => x.chave as string));
+  return todas.filter(({ o, p }) => tem.has(anotada(o.id, p.chave)));
+}
+type NaoBate = { o: Os; p: Os["pecas"][number]; achou: number; saldo: number; texto: string };
+/** O Bling mostra mais do que o PCP achou, peça por peça, com as outras sacolas onde ela está. */
+async function lerDivergencias(of: Oficina, quem: string, l: { o: Os; p: Os["pecas"][number] }[]): Promise<NaoBate[]> {
+  const com = l.filter(({ p }) => p.codigo);
+  if (!com.length) return [];
+  let prods: Awaited<ReturnType<typeof produtosPorCodigo>>;
+  try { prods = await produtosPorCodigo([...new Set(com.map(({ p }) => p.codigo))]); } catch { throw new Aviso("O Bling não respondeu, e sem ele não dá para conferir o estoque. Tente de novo em instantes."); }
+  const paradas = await carregarSacolas(of);
+  return com.flatMap(({ o, p }) => {
+    // O que está na sacola do estoque é o que foi achado; peça comprada ou do Hunter não conta.
+    const achou = !p.origem || p.origem === "Estoque" ? p.tem : 0, saldo = prods.get(chaveCodigo(p.codigo))?.saldo ?? 0;
     const texto = textoDivergencia({ n: o.n, quem, codigo: p.codigo, nome: p.nome, pede: p.qtd, achou, saldo, outras: outrasSacolas(of.entrada.os, paradas, o.id, p.chave) });
-    if (!texto) return "";
-    // Desfazer e marcar de novo, ou outra OS com a mesma peça no mesmo dia, não repete o aviso.
-    const chave = `saldo:${p.chave.replaceAll("#", "")}:${saldo}:${achou}:${diaDe(of.entrada.agora)}`;
-    const { data: minha, error } = await admin.from("oficina_sugestoes").upsert({ chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
-    if (error) throw new Error(error.message);
-    if (!minha?.length) return ` O Bling mostra ${numero(saldo)}; esta divergência já foi avisada hoje.`;
-    const foi = await avisarEquipe("patricia", texto, { os: o.n, id: o.id });
-    if (!foi.length) { await admin.from("oficina_sugestoes").delete().eq("chave", chave); throw new Error("ninguém recebeu"); }
-    await registrar(admin, quem, `${p.nome}: divergência de estoque, Bling ${numero(saldo)}, achou ${numero(achou)}. Avisado: ${foi.join(", ")}`, { id: o.id, chave: p.chave });
-    return ` O Bling mostra ${numero(saldo)}: ${foi.map(primeiro).join(", ")} recebeu a divergência.`;
-  } catch (e) {
-    console.error("oficina divergência", e instanceof Error ? e.message : e);
-    return " Não consegui conferir o estoque no Bling: avise a Patricia se houver divergência.";
+    return texto ? [{ o, p, achou, saldo, texto }] : [];
+  });
+}
+
+export type Divergente = { os: string; sacola: number | null; codigo: string; nome: string; achou: number; saldo: number };
+/** O que a Patricia vai receber se a sacola for fechada agora. Só lê. */
+export async function conferirFechamento(ids: number[]): Promise<R & { itens?: Divergente[] }> {
+  return agir<R & { itens?: Divergente[] }>(async ({ eu, admin, of }) => {
+    const l = await lerDivergencias(of, primeiro(eu.nome), await anotadas(admin, of.entrada.os.filter((o) => ids.includes(o.id)).slice(0, 30)));
+    return { itens: l.map(({ o, p, achou, saldo }) => ({ os: o.n, sacola: o.sacola, codigo: p.codigo, nome: p.nome, achou, saldo })) };
+  });
+}
+
+/** Avisa a Patricia, uma mensagem por OS, e apaga as anotações. Devolve quem recebeu e quantas peças foram. */
+async function avisarDivergencias(admin: Ctx["admin"], quem: string, of: Oficina, alvo: Os[]): Promise<{ pecas: number; foi: string[]; repetidas: number }> {
+  const l = await anotadas(admin, alvo), todas = await lerDivergencias(of, quem, l), foram = new Set<string>();
+  let pecas = 0, repetidas = 0;
+  for (const o of alvo) {
+    const minhas: (NaoBate & { chave: string })[] = [];
+    const soltar = async () => { if (minhas.length) await admin.from("oficina_sugestoes").delete().in("chave", minhas.map((d) => d.chave)); };
+    for (const d of todas.filter((x) => x.o.id === o.id)) {
+      // Outra OS com a mesma peça no mesmo dia, ou dois toques, não repete o aviso.
+      const chave = `saldo:${semCerquilha(d.p.chave)}:${d.saldo}:${d.achou}:${diaDe(of.entrada.agora)}`;
+      const { data, error } = await admin.from("oficina_sugestoes").upsert({ chave, avisada_em: new Date().toISOString() }, { onConflict: "chave", ignoreDuplicates: true }).select("chave");
+      if (error) { await soltar(); throw new Error(error.message); }
+      if (data?.length) minhas.push({ ...d, chave }); else repetidas++;
+    }
+    // Uma mensagem por sacola; a Chavinha aceita 1.000 letras, então lista comprida vira mais de uma.
+    const textos: NaoBate[][] = [];
+    for (const d of minhas) { const u = textos.at(-1); if (u && [...u, d].reduce((n, x) => n + x.texto.length + 2, 0) <= 1000) u.push(d); else textos.push([d]); }
+    for (const t of textos) {
+      const foi = await avisarEquipe("patricia", t.map((d) => d.texto).join("\n\n"), { os: o.n, id: o.id });
+      if (!foi.length) { await admin.from("oficina_sugestoes").delete().in("chave", t.map((d) => (d as NaoBate & { chave: string }).chave)); throw new Aviso("Não consegui avisar a Patricia. Tente fechar a sacola de novo."); }
+      foi.forEach((x) => foram.add(primeiro(x))); pecas += t.length;
+      for (const d of t) await registrar(admin, quem, `${d.p.nome}: divergência de estoque, Bling ${numero(d.saldo)}, achou ${numero(d.achou)}. Avisado: ${foi.join(", ")}`, { id: o.id, chave: d.p.chave });
+    }
   }
+  if (l.length) { const { error } = await admin.from("oficina_sugestoes").delete().in("chave", l.map(({ o, p }) => anotada(o.id, p.chave))); if (error) throw new Error(error.message); }
+  return { pecas, foi: [...foram], repetidas };
+}
+
+/** O PCP conferiu e fechou: é aqui, e só aqui ou ao mandar para a oficina, que a Patricia recebe a divergência. */
+export async function fecharSacola(ids: number[]): Promise<R> {
+  return agir(async ({ eu, admin, of }) => {
+    const alvo = of.entrada.os.filter((o) => ids.includes(o.id)).slice(0, 30);
+    if (!alvo.length) throw new Aviso("Esta OS não está mais esperando separação. Atualize a tela.");
+    const r = await avisarDivergencias(admin, primeiro(eu.nome), of, alvo);
+    // Saiu com peça sem marcar: a divergência do que já viu vai, mas a sacola não conta como fechada.
+    const fechadas = alvo.filter((o) => o.pecas.every((p) => p.sit !== ""));
+    for (const o of fechadas) await registrar(admin, primeiro(eu.nome), `Sacola${o.sacola == null ? "" : ` S${o.sacola}`} fechada na separação`, { id: o.id });
+    const nome = !fechadas.length ? "" : fechadas.length > 1 ? `${fechadas.length} sacolas fechadas.` : `Sacola${fechadas[0].sacola == null ? "" : ` S${fechadas[0].sacola}`} fechada.`;
+    return { ok: `${nome}${r.pecas ? ` ${r.foi.join(", ")} recebeu a divergência de ${r.pecas} ${r.pecas === 1 ? "peça" : "peças"}.` : r.repetidas ? " A divergência já tinha sido avisada hoje." : ""}`.trim() || undefined };
+  });
 }
 
 /** Número = quantas unidades há no estoque: elas vão para a sacola e o resto vai para a compra (gestor, 26/12). */
@@ -221,6 +281,7 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
     const tem = pedido === "tem" ? p.qtd : typeof pedido === "number" ? Math.round(pedido * 1000) / 1000 : 0, resto = falta({ qtd: p.qtd, tem });
     const resposta = pedido === "desfazer" ? pedido : tem >= p.qtd ? "tem" : tem > 0 ? "parte" : "nao";
     if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
+    await anotarFalta(admin, id, chave, resposta === "parte" || resposta === "nao");
     if (resposta === "desfazer") {
       await admin.from("oficina_pecas").delete().eq("bling_id", id).eq("chave", chave);
       await registrar(admin, primeiro(eu.nome), `${p.nome}: separação desfeita`, { id, chave });
@@ -236,10 +297,10 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
     }
     await registrar(admin, primeiro(eu.nome), resposta === "parte" ? `${p.nome}: ${numero(tem)} de ${numero(p.qtd)} na sacola, do estoque. Falta comprar ${numero(resto)}` : `${p.nome}: não tem no estoque`, { id, chave });
     const antes = resposta === "parte" ? `${numero(tem)} na sacola S${s}. ` : "";
-    if (!dentroDoCorte(o, of.entrada)) return { ok: (antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra.") + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
+    if (!dentroDoCorte(o, of.entrada)) return { ok: (antes ? `${antes}Falta ${numero(resto)}, na Lista de compra.` : "Marcada como falta. Aparece na Lista de compra.") };
     const lote = await loteQueRecebe(admin, eu.id);
     await porNoLote(admin, lote, [{ bling_id: id, chave, codigo: p.codigo, nome: p.nome, marca: o.marca, qtd: resto }], regraDeCompra(of));
-    return { ok: (antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.`) + await avisarDivergencia(admin, primeiro(eu.nome), of, o, p, tem) };
+    return { ok: (antes ? `${antes}Falta ${numero(resto)}, no lote de compra ${lote}.` : `Foi para o lote de compra ${lote}.`) };
   });
 }
 
@@ -259,6 +320,7 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
       { bling_id: outraId, chave, situacao: sobra > 0 ? "ok" : "falta", origem: sobra > 0 ? "Estoque" : null, guardada: sobra > 0 ? sobra : null, codigo_usado: null, preco: null, sem_nota: false, em: agora, por: eu.id },
     ], { onConflict: "bling_id,chave" });
     if (error) throw new Error(error.message);
+    await anotarFalta(admin, id, chave, false);
     await registrar(admin, primeiro(eu.nome), `${p.nome}: veio da sacola da OS ${outra.n}`, { id, chave });
     await registrar(admin, primeiro(eu.nome), `${p.nome}: foi para a OS ${o.n}, que sai antes`, { id: outraId, chave });
     if (dentroDoCorte(outra, of.entrada)) await porNoLote(admin, await loteQueRecebe(admin, eu.id), [{ bling_id: outraId, chave, codigo: q.codigo, nome: q.nome, marca: outra.marca, qtd: leva }], regraDeCompra(of));
@@ -358,6 +420,8 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     if (o.esperaLavar) throw new Aviso(`A OS ${n} já foi mandada. Só falta lavar.`);
     const f = faltam(o);
     if (f.length && !o.semPecaOk && !liberar) return { id: o.id, faltando: f.map((p) => ({ nome: p.nome, texto: situacaoDaPeca(p, of.entrada.agora) })) };
+    // Mandar também fecha a sacola: divergência que ficou anotada vai agora. Falha do Bling não prende a máquina.
+    await avisarDivergencias(admin, primeiro(eu.nome), of, [o]).catch((e) => console.error("oficina divergência", e instanceof Error ? e.message : e));
     const agora = new Date().toISOString();
     await gravarOs(admin, o.id, {
       na_oficina_em: agora, na_oficina_por: eu.id, sacola: null,

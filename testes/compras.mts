@@ -1,7 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, porFornecedor, resumir, vencimento, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, previsaoDeSaida, pronta,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, prazoDaResposta, prazoPadrao, previsaoDeSaida, pronta,
   proximoNivel, receber, repartirChegada, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
@@ -48,6 +48,8 @@ ok(ninguemTem(com(["Makita", "Gama", "ATD", "Santos"].map(nao))) && !ninguemTem(
 const t = lerRetorno("Bom dia! 515611-3 tenho 2, R$ 1.189,90 cada, chega em 2 horas. 2607200ex1 não tenho. N 398 EX R$48 amanhã", ["515611-3", "2607200EX1", "N398EX", "999"]);
 ok(t.get("515611-3")!.preco === 1189.9 && t.get("515611-3")!.qtd === 2 && t.get("515611-3")!.prazo === "2 horas", "lê preço, quantidade e prazo", t.get("515611-3"));
 ok(t.get("2607200EX1")!.naoTem && t.get("N398EX")!.preco === 48 && !t.has("999"), "lê não tem, código espaçado e ignora o que não veio", [...t]);
+ok(["Gama", "TV Lar", "Xavier", "ABA", "ATD", "Santos", "Makita"].map(prazoPadrao).join() === "2 horas,2 horas,2 horas,2 horas,2 horas,2 horas,24 horas", "prazo padrão: Manaus em 2 horas, Makita em 24");
+ok(prazoDaResposta(null, "tenho por 52,90", "Gama") === "2 horas" && prazoDaResposta("3 dias", "chega em 3 dias", "Gama") === "3 dias" && prazoDaResposta(null, "SOMENTEPRA PEDIDO", "Gama") === "" && prazoDaResposta(null, "sob encomenda", "Gama") === "", "o que ele escreveu vale; encomenda fica para o PCP escolher");
 ok(lerRetorno("CB-3250 R$ 10,00", ["CB-325"]).size === 0, "não confunde código parecido");
 ok(textoPedido("Makita", [{ codigo: "515611-3", qtd: 2 }], { primeiro: true }) === "515611-3\t2" && textoPedido("Gama", [{ codigo: "A", qtd: 1 }], { primeiro: false }) === "Preciso das peças abaixo:\nA, 1 un.", "texto do pedido");
 const s = sugerirEstoque([
