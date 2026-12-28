@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { exigirGestor } from "@/lib/usuario";
+import { clienteAdmin } from "@/lib/supabase/admin";
 import { reais } from "@/lib/compras";
 import { freteDaLoja } from "@/lib/compras-servidor";
 import { AbasGerencia } from "../Abas";
 import { Avaliar } from "./Avaliar";
 import { carregarCompras } from "./dados";
+import { Condicoes } from "./Condicoes";
 import { Frete } from "./Frete";
 import "../../pcp/oficina.css";
 import "./compras.css";
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "Gerência · Compras para aprovar" }
 // não no Chavinha, o Chavinha só avisa"). Só o gestor abre.
 export default async function PaginaCompras({ searchParams }: { searchParams: Promise<{ lote?: string }> }) {
   await exigirGestor();
-  const pedido = Number((await searchParams).lote) || undefined, [d, frete] = await Promise.all([carregarCompras(pedido), freteDaLoja()]);
+  const pedido = Number((await searchParams).lote) || undefined, [d, frete, forn] = await Promise.all([carregarCompras(pedido), freteDaLoja(), clienteAdmin().from("fornecedores").select("nome, condicao, prazo_dias").eq("ativo", true).order("nome")]);
   return (
     <div className="of av" data-teste="compras-para-aprovar">
       <AbasGerencia aqui="compras" compras={d.esperando.length} />
@@ -35,6 +37,7 @@ export default async function PaginaCompras({ searchParams }: { searchParams: Pr
           <p className="of-s">{a.os.map((o, i) => <span key={o.n}>{i > 0 && " · "}<b className={o.pronta ? "of-o" : undefined}>OS {o.n}</b> {o.texto}</span>)}</p>
         </section>
       ))}
+      {(forn.data ?? []).length > 0 && <Condicoes lista={(forn.data ?? []).map((f) => ({ nome: String(f.nome), condicao: f.condicao ?? null, dias: f.prazo_dias == null ? null : Number(f.prazo_dias) }))} />}
       <Frete key={frete} frete={frete} />
     </div>
   );

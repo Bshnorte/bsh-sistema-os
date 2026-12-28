@@ -1,11 +1,12 @@
 import "server-only";
-import type { EstoqueAvaliado, OsAvaliada, ParteAvaliada, PecaAvaliada } from "@/lib/aprovacao";
-import { chegadaPrevista, chegaTarde, minutosDoPrazo, previsaoDeSaida, reais, type ItemCompra } from "@/lib/compras";
-import { carregarLotes, regraDeCompra, type Lote } from "@/lib/compras-servidor";
+import type { Condicao, EstoqueAvaliado, OsAvaliada, ParteAvaliada, PecaAvaliada } from "@/lib/aprovacao";
+import { chegadaPrevista, chegaTarde, freteDe, minutosDoPrazo, previsaoDeSaida, reais, type ItemCompra } from "@/lib/compras";
+import { carregarLotes, freteDaLoja, regraDeCompra, type Lote } from "@/lib/compras-servidor";
 import { produtosPorCodigo } from "@/lib/cotacao-servidor";
 import { chaveCodigo } from "@/lib/makita";
 import { diaDe, limite, porSaida, quando, tempoMontar, type Os } from "@/lib/oficina";
 import { carregarOficina, chaveDaPeca } from "@/lib/oficina-servidor";
+import { lerPagamento } from "@/lib/painel";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
 // Leitura da tela "Compras para aprovar". Quem chama já conferiu que é o gestor: aqui há venda, custo e margem.
@@ -13,7 +14,8 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 export type Cotada = { nome: string; codigo: string; precos: { fornecedor: string; texto: string }[] };
 export type ParaAprovar = {
   lote: number; urgente: boolean; quem: string | null; enviado: string | null; decidaAte: string | null; semCusto: boolean;
-  os: OsAvaliada[]; estoque: EstoqueAvaliado[]; cotacoes: Record<number, Cotada[]>;
+  /** Agora, em milissegundos: base do vencimento de cada fornecedor. */
+  agora: number; os: OsAvaliada[]; estoque: EstoqueAvaliado[]; condicoes: Condicao[]; cotacoes: Record<number, Cotada[]>;
 };
 export type Acompanhar = {
   lote: number; valor: number; chegou: number; decidido: string | null;
@@ -46,13 +48,14 @@ type Of = Awaited<ReturnType<typeof carregarOficina>>;
 async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "enviado">> {
   const admin = clienteAdmin(), r = regraDeCompra(of), { agora } = of.entrada, itens = l.itens.filter((i) => i.situacao === "marcus");
   const ids = [...new Set(itens.map((i) => i.os).filter((x): x is number => x != null))];
-  const [vendasR, totaisR, ultimasR] = await Promise.all([
+  const [vendasR, totaisR, ultimasR, fornR, frete] = await Promise.all([
     admin.from("os_bling_itens").select("os_bling_id, tipo, codigo, nome, quantidade, valor_unitario, desconto").in("os_bling_id", ids).limit(5000),
-    admin.from("os_bling").select("bling_id, total").in("bling_id", ids),
+    admin.from("os_bling").select("bling_id, total, observacoes_internas").in("bling_id", ids),
     admin.from("compras_itens").select("codigo, codigo_usado, preco, decidido_em").in("situacao", ["comprada", "chegou"]).neq("lote_id", l.id).gt("preco", 0)
       .in("codigo", [...new Set(itens.map((i) => i.codigo))]).order("decidido_em", { ascending: false }).limit(1000),
+    admin.from("fornecedores").select("nome, condicao, prazo_dias"), freteDaLoja(),
   ]);
-  const erro = vendasR.error ?? totaisR.error ?? ultimasR.error;
+  const erro = vendasR.error ?? totaisR.error ?? ultimasR.error ?? fornR.error;
   if (erro) throw new Error(erro.message);
   const vendas = vendasR.data ?? [], prod = await produtosPorCodigo(vendas.filter((v) => v.tipo === "peca").map((v) => String(v.codigo ?? ""))).catch(() => null);
   const ultima = (i: ItemCompra) => { const k = chaveCodigo(i.usado || i.codigo), u = (ultimasR.data ?? []).find((x) => chaveCodigo(String(x.codigo_usado || x.codigo)) === k); return u ? Number(u.preco) : null; };
@@ -67,6 +70,7 @@ async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "env
     const minhas = itens.filter((i) => i.os === o.id), dela = vendas.filter((v) => Number(v.os_bling_id) === o.id).map((v) => ({ v, qtd: Number(v.quantidade) || 1, unit: Number(v.valor_unitario ?? 0) * (1 - (Number(v.desconto) || 0) / 100) }));
     // Desconto dado na OS inteira: divide por igual entre peças e mão de obra.
     const cheio = dela.reduce((s, x) => s + x.unit * x.qtd, 0), total = Number(totaisR.data?.find((t) => Number(t.bling_id) === o.id)?.total), fator = total > 0 && total < cheio ? total / cheio : 1;
+    const pago = lerPagamento(totaisR.data?.find((t) => Number(t.bling_id) === o.id)?.observacoes_internas);
     const pecas = o.pecas.map((p): PecaAvaliada => {
       const v = dela.filter((x) => x.v.tipo === "peca" && chaveDaPeca(x.v.codigo as string, x.v.nome as string) === p.chave), q = v.reduce((s, x) => s + x.qtd, 0);
       const partes = minhas.filter((i) => i.chave === p.chave).map(parte);
@@ -80,7 +84,7 @@ async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "env
       return { chave: k, codigo: x[0].codigo, nome: x[0].nome, qtd: x.reduce((s, i) => s + i.qtd, 0), tem: 0, venda: 0, custo: null, partes: x.map(parte) };
     });
     pecas.push(...sumiram);
-    return { id: o.id, n: o.n, maq: o.maq, saida: `saída ${previsaoDeSaida(o)}`, mao: dela.filter((x) => x.v.tipo !== "peca").reduce((s, x) => s + x.unit * x.qtd, 0) * fator, recusada: minhas.some((i) => i.recusadaEm), pecas, avisos: [...sumiram.map((p) => `${p.nome} não está mais nesta OS da programação. Confira a OS no Bling antes de comprar.`), ...avisosDe(l, minhas, r)] };
+    return { id: o.id, n: o.n, maq: o.maq, saida: `saída ${previsaoDeSaida(o)}`, mao: dela.filter((x) => x.v.tipo !== "peca").reduce((s, x) => s + x.unit * x.qtd, 0) * fator, total: Number.isFinite(total) ? total : null, recebido: pago.pago, conferir: pago.conferir || (pago.pago > 0 && pago.osCitadas.some((n) => n !== o.n)), recusada: minhas.some((i) => i.recusadaEm), pecas, avisos: [...sumiram.map((p) => `${p.nome} não está mais nesta OS da programação. Confira a OS no Bling antes de comprar.`), ...avisosDe(l, minhas, r)] };
   });
   // Até quando pedir para a OS mais apertada ainda ficar pronta no prazo.
   const horas = itens.flatMap((i) => {
@@ -90,7 +94,8 @@ async function avaliar(l: Lote, of: Of): Promise<Omit<ParaAprovar, "quem" | "env
   });
   const ate = horas.length ? Math.min(...horas) : null;
   return {
-    lote: l.id, urgente: l.urgente, semCusto: !prod, os, decidaAte: ate != null && diaDe(ate) <= diaDe(agora) + 1 ? quando(ate, agora) : null,
+    agora: Date.now(), lote: l.id, urgente: l.urgente, semCusto: !prod, os, decidaAte: ate != null && diaDe(ate) <= diaDe(agora) + 1 ? quando(ate, agora) : null,
+    condicoes: (fornR.data ?? []).map((f) => ({ fornecedor: String(f.nome), condicao: f.condicao ?? null, dias: f.prazo_dias == null ? null : Number(f.prazo_dias), busca: freteDe({ frete, fretes: l.fretes }, String(f.nome)) })),
     estoque: itens.filter((i) => i.os == null).map((i) => ({ ...parte(i), codigo: i.usado || i.codigo, nome: i.nome })),
     cotacoes: Object.fromEntries(os.map((o) => [o.id, l.linhas.filter((x) => x.itens.some((i) => i.os === o.id)).map((x) => ({
       nome: x.nome, codigo: x.codigo, precos: x.cotacoes.map((c) => ({ fornecedor: c.fornecedor, texto: !c.respondido ? "não respondeu" : c.naoTem ? "não tem" : `${reais(c.preco ?? 0)}${c.qtdTem != null ? `, tem ${String(c.qtdTem).replace(".", ",")}` : ""}, ${c.prazo ?? "sem prazo"}` })),
