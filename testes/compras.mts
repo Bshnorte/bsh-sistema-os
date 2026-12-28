@@ -1,7 +1,7 @@
 // Regras da Lista de compra. Uso: npm run teste:compras
 import { faltaDaPeca, marcacaoInicial, margemDaOs, pecasFaltando, porFornecedor, resumir, vencimento, type OsAvaliada, type ParteAvaliada, type PecaAvaliada } from "../src/lib/aprovacao.ts";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, mudaTudo, marcaDaPeca, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, prazoDaResposta, prazoPadrao, previsaoDeSaida, pronta,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, lerFrete, lerRetorno, marcarInicial, melhor, mudaTudo, marcaDaPeca, respostaDaPlanilha, minutosDoPrazo, montarLinhas, ninguemTem, niveis, passaDoLimite, porQueNao, prazoDaResposta, prazoPadrao, previsaoDeSaida, pronta,
   proximoNivel, receber, repartirChegada, respostaAnterior, freteDe, soHunter, soTem, sugerirEstoque, textoCompra, textoPedido, valorDaLinha, type Cotacao, type ItemCompra, type Linha, type Regra,
 } from "../src/lib/compras.ts";
 import { minutoManaus, REGRAS_INICIAIS, unidadesNaSacola } from "../src/lib/oficina.ts";
@@ -106,6 +106,14 @@ ok(previsaoDeSaida({ saida: "2027-01-14", minuto: 900 }) === "qui 14/01, às 15h
 const guardada = (fornecedor: string, preco: number | null, naoTem = false) => ({ grupo: "A", fornecedor, naoTem, preco });
 ok(respostaAnterior([guardada("Gama", 90), guardada("Xavier", 70), guardada("Gama", 90), guardada("Gama", 100)], "A", "Gama")?.preco === 100, "resposta nova não apaga a anterior");
 ok(respostaAnterior([guardada("Gama", 90), guardada("Gama", null, true)], "A", "Gama")?.naoTem === true && respostaAnterior([guardada("Gama", 90)], "A", "Gama") === null && respostaAnterior([], "A", "Gama") === null, "antes não tinha, ou primeira resposta");
+// Coluna da Makita preenchida pela planilha.
+{
+  const lm = (c: Partial<Cotacao>, qtd = 2) => ({ qtd, cotacoes: [cot("Makita", { enviado: false, ...c })] }), auto = { respondido: true, daPlanilha: "2027-01-13T10:00:00Z" };
+  ok(JSON.stringify(respostaDaPlanilha(lm({}), 25, 58.3)) === '{"naoTem":false,"preco":58.3,"qtd":25}' && respostaDaPlanilha(lm({}), 0, 58.3)?.naoTem === true, "tem: preço e quantidade; não tem: marca que não tem");
+  ok([respostaDaPlanilha(lm({}), 5, null), respostaDaPlanilha(lm({ marcado: false }), 5, 1), respostaDaPlanilha(lm({ respondido: true, preco: 50 }), 0, 1), respostaDaPlanilha(lm({}, 0), 5, 1), respostaDaPlanilha({ qtd: 1, cotacoes: [cot("Gama")] }, 5, 1)].every((x) => x === null), "não mexe: sem preço, desmarcada, respondida por uma pessoa, Hunter e outro fornecedor");
+  ok(respostaDaPlanilha(lm({ ...auto, preco: 10, qtdTem: 5 }), 5, 10) === null && respostaDaPlanilha(lm({ ...auto, preco: 10, qtdTem: 5 }), 0, 10)?.naoTem === true, "planilha nova: refaz só o que mudou");
+}
+
 // Aprovação na Gerência: tudo muda com o que o gestor marca.
 const pt = (id: number, qtd: number, preco: number, tarde = false): ParteAvaliada => ({ id, fornecedor: "Gama", qtd, preco, chega: "2 horas", tarde, ultima: null });
 const pa = (chave: string, qtd: number, tem: number, venda: number, custo: number | null, partes: ParteAvaliada[]): PecaAvaliada => ({ chave, codigo: chave, nome: chave, qtd, tem, venda, custo, partes });

@@ -11,8 +11,9 @@ import {
   carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, regraDoLote, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, mudaTudo, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoCompra, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, mudaTudo, passaDoLimite, prazoPadrao, pronta, proximoNivel, reais, receber, respostas, soHunter, textoCompra, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
 } from "@/lib/compras";
+import { respostasDaMakita, type DaPlanilha } from "@/lib/makita-compra";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
 import { baixarAnexo } from "@/lib/anexo-kommo";
@@ -391,10 +392,39 @@ export async function salvarRetorno(id: number, fornecedor: string, resp: { grup
     // Em dois grupos: juntas, as linhas sem "escolhido" iriam com ele vazio e o banco recusaria tudo.
     for (const g of [linhas.filter((y) => !y.nao_tem), linhas.filter((y) => y.nao_tem)]) if (g.length) checar((await admin.from("compras_cotacoes").upsert(g, { onConflict: "lote_id,grupo,fornecedor" })).error);
     await admin.from("compras_cotacoes").update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).is("enviado_em", null).not("respondido_em", "is", null);
-    const depois = await lote(id), novos = depois.linhas.flatMap((x) => proximoNivel(x).map((f) => ({ lote_id: id, grupo: x.grupo, fornecedor: f, marcado: true })));
-    if (novos.length) checar((await admin.from("compras_cotacoes").upsert(novos, { onConflict: "lote_id,grupo,fornecedor" })).error);
+    const novos = await abrirProximoNivel(admin, await lote(id));
     for (const x of linhas) for (const i of acharLinha(l, x.grupo).itens) if (i.os) await registrar(admin, primeiro(eu.nome), x.nao_tem ? `${fornecedor} não tem ${i.nome}` : `${fornecedor} tem ${i.nome}: ${reais(x.preco!)}, chega em ${x.prazo}`, { id: i.os, chave: i.chave, lote: id });
-    return { ok: novos.length ? `Retorno salvo. Já marquei ${[...new Set(novos.map((n) => n.fornecedor))].join(" e ")} para o que faltou.` : "Retorno salvo." };
+    return { ok: novos.length ? `Retorno salvo. Já marquei ${novos.join(" e ")} para o que faltou.` : "Retorno salvo." };
+  });
+}
+
+/** Quem não tem abre a vez do próximo nível de fornecedores. Devolve os que entraram. */
+async function abrirProximoNivel(admin: Ctx["admin"], l: Lote): Promise<string[]> {
+  const novos = l.linhas.flatMap((x) => proximoNivel(x).map((f) => ({ lote_id: l.id, grupo: x.grupo, fornecedor: f, marcado: true })));
+  if (novos.length) checar((await admin.from("compras_cotacoes").upsert(novos, { onConflict: "lote_id,grupo,fornecedor" })).error);
+  return [...new Set(novos.map((n) => n.fornecedor))];
+}
+
+/** A tela chama sozinha: preenche a coluna da Makita pela planilha. Não pede nada à Makita e não troca o que uma pessoa respondeu. */
+export async function preencherMakita(id: number): Promise<R> {
+  return agir(async ({ admin, lote }) => {
+    const l = await lote(id), agora = new Date().toISOString(), feitas: DaPlanilha[] = [];
+    for (const x of await respostasDaMakita(admin, l.linhas)) {
+      const c = x.linha.cotacoes.find((y) => y.fornecedor === "Makita")!;
+      // Só grava se ninguém respondeu nesse meio tempo: duas telas abertas não gravam duas vezes.
+      const base = admin.from("compras_cotacoes").update({ respondido_em: agora, nao_tem: x.naoTem, preco: x.preco, qtd_tem: x.qtd, prazo: x.naoTem ? null : prazoPadrao("Makita"), ...(x.naoTem ? { escolhido: false } : {}) })
+        .eq("lote_id", id).eq("grupo", x.linha.grupo).eq("fornecedor", "Makita").eq("marcado", true);
+      const { data, error } = await (c.daPlanilha ? base.eq("respondido_em", c.daPlanilha) : base.is("respondido_em", null)).select("grupo");
+      checar(error);
+      if (data?.length) feitas.push(x);
+    }
+    if (!feitas.length) return {};
+    checar((await admin.from("compras_respostas").insert(feitas.map((x) => ({
+      lote_id: id, grupo: x.linha.grupo, codigo: x.linha.codigo, fornecedor: "Makita", nao_tem: x.naoTem, preco: x.preco, qtd_tem: x.qtd, prazo: x.naoTem ? null : prazoPadrao("Makita"), respondido_em: agora, por: null,
+    })))).error);
+    const novos = await abrirProximoNivel(admin, await lote(id)), tem = feitas.filter((x) => !x.naoTem).length, nao = feitas.length - tem;
+    for (const x of feitas) for (const i of x.linha.itens) if (i.os) await registrar(admin, "Sistema", x.naoTem ? `Makita não tem ${i.nome}, pela planilha` : `Makita tem ${i.nome}: ${reais(x.preco!)}, pela planilha`, { id: i.os, chave: i.chave, lote: id });
+    return { ok: `Makita, pela planilha: ${[tem && `${tem} com preço`, nao && `${nao} ${nao === 1 ? "não tem" : "não têm"}`].filter(Boolean).join(", ")}.${novos.length ? ` Já marquei ${novos.join(" e ")} para o que faltou.` : ""}` };
   });
 }
 

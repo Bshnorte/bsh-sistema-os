@@ -33,6 +33,10 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     if (l.length) certo(await admin.from('compras_lotes').delete().in('id', l));
     certo(await admin.from('os_bling').delete().gte('bling_id', T).lte('bling_id', T + 99));
   };
+  // Aqui a Makita é respondida à mão: sem planilha de estoque ativa. O preenchimento sozinho está em telas-compra-makita.cjs.
+  const planilha = certo(await admin.from('makita_lotes').select('id').eq('tipo', 'estoque').eq('situacao', 'ativo').maybeSingle());
+  const usarPlanilha = async (sim) => { if (planilha) certo(await admin.from('makita_lotes').update({ situacao: sim ? 'ativo' : 'substituido' }).eq('id', planilha.id)); };
+  await usarPlanilha(false);
   await limpar(); certo(await admin.from('fornecedores').update({ condicao: null, prazo_dias: null }).neq('nome', ''));
   certo(await admin.from('os_bling').insert([{ ...os(1, dia(2)), observacoes_internas: 'PG R$ 120,00 no Pix' }, os(2, dia(6))].map((o) => ({ observacoes_internas: null, ...o }))));
   // OS 1: 5 rotores, 2 já na sacola. Peças 5 x 80; mão de obra 100: o total de 500 não tem desconto.
@@ -146,6 +150,6 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     await h.setViewportSize({ width: 390, height: 800 }); await foto(h, 'celular'); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a tabela cabe no celular');
     ok(!erros.length, 'sem erro de tela', erros);
   } catch (e) { ok(false, `parou: ${e.message}`); }
-  await nav.close(); await limpar(); await admin.from('fornecedores').update({ condicao: null, prazo_dias: null }).neq('nome', '');
+  await nav.close(); await usarPlanilha(true); await limpar(); await admin.from('fornecedores').update({ condicao: null, prazo_dias: null }).neq('nome', '');
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo'); process.exit(falhas ? 1 : 0);
 })();

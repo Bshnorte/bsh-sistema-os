@@ -87,7 +87,7 @@ function Falta({ l, i, ocupado, acoes }: { l: LinhaVista; i: ItemCompra; ocupado
 function Celula({ f, l, i, ocupado, acoes }: { f: string; l: LinhaVista; i: ItemCompra; ocupado: boolean; acoes: Acoes }) {
   const c: Cotacao | undefined = l.cotacoes.find((x) => x.fornecedor === f);
   if (i.hunterOs) return <span className="mz-no">usa a do Hunter</span>;
-  if (c?.respondido && (c.naoTem || c.preco == null)) return <span className="mz-no">não tem{c.antes?.preco != null && <small>antes {reais(c.antes.preco)}</small>}</span>;
+  if (c?.respondido && (c.naoTem || c.preco == null)) return <span className="mz-no">não tem{c.daPlanilha && <small>pela planilha</small>}{c.antes?.preco != null && <small>antes {reais(c.antes.preco)}</small>}</span>;
   if (!c?.respondido || !c.marcado) {
     const espera = Boolean(c?.marcado && c.enviado);
     return <label className="mz-ck" data-teste={`perguntar-${l.codigo}-${f}`}><input type="checkbox" checked={Boolean(c?.marcado)} disabled={ocupado || espera} aria-label={`Perguntar ${l.nome} para ${f}`} onChange={(x) => acoes.perguntar(l, f, x.target.checked)} /><span>{espera ? "esperando preço" : c?.marcado ? "perguntar" : ""}</span></label>;
@@ -95,7 +95,7 @@ function Celula({ f, l, i, ocupado, acoes }: { f: string; l: LinhaVista; i: Item
   const q = l.partes.find((p) => p.item === i.id && p.fornecedor === f)?.qtd ?? 0, a = l.avisos[f];
   return (
     <button type="button" className={`mz-of${q > 0 ? " esc" : ""}`} aria-pressed={q > 0} disabled={ocupado} onClick={() => acoes.escolher(l, f)} data-teste={`oferta-${l.codigo}-${f}`}>
-      <b>{q > 0 && "✓ "}{reais(c.preco!)}</b>{i.qtd > 1 && " cada"}<small>chega em {c.prazo}</small>
+      <b>{q > 0 && "✓ "}{reais(c.preco!)}</b>{i.qtd > 1 && " cada"}<small>chega em {c.prazo}{c.daPlanilha && ", pela planilha"}</small>
       {c.antes && <small>antes {c.antes.naoTem ? "não tinha" : reais(c.antes.preco ?? 0)}</small>}{a?.soTem != null && <em>só tem {br(a.soTem)}</em>}{i.n && a?.tarde.includes(i.n) && <em>depois do prazo</em>}
       {q > 0 && q < i.qtd && <em>{br(q)} de {br(i.qtd)} daqui</em>}
     </button>
