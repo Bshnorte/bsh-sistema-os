@@ -11,6 +11,7 @@ import { maquinasDoHistorico, primeiraLinha, resumoFicha, type MaquinaHistorico,
 import { linkKommoDoCliente } from "@/lib/kommo";
 import { listaExcecao } from "@/lib/orcamento-servidor";
 import { VENDEDORES_BLING } from "@/lib/os-para-bling";
+import { cabecalhoDaOs } from "@/lib/revisao-ia-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { exigirComercial } from "@/lib/usuario";
@@ -96,9 +97,9 @@ export async function abrirVenda(id: number): Promise<RespostaVenda> {
 export async function clienteDaOs(blingId: number): Promise<ClienteCotacao | null> {
   await exigirComercial();
   if (!valida(blingId)) return null;
-  const { data } = await clienteAdmin().from("os_bling").select("contato_bling_id, clientes(nome, celular)").eq("bling_id", blingId).maybeSingle();
-  const c = data?.clientes as unknown as { nome: string; celular: string } | null;
-  return limparCliente({ blingId: Number(data?.contato_bling_id), nome: c?.nome, celular: c?.celular });
+  const { data } = await clienteAdmin().from("os_bling").select("contato_bling_id").eq("bling_id", blingId).maybeSingle();
+  const c = await cabecalhoDaOs(blingId);
+  return limparCliente({ blingId: Number(data?.contato_bling_id), nome: c.cliente, celular: c.celular });
 }
 
 export type ClienteAchado = { id: string | null; nome: string; celular: string; blingId: number | null };

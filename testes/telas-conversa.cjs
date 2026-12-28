@@ -13,6 +13,8 @@ const shots = process.argv[2], t = (s) => `[data-teste=${s}]`;
 const psql = (sql) => execFileSync('psql', [DB, '-v', 'ON_ERROR_STOP=1', '-qAtc', sql]).toString().trim();
 const sim = async (j) => (await fetch(SIM, j ? { method: 'POST', body: JSON.stringify(j) } : {})).json();
 const FOTOS = [];
+// Em produção a chave do servidor não lê estas tabelas: aqui também não, para a falha aparecer no teste.
+const comoProducao = (sim) => psql(`${sim ? 'revoke all on' : 'grant all on'} public.clientes, public.contatos_cliente, public.maquinas, public.eventos ${sim ? 'from' : 'to'} service_role`);
 const limpar = () => psql(`delete from public.fechamento_mensagens; delete from public.fechamento_vendas where cliente_nome like 'Conversa Teste%'; delete from public.exemplos_problemas where titulo like 'Teste conversa%'; delete from public.biblioteca_versoes where codigo_produto = 'ZTF225'; delete from public.os_bling where bling_id between 762000 and 762999;`);
 (async () => {
   let falhas = 0;
@@ -26,15 +28,17 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
     await admin.from('usuarios').update({ perfil, nome }).eq('id', data.user.id);
   }
   limpar();
-  const cliente = (nome, cel) => { psql(`insert into public.clientes(nome, celular, tipo_pessoa) select '${nome}', '${cel}', 'juridica' where not exists (select 1 from public.clientes where nome = '${nome}')`); return psql(`select id from public.clientes where nome = '${nome}'`); };
-  const loja = cliente('Conversa Teste Loja', '92982733819'), real = cliente('Conversa Teste Real', '92999980002'), novo = cliente('Conversa Teste Novo', '92988887777');
+  // contato = o do Bling: é por ele que a tela acha o cliente.
+  const cliente = (nome, cel, contato) => { psql(`insert into public.clientes(nome, celular, tipo_pessoa) select '${nome}', '${cel}', 'juridica' where not exists (select 1 from public.clientes where nome = '${nome}'); update public.clientes set bling_contato_id = ${contato} where nome = '${nome}'; insert into public.contatos_bling (bling_id, nome, celular) values (${contato}, '${nome}', '${cel}') on conflict (bling_id) do update set celular = excluded.celular`); return psql(`select id from public.clientes where nome = '${nome}'`); };
+  const loja = cliente('Conversa Teste Loja', '92982733819', 760710), real = cliente('Conversa Teste Real', '92999980002', 760711), novo = cliente('Conversa Teste Novo', '92988887777', 760712);
   const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Manaus' });
   const os = (n, c, x = {}) => ({ bling_id: 762000 + n, numero: String(96200 + n), situacao_nome: 'Liberado para negociação', situacao_id: 449531, data: hoje, total: 424, equipamento: 'MARTELETE GBH 2-24 D 220V BOSCH', cliente_id: c, contato_bling_id: null, observacoes_internas: null, bruto: { vendedor: { id: 14125501495 } }, origem: 'importacao', ...x });
-  const r = await admin.from('os_bling').insert([os(1, loja), os(2, real), os(3, novo), os(4, loja, { contato_bling_id: 760701 }), os(5, real, { contato_bling_id: 760701, observacoes_internas: 'WHATSAPP: 92982733819 (JOANA TESTE)' })]);
+  const r = await admin.from('os_bling').insert([os(1, loja, { contato_bling_id: 760710 }), os(2, real, { contato_bling_id: 760711 }), os(3, novo, { contato_bling_id: 760712 }), os(4, loja, { contato_bling_id: 760701 }), os(5, real, { contato_bling_id: 760701, observacoes_internas: 'WHATSAPP: 92982733819 (JOANA TESTE)' })]);
   if (r.error) throw r.error;
   const it = await admin.from('os_bling_itens').insert({ os_bling_id: 762001, tipo: 'peca', ordem: 1, codigo: 'ZTT1234', nome: 'INDUZIDO TESTE', quantidade: 1, valor_unitario: 274 }); if (it.error) throw it.error;
   const excecaoAntes = psql("select valor from public.parametros_loja where chave = 'lista_excecao'");
   psql("insert into public.parametros_loja (chave, valor) values ('lista_excecao', '[760701]') on conflict (chave) do update set valor = excluded.valor");
+  comoProducao(true);
   const browser = await chromium.launch(), erros = [];
   const png = await browser.newPage({ viewport: { width: 1000, height: 600 } }).then(async (g) => { await g.setContent('<body style="margin:0;background:linear-gradient(90deg,#579,#fb8)">'); const x = await g.screenshot(); await g.close(); return x; });
   const guardar = async (balde, caminho, corpo, tipo) => { const s = await admin.storage.from(balde).upload(caminho, corpo, { contentType: tipo, upsert: true }); if (s.error) throw s.error; FOTOS.push([balde, caminho]); };
@@ -136,6 +140,10 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await p.waitForFunction(() => /Sobre a sua compra/.test(document.querySelector('[data-teste=conversa] ol')?.innerText)); await foto('venda');
   ok(psql(`select count(*) from public.fechamento_mensagens where venda_id = ${venda} and situacao = 'enviada'`) === '1', 'na venda também manda e registra');
 
+  // Vender mais para o cliente da OS
+  await p.goto(B + '/fechamento?os=762001'); await p.click(t('vender-junto')); await p.waitForSelector(t('mesa-venda')); await p.waitForSelector(t('conversa'));
+  ok(/Conversa Teste Loja/.test(await txt(t('mesa-venda'))), 'vender mais para este cliente: já vem com ele, e com a conversa');
+
   // Celular, PCP e sem o SQL
   await p.setViewportSize({ width: 390, height: 844 }); await abrir(1); await p.locator(t('escrever')).scrollIntoViewIfNeeded(); await foto('celular');
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'celular sem rolagem lateral');
@@ -146,9 +154,9 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   psql("alter table public.fechamento_mensagens_x rename to fechamento_mensagens; notify pgrst, 'reload schema'"); await p.waitForTimeout(1000);
 
   ok(!erros.length, 'nenhum erro na página ' + erros.join(' | '));
-  await browser.close();
+  await browser.close(); comoProducao(false);
   for (const [b, c] of FOTOS) await admin.storage.from(b).remove([c]);
   limpar(); psql(excecaoAntes ? `update public.parametros_loja set valor = '${excecaoAntes}' where chave = 'lista_excecao'` : "delete from public.parametros_loja where chave = 'lista_excecao'");
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(1); });
+})().catch((e) => { comoProducao(false); console.error(e); process.exit(1); });
