@@ -229,6 +229,9 @@ export type Peca = {
   usado: string | null;
   lote: number | null;
   chega: string | null;
+  /** Peça comprada: de quem, e se o PCP já fez o pedido. */
+  fornecedor?: string | null;
+  pedida?: boolean;
   /** Peça comprada: quando deve chegar, em minuto de Manaus. */
   previsto?: number | null;
   /** Unidades já compradas, a caminho, quando a compra desta peça foi dividida. */
@@ -674,12 +677,22 @@ export const NOME_SIT: Record<SitPeca, string> = {
   "": "a separar", ok: "na sacola", falta: "falta, a comprar", cotando: "em processo de compra", marcus: "esperando o Marcus", comprada: "comprada, a caminho",
 };
 
+/** A situação da peça em palavras. Aprovada sem pedido feito não está a caminho (gestor, 28/12/2026). */
+export function textoSit(p: Pick<Peca, "sit" | "fornecedor" | "pedida">): string {
+  if (p.sit !== "comprada" || p.pedida == null || !p.fornecedor) return NOME_SIT[p.sit];
+  if (p.fornecedor === "Hunter") return "aprovada, falta tirar da máquina do Hunter";
+  return p.pedida ? `pedida na ${p.fornecedor}, a caminho` : `aprovada, falta pedir na ${p.fornecedor}`;
+}
+/** Situação, lote e previsão: o mesmo texto na OS, na sacola e na separação. */
+export const situacaoDaPeca = (p: Peca, agora?: number): string =>
+  `${textoSit(p)}${p.lote ? `, lote ${p.lote}` : ""}${p.sit !== "comprada" || p.pedida === false ? "" : p.previsto && agora != null ? (p.previsto > agora ? `, chega ${quando(p.previsto, agora)}` : `, era para chegar ${quando(p.previsto, agora)}`) : p.chega ? `, prazo de ${p.chega}` : ""}`;
+
 /** O que ainda segura a OS fora da montagem. */
 export function travas(o: Os, q: Quadro): string[] {
   const l: string[] = [], f = faltam(o);
   if (aguardaNoBling(o)) l.push("Esperando peça, pelo Bling");
   else if (o.pecas.length && semVer(o) === o.pecas.length) l.push("Falta separar as peças");
-  else if (f.length && !o.semPecaOk) l.push(`Falta${f.length > 1 ? "m" : ""} ${f.length} peça${f.length > 1 ? "s" : ""}: ${NOME_SIT[f[0].sit]}`);
+  else if (f.length && !o.semPecaOk) l.push(`Falta${f.length > 1 ? "m" : ""} ${f.length} peça${f.length > 1 ? "s" : ""}: ${textoSit(f[0])}`);
   const lav = q.pl.os.get(o.id)?.l;
   if (!o.limpa) l.push(`Falta lavar${lav ? `: programada ${quando(lav.s, q.x.agora)}` : ""}`);
   return l;

@@ -11,7 +11,7 @@ import {
   carregarLotes, criarLote, dividirItem, fecharSeAcabou, freteDaLoja, loteQueRecebe, marcarFaltantes, pediuHoje, passarParaProximo, porNoLote, regraDeCompra, regraDoLote, type Lote,
 } from "@/lib/compras-servidor";
 import {
-  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoPedido, valorDaLinha, type ItemCompra, type Linha, type Regra,
+  atende, chegaTarde, cobertura, comFrete, dividir, grupoDoItem, passaDoLimite, pronta, proximoNivel, reais, receber, respostas, soHunter, textoPedido, valorDaLinha, type ItemCompra, type Linha, type MotivoFalta, type Regra,
 } from "@/lib/compras";
 import { kommoConfigurado } from "@/lib/kommo-api";
 import { CONTATO_KOMMO_ENSAIO, pedidoKommo } from "@/lib/kommo-envio";
@@ -272,7 +272,8 @@ export async function salvarRetorno(id: number, fornecedor: string, resp: { grup
       lote_id: id, grupo: y.grupo, codigo: acharLinha(l, y.grupo).codigo, fornecedor, nao_tem: y.nao_tem, preco: y.preco, qtd_tem: y.qtd_tem, prazo: y.prazo, respondido_em: agora, por: eu.id,
     })))).error);
     // Quem respondeu já tinha recebido o pedido, mesmo que ninguém tenha marcado.
-    checar((await admin.from("compras_cotacoes").upsert(linhas, { onConflict: "lote_id,grupo,fornecedor" })).error);
+    // Em dois grupos: juntas, as linhas sem "escolhido" iriam com ele vazio e o banco recusaria tudo.
+    for (const g of [linhas.filter((y) => !y.nao_tem), linhas.filter((y) => y.nao_tem)]) if (g.length) checar((await admin.from("compras_cotacoes").upsert(g, { onConflict: "lote_id,grupo,fornecedor" })).error);
     await admin.from("compras_cotacoes").update({ enviado_em: agora }).eq("lote_id", id).eq("fornecedor", fornecedor).is("enviado_em", null).not("respondido_em", "is", null);
     const depois = await lote(id), novos = depois.linhas.flatMap((x) => proximoNivel(x).map((f) => ({ lote_id: id, grupo: x.grupo, fornecedor: f, marcado: true })));
     if (novos.length) checar((await admin.from("compras_cotacoes").upsert(novos, { onConflict: "lote_id,grupo,fornecedor" })).error);
@@ -420,18 +421,31 @@ const un = (q: number) => `${String(q).replace(".", ",")} un.`;
  * Chegou a compra do fornecedor. `veio` = quantas de cada item: o que veio vai para a sacola. O que faltou vai para outro
  * fornecedor, no próximo lote, ou continua a caminho quando ele manda depois; nos dois casos a Chavinha avisa o gestor.
  * Sem nota, o PCP cobra; com nota, a Patricia dá a entrada.
+ * `dif`: o que veio diferente. Preço cobrado vale daqui em diante; peça errada ou com defeito conta como não recebida.
  */
-export async function chegouCompra(id: number, fornecedor: string, veio: Record<number, number>, nota: boolean, resto: "outro" | "depois" = "outro"): Promise<R> {
+export async function chegouCompra(id: number, fornecedor: string, veio: Record<number, number>, nota: boolean, resto: "outro" | "depois" = "outro", dif: { precos?: Record<number, number>; motivos?: Record<number, MotivoFalta> } = {}): Promise<R> {
   return agir(async ({ eu, admin, of, r, lote }) => {
     const l = await lote(id, "comprado"), dele = l.itens.filter((i) => i.situacao === "comprada" && i.fornecedor === fornecedor);
     if (!dele.length) throw new Aviso("Nada a receber deste fornecedor. Atualize a tela.");
     if (Object.keys(veio).some((k) => !dele.some((i) => i.id === Number(k)))) throw new Aviso("A lista mudou. Atualize a tela e confira.");
     if (dele.some((i) => i.hunterOs && ![0, i.qtd].includes(Number(veio[i.id]) || 0))) throw new Aviso("Peça do Hunter: tire todas ou nenhuma.");
-    const contas = receber(dele, veio), agora = new Date().toISOString(), notas: string[] = [], faltou: { id: number; qtd: number; i: (typeof dele)[number] }[] = [], sim: (typeof dele) = [];
+    for (const [k, v] of Object.entries(dif.precos ?? {})) if (!dele.some((i) => i.id === Number(k) && !i.hunterOs) || !(v > 0 && v <= 100000)) throw new Aviso("Confira o preço cobrado.");
+    for (const [k, v] of Object.entries(dif.motivos ?? {})) if (!dele.some((i) => i.id === Number(k) && !i.hunterOs) || !["errada", "defeito"].includes(v)) throw new Aviso("A lista mudou. Atualize a tela e confira.");
+    const contas = receber(dele, veio), diferente: Record<string, unknown>[] = [], recados: string[] = [], agora = new Date().toISOString(), notas: string[] = [], faltou: { id: number; qtd: number; i: (typeof dele)[number] & { motivo?: MotivoFalta } }[] = [], sim: (typeof dele) = [];
     for (const c of contas) {
-      const i = dele.find((x) => x.id === c.id)!;
-      if (!(c.veio > 0)) faltou.push({ id: i.id, qtd: i.qtd, i });
-      else if (c.falta > 0) { faltou.push({ id: await dividirItem(admin, i.id, c.veio), qtd: c.falta, i }); sim.push({ ...i, qtd: c.veio }); }
+      const i = { ...dele.find((x) => x.id === c.id)! }, cobrado = Math.round((dif.precos?.[c.id] ?? i.preco ?? 0) * 100) / 100, motivo = dif.motivos?.[c.id];
+      const linha = { lote_id: id, bling_id: i.os, codigo: i.usado || i.codigo, nome: i.nome, fornecedor, preco_combinado: i.preco, por: eu.id }, dona = i.n ? `OS ${i.n}` : "estoque";
+      if (c.veio > 0 && !i.hunterOs && cobrado > 0 && cobrado !== i.preco) {
+        diferente.push({ ...linha, tipo: "preco", qtd: c.veio, preco_cobrado: cobrado });
+        recados.push(`${linha.codigo}, ${dona}: cobrou ${reais(cobrado)}${i.preco ? `, o aprovado era ${reais(i.preco)}` : ""}`);
+        i.preco = cobrado;
+      }
+      if (c.falta > 0 && motivo) {
+        diferente.push({ ...linha, tipo: motivo, qtd: c.falta, preco_cobrado: null });
+        recados.push(`${linha.codigo}, ${dona}: ${un(c.falta)} ${motivo === "errada" ? "de peça errada" : "com defeito"}`);
+      }
+      if (!(c.veio > 0)) faltou.push({ id: i.id, qtd: i.qtd, i: { ...i, motivo } });
+      else if (c.falta > 0) { faltou.push({ id: await dividirItem(admin, i.id, c.veio), qtd: c.falta, i: { ...i, motivo } }); sim.push({ ...i, qtd: c.veio }); }
       else sim.push(i);
     }
     // Duas partes da mesma peça na mesma entrega somam na sacola.
@@ -454,7 +468,7 @@ export async function chegouCompra(id: number, fornecedor: string, veio: Record<
         else if (o) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o.n}, que já está na oficina. Leve para a bancada.`, { os: o.n });
         await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${un(i.qtd)}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
       }
-      checar((await admin.from("compras_itens").update({ situacao: "chegou", chegou_em: agora }).eq("id", i.id)).error);
+      checar((await admin.from("compras_itens").update({ situacao: "chegou", chegou_em: agora, preco: i.preco }).eq("id", i.id)).error);
     }
     const comprei = sim.filter((i) => !i.hunterOs).map((i) => i.id), guardei = await chegou(comprei, nota === true, eu.id), hunter = fornecedor === "Hunter", depois = resto === "depois" && !hunter;
     let proximo: number | null = null;
@@ -463,12 +477,25 @@ export async function chegouCompra(id: number, fornecedor: string, veio: Record<
       proximo = await passarParaProximo(admin, agoraLote, faltou.map((x) => x.id), eu.id, r, { sem: fornecedor });
       if (hunter) await admin.from("compras_itens").update({ hunter_os: null }).in("id", faltou.map((x) => x.id));
     }
+    // O recebimento já valeu: uma falha aqui não desfaz a entrega, e o Marcus recebe o recado do mesmo jeito.
+    if (diferente.length) { const { error } = await admin.from("compras_divergencias").insert(diferente); if (error) console.error("divergencia da compra", error.message); }
+    if (recados.length) await avisarEquipe("gestores", `Entrega da ${fornecedor}, lote ${id}, diferente do aprovado: ${recados.slice(0, 8).join("; ")}${recados.length > 8 ? ` e mais ${recados.length - 8}` : ""}.`, { tela: `/pcp/compra?lote=${id}` });
     if (faltou.length && !hunter) {
-      for (const x of faltou) if (x.i.os) await registrar(admin, primeiro(eu.nome), `${fornecedor} não entregou ${x.i.nome}, ${un(x.qtd)}: ${depois ? "manda depois" : "procurar outro fornecedor"}`, { id: x.i.os, chave: x.i.chave, lote: id });
+      for (const x of faltou) if (x.i.os) await registrar(admin, primeiro(eu.nome), `${fornecedor} ${x.i.motivo === "errada" ? "mandou errada a peça" : x.i.motivo === "defeito" ? "mandou com defeito a peça" : "não entregou"} ${x.i.nome}, ${un(x.qtd)}: ${depois ? "manda depois" : "procurar outro fornecedor"}`, { id: x.i.os, chave: x.i.chave, lote: id });
       const lista = faltou.slice(0, 8).map((x) => `${x.i.usado || x.i.codigo}, ${un(x.qtd)}${x.i.n ? `, OS ${x.i.n}` : ", estoque"}`).join("; ");
       await avisarEquipe("gestores", `Faltou peça na entrega da ${fornecedor}, lote ${id}: ${lista}${faltou.length > 8 ? ` e mais ${faltou.length - 8}` : ""}. ${depois ? "O fornecedor manda depois." : `${primeiro(eu.nome)} vai procurar outro fornecedor.`}`, { tela: `/pcp/compra?lote=${id}` });
     }
     await fecharSeAcabou(admin, id);
     return { ok: `${sim.length} peça${sim.length === 1 ? "" : "s"} recebida${sim.length === 1 ? "" : "s"}.${!comprei.length ? "" : !guardei ? " Não consegui pôr na lista de entradas: avise a Patricia." : nota ? "" : " A nota fica para cobrar."}${proximo ? ` O que não veio foi para o lote ${proximo}, com outro fornecedor.` : faltou.length ? " O que faltou continua a caminho." : ""}${notas.length ? ` ${notas.join(" ")}` : ""}` };
+  });
+}
+
+/** A peça errada ou com defeito voltou ao fornecedor. */
+export async function devolvida(divergencia: number): Promise<R> {
+  return agir(async ({ eu, admin }) => {
+    const { data, error } = await admin.from("compras_divergencias").update({ devolvida_em: new Date().toISOString(), devolvida_por: eu.id }).eq("id", divergencia).in("tipo", ["errada", "defeito"]).is("devolvida_em", null).select("fornecedor, nome");
+    checar(error);
+    if (!data?.length) throw new Aviso("Esta peça já foi marcada. Atualize a tela.");
+    return { ok: `${data[0].nome}: devolvida à ${data[0].fornecedor}.` };
   });
 }

@@ -1,6 +1,6 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
-import { grupoDoItem, lerFrete, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
+import { grupoDoItem, lerFrete, marcarInicial, montarLinhas, respostaAnterior, type Cotacao, type Divergencia, type ItemCompra, type Linha, type Regra } from "@/lib/compras";
 import { diaDe, minutoManaus } from "@/lib/oficina";
 import type { Admin, Oficina } from "@/lib/oficina-servidor";
 
@@ -169,4 +169,12 @@ export async function pediuHoje(admin: Admin): Promise<string[]> {
   const { data, error } = await admin.from("compras_cotacoes").select("fornecedor").gte("enviado_em", inicio).limit(2000);
   if (error) throw new Error(error.message);
   return [...new Set((data ?? []).map((c) => String(c.fornecedor)))];
+}
+
+/** O que veio diferente nesta compra. Sem o SQL da entrega 4, a lista sai vazia e o recebimento continua. */
+export async function carregarDivergencias(lote: Lote): Promise<Divergencia[]> {
+  const { data, error } = await clienteAdmin().from("compras_divergencias").select("id, bling_id, codigo, nome, fornecedor, tipo, qtd, preco_combinado, preco_cobrado, devolvida_em").eq("lote_id", lote.id).order("id").limit(300);
+  if (error) { console.error("divergencias da compra", error.message); return []; }
+  const n = new Map(lote.itens.map((i) => [i.os, i.n])), num = (v: unknown) => (v == null ? null : Number(v));
+  return data.map((d) => ({ id: Number(d.id), tipo: d.tipo as Divergencia["tipo"], codigo: String(d.codigo), nome: String(d.nome), fornecedor: String(d.fornecedor), n: d.bling_id == null ? null : n.get(Number(d.bling_id)) ?? null, qtd: Number(d.qtd), combinado: num(d.preco_combinado), cobrado: num(d.preco_cobrado), devolvida: d.devolvida_em != null }));
 }

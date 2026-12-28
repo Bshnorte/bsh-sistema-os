@@ -209,6 +209,15 @@ export function receber(itens: Pick<ItemCompra, "id" | "qtd">[], veio: Record<nu
   return itens.map((i) => { const v = r3(Math.min(i.qtd, Math.max(0, Number(veio[i.id]) || 0))); return { id: i.id, veio: v, falta: r3(i.qtd - v) }; });
 }
 
+/** Chegou menos que o pedido da mesma peça: quem sai antes leva primeiro. `itens` já na ordem de saída, estoque no fim. */
+export function repartirChegada(itens: Pick<ItemCompra, "id" | "qtd">[], total: number): Record<number, number> {
+  let sobra = Math.max(0, total);
+  return Object.fromEntries(itens.map((i) => { const v = r3(Math.min(i.qtd, sobra)); sobra = r3(sobra - v); return [i.id, v]; }));
+}
+/** Por que a peça não entrou: não veio, veio errada ou com defeito. */
+export type MotivoFalta = "errada" | "defeito";
+export type Divergencia = { id: number; tipo: "preco" | MotivoFalta; codigo: string; nome: string; fornecedor: string; n: string | null; qtd: number; combinado: number | null; cobrado: number | null; devolvida: boolean };
+
 export type Retorno = { naoTem: boolean; preco: number | null; qtd: number | null; prazo: string | null };
 const numero = (t: string): number | null => {
   const n = parseFloat(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);

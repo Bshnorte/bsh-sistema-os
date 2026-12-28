@@ -108,8 +108,14 @@ const ROTOR = ['ZT-0009-9', 'ZT00099', 'INDUZIDO TESTE'], ESCOVA = ['ZT-0002-2',
     const naSacola = async () => { const x = certo(await admin.from('oficina_pecas').select('guardada, recebida').eq('bling_id', T + 1).single()); return `${Number(x.guardada)}+${x.recebida == null ? 'tudo' : Number(x.recebida)}`; };
     ok(await naSacola() === '2+1', 'a sacola tem 3 de 5', await naSacola());
     const avisos = certo(await admin.from('chavinha_mensagens').select('texto').ilike('texto', `Faltou peça na entrega da Makita, lote ${lote}:%`)); ok(avisos.length > 0, 'a Chavinha avisa o Marcus do que faltou', avisos);
-    await h.waitForSelector(t('ja-chegou')); await veio(1); await h.click(t('outro-Makita')); await h.click(t('chegou-Makita-sem-nota')); const lx = Number((await aviso(h)).match(/lote (\d+)/)?.[1]);
+    await h.waitForSelector(t('ja-chegou')); await veio(1);
+    // Veio diferente (gestor, 28/12/2026): preço cobrado e peça com defeito.
+    await h.fill(t('cobrou-ZT-0009-9-79401'), '55,00'); ok(/o aprovado era R\$\s50,00/.test(await h.locator(t('chegada-Makita')).innerText()), 'mostra a diferença do preço aprovado'); await h.click(t('motivo-defeito-ZT-0009-9-79401')); await foto(h, 'veio-diferente');
+    await h.click(t('outro-Makita')); await h.click(t('chegou-Makita-sem-nota')); const lx = Number((await aviso(h)).match(/lote (\d+)/)?.[1]);
     ok(await sit() === 'chegou:1,chegou:1,cotando:1' && lx > lote, 'mais 1 chegou e a última vai para outro fornecedor', await sit());
+    const dv = certo(await admin.from('compras_divergencias').select('tipo, qtd, preco_combinado, preco_cobrado').eq('lote_id', lote).order('id')); ok(dv.map((x) => `${x.tipo}:${Number(x.qtd)}`).join() === 'preco:1,defeito:1' && Number(dv[0].preco_cobrado) === 55 && Number((await item(1))[1].preco) === 55, 'guarda o preço cobrado e o defeito', dv);
+    ok(certo(await admin.from('chavinha_mensagens').select('id').ilike('texto', `Entrega da Makita, lote ${lote}, diferente do aprovado:%com defeito%`)).length > 0, 'e avisa o Marcus');
+    await h.goto(`${B}/pcp/compra?lote=${lote}`); await h.waitForSelector(t('diferente')); await foto(h, 'diferente'); await h.click(t('devolvida-ZT-0009-9')); await aviso(h); await h.locator(t('diferente'), { hasText: 'devolvida' }).waitFor(); ok(await h.locator(t('devolvida-ZT-0009-9')).count() === 0, 'a peça com defeito fica na lista até ser devolvida');
     await h.goto(`${B}/pcp/compra?lote=${lx}`); await h.waitForSelector(t('peca-ZT-0009-9-79401')); 
     ok(await h.locator(t('retorno-Makita')).count() === 0, 'a Makita não é consultada de novo');
     // Dois fornecedores para a mesma peça: OS 2 pede 2 escovas, a Gama tem 1.

@@ -79,7 +79,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       emLotes<Linha>(ids, (l) => admin.from("oficina_os").select("*").in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, ordem, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l).order("ordem").limit(5000)),
       emLotes<Linha>(ids, (l) => admin.from("oficina_pecas").select("*").in("bling_id", l)),
-      emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado, qtd").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
+      emLotes<Linha>(ids, (l) => admin.from("compras_itens").select("bling_id, chave, situacao, lote_id, prazo, decidido_em, codigo_usado, qtd, fornecedor, pedido_em").in("situacao", ["cotando", "marcus", "comprada"]).in("bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_padrao").select("os_bling_id, modelo, tensao, marca").in("os_bling_id", l)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_situacoes").select("bling_id, visto_em, origem, situacao_anterior_nome, situacao_nome").in("bling_id", l).order("visto_em", { ascending: false }).limit(3000)),
       emLotes<Linha>(ids, (l) => admin.from("os_bling_mudancas").select("bling_id, antes, visto_em").eq("campo", "data_prevista").gte("visto_em", new Date(Date.now() - 7 * 86400_000).toISOString()).in("bling_id", l).order("visto_em", { ascending: false }).limit(1000)),

@@ -6,7 +6,7 @@
 import { travarNumeros } from "./assistente-gerencia.ts";
 import type { ItemResposta, Pronta, Resposta } from "./busca-pcp.ts";
 import { semDadosPessoais } from "./ia-precos.ts";
-import { diaDe, diaDoIso, duracao, faltam, hora, NOME_SIT, NOME_TIPO, nomeDia, porSaida, quando, type Os, type Quadro } from "./oficina.ts";
+import { diaDe, diaDoIso, duracao, faltam, hora, textoSit, NOME_TIPO, nomeDia, porSaida, quando, type Os, type Quadro } from "./oficina.ts";
 import { carga, ficaLivre, linhaOs, maiuscula, NOME_SINAL, plural, segura, semAcento, slotsDe, textoFalta, type Filtro, type LinhaOs } from "./programacao.ts";
 
 /** O que as regras sabem responder, no jeito que elas entendem. */
@@ -97,7 +97,7 @@ export function registros(q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMa
       `OS ${o.n}: ${o.maq}`, l.situacao, l.velha ? `data vencida há ${l.velha.dias} dias (era ${l.velha.era})${l.velha.proposta ? `, proposta ${l.velha.proposta}` : ""}` : l.vem ? `cliente vem ${l.vem}` : "sem data combinada",
       l.pronta ? `fica pronta ${l.pronta}` : "sem previsão", l.sinal ? NOME_SINAL[l.sinal] : "", l.servicos.join("; "), l.slot?.preso ? "com cadeado" : "", o.prioridade ? "já passada na frente" : "",
       l.lavada === false ? "não lavada" : "", o.st === "separar" && l.pecas?.[1] ? `peças na sacola ${l.pecas[0]} de ${l.pecas[1]}` : o.st === "oficina" ? "já está com a oficina, separação encerrada" : "",
-      f.length ? `faltam: ${f.map((p) => `${p.nome.toLowerCase()} (${NOME_SIT[p.sit]}${p.previsto ? `, chega ${quando(p.previsto, agora)}` : ""})`).join(", ")}` : "",
+      f.length ? `faltam: ${f.map((p) => `${p.nome.toLowerCase()} (${textoSit(p)}${p.previsto ? `, chega ${quando(p.previsto, agora)}` : ""})`).join(", ")}` : "",
       g ? `segura: ${g.que}. Quem resolve: ${g.quem}` : "", o.semPecaOk ? "liberada sem todas as peças" : "", o.sacola != null ? `S${o.sacola}` : "", l.local ? `local ${l.local}` : "", o.entrada ? `na loja há ${plural(hoje - diaDoIso(o.entrada), "dia", "dias")}` : "",
     ].filter(Boolean).join(" | ");
   });

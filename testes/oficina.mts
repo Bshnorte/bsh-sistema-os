@@ -1,7 +1,7 @@
 // Regras da Oficina e do PCP. Uso: npm run teste:oficina
 import {
   falta, outrasSacolas, textoDivergencia, textoOutras, textoParcial, unidadesNaSacola, alertasDoBling, cadeados, capacidade, completa, conferirPrazo, critica, demolidorGrande, dentroDoCorte, chaveAviso, deveAguardar, fugiuDoPrazo, mudaNoBling, podeImpedir, sacolaADesfazer, podeLiberarSacola, semDataPrevista, saiuSemUsar, diaDe, diaDoIso, filaDaSituacao, hora, janelas, lerRegras, limite, minutoManaus,
-  montarQuadro, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, sugerir, textoSaida,
+  montarQuadro, nivel, porteDaMaquina, primeiraSaida, programar, quando, REGRAS_INICIAIS, sacolaLivre, salvaNoSabado, situacao, situacaoDaPeca, sugerir, textoSaida,
   type Calendario, type Entrada, type Os, type Peca, type Pessoa,
 } from "../src/lib/oficina.ts";
 
@@ -272,8 +272,12 @@ ok(lerRegras({ montar_maior_min: 70, lavagem_min: "x", bling_situacao: "true" })
   const pecas = [...montarPecas(itens, est, com).get(1)!.values()], s = montarSacola(7, pecas, est.filter((e) => e.bling_id === 1));
   ok(pecas.length === 4 && pecas[1].qtd === 5, "peças repetidas da OS viram uma linha só", pecas);
   ok(s.dentro.map((x) => `${x.chave}:${x.qtd}`).join("|") === "A1:1|B2:2 de 5|Z9:1", "sacola: o que está dentro, a parte e a peça que saiu da OS", s.dentro);
-  ok(s.faltam.map((x) => `${x.chave}:${x.qtd}:${x.detalhe}`).join("|") === "B2:3:falta, a comprar|C3:1:comprada, a caminho, chega em 2 dias|D4:1:a separar", "sacola: o que falta e em que pé está", s.faltam);
+  ok(s.faltam.map((x) => `${x.chave}:${x.qtd}:${x.detalhe}`).join("|") === "B2:3:falta, a comprar|C3:1:comprada, a caminho, lote 4, prazo de 2 dias|D4:1:a separar", "sacola: o que falta e em que pé está", s.faltam);
   ok(!/pre[cç]o|valor|R\$/i.test(JSON.stringify(s)), "sacola: sem valores");
+  // Aprovada e ainda não pedida não está a caminho (gestor, 28/12/2026).
+  const texto = (m: object, agora?: number, previsto?: number) => { const [p] = [...montarPecas([it("C-3", 1)], [], [{ ...com[0], ...m }]).get(1)!.values()]; return situacaoDaPeca({ ...p, previsto }, agora); };
+  ok(texto({ fornecedor: "Gama", pedido_em: null }) === "aprovada, falta pedir na Gama, lote 4" && texto({ fornecedor: "Gama", pedido_em: "2026-12-28T12:00:00Z" }) === "pedida na Gama, a caminho, lote 4, prazo de 2 dias", "situação: separa o que falta pedir do que está a caminho", texto({ fornecedor: "Gama" }));
+  ok(/falta tirar da máquina do Hunter/.test(texto({ fornecedor: "Hunter" })) && /era para chegar/.test(texto({ fornecedor: "Gama", pedido_em: "x" }, 2000, 1000)) && /, chega /.test(texto({ fornecedor: "Gama", pedido_em: "x" }, 1000, 2000)), "situação: Hunter, previsão e atraso");
 }
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");

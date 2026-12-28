@@ -1,5 +1,5 @@
 import { chaveCodigo } from "./makita.ts";
-import { NOME_SIT, numero, unidadesNaSacola, type Peca } from "./oficina.ts";
+import { numero, situacaoDaPeca, unidadesNaSacola, type Peca } from "./oficina.ts";
 
 // As peças de cada OS com a situação da sacola e da compra. Só contas: sem banco e sem tela, para testar.
 // A Oficina, o PCP e a janela da sacola no Painel do comercial usam a mesma conta.
@@ -33,6 +33,7 @@ export function montarPecas(itens: Linha[], estados: Linha[], compras: Linha[]):
       tem: 0, sit: c ? (c.situacao as Peca["sit"]) : e ? "falta" : "",
       origem: (e?.origem as string) ?? null, usado: ((e?.codigo_usado ?? c?.codigo_usado) as string) ?? null,
       lote: c ? Number(c.lote_id) : null, chega: c?.situacao === "comprada" ? ((c.prazo as string) ?? null) : null,
+      ...(c?.situacao === "comprada" && c.fornecedor ? { fornecedor: String(c.fornecedor), pedida: Boolean(c.pedido_em) } : {}),
       ...(caminho.has(`${id}|${chave}`) ? { caminho: caminho.get(`${id}|${chave}`) } : {}),
       ...(e?.recebida != null || (caminho.has(`${id}|${chave}`) && c?.situacao !== "comprada") ? { dividida: true } : {}),
     });
@@ -62,6 +63,6 @@ export function montarSacola(sacola: number | null, pecas: Peca[], estados: Linh
   return {
     sacola,
     dentro: [...pecas.filter((p) => p.tem > 0).map((p) => linha(p, p.tem < p.qtd ? `${numero(p.tem)} de ${numero(p.qtd)}` : numero(p.qtd), p.origem ?? "Estoque")), ...sobrando],
-    faltam: pecas.filter((p) => p.sit !== "ok").map((p) => linha(p, numero(p.qtd - p.tem), `${NOME_SIT[p.sit]}${p.chega ? `, chega em ${p.chega}` : ""}`)),
+    faltam: pecas.filter((p) => p.sit !== "ok").map((p) => linha(p, numero(p.qtd - p.tem), situacaoDaPeca(p))),
   };
 }
