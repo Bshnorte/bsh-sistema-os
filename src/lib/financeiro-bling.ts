@@ -69,6 +69,25 @@ export async function darNomes(contas: ContaBling[]): Promise<void> {
   for (const c of contas) c.nome ||= nomes.get(c.contatoId) ?? "";
 }
 
+/** Empresas (CNPJ) cujo nome começa por um dos textos. Pessoa física fica fora: a busca por "Santos" acharia funcionário. */
+export async function fornecedorNoBling(buscas: string[]): Promise<{ id: number; nome: string }[]> {
+  const m = new Map<number, string>();
+  for (const pesquisa of buscas) {
+    const l = (await blingGet<Lista<{ id: number; nome: string; numeroDocumento?: string; situacao?: string }>>("/contatos", { pesquisa, pagina: 1, limite: POR_PAGINA })).data ?? [];
+    for (const c of l) if (c.situacao !== "E" && String(c.numeroDocumento ?? "").replace(/\D/g, "").length === 14) m.set(Number(c.id), c.nome);
+  }
+  return [...m].map(([id, nome]) => ({ id, nome }));
+}
+
+/** Contas a pagar de um fornecedor lançadas no período, pagas e em aberto. */
+export async function contasDoFornecedor(contatoId: number, i: Intervalo): Promise<{ id: number; contatoId: number; vencimento: string; valor: number; paga: boolean; parcial: boolean }[]> {
+  const l: ContaApi[] = [];
+  for (const situacao of [1, QUITADA, PARCIAL]) l.push(...(await todas<ContaApi>("/contas/pagar", { idContato: contatoId, dataEmissaoInicial: i.de, dataEmissaoFinal: i.ate, situacao })).filter((c) => Number(c.situacao) === situacao));
+  // Confere o fornecedor de novo aqui: filtro que o Bling ignorar não traz conta de outro.
+  return [...new Map(l.filter((c) => Number(c.contato?.id) === contatoId).map((c) => [c.id, c])).values()]
+    .map((c) => ({ id: c.id, contatoId, vencimento: String(c.vencimento).slice(0, 10), valor: Number(c.valor) || 0, paga: Number(c.situacao) === QUITADA, parcial: Number(c.situacao) === PARCIAL }));
+}
+
 /** Saldo e histórico só existem no detalhe. De 3 em 3, o limite do Bling por segundo. */
 export async function lerDetalhes(tipo: "pagar" | "receber", ids: number[]): Promise<Map<number, DetalheApi>> {
   const m = new Map<number, DetalheApi>();

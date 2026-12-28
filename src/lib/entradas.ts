@@ -9,6 +9,8 @@ export type ItemEntrada = {
   estado: Estado; dias: number; semCadastro: boolean; avisos: string[];
 };
 export type Entradas = { ve: "tudo" | "nota" | null; itens: ItemEntrada[] };
+/** Aba Entradas (gestor, 26/12/2026): a Patricia e o gestor veem tudo; o PCP, só as que esperam a nota, sem valor. Mais ninguém. */
+export const quemVeEntradas = (u: { perfil: string; nome: string }): Entradas["ve"] => (u.perfil === "gestor" || /^patr[ií]cia\b/i.test(u.nome.trim()) ? "tudo" : u.perfil === "pcp" ? "nota" : null);
 
 /** Dias sem nota até o PCP receber o lembrete; depois, de novo a cada tantos dias. */
 export const DIAS_SEM_NOTA = 2;

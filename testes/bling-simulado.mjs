@@ -13,6 +13,8 @@ const ESCRITAS = [];
 let semEscopo = false;
 let semEscopoContatos = false;
 // Estoque (26/12/2026): "alerta" = aviso que a troca de situação devolve; "falha" = status com que POST /estoques responde.
+// Contas a pagar (28/12/2026): começam vazias; o teste põe as dele em /__teste/contas, com { falha } para o erro.
+let CONTAS = [], falhaContas = 0;
 let alerta = "", falhaEstoque = 0;
 
 const hoje = new Date();
@@ -98,6 +100,12 @@ const servidor = http.createServer((req, res) => {
       if ("falha" in b) falhaEstoque = b.falha;
       for (const [id, saldo] of Object.entries(b.saldos ?? {})) { const p = PRODUTOS.find((x) => x.id === Number(id)); p.depositos = [{ id: 1, saldoFisico: saldo, saldoVirtual: saldo }]; p.estoque.saldoVirtualTotal = saldo; }
       return json(res, 200, { ok: true, saldos: Object.fromEntries(PRODUTOS.map((p) => [p.id, p.depositos[0].saldoFisico])) });
+    }
+    if (req.method === "POST" && u.pathname === "/__teste/contas") {
+      const b = JSON.parse(corpo);
+      CONTAS = b.contas ?? CONTAS; falhaContas = b.falha ?? 0;
+      for (const c of b.contatos ?? []) if (!CONTATOS.some((x) => x.id === c.id)) CONTATOS.push({ fantasia: "", tipo: "J", telefone: "", celular: "", situacao: "A", ...c });
+      return json(res, 200, { ok: true });
     }
     if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
     if (req.method === "POST" && u.pathname === "/oauth/token") {
@@ -202,6 +210,14 @@ const servidor = http.createServer((req, res) => {
       const l = CONTATOS.filter((c) =>
         fone ? [c.celular, c.telefone].some((x) => x.replace(/\D/g, "") === fone) : !t || c.nome.toLowerCase().startsWith(t) || c.fantasia.toLowerCase().startsWith(t));
       return json(res, 200, { data: paginar(l) });
+    }
+    if (u.pathname.startsWith("/contas/pagar")) {
+      if (falhaContas) return json(res, falhaContas, {});
+      const id = Number(u.pathname.split("/")[3]);
+      if (id) { const c = CONTAS.find((x) => x.id === id); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }
+      const l = CONTAS.filter((c) => (!q.get("idContato") || c.contato.id === Number(q.get("idContato"))) && (!q.get("situacao") || c.situacao === Number(q.get("situacao")))
+        && c.dataEmissao >= (q.get("dataEmissaoInicial") || "") && c.dataEmissao <= (q.get("dataEmissaoFinal") || "9999"));
+      return json(res, 200, { data: paginar(l).map(({ id, situacao, vencimento, valor, contato }) => ({ id, situacao, vencimento, valor, contato })) });
     }
     let m = u.pathname.match(/^\/contatos\/(\d+)$/);
     if (m) { const c = CONTATOS.find((x) => x.id === Number(m[1])); return c ? json(res, 200, { data: c }) : json(res, 404, {}); }

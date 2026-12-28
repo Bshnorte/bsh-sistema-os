@@ -114,9 +114,11 @@ const ROTOR = ['ZT-0001-1', 'ZT00011', 'ROTOR TESTE'], ESCOVA = ['ZT-0002-2', 'Z
       certo(await admin.from('atualizacao_os_bling').update({ em_execucao_desde: null }).eq('id', 1));
       const roda = () => fetch(`${B}/api/importacao/situacoes`, { method: 'POST', headers: { 'x-atualizacao-segredo': cfg.segredo }, body: '{}' }).then((r) => r.status);
       const st = await roda();
+      // Um lembrete por pessoa do PCP: outros testes deixam mais de uma no banco local.
+      const { count: pcps } = await admin.from('usuarios').select('id', { count: 'exact', head: true }).eq('perfil', 'pcp').eq('ativo', true);
       const doPcp = async () => certo(await admin.from('chavinha_mensagens').select('texto').eq('tela', '/entradas').like('texto', 'Cobre a nota%'));
-      await esperar(async () => (await doPcp()).length === 1, `2 dias sem nota: lembra o PCP (rotina ${st})`);
-      await roda(); await new Promise((r) => setTimeout(r, 4000)); ok((await doPcp()).length === 1, 'não repete no mesmo dia');
+      await esperar(async () => (await doPcp()).length === pcps, `2 dias sem nota: lembra o PCP (rotina ${st})`);
+      await roda(); await new Promise((r) => setTimeout(r, 4000)); ok((await doPcp()).length === pcps, 'não repete no mesmo dia');
     } else console.log('SEM segredo da rotina: lembrete não testado aqui');
     await p.setViewportSize({ width: 390, height: 844 }); await p.reload(); await aba(p); await dela.waitFor(); await foto(p, 'patricia-celular');
     ok(await p.evaluate(() => [...document.querySelectorAll('[data-teste=chavinha-painel], [data-teste=chavinha-painel] *')].every((e) => e.getBoundingClientRect().right <= 391)), 'celular: sem rolagem para o lado');

@@ -18,7 +18,7 @@
     "teste:conducao": "node --experimental-strip-types testes/conducao.mts",
     "teste:compras": "node --experimental-strip-types testes/compras.mts && node --experimental-strip-types testes/pedido-kommo.mts && node --experimental-strip-types testes/resposta-fornecedor.mts",
     "teste:reservas": "node --experimental-strip-types testes/reservas.mts",
-    "teste:entradas": "node --experimental-strip-types testes/entradas.mts",
+    "teste:entradas": "node --experimental-strip-types testes/entradas.mts && node --experimental-strip-types testes/compras-contas.mts",
     "teste:etiqueta": "node --experimental-strip-types testes/etiqueta.mts",
     "teste:picking-termica": "node --experimental-strip-types testes/picking-termica.mts",
     "teste:otimizacao-estoque": "node --experimental-strip-types testes/otimizacao-estoque.mts",
