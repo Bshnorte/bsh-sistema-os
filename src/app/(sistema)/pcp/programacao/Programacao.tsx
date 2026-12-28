@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { achar } from "@/lib/busca-pcp";
+import { achar, acharOs } from "@/lib/busca-pcp";
 import { duracao, hora, NOME_TIPO, type Tipo } from "@/lib/oficina";
-import type { OsVista } from "@/lib/oficina-visao";
+import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { FILTROS, type Barra, type DiaPessoa, type Filtro, type Intencao, type LinhaOs, type LinhaPessoa, type Sinal, type Vencida } from "@/lib/programacao";
 import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "../acoes";
 import { Cadeado, CorpoEfeito, useMudar } from "../Efeito";
@@ -27,14 +27,18 @@ const INI = 460, ALMOCO = 720, VOLTA = 780, FIM = 1020;
 const X = (m: number) => ((m - INI) / (FIM - INI)) * 100, larg = (a: number, b: number) => ((b - a) / (FIM - INI)) * 100;
 const classe = (s: Sinal, velha: boolean) => (velha ? " dv" : s === "espera" ? " cr" : s === "folga" ? " fo" : "");
 const mai = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
+/** O servidor abre até 30 sacolas por vez (`abrirSeparacao`). */
+const MAX_LOTE = 30;
 const TIPOS: Tipo[] = ["m", "o", "l", "r"];
 
 export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias, tempo, dias, hoje, agora, vencidas, cadeados, abrirDatas }: {
   linhas: LinhaOs[]; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao);
-  const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
+  const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
   const [dia, setDia] = useState<number | "semana">(dias[0]?.dia ?? hoje), [filtro, setFiltro] = useState<Filtro>("todas"), [texto, setTexto] = useState(""), [tudo, setTudo] = useState(false), [todasPend, setTodasPend] = useState(false);
+  // "A separar": o PCP marca as que quer separar agora (gestor, 28/12/2026). A busca só esconde linhas: as marcas ficam.
+  const [marcadas, setMarcadas] = useState<number[]>([]), [qual, setQual] = useState("");
   const lista = useRef<HTMLElement>(null);
   // Veio da tarefa do Painel: tira o pedido do endereço, para atualizar a página não abrir a janela de novo.
   useEffect(() => { if (window.location.search.includes("abrir=")) window.history.replaceState(null, "", "/pcp/programacao"); }, []);
@@ -42,14 +46,20 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
   const acha = texto.trim() ? achar(linhas, texto) : [], daBusca = acha.length ? new Set(acha.map((l) => l.id)) : null;
   const passa = (id: number) => { const l = linhas.find((x) => x.id === id); return Boolean(l && l.filtros.includes(filtro) && (!daBusca || daBusca.has(id))); };
   const apagado = filtro !== "todas" || daBusca ? (id: number) => (passa(id) ? "" : " fora") : () => "";
-  const vis = linhas.filter((l) => l.filtros.includes(filtro) && (!daBusca || daBusca.has(l.id)));
+  const noFiltro = linhas.filter((l) => l.filtros.includes(filtro) && (!daBusca || daBusca.has(l.id))), aSeparar = filtro === "separar", vis = aSeparar ? acharOs(noFiltro, qual) : noFiltro;
+  // Quem saiu de "A separar" enquanto a tela estava aberta deixa de contar.
+  const podeMarcar = (l: LinhaOs) => l.filtros.includes("separar") && Boolean(vistas[l.id] && temPicking(vistas[l.id])), sel = linhas.filter((l) => marcadas.includes(l.id) && podeMarcar(l)), todasAVista = tudo || aSeparar;
+  const marcar = (id: number, sim: boolean) => setMarcadas(() => { const m = sel.map((l) => l.id).filter((x) => x !== id); return sim && m.length < MAX_LOTE ? [...m, id] : m; });
+  const foraDaLista = aSeparar && qual.trim() && !vis.length ? linhas.find((l) => l.n === qual.trim()) : undefined;
+  /** Enter na busca marca a OS, se só sobrou ela, e limpa o campo para a próxima. */
+  const marcarAchada = () => { const l = vis.find((x) => x.n === qual.trim()) ?? (vis.length === 1 ? vis[0] : undefined); if (qual.trim() && l && podeMarcar(l) && (sel.length < MAX_LOTE || marcadas.includes(l.id))) { marcar(l.id, true); setQual(""); } };
   const diaAtual = dia === "semana" || dias.some((d) => d.dia === dia) ? dia : dias[0]?.dia ?? hoje;
 
-  const irLista = (f: Filtro) => { setFiltro(f); setTexto(""); setTudo(false); lista.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const irLista = (f: Filtro) => { setFiltro(f); setTexto(""); setQual(""); setTudo(false); lista.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const mandar = (id: number) => { const l = linhas.find((x) => x.id === id); if (l) rodar(() => mandarParaOficina(l.n)); };
   const fazer = (l: LinhaOs) => {
     if (l.acao?.tipo === "mandar") mandar(l.id);
-    else if (l.acao?.tipo === "separar") setSeparando(l.id);
+    else if (l.acao?.tipo === "separar") setSeparando([l.id]);
     else if (l.acao?.tipo === "liberar") rodar(() => liberarSemPeca(l.id));
     else if (l.acao?.tipo === "datas") setDatas(l.id);
     else if (l.acao) mud.pedir({ tipo: "frente", id: l.id, sim: true });
@@ -97,8 +107,19 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
           <section className="of-cx" ref={lista} data-teste="lista">
             <div className="of-fls" role="group" aria-label="Filtrar as OS">{FILTROS.map(([f, nome]) => { const n = linhas.filter((l) => l.filtros.includes(f)).length; return <button key={f} type="button" className={`of-b${filtro === f ? " on" : ""}${n && f === "espera" ? " ve" : n && f === "folga" ? " am" : ""}`} aria-pressed={filtro === f} onClick={() => { setFiltro(f); setTudo(false); }} data-teste={`filtro-${f}`}>{nome}<i>{n}</i></button>; })}</div>
             {filtro === "velha" && <p className="of-s">Ficam no fim da fila e fora de Cliente vai esperar e Sem folga até o cliente aceitar uma nova data. {vencidas.length > 0 && <button type="button" className="of-ln" onClick={() => setDatas("todas")}>Escolher as datas</button>}</p>}
-            {!vis.length ? <p>Nenhuma OS aqui.</p> : <Tabela l={tudo ? vis : vis.slice(0, 10)} abrir={setAberta} fazer={fazer} ocupado={ocupado} />}
-            {vis.length > 10 && <button type="button" className="of-ln" onClick={() => setTudo(!tudo)} data-teste="mostrar-todas">{tudo ? "Mostrar menos" : `Mostrar as ${vis.length}`}</button>}
+            {aSeparar && (
+              <form className="of-marcar" role="search" onSubmit={(e) => { e.preventDefault(); marcarAchada(); }} data-teste="marcar-separar">
+                <input type="search" autoComplete="off" maxLength={60} aria-label="Buscar a OS em A separar" placeholder="Buscar a OS. Enter marca" value={qual} onChange={(e) => setQual(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQual(""); }} data-teste="separar-busca" />
+                {sel.length > 0 ? <>
+                  <button type="button" className="of-b p" disabled={ocupado} onClick={() => setSeparando(sel.map((l) => l.id))} data-teste="separar-marcadas">{sel.length === 1 ? `Separar a OS ${sel[0].n}` : `Separar as ${sel.length} marcadas`}</button>
+                  <button type="button" className="of-ln" onClick={() => setMarcadas([])} data-teste="desmarcar">Desmarcar</button>
+                  <span className="of-s" data-teste="marcadas">{sel.map((l) => l.n).join(", ")}{sel.length >= MAX_LOTE && `. Até ${MAX_LOTE} por vez.`}</span>
+                </> : <span className="of-s">Marque as OS que quer separar agora.</span>}
+              </form>
+            )}
+            {!vis.length ? <p>{foraDaLista ? `A OS ${foraDaLista.n} não está em A separar${foraDaLista.situacao ? `: ${foraDaLista.situacao}` : ""}.` : aSeparar && qual.trim() ? "Nenhuma OS em A separar com essa busca." : "Nenhuma OS aqui."}</p>
+              : <Tabela l={todasAVista ? vis : vis.slice(0, 10)} abrir={setAberta} fazer={fazer} ocupado={ocupado} marca={aSeparar ? { pode: podeMarcar, sim: (id) => sel.some((l) => l.id === id), cheio: sel.length >= MAX_LOTE, mudar: marcar } : undefined} />}
+            {vis.length > 10 && !aSeparar && <button type="button" className="of-ln" onClick={() => setTudo(!tudo)} data-teste="mostrar-todas">{tudo ? "Mostrar menos" : `Mostrar as ${vis.length}`}</button>}
           </section>
         </div>
         {pendencias.length > 0 && (
@@ -112,8 +133,8 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
         )}
       </div>
       {arrastando && <div className="of-fant" ref={dica} />}
-      {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir separar={() => { setSeparando(vista.id); setAberta(null); }} extra={linha && <Horario l={linha} tempo={tempo} dias={dias} pedir={mud.pedir} fechar={() => setAberta(null)} ocupado={ocupado} />} /> : mud.janela}
-      {separando != null && <JanelaSeparar ids={[separando]} acao={acao} fechar={() => { const id = separando; setSeparando(null); router.refresh(); rodar(() => fecharSeparacao([id])); }} />}
+      {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir separar={() => { setSeparando([vista.id]); setAberta(null); }} extra={linha && <Horario l={linha} tempo={tempo} dias={dias} pedir={mud.pedir} fechar={() => setAberta(null)} ocupado={ocupado} />} /> : mud.janela}
+      {separando != null && <JanelaSeparar ids={separando} acao={acao} fechar={() => { const ids = separando; setSeparando(null); setMarcadas((m) => m.filter((id) => !ids.includes(id))); router.refresh(); rodar(() => fecharSeparacao(ids)); }} />}
       {falta && <Falta tempo={tempo} dias={dias} hoje={hoje} agora={agora} fechar={() => setFalta(false)} acao={acao} registrar={mud.valer} />}
       {datas != null && vencidas.length > 0 && <Datas l={datas === "todas" ? vencidas : vencidas.filter((v) => v.id === datas)} hojeIso={new Date(hoje * 86400000).toISOString().slice(0, 10)} acao={acao} fechar={() => setDatas(null)} />}
       {acao.balao}
@@ -176,14 +197,15 @@ function Semana({ tempo, dias, abrir, pegar, apagado, desfazer }: Ver & { dias: 
   );
 }
 
-function Tabela({ l, abrir, fazer, ocupado }: { l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean }) {
+type Marca = { pode: (l: LinhaOs) => boolean; sim: (id: number) => boolean; cheio: boolean; mudar: (id: number, sim: boolean) => void };
+function Tabela({ l, abrir, fazer, ocupado, marca }: { l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean; marca?: Marca }) {
   const nada = <span className="of-s">–</span>;
   return (
     <table className="of-tb">
       <thead><tr><th>OS</th><th>Máquina</th><th>Local e sacola</th><th>Lavada</th><th>Peças</th><th>Cliente vem</th><th>Fica pronta</th><th><span className="of-oculto">O que fazer</span></th></tr></thead>
       <tbody>{l.map((o) => (
         <tr key={o.id} className={classe(o.sinal, Boolean(o.velha)).trim()} data-teste={`linha-os-${o.n}`}>
-          <td><button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></td>
+          <td>{marca?.pode(o) && <label className="of-mk"><input type="checkbox" aria-label={`Marcar a OS ${o.n} para separar`} checked={marca.sim(o.id)} disabled={marca.cheio && !marca.sim(o.id)} onChange={(e) => marca.mudar(o.id, e.target.checked)} /></label>}<button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></td>
           <td>{o.maq}<small>{o.cli}</small></td>
           <td data-l="Local">{o.local ? <b>{o.local}</b> : <span className="of-s">sem local</span>}{o.sacola != null && <span className="of-sac">S{o.sacola}</span>}</td>
           <td data-l="Lavada">{o.lavada == null ? nada : o.lavada ? <span className="of-o">✓<span className="of-oculto"> sim</span></span> : <span className="of-s">não</span>}</td>

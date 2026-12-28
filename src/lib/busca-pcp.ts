@@ -19,6 +19,14 @@ export function achar<T extends Pick<LinhaOs, "busca" | "sacola" | "ordem" | "n"
   if (!f) return [];
   return linhas.filter((l) => (sc ? l.sacola === Number(sc[1]) : partes.every((p) => l.busca.includes(p)))).sort((a, b) => a.ordem - b.ordem);
 }
+/** Busca dentro de "A separar": só dígitos é número de OS, e não código de peça; o resto é a busca comum. Mantém a ordem da lista. */
+export function acharOs<T extends Pick<LinhaOs, "busca" | "sacola" | "ordem" | "n">>(linhas: T[], texto: string): T[] {
+  const f = texto.trim();
+  if (!f) return linhas;
+  if (/^\d+$/.test(f)) return linhas.filter((l) => l.n.includes(f));
+  const s = new Set(achar(linhas, f));
+  return linhas.filter((l) => s.has(l));
+}
 /** Frase com jeito de pergunta: não adianta procurar como nome. */
 export const ehPergunta = (texto: string): boolean => { const f = semAcento(texto); return f.includes("?") || (/^(o que|quais|qual|quem|quando|quanto|quantas|onde|por que|porque|como|se |posso|da para|tem |existe|depois|mostre|mostra|liste)\b/.test(f) && f.includes(" ")); };
 

@@ -1,7 +1,7 @@
 // Programação nova do PCP: efeito antes de valer, cadeado, falta parcial, vencidas, linhas da lista e busca.
 // Dados inventados. Uso: npm run teste:programacao
 import { CONHECIDAS, lerEntendida, lerInvestigada, registros, semCliente, semNomes, textoEntender } from "../src/lib/pcp-ia.ts";
-import { achar, ehPergunta, responder, SUGESTOES } from "../src/lib/busca-pcp.ts";
+import { achar, acharOs, ehPergunta, responder, SUGESTOES } from "../src/lib/busca-pcp.ts";
 import { cadeados, diaDoIso, minutoManaus, montarQuadro, REGRAS_INICIAIS, type Calendario, type Entrada, type Os, type Peca, type Pessoa } from "../src/lib/oficina.ts";
 import { aplicar, cadeadosSoltos, diasDaTela, efeito, fixarEm, inversa, lerIntencao, lerMudanca, linhaDoTempo, linhaOs, melhorHorario, montar, naoPode, recusaData, resumir, sinal, slotDe, slotsDe, textoFalta, vencidas, type Montada } from "../src/lib/programacao.ts";
 
@@ -87,6 +87,7 @@ const certo = (r: Montada | string): Montada => { if (typeof r === "string") thr
 {
   const a = os("separar", "2027-01-14", { sacola: 7, limpa: true, pecas: [peca("ok", "Rotor")], cli: "João Peçanha" }), b = os("separar", "2027-01-15", { maq: "Furadeira GSB 13", pecas: [peca("cotando", "Interruptor")] }), c = os("oficina", "2027-01-20"), q = montarQuadro(ent([a, b, c]));
   const l = [a, b, c].map((o) => linhaOs(o, q, o === c ? "B-04" : null)), acha = (t: string) => achar(l, t).map((y) => y.id).join();
+  ok(acharOs(l, "") === l && acharOs(l, ` ${b.n} `).map((y) => y.id).join() === `${b.id}` && !acharOs([{ ...l[0], n: "95001", busca: "95001 rotor 516" }], "516").length, "em A separar, dígitos são o número da OS, e não o código da peça");
   ok(acha("s7") === String(a.id) && acha("sacola 7") === String(a.id), "acha pela sacola"); ok(acha("pecanha") === String(a.id), "sem acento"); ok(acha("furadeira gsb") === String(b.id) && acha("interruptor") === String(b.id) && acha("b-04") === String(c.id) && acha(b.n) === String(b.id), "máquina, peça, local e número");
   ok(ehPergunta("o que posso mandar para a oficina?") && ehPergunta("quem fica sem serviço primeiro") && !ehPergunta("furadeira"), "sabe o que é pergunta");
   const ex = { prontas: [{ id: 9, n: "94001", maq: "Serra", cli: "Bia", local: "A-01", dias: 2 }], locais: new Map([[c.id, "B-04"]]), ordem: [] }, resp = (t: string) => responder(t, q, ex);
