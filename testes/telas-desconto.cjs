@@ -71,12 +71,12 @@ const limpar = () => psql("delete from public.fechamento_mensagens; delete from 
   let c = await texto(t('combinado')); ok(/R\$ 450,00, com R\$ 50,00 de desconto/.test(c) && /Colocar R\$ 50,00 de desconto na OS\. O total fica R\$ 450,00/.test(c) && !/argem/.test(c), 'combinado aparece com o que falta no Bling, sem margem', c); await foto('combinado');
   ok(psql('select tipo, cheio, desconto, custo_pecas, margem from public.fechamento_combinados where bling_id = 764001') === 'desconto|500.00|50.00|300.00|33.3', 'fica gravada a margem para o gestor');
   let x = await pix(1); ok(/R\$ 450,00 por 24 horas\. Na retirada, R\$ 500,00/.test(x), 'Pix cobra o combinado, sem mais 5%', x);
-  await abrir(1); await p.locator(`${t('miolo-orcamento')} .fc-cobrar`).first().locator(t('mandar')).click(); await p.waitForSelector(t('mandou'));
+  await abrir(1); await p.locator(`${t('miolo-orcamento')} .fc-cobrar`).first().locator(t('mandar')).click(); await p.click(t('confirmar-envio')); await p.waitForSelector(t('mandou'));
   ok(/ainda não está no Bling/.test(await texto(t('mandou'))) && (await sim()).enviados.length === 0, 'PDF não sai com valor diferente do combinado');
-  await p.click(`${t('combinado')} ${t('mandar')}`); await p.waitForSelector(`${t('combinado')} ${t('mandou')}`); let s = await sim();
+  await p.click(`${t('combinado')} ${t('mandar')}`); await p.click(t('confirmar-envio')); await p.waitForSelector(`${t('combinado')} ${t('mandou')}`); let s = await sim();
   ok(s.enviados.length === 1 && /conserto sai por \*R\$ 450,00\*/.test(s.enviados[0].text) && !/argem|custo|33,3/.test(s.enviados[0].text), 'mensagem do combinado, sem margem', JSON.stringify(s.enviados));
   await os(1, { total: 450, soBling: true }); await abrir(1); ok(!/Falta pôr no Bling/.test(await texto(t('combinado'))), 'com o desconto no Bling, o aviso some');
-  await p.locator(`${t('miolo-orcamento')} .fc-cobrar`).first().locator(t('mandar')).click(); await p.waitForSelector(t('mandou')); ok((await sim()).enviados.length === 2, 'e o PDF sai');
+  await p.locator(`${t('miolo-orcamento')} .fc-cobrar`).first().locator(t('mandar')).click(); await p.click(t('confirmar-envio')); await p.waitForSelector(t('mandou')); ok((await sim()).enviados.length === 2, 'e o PDF sai');
 
   // Trocar por brinde encerra o desconto
   await janela(1); await p.click(t('brinde')); await p.click(t('salvar-combinado')); await p.waitForFunction(() => /brinde/.test(document.querySelector('[data-teste=combinado]')?.innerText ?? '')); c = await texto(t('combinado'));

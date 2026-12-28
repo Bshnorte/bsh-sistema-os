@@ -6,8 +6,16 @@
 // ABERTA: não cria contato, não cria lead, não mexe no funil e não roda salesbot.
 import { resumoResposta, type PedidoKommo } from "./kommo-envio-nucleo.ts";
 
-/** Enquanto for true, a tela só manda para os celulares de teste (o do gestor e o da loja). Virar exige outro OK dele. */
-export const CONVERSA_EM_TESTE = true;
+/** Envios por mês que vêm no plano Pro do Kommo. Pacote extra se compra na cobrança do Kommo. */
+export const COTA_KOMMO = 500;
+/** Os 8 finais já batem. Com DDD nos dois lados, ele também tem de bater: 92 e 95 com o mesmo final são pessoas diferentes. */
+export function mesmoDdd(a: string | null, b: string): boolean {
+  const ddd = (x: string | null) => { const d = (x ?? "").replace(/\D/g, ""), n = d.length >= 12 && d.startsWith("55") ? d.slice(2) : d; return n.length >= 10 ? n.replace(/^0/, "").slice(0, 2) : null; };
+  const x = ddd(a), y = ddd(b);
+  return !x || !y || x === y;
+}
+/** O dia 1 do mês, 0h em Manaus. O Kommo pode virar o mês dele em outro dia: a conta é só um aviso. */
+export const inicioDoMes = (agora: number): string => `${new Date(agora - 4 * 3_600_000).toISOString().slice(0, 7)}-01T00:00:00-04:00`;
 export const MAX_TEXTO = 4000;
 
 export type Mensagem = { id: string; doCliente: boolean; quem: string; texto: string; quando: number; tipo: string; anexo: { link: string; nome: string } | null; entrega: "enviada" | "entregue" | "lida" | "erro" };
@@ -77,7 +85,7 @@ export function porqueNaoManda(p: { celular: string | null; semWhats: boolean; a
   if (p.semWhats) return "Empresa da lista de exceção: fale por e-mail.";
   if (!p.celular) return "Sem celular no cadastro.";
   if (!p.temContato) return "Este celular ainda não tem conversa no Kommo.";
-  if (!p.liberado) return "Em teste: por enquanto a tela só manda para o celular do gestor e o da loja. Para este cliente, responda pelo Kommo.";
+  if (!p.liberado) return "O envio a clientes está desligado: a tela só manda para o celular do gestor e o da loja. Para este cliente, responda pelo Kommo.";
   if (!p.aberta) return "A conversa está fechada no Kommo. Abra por lá para continuar.";
   if (!p.temSql) return "Falta rodar no banco o SQL das mensagens (fechamento_mensagens).";
   return null;

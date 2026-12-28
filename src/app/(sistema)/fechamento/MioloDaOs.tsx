@@ -43,7 +43,7 @@ export function MioloDaOs({ o, dados, mostraValor, gestor, reler, contatos }: { 
                 {o.pago > 0 && o.grupo !== "recusadas" && <><dt>Já pago</dt><dd>{reais(o.pago)}</dd><dt>Falta</dt><dd>{reais(o.falta)}</dd></>}
               </dl>
             )}
-            {momentoDa(o) === "negociar" && r.itens.length > 0 && <div className="pn-l fc-cobrar"><button type="button" className="fc-b" onClick={() => setJanela("desconto")} data-teste="desconto">Desconto ou brinde</button><button type="button" className="fc-b" onClick={() => setJanela("pix")} data-teste="cobrar-pix">Cobrar por Pix</button><Mandar rotulo="Mandar o orçamento em PDF" preparar={async () => ({ anexo: { pdf: true } })} /></div>}
+            {momentoDa(o) === "negociar" && r.itens.length > 0 && <div className="pn-l fc-cobrar"><button type="button" className="fc-b" onClick={() => setJanela("desconto")} data-teste="desconto">Desconto ou brinde</button><button type="button" className="fc-b" onClick={() => setJanela("pix")} data-teste="cobrar-pix">Cobrar por Pix</button><Mandar rotulo="Mandar o orçamento em PDF" previa={{ arquivo: `Orçamento da OS ${o.numero} em PDF`, ver: `/api/orcamento-pdf/${o.bling_id}` }} preparar={async () => ({ anexo: { pdf: true } })} /></div>}
             {momentoDa(o) === "negociar" && dados.combinado && <OCombinado o={o} x={dados.combinado} mudou={reler} />}
             {janela === "pix" && <CobrarPix o={o} gestor={gestor} onFechar={() => setJanela("")} />}
             {janela === "desconto" && <Desconto o={o} gestor={gestor} salvou={() => { setJanela(""); reler(); }} onFechar={() => setJanela("")} />}

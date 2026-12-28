@@ -26,7 +26,7 @@ export function CobrarPix({ o, gestor, onFechar }: { o: OsPainel; gestor: boolea
           <p>Vai para {p.recebe.nome}, chave {p.recebe.chave}. {gestor && <button type="button" className="fc-link" onClick={() => setTrocar(true)} data-teste="trocar-chave">Trocar a chave</button>}</p>
           <Copiar texto={p.texto} rotulo="Copiar texto" />
           <Copiar texto={p.codigo} rotulo="Copiar código" />
-          <div className="fc-pe"><small>O sistema não sabe quando o Pix cai: confira no banco antes de aprovar.</small><Mandar rotulo="Mandar o texto e o código" preparar={async () => ({ anexo: { pix: p.valor } })} /></div>
+          <div className="fc-pe"><small>O sistema não sabe quando o Pix cai: confira no banco antes de aprovar.</small><Mandar rotulo="Mandar o texto e o código" previa={{ textos: [p.texto, p.codigo] }} preparar={async () => ({ anexo: { pix: p.valor } })} /></div>
         </>
       )}
     </Janela>

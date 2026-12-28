@@ -15,7 +15,7 @@ const sim = async (j) => (await fetch(SIM, j ? { method: 'POST', body: JSON.stri
 const FOTOS = [];
 // Em produção a chave do servidor não lê estas tabelas: aqui também não, para a falha aparecer no teste.
 const comoProducao = (sim) => psql(`${sim ? 'revoke all on' : 'grant all on'} public.clientes, public.contatos_cliente, public.maquinas, public.eventos ${sim ? 'from' : 'to'} service_role`);
-const limpar = () => psql(`delete from public.fechamento_mensagens; delete from public.fechamento_vendas where cliente_nome like 'Conversa Teste%'; delete from public.exemplos_problemas where titulo like 'Teste conversa%'; delete from public.biblioteca_versoes where codigo_produto = 'ZTF225'; delete from public.os_bling where bling_id between 762000 and 762999;`);
+const limpar = () => psql(`delete from public.parametros_loja where chave = 'fechamento_envio'; delete from public.fechamento_mensagens; delete from public.fechamento_vendas where cliente_nome like 'Conversa Teste%'; delete from public.exemplos_problemas where titulo like 'Teste conversa%'; delete from public.biblioteca_versoes where codigo_produto = 'ZTF225'; delete from public.os_bling where bling_id between 762000 and 762999;`);
 (async () => {
   let falhas = 0;
   const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d === undefined ? '' : ` → ${d}`)); if (!c) falhas++; };
@@ -89,11 +89,11 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   s = await mandou(2);
   ok(s.enviados[1]?.text === 'Esta é a peça que queimou.' && s.enviados[1].attachment?.type === 'picture' && s.arquivos[0].tipo === 'image/jpeg' && s.arquivos[0].recebido === s.arquivos[0].tamanho, 'desenho com a explicação', JSON.stringify(s));
   await foto('desenho'); await p.keyboard.press('Escape');
-  await p.click('[data-aba=exemplos]'); await p.locator(t('exemplo'), { hasText: 'Teste conversa' }).locator(t('mandar')).click(); s = await mandou(3);
+  await p.click('[data-aba=exemplos]'); await p.locator(t('exemplo'), { hasText: 'Teste conversa' }).locator(t('mandar')).click(); await p.waitForSelector(t('previa')); ok(/Vai para Conversa Teste Loja \(92\).*O motor queimou.*de outra máquina/.test(await txt(t('previa'))) && (await sim()).enviados.length === 2, 'exemplo: mostra para quem vai e o texto antes de mandar', await txt(t('previa'))); await foto('previa'); ok(await p.locator(t('confirmar-envio')).evaluate((e) => { const r = e.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e; }), 'confirmar fica à vista'); await p.click(t('confirmar-envio')); s = await mandou(3);
   ok(/de outra máquina/.test(s.enviados[2]?.text ?? '') && s.enviados[2].attachment.type === 'video' && s.arquivos[1].partes === 3 && s.arquivos[1].recebido === video.length, 'vídeo de exemplo, em partes, com a legenda de outra máquina', JSON.stringify(s.enviados[2]));
   await p.waitForSelector(t('mandou')); await foto('exemplo');
 
-  await p.fill(t('escrever'), 'Olhe a foto'); await p.setInputFiles(t('arquivo-conversa'), { name: 'f.png', mimeType: 'image/png', buffer: png }); s = await mandou(4);
+  await p.fill(t('escrever'), 'Olhe a foto'); await p.setInputFiles(t('arquivo-conversa'), { name: 'f.png', mimeType: 'image/png', buffer: png }); await p.waitForSelector(t('colada')); ok((await sim()).enviados.length === 3, 'foto escolhida aparece antes de sair'); await p.click(t('enviar-texto')); s = await mandou(4);
   ok(s.enviados[3]?.text === 'Olhe a foto' && s.enviados[3].attachment.type === 'picture' && s.arquivos[2].tipo === 'image/jpeg', 'foto do computador ou celular, com o texto', JSON.stringify(s.enviados[3]));
   await p.waitForFunction(() => { const l = document.querySelector('[data-teste=conversa] ol'); return /Olhe a foto/.test(l.innerText) && l.scrollHeight - l.scrollTop - l.clientHeight < 5; }); ok(true, 'a última mensagem fica à vista'); await foto('foto-anexada');
   await p.waitForFunction(() => !document.querySelector('[data-teste=escrever]').value);
@@ -131,15 +131,32 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
 
   // Quem não pode receber por aqui
   await abrir(2);
-  ok(/cliente de verdade/.test(await txt(t('conversa'))) && /Em teste/.test(await txt(t('impede'))) && await p.locator(t('escrever')).count() === 0, 'cliente real: lê, mas não manda'); await foto('em-teste');
+  ok(/cliente de verdade/.test(await txt(t('conversa'))) && /desligado/.test(await txt(t('impede'))) && await p.locator(t('escrever')).count() === 0, 'cliente real: lê, mas não manda'); await foto('em-teste');
   await p.click('[data-aba=exemplos]'); await p.waitForSelector(t('exemplo')); ok(await p.locator(t('mandar')).count() === 0, 'e some o botão de um clique');
   const antes = (await sim()).enviados.length;
   const direto = (campos) => p.evaluate(async (c) => { const f = new FormData(); for (const [k, x] of Object.entries(c)) f.set(k, x); return (await fetch('/fechamento/conversa', { method: 'POST', body: f })).json(); }, campos);
   const chave = '11111111-1111-4111-8111-111111111111';
-  ok(/Em teste/.test((await direto({ os: '762002', chave, texto: 'x' })).erro) && (await sim()).enviados.length === antes, 'nem chamando o servidor direto');
+  ok(/desligado/.test((await direto({ os: '762002', chave, texto: 'x' })).erro) && (await sim()).enviados.length === antes, 'nem chamando o servidor direto');
   ok((await direto({ os: '762001', chave, texto: 'Uma vez' })).ok && /já foi mandada/.test((await direto({ os: '762001', chave, texto: 'Uma vez' })).erro) && (await sim()).enviados.length === antes + 1, 'mesma chave não manda duas vezes');
   const fora = await p.request.post(B + '/fechamento/conversa', { headers: { Origin: 'https://outro.exemplo' }, multipart: { os: '762001', chave: '21111111-1111-4111-8111-111111111111', texto: 'x' } });
   ok(fora.status() === 403, 'pedido de outro site é recusado', fora.status());
+  // O gestor liga e desliga o envio a clientes
+  ok(await p.locator(t('chave-envio')).count() === 0, 'vendedor não vê a chave');
+  const g = await entrar(contas.gestor), chaveG = `${t('chave-envio')}[data-ligado=`;
+  await g.goto(B + '/fechamento?os=762002'); await g.waitForSelector(chaveG + 'false]'); await g.click(t('mudar-envio')); await g.waitForSelector(t('confirmar-ligar'));
+  ok(psql("select count(*) from public.parametros_loja where chave = 'fechamento_envio'") === '0', 'ligar pede confirmação'); if (shots) await g.screenshot({ path: `${shots}/ligar.png` });
+  await g.click(t('confirmar-ligar')); await g.waitForSelector(chaveG + 'true]'); await g.waitForSelector(t('escrever'));
+  ok(/Vai para Conversa Teste Real \(92\) 99998-0002/.test(await txt(t('para'), g)), 'ligado: mostra o cliente que vai receber', await txt(t('para'), g)); if (shots) await g.screenshot({ path: `${shots}/ligado.png` });
+  await abrir(2); await p.fill(t('escrever'), 'Mensagem a cliente'); await p.click(t('enviar-texto')); let c2 = await mandou(antes + 2);
+  ok(c2.enviados.length === antes + 2 && c2.enviados.at(-1).talk === 73 && psql("select u.nome from public.fechamento_mensagens m join public.usuarios u on u.id = m.feito_por where m.bling_id = 762002 and m.situacao = 'enviada'") === 'Vendedora Painel', 'ligado: o vendedor manda ao cliente, e fica quem mandou', JSON.stringify(c2.enviados.at(-1)));
+  psql(`insert into public.contatos_bling (bling_id, nome, celular) values (760713, 'Outro DDD', '95999980002') on conflict (bling_id) do update set celular = excluded.celular; update public.os_bling set contato_bling_id = 760713 where bling_id = 762003`);
+  ok(/ainda não tem conversa/.test((await direto({ os: '762003', chave: '41111111-1111-4111-8111-111111111111', texto: 'x' })).erro), 'mesmo final com outro DDD: não manda à pessoa errada');
+  psql('update public.os_bling set contato_bling_id = 760712 where bling_id = 762003');
+  await g.click(t('mudar-envio')); await g.waitForSelector(chaveG + 'false]');
+  ok(/desligado/.test((await direto({ os: '762002', chave: '51111111-1111-4111-8111-111111111111', texto: 'x' })).erro) && (await sim()).enviados.length === antes + 2, 'desligou: o vendedor com a tela aberta já não manda');
+  psql(`insert into public.fechamento_mensagens (chave, bling_id, talk_id, contato_kommo_id, texto, situacao, feito_por) select gen_random_uuid(), 762999, 1, 1, 'x', 'enviada', '${dono}' from generate_series(1, 450)`);
+  await abrir(1); ok(/de 500 envios do mês/.test(await txt(t('cota'))), 'perto do limite do mês: avisa o vendedor');
+  psql('delete from public.fechamento_mensagens where bling_id = 762999');
   await abrir(3); ok(/ainda não tem conversa/.test(await txt(t('impede'))) && await p.locator(t('kommo')).count() === 1, 'sem contato no Kommo: avisa e abre lá');
   await abrir(5); ok(await p.locator(t('escrever')).count() === 1 && /Falando com JOANA TESTE.*Quanto fica/.test(await txt(t('conversa'))), 'lista de exceção com pessoa de contato: fala com ela');
   await p.goto(B + '/fechamento?os=762004'); await p.waitForSelector(t('impede')); ok(/exceção/.test(await txt(t('impede'))) && await p.locator(t('kommo')).count() === 0 && (await direto({ os: '762004', chave: '31111111-1111-4111-8111-111111111111', texto: 'x' })).ok === false, 'lista de exceção: não manda');
@@ -161,7 +178,7 @@ const limpar = () => psql(`delete from public.fechamento_mensagens; delete from 
   await p.goto(`${B}/fechamento?cliente=${loja}`); await p.waitForSelector(t('conversa')); await p.fill(t('escrever'), 'Falando pela ficha'); await p.click(t('enviar-texto'));
   await p.waitForFunction(() => /Falando pela ficha/.test(document.querySelector('[data-teste=conversa] ol')?.innerText)); await foto('ficha-conversa');
   ok(psql(`select situacao from public.fechamento_mensagens where cliente_id = '${loja}'`) === 'enviada', 'pela ficha do cliente também lê, manda e registra');
-  await p.goto(`${B}/fechamento?cliente=${real}`); await p.waitForSelector(t('impede')); ok(/Em teste/.test(await txt(t('impede'))), 'ficha de cliente real: lê e não manda');
+  await p.goto(`${B}/fechamento?cliente=${real}`); await p.waitForSelector(t('impede')); ok(/desligado/.test(await txt(t('impede'))), 'ficha de cliente real: lê e não manda');
   psql("alter table public.fechamento_mensagens rename column cliente_id to cliente_id_x; notify pgrst, 'reload schema'"); await p.waitForTimeout(1500);
   await p.goto(`${B}/fechamento?cliente=${loja}`); await p.waitForSelector(t('impede')); ok(/SQL/.test(await txt(t('impede'))), 'sem o SQL da ficha: a ficha lê e não manda');
   await abrir(1); ok(await p.locator(t('escrever')).count() === 1, 'e pela OS continua mandando');

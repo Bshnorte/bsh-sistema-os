@@ -1,6 +1,6 @@
 // Conversa do Kommo na Central de Fechamento: leitura, resposta e motivos. Dados FICTÍCIOS, sem rede.
 // Uso: node --experimental-strip-types testes/conversa-kommo.mts
-import { lerConversa, porqueNaoManda, responder } from "../src/lib/conversa-kommo.ts";
+import { inicioDoMes, lerConversa, mesmoDdd, porqueNaoManda, responder } from "../src/lib/conversa-kommo.ts";
 import type { PedidoKommo } from "../src/lib/kommo-envio-nucleo.ts";
 let falhas = 0;
 const ok = (c: boolean, t: string) => { console.log((c ? "OK    " : "FALHA ") + t); if (!c) falhas++; };
@@ -41,6 +41,8 @@ ok(!e5.ok && e5.incerto && !semRede.ok && semRede.incerto, "sem resposta: incert
 
 const pode = { celular: "92999980001", semWhats: false, aberta: true, temContato: true, liberado: true, temSql: true };
 ok(porqueNaoManda(pode) === null, "tudo certo: manda");
-ok(([["semWhats", true, "exceção"], ["celular", null, "Sem celular"], ["temContato", false, "ainda não tem conversa"], ["liberado", false, "Em teste"], ["aberta", false, "fechada"], ["temSql", false, "SQL"]] as const).every(([k, v, t]) => porqueNaoManda({ ...pode, [k]: v })?.includes(t)), "cada impedimento tem o seu motivo");
+ok(([["semWhats", true, "exceção"], ["celular", null, "Sem celular"], ["temContato", false, "ainda não tem conversa"], ["liberado", false, "desligado"], ["aberta", false, "fechada"], ["temSql", false, "SQL"]] as const).every(([k, v, t]) => porqueNaoManda({ ...pode, [k]: v })?.includes(t)), "cada impedimento tem o seu motivo");
+ok(inicioDoMes(Date.parse("2027-01-01T03:59:00Z")) === "2026-12-01T00:00:00-04:00" && inicioDoMes(Date.parse("2027-01-01T04:00:00Z")) === "2027-01-01T00:00:00-04:00", "o mês vira à meia-noite de Manaus");
+ok(mesmoDdd("92999980002", "+5592999980002") && mesmoDdd("92999980002", "99980002") && mesmoDdd("(92) 9998-0002", "5592999980002") && !mesmoDdd("92999980002", "+5595999980002"), "DDD diferente é outra pessoa");
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

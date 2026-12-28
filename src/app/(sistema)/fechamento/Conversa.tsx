@@ -1,14 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { Mensagem } from "@/lib/conversa-kommo";
+import { COTA_KOMMO, type Mensagem } from "@/lib/conversa-kommo";
 import { AumentarConversa } from "./Arranjo";
+import { mudarEnvioAClientes } from "./conversa-acoes";
 import { imagemParaMandar } from "./imagem";
 import type { ConversaAberta, Destino, RespostaEnvio } from "@/lib/conversa-kommo-servidor";
 
 type Anexo = { foto: Blob; oque: string } | { exemplo: number } | { pdf: true } | { /** O valor que o vendedor viu. */ pix: number };
 /** O que foi escrito ou colado fica guardado por conversa: trocar de cliente ou mudar as colunas não apaga. Some ao fechar a aba. */
-type Rascunho = { texto: string; colada: { arquivo: File; url: string } | null };
+type Rascunho = { texto: string; colada: { arquivo: File; url: string; oque: string } | null };
 const VAZIO: Rascunho = { texto: "", colada: null }, rascunhos = new Map<string, Rascunho>(), avisar = new Set<() => void>();
 const ouvir = (f: () => void) => { avisar.add(f); return () => { avisar.delete(f); }; };
 function rascunhar(chave: string, p: Partial<Rascunho>) {
@@ -20,8 +21,8 @@ function rascunhar(chave: string, p: Partial<Rascunho>) {
 /** Conversas com mensagem saindo. Vale mesmo se a pessoa trocar de cliente e voltar no meio do envio. */
 const saindo = new Set<string>();
 
-type Contexto = { chave: string; conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null> };
-const Ctx = createContext<Contexto>({ chave: "", conversa: null, pode: false, mandar: async () => "Abra a OS de novo." });
+type Contexto = { chave: string; conversa: ConversaAberta | null; pode: boolean; mandar: (texto: string, anexo?: Anexo) => Promise<string | null>; ler: () => Promise<void> };
+const Ctx = createContext<Contexto>({ chave: "", conversa: null, pode: false, mandar: async () => "Abra a OS de novo.", ler: async () => {} });
 const DE_NOVO_MS = 30_000, ROTA = "/fechamento/conversa";
 /** Por rota, e não por ação de tela: o Next faz as ações uma de cada vez, e o Kommo demorado travaria os botões. */
 async function pedir<T>(url: string, init: RequestInit, limite: number): Promise<T> {
@@ -63,15 +64,19 @@ export function ComConversa({ destino, ligada = true, children }: { destino: Des
     void ler(); setTimeout(() => void ler(), 3000);
     return r.ok ? null : r.erro;
   }, [tipo, id, ler]);
-  const valor = useMemo(() => ({ chave: `${tipo}:${id}`, conversa, pode: Boolean(conversa?.ok && !conversa.impede), mandar }), [tipo, id, conversa, mandar]);
+  const valor = useMemo(() => ({ chave: `${tipo}:${id}`, conversa, pode: Boolean(conversa?.ok && !conversa.impede), mandar, ler }), [tipo, id, conversa, mandar, ler]);
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
-/** "Mandar ao cliente": um clique. Só aparece quando dá para mandar por aqui. */
-export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: string; preparar: () => Promise<{ texto?: string; anexo?: Anexo }> }) {
-  const { pode, mandar } = useContext(Ctx), [estado, setEstado] = useState(""), ocupado = useRef(false);
+const aVista = (e: HTMLDivElement | null) => e?.scrollIntoView({ block: "nearest" });
+/**
+ * "Mandar ao cliente". Só aparece quando dá para mandar por aqui. A foto que está na tela sai com um clique (gestor,
+ * 27/12). O que leva texto ou arquivo que a pessoa ainda não viu inteiro passa `previa`: mostra tudo antes e pede confirmar.
+ */
+export function Mandar({ rotulo = "Mandar ao cliente", previa, preparar }: { rotulo?: string; previa?: { arquivo?: string; ver?: string; textos?: string[] }; preparar: () => Promise<{ texto?: string; anexo?: Anexo }> }) {
+  const { pode, mandar, conversa } = useContext(Ctx), [estado, setEstado] = useState(""), [vendo, setVendo] = useState(false), ocupado = useRef(false);
   if (!pode) return null;
-  const enviando = estado === "Mandando…";
+  const enviando = estado === "Mandando…", para = conversa?.ok ? conversa.para : "";
   const clicar = async () => {
     if (ocupado.current) return;
     ocupado.current = true;
@@ -79,8 +84,17 @@ export function Mandar({ rotulo = "Mandar ao cliente", preparar }: { rotulo?: st
     const p = await preparar().catch(() => null);
     setEstado(p ? (await mandar(p.texto ?? "", p.anexo)) ?? "Mandado." : "Não consegui preparar o envio.");
     ocupado.current = false;
+    setVendo(false);
   };
-  return <><button type="button" className="fc-b ok" disabled={enviando} onClick={clicar} data-teste="mandar">{enviando ? estado : rotulo}</button>{estado && !enviando && <small role="status" data-teste="mandou">{estado}</small>}</>;
+  if (vendo && previa) return (
+    <div className="fc-previa" ref={aVista} role="group" aria-label="Conferir antes de mandar" data-teste="previa">
+      <p>Vai para <strong>{para}</strong></p>
+      {previa.arquivo && <p>{previa.ver ? <a href={previa.ver} target="_blank" rel="noreferrer">{previa.arquivo}: abrir</a> : previa.arquivo}</p>}
+      {previa.textos?.map((x, n) => <blockquote key={n}>{x}</blockquote>)}
+      <div className="pn-l"><button type="button" className="fc-b" disabled={enviando} onClick={() => setVendo(false)}>Cancelar</button><button type="button" className="fc-b ok" disabled={enviando} onClick={clicar} data-teste="confirmar-envio">{enviando ? estado : "Confirmar e mandar"}</button></div>
+    </div>
+  );
+  return <><button type="button" className="fc-b ok" disabled={enviando} onClick={previa ? () => { setEstado(""); setVendo(true); } : clicar} title={`Vai para ${para}`} data-teste="mandar">{enviando ? estado : rotulo}</button>{estado && !enviando && <small role="status" data-teste="mandou">{estado}</small>}</>;
 }
 
 const HORA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" });
@@ -111,7 +125,7 @@ export function CabConversa({ fone }: { fone?: string | null }) {
 
 /** A conversa do Kommo ao lado da negociação. */
 export function PainelConversa() {
-  const { chave, conversa: c, pode, mandar } = useContext(Ctx), { texto, colada } = useSyncExternalStore(ouvir, () => rascunhos.get(chave) ?? VAZIO, () => VAZIO), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
+  const { chave, conversa: c, pode, mandar, ler } = useContext(Ctx), { texto, colada } = useSyncExternalStore(ouvir, () => rascunhos.get(chave) ?? VAZIO, () => VAZIO), [erro, setErro] = useState(""), [mandando, setMandando] = useState(false);
   const lista = useRef<HTMLOListElement>(null), ocupado = useRef(false), arquivo = useRef<HTMLInputElement>(null), ultima = c?.ok ? c.mensagens.at(-1)?.id : undefined;
   useEffect(() => { const l = lista.current; if (l) l.scrollTop = l.scrollHeight; }, [ultima]);
   if (!c) return <p role="status">Abrindo a conversa…</p>;
@@ -122,16 +136,16 @@ export function PainelConversa() {
     e.preventDefault();
     const a = itens.find((x) => x.type.startsWith("image/"));
     setErro(a ? "" : "Aqui só dá para colar imagem.");
-    if (a) rascunhar(chave, { colada: { arquivo: a, url: URL.createObjectURL(a) } });
+    if (a) rascunhar(chave, { colada: { arquivo: a, url: URL.createObjectURL(a), oque: "Imagem colada" } });
   };
-  const enviar = async (escolhido?: File) => {
-    const arquivo = escolhido ?? colada?.arquivo;
+  const enviar = async () => {
+    const arquivo = colada?.arquivo;
     if ((!texto.trim() && !arquivo) || ocupado.current) return;
     ocupado.current = true;
     setMandando(true); setErro("");
     const url = arquivo && URL.createObjectURL(arquivo), foto = url && await imagemParaMandar(url).catch(() => null);
     if (url) URL.revokeObjectURL(url);
-    const e = arquivo && !foto ? "Não consegui abrir esta foto. Use JPG ou PNG." : await mandar(texto, foto ? { foto, oque: escolhido ? "Foto anexada" : "Imagem colada" } : undefined);
+    const e = arquivo && !foto ? "Não consegui abrir esta foto. Use JPG ou PNG." : await mandar(texto, foto ? { foto, oque: colada?.oque ?? "Foto" } : undefined);
     ocupado.current = false;
     setMandando(false);
     if (e) return setErro(e);
@@ -151,16 +165,38 @@ export function PainelConversa() {
       ) : <p>Nenhuma mensagem ainda.</p>}
       {pode ? (
         <>
+          <p className="fc-para" data-teste="para">Vai para <strong>{c.para}</strong></p>
           <textarea rows={2} value={texto} maxLength={4000} onChange={(e) => rascunhar(chave, { texto: e.target.value })} onPaste={colar} placeholder="Escreva ou cole uma imagem" aria-label="Mensagem ao cliente" data-teste="escrever"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void enviar(); } }} />
           {colada && <div className="fc-colada" data-teste="colada">
-            {/* eslint-disable-next-line @next/next/no-img-element -- imagem colada, ainda só neste navegador */}
-            <img src={colada.url} alt="Imagem colada, ainda não mandada" /><button type="button" className="fc-b" disabled={mandando} onClick={() => rascunhar(chave, { colada: null })} data-teste="tirar-colada">Tirar</button></div>}
-          <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) void enviar(a); }} data-teste="arquivo-conversa" />
-          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando || Boolean(colada)} onClick={() => arquivo.current?.click()} title="Manda a foto com o texto escrito acima">Foto</button>
+            {/* eslint-disable-next-line @next/next/no-img-element -- ainda só neste navegador */}
+            <img src={colada.url} alt="Imagem ainda não mandada" /><button type="button" className="fc-b" disabled={mandando} onClick={() => rascunhar(chave, { colada: null })} data-teste="tirar-colada">Tirar</button></div>}
+          <input ref={arquivo} type="file" accept="image/*" hidden onChange={(e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) rascunhar(chave, { colada: { arquivo: a, url: URL.createObjectURL(a), oque: "Foto anexada" } }); }} data-teste="arquivo-conversa" />
+          <div className="pn-l">{abrir}<button type="button" className="fc-b pn-dir" disabled={mandando || Boolean(colada)} onClick={() => arquivo.current?.click()} title="Escolher uma foto. Ela aparece aqui antes de sair">Foto</button>
             <button type="button" className="fc-b ok" disabled={mandando || (!texto.trim() && !colada)} onClick={() => void enviar()} data-teste="enviar-texto">{mandando ? "Mandando…" : "Mandar"}</button></div>
         </>
       ) : <><p className="fc-nota" data-teste="impede">{c.impede}</p>{abrir}</>}
+      {erro && <p className="pn-verm" role="alert">{erro}</p>}
+      {c.gestor ? <ChaveDoEnvio ligado={c.ligado} noMes={c.noMes} mudou={ler} /> : c.noMes >= COTA_KOMMO * 0.9 && <p className="fc-nota" data-teste="cota">{c.noMes} de {COTA_KOMMO} envios do mês usados por esta tela. Avise o gestor.</p>}
+    </div>
+  );
+}
+
+/** O gestor liga e desliga o envio a clientes, para a loja toda. Ligar pede confirmação; desligar é na hora. */
+function ChaveDoEnvio({ ligado, noMes, mudou }: { ligado: boolean; noMes: number; mudou: () => Promise<void> }) {
+  const [confirmando, setConfirmando] = useState(false), [salvando, setSalvando] = useState(false), [erro, setErro] = useState("");
+  const mudar = async (x: boolean) => {
+    setSalvando(true); setErro("");
+    const r = await mudarEnvioAClientes(x).catch(() => ({ ok: false as const, erro: "Sem conexão: não sei se mudou. Atualize a página." }));
+    if (r.ok) { setConfirmando(false); await mudou(); } else setErro(r.erro);
+    setSalvando(false);
+  };
+  return (
+    <div className="fc-chave" data-teste="chave-envio" data-ligado={ligado}>
+      {confirmando && !ligado ? (
+        <><p>Todos os vendedores vão poder mandar mensagens a clientes reais por esta tela, pelo WhatsApp da loja. Você pode desligar aqui quando quiser.</p>
+          <div className="pn-l"><button type="button" className="fc-b" disabled={salvando} onClick={() => setConfirmando(false)}>Cancelar</button><button type="button" className="fc-b ok" disabled={salvando} onClick={() => void mudar(true)} data-teste="confirmar-ligar">{salvando ? "Ligando…" : "Ligar para clientes"}</button></div></>
+      ) : <p>Envio a clientes: <strong>{ligado ? "ligado" : "desligado"}</strong>. {noMes} de {COTA_KOMMO} no mês. <button type="button" className="fc-link" disabled={salvando} onClick={() => ligado ? void mudar(false) : setConfirmando(true)} data-teste="mudar-envio">{ligado ? salvando ? "Desligando…" : "Desligar" : "Ligar"}</button></p>}
       {erro && <p className="pn-verm" role="alert">{erro}</p>}
     </div>
   );

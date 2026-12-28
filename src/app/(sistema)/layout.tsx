@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { GuardaPcp } from "@/componentes/GuardaPcp";
 import { MenuPrincipal } from "@/componentes/MenuPrincipal";
 import { Chavinha } from "@/componentes/Chavinha";
+import { VersaoNova } from "@/componentes/VersaoNova";
 
 // Tudo aqui depende de quem está logado: nunca pré-gerar no build.
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   const telaLiberada = !pcp || TELAS_PCP.some((t) => caminho === t || caminho.startsWith(`${t}/`));
   return (
     <>
+      <VersaoNova />
       <header className="topo">
         <Link href="/" className="marca">
           {/* eslint-disable-next-line @next/next/no-img-element */}
