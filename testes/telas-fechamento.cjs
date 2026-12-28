@@ -117,6 +117,10 @@ const limpar = () => psql(`delete from public.exemplos_problemas where titulo li
   ok((await p.evaluate(() => navigator.clipboard.readText())).includes('de outra máquina'), 'texto diz que é de outra máquina');
   ok(await p.evaluate(async () => (await fetch(document.querySelector('[data-teste=exemplo] video').src)).headers.get('content-type')) === 'video/mp4', 'vídeo abre');
   const ge = await entrar(contas.gestor); await ge.goto(B + '/fechamento?os=760001'); await ge.click('[data-aba=exemplos]');
+  ok(await ge.evaluate(() => { const a = [...document.querySelectorAll('.fc-fila .fc-abas button')]; return document.documentElement.scrollHeight <= innerHeight + 1 && a.every((b) => b.scrollWidth <= b.clientWidth + 1) && document.querySelector('.fc-os .fc-abas').offsetHeight < 50; }), 'gestor, com o menu em mais linhas: cabe sem rolar a página');
+  const devidos = (await ge.evaluate(() => { document.querySelector('[data-aba=recusadas]').click(); return new Promise((r) => setTimeout(() => r([...document.querySelectorAll('[data-teste=fila-recusadas] .fc-i1')].map((x) => x.querySelector('b')?.innerText ?? '0')), 300)); })).map((v) => Number(v.replace(/[^\d,]/g, '').replace(',', '.')));
+  ok(devidos.length > 1 && devidos.every((v, n) => !n || v <= devidos[n - 1]), 'recusadas: quem deve mais primeiro: ' + devidos.join(' '));
+  if (shots) await ge.screenshot({ path: `${shots}/gestor.png` });
   await ge.click('[data-teste=liberar]'); await ge.waitForFunction(() => !document.querySelector('[data-teste=liberar]'));
   await novo(ge, { name: 'f.png', mimeType: 'image/png', buffer: pagina }, 'Teste de outro modelo', '4100NH'); await ge.waitForSelector('.fc-mais summary');
   ok(await ge.locator('.fc-mais [data-teste=exemplo]', { hasText: 'Teste de outro modelo' }).count() === 1, 'exemplo de outro modelo fica à parte, e o do gestor já vale');
