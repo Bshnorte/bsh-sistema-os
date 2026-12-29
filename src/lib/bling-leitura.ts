@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 
 // Leituras do Bling usadas nas telas (só GET). O resultado é copiado
@@ -165,7 +166,8 @@ export async function sincronizarServicos(): Promise<number> {
 }
 
 /** Atualiza a cópia dos serviços se ela tiver mais de 12 horas (ou estiver vazia). */
-export async function servicosEmDia(): Promise<void> {
+/** Uma conferência por página, mesmo quando várias partes da tela pedem. */
+export const servicosEmDia = cache(async (): Promise<void> => {
   const { data: linha } = await clienteAdmin()
     .from("servicos_bling")
     .select("atualizado_em")
@@ -174,7 +176,7 @@ export async function servicosEmDia(): Promise<void> {
     .maybeSingle();
   const velho = !linha || Date.now() - new Date(linha.atualizado_em).getTime() > 12 * 3600 * 1000;
   if (velho) await sincronizarServicos();
-}
+});
 
 // ---------------- OS do contato ----------------
 

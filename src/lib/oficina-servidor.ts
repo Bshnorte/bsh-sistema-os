@@ -55,12 +55,11 @@ export { chaveDaPeca };
 
 export const carregarOficina = cache(async (): Promise<Oficina> => {
   const admin = clienteAdmin();
-  const eq = await admin.from("oficina_equipe").select("id, nome, papel, coordenador").eq("ativo", true).order("ordem");
-  if (eq.error) return vazia(tabelaFaltando(eq.error) ? null : "Não consegui ler a oficina agora. Tente atualizar.", tabelaFaltando(eq.error));
   try {
     const hojeMin = minutoManaus(new Date());
     const desde = new Date((Math.floor(hojeMin / 1440) - 7) * 86400000).toISOString().slice(0, 10);
-    const [osR, params, travasR, faltas, abertos] = await Promise.all([
+    const [eq, osR, params, travasR, faltas, abertos, { data: presas }] = await Promise.all([
+      admin.from("oficina_equipe").select("id, nome, papel, coordenador").eq("ativo", true).order("ordem"),
       admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, contato_bling_id, observacoes_internas")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
         .or("situacao_nome.ilike.%aberto%,situacao_nome.ilike.aprovad%,situacao_nome.ilike.%picking%,situacao_nome.ilike.aguardando%,situacao_nome.ilike.%consertar%,situacao_nome.ilike.%andamento%,situacao_nome.ilike.%montar%,situacao_nome.ilike.impedid%")
@@ -69,7 +68,9 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       admin.from("oficina_travas").select("chave, pessoa, inicio, ate").limit(1000),
       admin.from("oficina_ausencias").select("*").gte("dia", desde).order("dia"),
       admin.from("oficina_trabalhos").select("bling_id, tipo, pessoa, inicio").is("fim", null),
+      admin.from("oficina_os").select("bling_id").not("sacola", "is", null),
     ]);
+    if (eq.error) return vazia(tabelaFaltando(eq.error) ? null : "Não consegui ler a oficina agora. Tente atualizar.", tabelaFaltando(eq.error));
     if (osR.error) throw new Error(osR.error.message);
     const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila);
     const ids = linhas.map((o) => Number(o.bling_id));
@@ -141,7 +142,6 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       return o;
     });
     // A OS saiu da fila: sacola vazia fica livre; com peça, espera o PCP desfazer (sacolas-servidor.ts).
-    const { data: presas } = await admin.from("oficina_os").select("bling_id").not("sacola", "is", null);
     const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && ATIVA_NA_OFICINA.has(o.st)));
     if (soltas.length) {
       const cheias = await admin.from("oficina_pecas").select("bling_id").eq("situacao", "ok").in("bling_id", soltas);

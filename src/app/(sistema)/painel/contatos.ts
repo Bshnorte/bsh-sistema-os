@@ -21,7 +21,7 @@ export const paraTela = (l: LinhaContato, nomes: ReadonlyMap<string, string>): C
  * Contatos que valem, do mais novo para o mais antigo: todos das OS abertas, mais os últimos 30 dias
  * das que já saíram (histórico). null = a tabela ainda não existe ou não deu para ler: a tela segue sem o Registrar.
  */
-export async function carregarContatos(abertas: ReadonlySet<number>, hoje: string): Promise<Contato[] | null> {
+export async function carregarContatos(osAbertas: ReadonlySet<number> | PromiseLike<ReadonlySet<number>>, hoje: string): Promise<Contato[] | null> {
   const admin = clienteAdmin();
   const linhas: LinhaContato[] = [];
   const desde = somarDias(hoje, -365);
@@ -31,6 +31,7 @@ export async function carregarContatos(abertas: ReadonlySet<number>, hoje: strin
     linhas.push(...((data ?? []) as LinhaContato[]));
     if (!data || data.length < 1000) break;
   }
+  const abertas = await osAbertas;
   const recente = somarDias(hoje, -30);
   const usadas = linhas.filter((l) => abertas.has(Number(l.bling_id)) || diaManaus(l.feito_em) >= recente);
   if (!usadas.length) return [];
