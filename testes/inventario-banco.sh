@@ -21,6 +21,7 @@ S
 P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null; P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null
 for i in 1 2; do P < supabase/migrations/20270105010000_inventario_loja_aberta.sql 2>/dev/null; done
 for i in 1 2; do P < supabase/migrations/20270106010000_inventario_folha_papel.sql 2>/dev/null; done
+for i in 1 2; do P < supabase/migrations/20270107010000_inventario_sacolas_conferidas.sql 2>/dev/null; done
 G="'00000000-0000-0000-0000-000000000001'"; ANA="'00000000-0000-0000-0000-000000000002'"; BIA="'00000000-0000-0000-0000-000000000003'"; V="'00000000-0000-0000-0000-000000000004'"
 u() { echo "'10000000-0000-0000-0000-$(printf %012d "$1")'"; }
 q() { P -c "select $1" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL' || true; }
@@ -130,6 +131,17 @@ confere "antes de ler o Bling, nada a recontar" nada "$(rec)"; le2
 # X-1 bate na prateleira (13 no Bling, 4 em sacola, 9 na folha) mas a sacola dele não foi contada; B2 deu zero e o Bling tem 5.
 confere "recontar só o que não bate, com zero automático" B2 "$(rec)"
 q "inventario_contar($(u 510),$ANA,$M1,$Z,0,1)" >/dev/null; le2; confere "recontou e deu o mesmo: sai da lista, a divergência fica" "nada -5" "$(rec) $(P -c "select trim_scale(divergencia) from inventario_contas(2) where produto_id=$Z")"
+# Sacolas conferidas: a lista do primeiro inventário é a do dia da conferência.
+sac() { P -c "select coalesce(r->>'erro',(select string_agg((s->>'l')||' '||(s->>'sit'),',') from jsonb_array_elements(r->'sacolas') s)) from inventario_sacolas_conferidas($(u "$1"),$G,2,$2) r"; }
+antiga() { P -c "set session_replication_role=replica; $1" >/dev/null; }
+confere "sacola igual à conferida" "S3 igual" "$(sac 600 false)"
+antiga "update inventario_sacolas_base set quantidade_esperada=2 where sessao_id=1 and produto_id=$X"; confere "mudou a quantidade: vai para contar" "S3 mudou" "$(sac 601 true)"
+antiga "update inventario_sacolas_base set quantidade_esperada=4 where sessao_id=1 and produto_id=$X; update inventario_posicoes set ordem_servico='1' where id=$S3"; confere "outra OS no mesmo número: vai para contar" "S3 nova" "$(sac 602 true)"
+T3=$(o2 S3); confere "nada foi gravado até aqui" "pendente pendente" "$(P -c "select status from inventario_posicoes where id=$T3") $(c $T3 $Y)"
+antiga "update inventario_posicoes set ordem_servico='95000' where id=$S3"
+confere "sacolas: só o gestor" "ERROR:  INV_SEM_ACESSO" "$(q "inventario_sacolas_conferidas($(u 603),$ANA,2,true)" | head -1)"
+sac 604 true >/dev/null; confere "igual entra contada, sem zero automático" "concluida 4 3 0" "$(P -c "select status from inventario_posicoes where id=$T3") $(c $T3 $Y) $(P -c "select count(*)||' '||count(*) filter (where automatico) from inventario_contagens where posicao_id=$T3")"
+confere "sacolas: reenvio não repete" "true 1" "$(P -c "select inventario_sacolas_conferidas($(u 604),$G,2,true)->>'repetida'") $(P -c "select count(*) from inventario_historico where sessao_id=2 and tipo_evento='sacolas_conferidas'")"
 confere "RLS em todas" 10 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
 A -d postgres -c "drop database if exists $DB with (force)"
 [ "$falhas" == 0 ] && echo "TUDO OK ($n)" || { echo "$falhas falha(s) de $n"; exit 1; }

@@ -118,6 +118,8 @@ export const PROBLEMA_FOLHA: Record<string, string> = {
   SERVICO: "é serviço, não entra na contagem", POSICAO_CONCLUIDA: "a posição já foi concluída na tela", JA_CONTADA: "já foi contada na tela, e a folha não apaga", LINHA_REPETIDA: "aparece duas vezes nesta posição",
 };
 export type ConferenciaFolha = { ok?: boolean; gravou?: boolean; repetida?: boolean; problemas?: number; linhas?: { n: number; sku: string | null; nome: string | null; casa: string | null; problema: string | null }[]; erro?: string };
+/** Sacolas de agora contra a lista do dia em que o gestor conferiu. */
+export type SacolaConferida = { id: number; l: string; os: string; sit: "igual" | "mudou" | "nova" | "oficina" | "feita" | "contando" };
 /** Contagem que veio da folha e ainda não foi refeita na tela. */
 export type DaFolha = { pos: number; l: string; produto: number; sku: string; nome: string; local: string; versao: number; dia: string };
 
@@ -153,6 +155,7 @@ export function resumoGrupos(l: Posicao[]): { g: string; total: number; ok: numb
 const ERROS: Record<string, string> = {
   SESSAO_FECHADA: "Este inventário não está aberto para contagem.", POSICAO_CONCLUIDA: "A posição já foi concluída: corrija a quantidade em vez de apagar.",
   ORIGEM_INSUFICIENTE: "A quantidade contada nesta posição é menor do que a que você quer tirar.", JA_EXISTE: "Já existe um inventário em andamento.",
+  SEM_CONFERENCIA: "Não há uma lista de sacolas anterior para comparar.",
   BASE_INCOMPLETA: "A leitura do Bling ainda não terminou.", POSICAO_REPETIDA: "Esta posição já existe.", JA_CONTADO: "Este produto já tem contagem: corrija a contagem antes.", DADOS: "Confira os dados e tente de novo.",
 };
 type RespostaBanco = { erro?: string; faltam?: number; posicoes?: number; duvidosos?: number; itens?: { sku: string; qtd: number }[]; atual?: Contagem };
