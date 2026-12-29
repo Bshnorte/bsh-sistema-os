@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { GRUPOS, lerQuantidade, nomeGrupo, ordenarItens, textoQtd, type Contagem as Cont, type Item, type Painel, type Posicao } from "@/lib/inventario";
+import { diaMes, GRUPOS, lerQuantidade, nomeGrupo, ordenarItens, textoQtd, type Contagem as Cont, type Item, type Painel, type Posicao } from "@/lib/inventario";
+import PecaInventariada from "@/componentes/PecaInventariada";
 import { Janela } from "../pcp/ui";
 import { chaveFila, dataHora, ler, mandarSeguro, SEM_REDE, type Fila } from "./ajuda";
 import { Devolver } from "./Devolver";
@@ -22,7 +23,7 @@ export function Contagem({ painel, pos, abrir, fila, gravar, ouvinteRef, atualiz
   const [filtro, setFiltro] = useState(""), [soPendentes, setSoPendentes] = useState(false), [quantos, setQuantos] = useState(POR_VEZ);
   const [janela, setJanela] = useState<{ tipo: "devolver" | "historico"; item: Item } | { tipo: "concluir" | "reabrir" | "historico-pos" } | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const vez = useRef(0);
+  const vez = useRef(0), folha = painel.folhas?.find((f) => f.pos.includes(pos.id));
 
   const carregar = useCallback(async () => {
     const minha = ++vez.current;
@@ -81,7 +82,7 @@ export function Contagem({ painel, pos, abrir, fila, gravar, ouvinteRef, atualiz
       <section className="of-cx inv-pos" data-teste="inv-posicao-atual" data-status={pos.s}>
         <header className="of-entre">
           <h2>{pos.t === "sacola" ? "SACOLA" : "POSIÇÃO"}: {pos.l}{pos.os && pos.t === "sacola" && <small> da OS {pos.os}</small>}</h2>
-          <span className={`of-tg ${pos.s === "concluida" ? "o" : pos.s === "em_contagem" ? "a" : ""}`}>{pos.s === "concluida" ? `Concluída por ${pos.por}, ${dataHora(pos.em)}` : pos.s === "em_contagem" ? `Em contagem, ${pos.por}` : "Pendente"}</span>
+          <span className={`of-tg ${pos.s === "concluida" ? "o" : pos.s === "em_contagem" ? "a" : ""}`}>{pos.s === "concluida" ? (folha ? `Contada na folha${folha.contador ? ` por ${folha.contador}` : ""}, ${diaMes(folha.dia)}` : `Concluída por ${pos.por}, ${dataHora(pos.em)}`) : pos.s === "em_contagem" ? `Em contagem, ${pos.por}` : "Pendente"}</span>
         </header>
         {pos.t === "sem_local" && <p className="of-am">Estes produtos não têm no Bling um endereço que exista na loja. Conte cada um na posição em que ele aparecer, pela busca acima. Esta lista fecha por último.</p>}
         {pos.s === "concluida" && aberta && <p className="of-s">Posição concluída. Mudar uma quantidade aqui é uma correção e fica no histórico.</p>}
@@ -186,7 +187,7 @@ function Busca({ painel, pos, aberta, abrir, achei }: { painel: Painel; pos: Pos
       {mostra && erro && <p className="of-r">Não consegui buscar agora.</p>}
       {mostra && !erro && (r?.t !== t.trim() ? <p className="of-s">Procurando…</p> : !r.l.length ? <p className="of-s">Nenhum produto com esse código ou nome na base deste inventário.</p> : (
         <ul className="of-lista" data-teste="inv-resultados">{r.l.map((x) => (
-          <li key={x.id}><span><b>{x.sku || "sem código"}</b> {x.nome}<small>{x.casa ? `Endereço: ${x.casa}` : "Sem cadastro no Bling"}. Bling {textoQtd(x.bling)}{x.outros.length ? `. Contado em ${x.outros.map((o) => `${o.l} (${textoQtd(o.q)})`).join(", ")}` : ""}</small></span>
+          <li key={x.id}><span><b>{x.sku || "sem código"}</b> {x.nome}<small>{x.casa ? `Endereço: ${x.casa}` : "Sem cadastro no Bling"}. Bling {textoQtd(x.bling)}{x.outros.length ? `. Contado em ${x.outros.map((o) => `${o.l} (${textoQtd(o.q)})`).join(", ")}` : ""}</small><PecaInventariada codigo={x.sku} /></span>
             <span className="of-acoes">{aberta && x.pos !== pos.id && <button type="button" className="of-b p" onClick={() => { achei(x); setT(""); }} data-teste="inv-achei">Achei em {pos.l}</button>}{x.pos && (x.pos !== pos.id ? <button type="button" className="of-b" onClick={() => { abrir(x.pos!); setT(""); }}>Abrir {x.casa}</button> : <span className="of-s">É daqui: está na lista abaixo</span>)}</span></li>))}</ul>
       ))}
     </section>

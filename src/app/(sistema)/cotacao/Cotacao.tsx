@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition, type Dispatch, typ
 import { useRouter } from "next/navigation";
 import { VistaExplodida, type ControleVista } from "@/componentes/BibliotecaTecnica";
 import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
+import PecaInventariada from "@/componentes/PecaInventariada";
 import { chavePeca } from "@/componentes/ListaRapida";
 import type { PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import {
@@ -151,7 +152,7 @@ export default function Cotacao({ blingLigado, venda = null }: { blingLigado: bo
       return (
         <span>
           {t.valor === null ? <span className="suave pequeno">sem preço</span> : <>{dinheiro(t.valor)} <span className={`selo-preco ${t.selo}`}>{SELO_TEXTO[t.selo]}</span></>}
-          <span className="ref-preco"> · <EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+          <span className="ref-preco"> · <EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""} <PecaInventariada codigo={i.codigo} /></span>
         </span>
       );
     },
@@ -329,7 +330,7 @@ export function LinhaItem({ item: i, mudar, tirar }: { item: ItemCotacao; mudar:
       <div className="cot-item-linha pequeno">
         <span className="suave">custo {dinheiro(i.custo)}{i.origemCusto === "site" ? " (site Bosch)" : i.origemCusto === "makita" ? " (Makita)" : ""}</span>
         <span className={baixa ? "aviso-texto" : "ok-texto"} title={`Regra: ${alvo}%`}>margem {pct(m)}</span>
-        <span className="suave"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""}</span>
+        <span className="suave"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} rotulo="loja" />{i.marca === "Makita" ? ` · Makita ${saldo(i.saldoMakita)}` : ""} <PecaInventariada codigo={i.codigo} /></span>
         {i.idBling ? (
           <span className={`cot-local${i.localizacao ? "" : " vazio"}`} title="Localização no estoque (cadastro do Bling)" data-teste="local-estoque">
             📍 {i.localizacao === undefined ? "…" : i.localizacao || "sem local"}
@@ -366,7 +367,7 @@ export function Resultados({ resultado, naLista, por }: { resultado: { itens: It
                   <td className="num nowrap">{p.valor === null ? <span className="suave">sem preço</span> : <>{dinheiro(p.valor)}<br /><span className={`selo-preco ${p.selo}`}>{SELO_TEXTO[p.selo]}</span></>}</td>
                   <td className="num nowrap">{dinheiro(i.custo)}</td>
                   <td className="num">{pct(margem(i.custo, p.valor))}</td>
-                  <td className="num"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} /></td>
+                  <td className="num"><EstoqueLivre codigo={i.codigo} saldo={i.saldoBling} /><PecaInventariada codigo={i.codigo} /></td>
                   <td className="num">{i.marca === "Makita" ? saldo(i.saldoMakita) : "–"}</td>
                   <td>
                     <button type="button" className={naLista.has(i.chave) ? "secundario" : ""} onClick={() => por(i)}>{naLista.has(i.chave) ? "+1" : "Pôr"}</button>

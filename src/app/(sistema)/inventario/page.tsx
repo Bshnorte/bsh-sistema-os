@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "../pcp/oficina.css";
 import "./inventario.css";
 import type { Painel } from "@/lib/inventario";
-import { lerSessoes, podeInventario, rpc, SemSql } from "@/lib/inventario-servidor";
+import { lerFolhas, lerSessoes, podeInventario, rpc, SemSql } from "@/lib/inventario-servidor";
 import { usuarioAtual } from "@/lib/usuario";
 import { Inventario } from "./Inventario";
 
@@ -19,7 +19,7 @@ export default async function PaginaInventario({ searchParams }: { searchParams:
   try {
     const sessoes = await lerSessoes(), pedida = Number((await searchParams).s);
     const s = sessoes.find((x) => x.id === pedida) ?? sessoes.find((x) => x.status === "aberta" || x.status === "preparando") ?? sessoes.find((x) => x.status === "concluida");
-    if (s) painel = await rpc<Painel>("painel", { p_sessao: s.id });
+    if (s) { const [p, folhas] = await Promise.all([rpc<Painel>("painel", { p_sessao: s.id }), lerFolhas(s.id)]); painel = { ...p, folhas }; }
   } catch (e) {
     if (!(e instanceof SemSql)) console.error("inventario tela", e instanceof Error ? e.message : e);
     return e instanceof SemSql ? <Aviso titulo="Falta um passo para ligar esta tela" texto="O SQL do inventário (20270104010000) ainda não foi rodado no Supabase. Depois de rodar, atualize esta página." />

@@ -1,9 +1,10 @@
 import { ErroBling } from "@/lib/bling";
 import { textoErro } from "@/lib/inventario";
-import { buscar, daFolha, lancarFolha, leiturasFaltam, lerNaHora, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
+import { ajustar, lerAjustes } from "@/lib/inventario-ajuste-servidor";
+import { buscar, lancarFolha, leiturasFaltam, lerFolhas, lerNaHora, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
 
 // Inventário: leituras (GET) e gravações (POST). Rota, e não ação de tela, porque o Next faz as ações uma de cada
-// vez e a contagem não pode esperar na fila. Nada vai ao Bling.
+// vez e a contagem não pode esperar na fila. Só "ajustar", do gestor, escreve no Bling.
 export const maxDuration = 120;
 
 const responder = (x: unknown, status = 200) => Response.json(x, { status, headers: { "Cache-Control": "no-store" } });
@@ -27,10 +28,11 @@ export async function GET(req: Request) {
   const p = new URL(req.url).searchParams, sessao = inteiro(p.get("sessao")), pos = inteiro(p.get("pos"));
   try {
     switch (p.get("ver")) {
-      case "painel": { const [p1, faltaLer, recontar] = await Promise.all([rpc<object>("painel", { p_sessao: sessao }), leiturasFaltam(sessao), daFolha(sessao, true)]); return responder(p1 && { ...p1, faltaLer, recontar }); }
+      case "painel": { const [p1, faltaLer, folhas] = await Promise.all([rpc<object>("painel", { p_sessao: sessao }), leiturasFaltam(sessao), lerFolhas(sessao)]); return responder(p1 && { ...p1, faltaLer, folhas }); }
       case "posicao": return responder(await rpc("posicao", { p_posicao: pos }));
       case "busca": return responder(await buscar(sessao, String(p.get("q") ?? "").slice(0, 80), pos));
       case "historico": return responder(await rpc("historico_ler", { p_sessao: sessao, p_posicao: pos || null, p_produto: inteiro(p.get("produto")) || null, p_antes: inteiro(p.get("antes")) || null }));
+      case "ajustes-bling": return eu.perfil === "gestor" ? responder(await lerAjustes(sessao)) : NEGADO();
       case "ajustes": {
         if (eu.perfil !== "gestor") return NEGADO();
         const [validar, pessoas, sessoes] = await Promise.all([sessao ? rpc("validar", { p_sessao: sessao }) : null, lerPessoas(), lerSessoes()]);
@@ -69,14 +71,15 @@ export async function POST(req: Request) {
     if (b.acao === "status" && b.status === "concluida") {
       const n = await leiturasFaltam(sessao);
       if (n) return responder({ codigo: "FALTA_LER", erro: `Ainda falta ler no Bling o saldo de ${n} contagens. Deixe a tela aberta e tente de novo em instantes.` });
-      const r = (await daFolha(sessao, true)).length;
-      if (r) return responder({ codigo: "FALTA_RECONTAR", erro: `Falta contar de novo ${r} ${r === 1 ? "peça" : "peças"} da folha de papel. Veja a aba Recontar.` });
     }
     if (b.acao === "folha") {
       const dia = String(b.dia ?? ""), itens = Array.isArray(b.itens) ? (b.itens as Record<string, unknown>[]) : [], concluir = Array.isArray(b.concluir) ? b.concluir.map(inteiro) : [];
       const certos = itens.map((x) => ({ n: inteiro(x?.n), pos: inteiro(x?.pos), codigo: String(x?.codigo ?? "").slice(0, 80), qtd: Number(x?.qtd) }));
       if (!op || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(Date.parse(dia)) || certos.length > 3000 || certos.some((x) => !x.pos || !Number.isFinite(x.qtd)) || concluir.some((x) => !x)) return invalido();
       const r = await lancarFolha(u, sessao, op, dia, certos, concluir, b.gravar === true);
+      // A folha já valeu: se só o nome falhar, dá para escrever de novo na mesma tela.
+      const contador = String(b.contador ?? "").trim();
+      if (!r.erro && b.gravar === true && contador) await rpc("folha_contador", { p_usuario: u, p_sessao: sessao, p_lote: op, p_nome: contador }).catch((e: unknown) => console.error("inventario contador", e instanceof Error ? e.message : e));
       return responder(r.erro ? { ...r, codigo: r.erro, erro: textoErro(r as Parameters<typeof textoErro>[0]) } : r);
     }
     switch (b.acao) {
@@ -86,6 +89,13 @@ export async function POST(req: Request) {
       case "status": return await gravar("status", { p_sessao: sessao, p_status: String(b.status) });
       case "classificar": return await gravar("classificar", { p_produto: produto, p_inventariar: b.inventariar === true });
       case "sacolas": return op ? await gravar("sacolas_conferidas", { p_operacao: op, p_sessao: sessao, p_gravar: b.gravar === true }) : invalido();
+      case "contador": return uuid(b.lote) ? await gravar("folha_contador", { p_sessao: sessao, p_lote: b.lote, p_nome: String(b.nome ?? "") }) : invalido();
+      case "ajustar": {
+        const dif = Number(b.dif);
+        if (!sessao || !produto || !Number.isFinite(dif) || !dif) return invalido();
+        const r = await ajustar(u, sessao, produto, dif, inteiro(b.desfaz) || null);
+        return responder(r.erro ? { ...r, codigo: r.erro, erro: textoErro(r) } : r);
+      }
       case "juntar": return await gravar("juntar", { p_sessao: sessao, p_de: pos, p_para: inteiro(b.destino) });
       case "acesso": return uuid(b.pessoa) ? await gravar("acesso", { p_pessoa: b.pessoa, p_liberar: b.liberar === true }) : invalido();
     }

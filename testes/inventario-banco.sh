@@ -22,6 +22,7 @@ P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null; P < supabase/
 for i in 1 2; do P < supabase/migrations/20270105010000_inventario_loja_aberta.sql 2>/dev/null; done
 for i in 1 2; do P < supabase/migrations/20270106010000_inventario_folha_papel.sql 2>/dev/null; done
 for i in 1 2; do P < supabase/migrations/20270107010000_inventario_sacolas_conferidas.sql 2>/dev/null; done
+for m in 20270108010000_inventario_peca_inventariada 20270109010000_inventario_ajuste_bling; do for i in 1 2; do P < supabase/migrations/$m.sql 2>/dev/null; done; done
 G="'00000000-0000-0000-0000-000000000001'"; ANA="'00000000-0000-0000-0000-000000000002'"; BIA="'00000000-0000-0000-0000-000000000003'"; V="'00000000-0000-0000-0000-000000000004'"
 u() { echo "'10000000-0000-0000-0000-$(printf %012d "$1")'"; }
 q() { P -c "select $1" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL' || true; }
@@ -142,6 +143,37 @@ antiga "update inventario_posicoes set ordem_servico='95000' where id=$S3"
 confere "sacolas: só o gestor" "ERROR:  INV_SEM_ACESSO" "$(q "inventario_sacolas_conferidas($(u 603),$ANA,2,true)" | head -1)"
 sac 604 true >/dev/null; confere "igual entra contada, sem zero automático" "concluida 4 3 0" "$(P -c "select status from inventario_posicoes where id=$T3") $(c $T3 $Y) $(P -c "select count(*)||' '||count(*) filter (where automatico) from inventario_contagens where posicao_id=$T3")"
 confere "sacolas: reenvio não repete" "true 1" "$(P -c "select inventario_sacolas_conferidas($(u 604),$G,2,true)->>'repetida'") $(P -c "select count(*) from inventario_historico where sessao_id=2 and tipo_evento='sacolas_conferidas'")"
-confere "RLS em todas" 10 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
+# A peça já foi inventariada? Ensaio não vale; a folha guarda o dia e quem contou.
+pc() { P -c "select inventario_pecas(array['$1'])->'$1'"; }
+confere "ensaio aberto não conta como inventariada" "" "$(P -c "update inventario_sessoes set ensaio=true where id=1" 2>&1)$(pc X1)"
+P -c "update inventario_sessoes set ensaio=false where id=2" >/dev/null
+confere "X-1: posição e sacola contadas" '2026-12-20 null LOC 1=9 S3=4' "$(P -c "select least(j->>'dia','2026-12-20')||' '||coalesce(j->'falta'->>0,'null')||' '||(select string_agg((c->>'l')||'='||trim_scale((c->>'q')::numeric),' ') from jsonb_array_elements(j->'contada') c) from (select inventario_pecas(array['X1','NADA'])->'X1' j) x")"
+confere "C3: começou e não terminou" '["LOC 8", "SEM"] S3' "$(P -c "select (j->>'falta')||' '||(j->'contada'->0->>'l') from (select inventario_pecas(array['C3'])->'C3' j) x")"
+confere "código que não existe não vem" "{}" "$(P -c "select inventario_pecas(array['NADA',''])")"
+confere "folha: as posições que ela concluiu" "2026-12-20 LOC 1,LOC 5" "$(P -c "select (f->>'dia')||' '||(select string_agg(localizacao,',' order by ordem) from inventario_posicoes where to_jsonb(id) <@ (f->'pos')) from jsonb_array_elements(inventario_folhas_ler(2)) f")"
+confere "quem contou: só o gestor" "ERROR:  INV_SEM_ACESSO" "$(q "inventario_folha_contador($ANA,2,$(u 502),'Caio')" | head -1)"
+confere "quem contou: folha que não existe" DADOS "$(q "inventario_folha_contador($G,2,$(u 999),'Caio')->>'erro'")"
+confere "quem contou: grava e corrige" "true true Caio 2" "$(q "inventario_folha_contador($G,2,$(u 502),'Cao')->>'ok'") $(q "inventario_folha_contador($G,2,$(u 502),' Caio ')->>'ok'") $(P -c "select inventario_folhas_ler(2)->0->>'contador'") $(P -c "select count(*) from inventario_historico where tipo_evento='folha_contador'")"
+# Ajuste no Bling. B2: contou 0, o Bling tinha 5.
+aj() { P -c "select coalesce(string_agg((x->>'sku')||' '||trim_scale((x->>'saldo')::numeric)||' '||trim_scale((x->>'dif')::numeric),','),'nada') from jsonb_array_elements(inventario_ajuste_lista(2)->'faltam') x"; }
+ab() { q "inventario_ajuste_abrir($1,2,$2,$3,$4,77,$5)"; }
+confere "ajuste: só o que está completo e não bate" "B2 5 -5" "$(aj)"
+confere "ajuste: só o gestor" "ERROR:  INV_SEM_ACESSO" "$(ab "$ANA" $Z -5 5 null | head -1)"
+confere "ajuste: diferença velha é recusada" AJUSTE_MUDOU "$(ab "$G" $Z -4 5 null | grep -o AJUSTE_MUDOU)"
+confere "ajuste: o Bling mudou depois da contagem" SALDO_MUDOU "$(ab "$G" $Z -5 4 null | grep -o SALDO_MUDOU)"
+P -c "update inventario_sessoes set ensaio=true where id=2" >/dev/null; confere "ajuste: ensaio nunca vai ao Bling" AJUSTE_SO_OFICIAL "$(ab "$G" $Z -5 5 null | grep -o AJUSTE_SO_OFICIAL)"; P -c "update inventario_sessoes set ensaio=false where id=2" >/dev/null
+confere "ajuste: abre uma vez só" "true AJUSTE_MUDOU" "$(ab "$G" $Z -5 5 null | grep -o true) $(ab "$G" $Z -5 5 null | grep -o AJUSTE_MUDOU)"
+AJ=$(P -c "select max(id) from inventario_ajustes"); confere "ajuste: sem confirmação trava o código" nada "$(aj)"
+q "inventario_ajuste_fechar($G,$AJ,'recusado',null,'teste')" >/dev/null; confere "ajuste: recusado volta para a lista" "B2 5 -5" "$(aj)"
+ab "$G" $Z -5 5 null >/dev/null; AJ=$(P -c "select max(id) from inventario_ajustes"); q "inventario_ajuste_fechar($G,$AJ,'feito',1,'')" >/dev/null; confere "ajuste: feito sai da lista" nada "$(aj)"
+confere "ajuste: feito não muda mais" DADOS "$(q "inventario_ajuste_fechar($G,$AJ,'recusado',null,'')->>'erro'")"
+confere "desfazer: quantidade errada é recusada" DADOS "$(ab "$G" $Z 4 0 $AJ | grep -o DADOS)"
+ab "$G" $Z 5 0 $AJ >/dev/null; confere "desfazer: uma vez só" AJUSTE_REPETIDO "$(ab "$G" $Z 5 0 $AJ | grep -o AJUSTE_REPETIDO)"
+q "inventario_ajuste_fechar($G,(select max(id) from inventario_ajustes),'feito',2,'')" >/dev/null; confere "desfeito volta para a lista" "B2 5 -5" "$(aj)"
+# Ajustou para zero e depois a peça apareceu em outro lugar: a diferença nova é só o que falta.
+ab "$G" $Z -5 5 null >/dev/null; q "inventario_ajuste_fechar($G,(select max(id) from inventario_ajustes),'feito',3,'')" >/dev/null
+q "inventario_contar($(u 700),$ANA,$M8,$Z,2,0)" >/dev/null; q "inventario_leituras_gravar($G,2,'[{\"pos\":$M8,\"produto\":$Z,\"versao\":1,\"saldo\":0,\"separado\":0}]')" >/dev/null
+confere "achada depois do ajuste: entra só o que apareceu" "B2 0 2" "$(aj)"
+confere "RLS em todas" 12 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
 A -d postgres -c "drop database if exists $DB with (force)"
 [ "$falhas" == 0 ] && echo "TUDO OK ($n)" || { echo "$falhas falha(s) de $n"; exit 1; }

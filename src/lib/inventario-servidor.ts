@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { locaisPorId } from "@/lib/cotacao-servidor";
-import { classificar, montarPosicoes, separadas, type ConferenciaFolha, type DaFolha, type PecaDeSacola, type Relatorio } from "@/lib/inventario";
+import { classificar, montarPosicoes, separadas, type ConferenciaFolha, type DaFolha, type FolhaLancada, type PecaDeSacola, type Relatorio } from "@/lib/inventario";
 import { normalizar, chaveCodigo } from "@/lib/makita";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { usuarioAtual, type UsuarioAtual } from "@/lib/usuario";
@@ -157,7 +157,9 @@ export async function lerNaHora(eu: string, sessao: number): Promise<{ ok: true;
   return { ok: true, faltam: Math.max(0, faltam - r.lidos) };
 }
 
-export const daFolha = (sessao: number, recontar: boolean) => rpc<DaFolha[]>("papel_lista", { p_sessao: sessao, p_recontar: recontar });
+export const daFolha = (sessao: number) => rpc<DaFolha[]>("papel_lista", { p_sessao: sessao, p_recontar: false });
+/** Sem o SQL 20270108010000 a tela segue como antes, só sem o nome de quem contou no papel. */
+export const lerFolhas = (sessao: number) => rpc<FolhaLancada[]>("folhas_ler", { p_sessao: sessao }).catch((e: unknown) => { if (e instanceof SemSql) return []; throw e; });
 
 /** Confere a folha contra o cadastro; com `gravar`, lança tudo de uma vez ou nada. */
 export const lancarFolha = (eu: string, sessao: number, op: string, dia: string, itens: { n: number; pos: number; codigo: string; qtd: number }[], concluir: number[], gravar: boolean) =>
@@ -165,7 +167,7 @@ export const lancarFolha = (eu: string, sessao: number, op: string, dia: string,
     p_itens: itens.map((x) => ({ n: x.n, pos: x.pos, sku: x.codigo.trim(), chave: chaveCodigo(x.codigo), qtd: x.qtd })) });
 
 export async function lerRelatorio(sessao: number): Promise<Relatorio> {
-  const [r, folha] = await Promise.all([rpc<Relatorio>("relatorio", { p_sessao: sessao }), daFolha(sessao, false)]);
+  const [r, folha] = await Promise.all([rpc<Relatorio>("relatorio", { p_sessao: sessao }), daFolha(sessao)]);
   const dias = new Map(folha.map((x) => [`${x.l}|${x.sku}`, x.dia]));
   return { ...r, contagens: r.contagens.map((x) => ({ ...x, papel: dias.get(`${x.pos}|${x.sku}`) })) };
 }

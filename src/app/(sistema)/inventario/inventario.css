@@ -31,7 +31,7 @@
   .of .inv-c .of-b, .of input.inv-qtd { min-height: 48px; } .of .inv-concluir { width: 100%; } .inv .of-lista li { flex-wrap: wrap; } .of .inv .of-b, .inv .of-acoes .of-b { min-height: 42px; }
 }
 .of .inv-folha textarea { width: 100%; min-height: 220px; font: 15px/1.5 ui-monospace, monospace; } .inv-folha .of-lista { max-height: 50vh; overflow: auto; } .of .inv-ruim { color: var(--ve); font-weight: 600; }
-.inv-rec { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--li); } .inv-rec small { display: block; }
+.inv-aj { max-height: 60vh; overflow: auto; } .of .inv-aj .inv-caixa { align-items: flex-start; } .inv-aj small { display: block; }
 /* A Chavinha fica por cima do canto: sobra espaço no fim da página e, no celular, ela só aparece quando há recado. */
 .inv { padding-bottom: 92px; }
 @media (max-width: 760px) { body:has(.inv) .chv-botao:not(.pendente):not(:has(.chv-contador)) { display: none; } }
