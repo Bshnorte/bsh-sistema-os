@@ -58,7 +58,7 @@ export const buscar = (sessao: number, texto: string, posicao: number) => {
 
 // ───────────── leitura da base, em passos curtos ─────────────
 
-type Produto = { id: number; codigo?: string; nome?: string; tipo?: string; formato?: string };
+type Produto = { id: number; codigo?: string; nome?: string; tipo?: string; formato?: string; estoque?: { saldoVirtualTotal?: number } };
 type Estado = { produtos: number; semSaldo: number; proximosSaldos: number[]; semLocal: number; proximosLocais: number[]; antigos: number; proximosAntigos: number[]; localMaisAntigo: string | null; enderecos: string[] };
 export type Passo = { erro?: string; fim?: true; pagina?: number | null; texto: string };
 const PAGINAS_POR_PASSO = 5, POR_PEDIDO = 50;

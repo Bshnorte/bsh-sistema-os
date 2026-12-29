@@ -51,10 +51,14 @@ export function montarPosicoes(originais: string[], sacolas: { posicao: string; 
   return { posicoes, enderecos: enderecos.map(({ original, posicao, normalizada }) => ({ original, posicao, normalizada })) };
 }
 
-/** S = serviço no Bling. Kit, produto-pai de variação e nome de serviço em cadastro de produto: o gestor decide. */
-export function classificar(p: { tipo?: string; formato?: string; nome?: string }): "inventariar" | "duvidoso" | "servico" {
+/**
+ * S = serviço no Bling. Kit, produto-pai de variação, nome de serviço em cadastro de produto e cadastro genérico com
+ * saldo de enfeite ("Maquina usada", 10 milhões): o gestor decide. O saldo aqui (virtual, da lista) só serve de sinal.
+ */
+export function classificar(p: { tipo?: string; formato?: string; nome?: string; estoque?: { saldoVirtualTotal?: number } }): "inventariar" | "duvidoso" | "servico" {
   if (p.tipo === "S") return "servico";
   if ((p.tipo && p.tipo !== "P") || (p.formato && p.formato !== "S")) return "duvidoso";
+  if (Math.abs(p.estoque?.saldoVirtualTotal ?? 0) >= 100_000) return "duvidoso";
   return /^\s*(servi[cç]o|m[aã]o de obra|taxa|frete)\b/i.test(p.nome ?? "") ? "duvidoso" : "inventariar";
 }
 

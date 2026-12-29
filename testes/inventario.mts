@@ -20,6 +20,7 @@ ok(m.posicoes.filter((p) => p.tipo === "sacola").map((p) => p.localizacao), ["S7
 ok(m.enderecos.find((x) => x.original === "GAV 5"), { original: "GAV 5", posicao: "LOC 5", normalizada: "LOC 5" }, "original preservado");
 
 ok(["S", "P", "N", "P", "P"].map((tipo, i) => classificar({ tipo, formato: i === 3 ? "E" : "S", nome: i === 4 ? "SERVIÇO DE MANUTENÇÃO" : "Rotor" })), ["servico", "inventariar", "duvidoso", "duvidoso", "duvidoso"], "classificação");
+ok([4337, 10_000_448].map((n) => classificar({ tipo: "P", formato: "S", nome: "Maquina usada", estoque: { saldoVirtualTotal: n } })), ["inventariar", "duvidoso"], "saldo de enfeite vai para o gestor classificar");
 ok(["", "0", "2,5", "-1", "abc", "1e3", "12"].map(lerQuantidade), [null, 0, 2.5, undefined, undefined, undefined, 12], "quantidade; vazio não é zero");
 
 const l = { sku: "=1+1", id: 5, nome: 'Rotor "A"; B', original: "GAV 2", local: "LOC 2", normalizada: "LOC 2", onde: "", bling: 4, esperado: 3, fora: 1, sacolas: 3, posicoes: 1.5, completo: true, dif: -0.5, cls: "inventariar", statusPos: "concluida", rep: null, pend: null };
