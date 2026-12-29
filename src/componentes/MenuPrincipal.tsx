@@ -35,11 +35,12 @@ export function MenuPrincipal({ itens, children }: { itens: Item[]; children?: R
     if (caminho.startsWith("/clientes")) router.push("/clientes");
     else if (caminho === "/" || caminho.startsWith("/atendimentos")) router.push("/");
   };
+  // prefetch={false}: as telas são todas dinâmicas e a pré-carga não traz nada pronto; eram ~30 pedidos por página aberta.
   return (
     <>
       <nav aria-label="Menu principal" className="abas">
         {itens.map((i) => (
-          <Link key={i.href} href={destino(i.href)} className={ativo(i.href) ? "ativa" : undefined} aria-current={ativo(i.href) ? "page" : undefined}>
+          <Link key={i.href} href={destino(i.href)} prefetch={false} className={ativo(i.href) ? "ativa" : undefined} aria-current={ativo(i.href) ? "page" : undefined}>
             {i.rotulo}
           </Link>
         ))}
@@ -48,7 +49,7 @@ export function MenuPrincipal({ itens, children }: { itens: Item[]; children?: R
         {cliente && (
           <span className="cliente-atual" data-teste="cliente-atual">
             <span className="rotulo">Cliente:</span>
-            <Link href={`/clientes/${cliente.id}`} title={`${cliente.nome} (abrir a ficha)`}>{cliente.nome}</Link>
+            <Link href={`/clientes/${cliente.id}`} prefetch={false} title={`${cliente.nome} (abrir a ficha)`}>{cliente.nome}</Link>
             <button type="button" onClick={limpar} title="Limpar o cliente e buscar outro" data-teste="limpar-cliente">✕ Limpar</button>
           </span>
         )}

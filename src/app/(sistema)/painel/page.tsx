@@ -20,14 +20,16 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const gestor = usuario.perfil === "gestor";
   const p = await searchParams;
   const hoje = hojeManaus();
-  const [dados, pref, encerradas, resultado, guardados] = await Promise.all([
-    carregarPainel(), preferenciasDoUsuario(usuario.id), contarEncerradas(),
+  const painel = carregarPainel();
+  const [dados, pref, encerradas, resultado, guardados, contatos, locais, usuarios] = await Promise.all([
+    painel, preferenciasDoUsuario(usuario.id), contarEncerradas(),
     carregarResultado(hoje).catch((e) => { console.error("[painel] metas:", e instanceof Error ? e.message : e); return null; }),
     cookies(),
+    carregarContatos(painel.then((d) => new Set(d.lista.map((o) => o.bling_id))), hoje).catch(() => null),
+    painel.then((d) => lerLocais(clienteAdmin(), d.lista.map((o) => o.bling_id))),
+    gestor ? usuariosDoSistema() : [],
   ]);
   const { vendedores } = dados;
-  const ids = dados.lista.map((o) => o.bling_id);
-  const [contatos, locais] = await Promise.all([carregarContatos(new Set(ids), hoje).catch(() => null), lerLocais(clienteAdmin(), ids)]);
   // Nenhum local lido = a leitura falhou: não escreve "sem local" em todas.
   const lista = !locais.size ? dados.lista : dados.lista.map((o) => ({ ...o, local: (locais.get(o.bling_id) ?? "").trim().toUpperCase() }));
 
@@ -36,7 +38,6 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const abertas = new Map<number, number>();
   for (const o of dados.lista) if (o.vendedor != null) abertas.set(o.vendedor, (abertas.get(o.vendedor) ?? 0) + 1);
   const codigos = [...new Set([...abertas.keys(), ...vendedores.keys()])].sort((a, b) => (abertas.get(b) ?? 0) - (abertas.get(a) ?? 0));
-  const usuarios = gestor ? await usuariosDoSistema() : [];
 
   return (
     <div className="tela-painel">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { clienteAdmin } from "@/lib/supabase/admin";
+import { exigirOficina } from "@/lib/usuario";
 import { diaDe, diaIso, esperaRemontar, limite, porSaida, textoSaida, travas } from "@/lib/oficina";
 import { verOs } from "@/lib/oficina-visao";
 import { criticasDoSetor, diasDoSetor, indicadores, lerPeriodo, segundaDe } from "@/lib/oficina-setor";
@@ -18,11 +19,13 @@ async function esperandoCliente(): Promise<Consulta[]> {
 }
 
 export default async function PaginaOficina({ searchParams }: { searchParams: Promise<{ p?: string; de?: string; ate?: string }> }) {
+  await exigirOficina(); // confere o perfil antes de ler qualquer coisa
+  const esperando = esperandoCliente().catch(() => []);
   const d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
   const coord = x.equipe.find((p) => p.coordenador), titulo = { titulo: "Visão do setor", sub: coord ? `${coord.nome}, coordenador da oficina` : undefined };
   if (d.of.semSql || d.of.erro) return <Tela setor="oficina" {...titulo} dados={d}>{null}</Tela>;
   const periodo = lerPeriodo(await searchParams, hoje), seg = segundaDe(hoje), de = Math.min(seg - 7, periodo.de), ate = seg + 26;
-  const [h, orcadas] = await Promise.all([carregarHistorico(de), esperandoCliente()]);
+  const [h, orcadas] = await Promise.all([carregarHistorico(de), esperando]);
   const dias = diasDoSetor(q, q.pl, h.feitos, de, ate), naTela = dias.filter((y) => y.dia >= seg - 7);
   const inicio = Object.values(h.desde).filter((y): y is number => y != null);
   const usadas = new Set([...naTela.flatMap((y) => y.blocos.map((b) => b.id)), ...criticasDoSetor(q, h.feitos).map((c) => c.id)]);

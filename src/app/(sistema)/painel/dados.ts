@@ -75,25 +75,24 @@ type Linha = {
 };
 type Resposta<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
 
-async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>): Promise<T[]> {
+/** `juntas`: páginas de mil pedidas ao mesmo tempo, para leitura grande não ficar em fila. */
+async function lerTudo<T>(ler: (de: number, ate: number) => Resposta<T>, juntas = 1): Promise<T[]> {
   const todas: T[] = [];
-  for (let de = 0; ; de += 1000) {
-    const { data, error } = await ler(de, de + 999);
-    if (error) throw new Error(`Não consegui ler as OS do painel: ${error.message}`);
-    todas.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
+  for (let de = 0; ; de += 1000 * juntas) {
+    const paginas = await Promise.all(Array.from({ length: juntas }, (_, i) => ler(de + i * 1000, de + i * 1000 + 999)));
+    for (const { data, error } of paginas) {
+      if (error) throw new Error(`Não consegui ler as OS do painel: ${error.message}`);
+      todas.push(...(data ?? []));
+      if (!data || data.length < 1000) return todas;
+    }
   }
-  return todas;
 }
 
 async function emLotes<T>(ids: (number | string)[], ler: (lote: never[]) => Resposta<T>): Promise<T[] | null> {
-  const todas: T[] = [];
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await ler(ids.slice(i, i + 200) as never[]);
-    if (error) return null;
-    todas.push(...(data ?? []));
-  }
-  return todas;
+  const lotes: never[][] = [];
+  for (let i = 0; i < ids.length; i += 200) lotes.push(ids.slice(i, i + 200) as never[]);
+  const r = await Promise.all(lotes.map((l) => ler(l)));
+  return r.some((x) => x.error) ? null : r.flatMap((x) => x.data ?? []);
 }
 
 /** OS com sacola, ou com peças que já foram da sacola para a oficina (`n` vazio). Sem conseguir ler, o ícone só não aparece. */
@@ -120,6 +119,7 @@ const lerHistorico = unstable_cache(
     const linhas = await lerTudo<{ data: string | null; situacao_nome: string | null; total: number | string | null; equipamento: string | null; cliente_id: string | null }>(
       (de, ate) =>
         admin.from("os_bling").select("data, situacao_nome, total, equipamento, cliente_id").gte("data", desde).order("bling_id").range(de, ate),
+      3,
     );
     const porDia = new Map<string, number>();
     for (const l of linhas) if (l.data) porDia.set(l.data.slice(0, 10), (porDia.get(l.data.slice(0, 10)) ?? 0) + 1);
@@ -225,9 +225,17 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
   const sessao = rotina ? admin : await clienteDaSessao();
   const hoje = hojeManaus();
 
-  const [{ data: params, error: eParams }, { data: vends, error: eVends }] = await Promise.all([
+  const [{ data: params, error: eParams }, { data: vends, error: eVends }, todasAbertas] = await Promise.all([
     admin.from("parametros_loja").select("chave, valor"),
     admin.from("vendedores_bling").select("codigo, nome, usuario_id"),
+    lerTudo<Linha>((de, ate) =>
+      admin
+        .from("os_bling")
+        .select("bling_id, numero, data, data_conclusao, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
+        .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
+        .order("bling_id")
+        .range(de, ate) as unknown as Resposta<Linha>,
+    ),
   ]);
   const semParametros = Boolean(eParams || eVends);
   const p = new Map((params ?? []).map((x) => [x.chave as string, x.valor as unknown]));
@@ -241,20 +249,17 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     (vends ?? []).map((v) => [Number(v.codigo), { codigo: Number(v.codigo), nome: v.nome, usuario_id: v.usuario_id }]),
   );
 
-  const os = (
-    await lerTudo<Linha>((de, ate) =>
-      admin
-        .from("os_bling")
-        .select("bling_id, numero, data, data_conclusao, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id, categoria:bruto->categoria->id, totalServicos:bruto->totalServicos")
-        .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
-        .order("bling_id")
-        .range(de, ate) as unknown as Resposta<Linha>,
-    )
-  ).filter((o) => !fora.has(semAcento(String(o.situacao_nome ?? "")).toLowerCase().trim()));
+  const os = todasAbertas.filter((o) => !fora.has(semAcento(String(o.situacao_nome ?? "")).toLowerCase().trim()));
   const ids = os.map((o) => o.bling_id);
 
   const desde = `${Number(hoje.slice(0, 4)) - 2}${hoje.slice(4, 7)}-01`;
-  const [hist, historico, padroes, ordens, coresIa, sacolas] = await Promise.all([
+  // Cliente: nome e PF/PJ, com o login de quem está vendo (RLS dos clientes).
+  // A rotina não tem login e o servidor pode não ler `clientes`: aí o nome vem de nomesDosClientes().
+  const clientesIds = rotina ? [] : [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
+  // Pagamentos (Observações internas). OS citadas que não estão abertas entram no rateio pelo valor.
+  const abertas = new Set(os.map((o) => o.numero));
+  const citadas = [...new Set(os.flatMap((o) => [...String(o.observacoes_internas ?? "").matchAll(/\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi)].map((m) => m[1])))].filter((n) => !abertas.has(n));
+  const [hist, historico, padroes, ordens, coresIa, sacolas, nomeNaRotina, clientes, fora2] = await Promise.all([
     // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
     emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
       admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
@@ -268,6 +273,9 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     // Cor da última revisão da IA (botão 🤖). Sem a tabela (SQL não aplicado), fica sem cor.
     coresDasOs(ids).catch(() => new Map<number, "verde" | "amarelo" | "vermelho">()),
     lerSacolas(ids),
+    rotina ? nomesDosClientes(admin, os) : null,
+    emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote)),
+    emLotes<{ numero: string; total: number | string | null }>(citadas, (lote) => admin.from("os_bling").select("numero, total").in("numero", lote)),
   ]);
   const porOs = new Map<number, Mudanca[]>();
   for (const h of hist ?? []) {
@@ -278,20 +286,11 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
   const padrao = new Map((padroes ?? []).map((x) => [Number(x.os_bling_id), x]));
   const comNf = new Set((ordens ?? []).map((x) => Number(x.bling_os_id)));
 
-  // Cliente: nome e PF/PJ, com o login de quem está vendo (RLS dos clientes).
-  // A rotina não tem login e o servidor pode não ler `clientes`: aí o nome vem de nomesDosClientes().
-  const clientesIds = rotina ? [] : [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
-  const nomeNaRotina = rotina ? await nomesDosClientes(admin, os) : null;
-  const clientes = (await emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote))) ?? [];
-  const cliente = new Map(clientes.map((c) => [c.id, c]));
+  const cliente = new Map((clientes ?? []).map((c) => [c.id, c]));
 
-  // Pagamentos (Observações internas). OS citadas que não estão abertas entram no rateio pelo valor.
-  const abertas = new Set(os.map((o) => o.numero));
-  const citadas = [...new Set(os.flatMap((o) => [...String(o.observacoes_internas ?? "").matchAll(/\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi)].map((m) => m[1])))].filter((n) => !abertas.has(n));
-  const fora2 = (await emLotes<{ numero: string; total: number | string | null }>(citadas, (lote) => admin.from("os_bling").select("numero, total").in("numero", lote))) ?? [];
   const pagamentos = alocarPagamentos(
     os.map((o) => ({ numero: o.numero, valor: valorDaOs(o.total), obs: o.observacoes_internas })),
-    new Map(fora2.map((f) => [f.numero, valorDaOs(f.total) ?? 0])),
+    new Map((fora2 ?? []).map((f) => [f.numero, valorDaOs(f.total) ?? 0])),
   );
 
   const lista: OsPainel[] = os.map((o) => {

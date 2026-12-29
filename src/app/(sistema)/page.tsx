@@ -53,6 +53,27 @@ type Maquina = {
 type OsDoBling = OsHistorico;
 type OsLocal = { id: string; codigo: string; situacao: string; criado_em: string; bling_numero: string | null };
 
+/** OS do contato no Bling; cliente ainda sem ligação: contatos do Bling com o mesmo celular. */
+async function historicoDoBling(supabase: Awaited<ReturnType<typeof clienteDaSessao>>, contato: number | null, celular: string, usaServicos: boolean): Promise<{ lista: OsDoBling[]; candidatos: ContatoBling[]; aviso: string }> {
+  if (usaServicos) await servicosEmDia().catch(() => {}); // a tabela de serviços primeiro: nunca duas leituras do Bling ao mesmo tempo
+  if (!contato) {
+    try {
+      return { lista: [], candidatos: (await buscarContatosBling(celular)).slice(0, 5), aviso: "" };
+    } catch (e) {
+      return { lista: [], candidatos: [], aviso: mensagemErroBling(e) };
+    }
+  }
+  let aviso = "";
+  try {
+    await lerOsDoContato(contato);
+  } catch (e) {
+    aviso = `Histórico do Bling não foi lido agora: ${mensagemErroBling(e)}`;
+  }
+  const { data } = await supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
+    .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10);
+  return { lista: (data ?? []) as OsDoBling[], candidatos: [], aviso };
+}
+
 export default async function TelaAtendimento({
   searchParams,
 }: {
@@ -62,7 +83,8 @@ export default async function TelaAtendimento({
   const { termo = "", cliente: clienteParam, os: osParam, ok, erro, aviso, salva, maquina: maquinaParam, envio: envioParam, vendedor: vendedorParam, contato: contatoParam } = await searchParams;
   // Entrada numa tela só (protótipo aprovado por Marcus em 22/12/2026): luzes e quadro de hoje aqui mesmo.
   const envioAberto = envioParam && UUID.test(envioParam) ? await lerEnvio(envioParam).catch(() => null) : null;
-  const [enviosHoje, gravadasHoje] = await Promise.all([enviosDeHoje().catch(() => [] as EnvioOs[]), gravadasHojeSemAviso().catch(() => [])]);
+  // Lidos junto com o resto da tela: ninguém espera por eles na fila.
+  const quadroHoje = Promise.all([enviosDeHoje().catch(() => [] as EnvioOs[]), gravadasHojeSemAviso().catch(() => [])]);
   const busca = termo.trim();
   const supabase = await clienteDaSessao();
 
@@ -112,38 +134,23 @@ export default async function TelaAtendimento({
   const nomesEquipe = new Map<string, string>();
   if (cliente) {
     const contato = cliente.bling_contato_id ? Number(cliente.bling_contato_id) : null;
-    if (contato) {
-      try {
-        await lerOsDoContato(contato);
-      } catch (e) {
-        avisoBling = `Histórico do Bling não foi lido agora: ${mensagemErroBling(e)}`;
-      }
-    } else {
-      try {
-        candidatosBling = (await buscarContatosBling(cliente.celular)).slice(0, 5);
-      } catch (e) {
-        avisoBling = mensagemErroBling(e);
-      }
-    }
-    const [{ data: hb }, { data: hl }, { data: nt }, { data: nm }] = await Promise.all([
-      contato
-        ? supabase.from("os_bling").select("bling_id, numero, data, data_conclusao, situacao_nome, equipamento, numero_serie, problema, observacoes_servico, servicos, pecas, total")
-            .eq("contato_bling_id", contato).order("data", { ascending: false }).limit(10)
-        : Promise.resolve({ data: [] }),
+    // Notas, máquinas e catálogo são lidos ao mesmo tempo que o Bling.
+    const [bling, { data: hl }, { data: nt }, { data: nm }, { data: lista }, cat] = await Promise.all([
+      historicoDoBling(supabase, contato, cliente.celular, !osAtual),
       supabase.from("ordens_servico").select("id, codigo, situacao, criado_em, bling_numero").eq("cliente_id", cliente.id)
         .order("criado_em", { ascending: false }).limit(10),
       supabase.from("notas_cliente").select("id, tipo, texto, produto, status, criado_em, criado_por, status_em").eq("cliente_id", cliente.id)
         .order("criado_em", { ascending: false }).limit(200),
       supabase.rpc("nomes_usuarios"),
-    ]);
-    notasCliente = (nt ?? []) as NotaCliente[];
-    for (const u of (nm ?? []) as { id: string; nome: string }[]) nomesEquipe.set(u.id, u.nome);
-    historicoBling = (hb ?? []) as OsDoBling[];
-    historicoLocal = (hl ?? []) as OsLocal[];
-    const [{ data: lista }, cat] = await Promise.all([
       supabase.from("maquinas").select("*").eq("cliente_id", cliente.id).order("criado_em"),
       carregarCatalogo(),
     ]);
+    notasCliente = (nt ?? []) as NotaCliente[];
+    for (const u of (nm ?? []) as { id: string; nome: string }[]) nomesEquipe.set(u.id, u.nome);
+    historicoBling = bling.lista;
+    candidatosBling = bling.candidatos;
+    avisoBling = bling.aviso;
+    historicoLocal = (hl ?? []) as OsLocal[];
     maquinas = (lista ?? []) as Maquina[];
     catalogo = cat;
   }
@@ -156,7 +163,7 @@ export default async function TelaAtendimento({
   const novoSemCliente = !cliente && !osAtual;
   const entradaNova = Boolean((cliente && !osAtual) || novoSemCliente);
   // Prazo do orçamento pela fila "Em aberto" do Bling (gestor, 16/12). Sem leitura, a linha não aparece.
-  const agenda = entradaNova ? await lerAgenda().catch(() => null) : null;
+  const lendoAgenda = entradaNova ? lerAgenda().catch(() => null) : null;
   let servicos: Awaited<ReturnType<typeof listarServicos>> = [];
   let osAnteriores: Awaited<ReturnType<typeof listarOsAnteriores>> = [];
   let contatos: ContatoDaOs[] = [];
@@ -167,19 +174,22 @@ export default async function TelaAtendimento({
     } catch (e) {
       avisosBling.push(`Serviços: ${mensagemErroBling(e)}`);
     }
-    if (novoSemCliente) catalogo = await carregarCatalogo();
     const contato = cliente?.bling_contato_id ? Number(cliente.bling_contato_id) : null;
-    const [ls, la, { data: lc }] = await Promise.all([
+    const [ls, la, { data: lc }, cat] = await Promise.all([
       listarServicos(supabase),
       listarOsAnteriores(supabase, contato, null),
       cliente
         ? supabase.from("contatos_cliente").select("id, nome, telefone, recebe_mensagens").eq("cliente_id", cliente.id).eq("ativo", true).order("nome")
         : Promise.resolve({ data: [] }),
+      novoSemCliente ? carregarCatalogo() : null,
     ]);
+    if (cat) catalogo = cat;
     servicos = ls;
     osAnteriores = la;
     contatos = (lc ?? []) as ContatoDaOs[];
   }
+
+  const [agenda, [enviosHoje, gravadasHoje]] = await Promise.all([lendoAgenda, quadroHoje]);
 
   const digitos = soDigitos(busca);
   const inicialCliente = digitos.length >= 10 ? { celular: digitos } : busca && !digitos ? { nome: busca } : {};
