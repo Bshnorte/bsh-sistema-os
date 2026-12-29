@@ -76,5 +76,5 @@ export async function exigirOficina(): Promise<UsuarioAtual> {
   return usuario;
 }
 
-/** PCP: Chavinha, Minha conta e, desde 25/12/2026, as telas do PCP e da Oficina. */
-export const TELAS_PCP = ["/conta", "/pcp", "/oficina", "/agenda-oficina"];
+/** PCP: Chavinha, Minha conta e, desde 25/12/2026, as telas do PCP e da Oficina. O Inventário confere a própria lista. */
+export const TELAS_PCP = ["/conta", "/pcp", "/oficina", "/agenda-oficina", "/inventario"];

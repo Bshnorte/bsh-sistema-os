@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { usuarioAtual, NOME_PERFIL, TELAS_PCP } from "@/lib/usuario";
+import { podeInventario } from "@/lib/inventario-servidor";
 import { sair } from "@/app/login/acoes";
 import { Suspense } from "react";
 import { GuardaPcp } from "@/componentes/GuardaPcp";
@@ -15,6 +16,8 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   const usuario = await usuarioAtual();
   const gestor = usuario.perfil === "gestor";
   const pcp = usuario.perfil === "pcp";
+  // Inventário (29/12/2026): o gestor e quem ele liberou.
+  const inventario = (await podeInventario(usuario)) ? [{ href: "/inventario", rotulo: "Inventário" }] : [];
   const caminho = (await headers()).get("x-caminho") ?? "/";
   const telaLiberada = !pcp || TELAS_PCP.some((t) => caminho === t || caminho.startsWith(`${t}/`));
   return (
@@ -27,7 +30,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
           <span>Sistema de OS</span>
         </Link>
         <MenuPrincipal
-          itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/conta", rotulo: "Minha conta" }] : [
+          itens={pcp ? [{ href: "/", rotulo: "Início" }, { href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, ...inventario, { href: "/conta", rotulo: "Minha conta" }] : [
             { href: "/", rotulo: "Atendimento" },
             { href: "/painel", rotulo: "Painel" },
             { href: "/fechamento", rotulo: "Fechamento" },
@@ -38,6 +41,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
             { href: "/cotacao", rotulo: "Cotação rápida" },
             { href: "/makita", rotulo: "Makita / Bling" },
             ...(gestor ? [{ href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/gerencia", rotulo: "Gerência" }, { href: "/mapa-vivo", rotulo: "Mapa vivo" }, { href: "/assistente", rotulo: "Assistente" }, { href: "/hunter", rotulo: "Hunter" }, { href: "/biblioteca", rotulo: "Biblioteca" }, { href: "/ia", rotulo: "IA" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
+            ...inventario,
             { href: "/conta", rotulo: "Minha conta" },
           ]}
         >

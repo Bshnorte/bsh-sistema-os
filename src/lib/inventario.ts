@@ -1,0 +1,157 @@
+import { lerLocal, ROTA } from "./rota-estoque.ts";
+
+// Inventário físico (gestor, 29/12/2026). Só regras: sem banco e sem tela, para testar.
+// A posição de contagem é a prateleira inteira (G1, C7, PRAT 2) ou o escaninho (LOC 1). Pote e caixa
+// aparecem em cada peça. O endereço como está escrito no Bling fica guardado e nunca muda.
+
+export const SEM_LOCAL = "SEM LOCALIZAÇÃO";
+export const GRUPOS = ["LOC", "A", "B", "C", "D", "E", "F", "G", "H", "PRAT", "LOJA", "OFICINA", "OUTRAS", "SACOLAS", SEM_LOCAL] as const;
+export const NOME_GRUPO: Record<string, string> = { LOC: "LOC (escaninhos)", PRAT: "PRAT", LOJA: "Loja", OFICINA: "Oficina", OUTRAS: "Outras localizações", SACOLAS: "Sacolas", [SEM_LOCAL]: "Produtos sem localização" };
+export const nomeGrupo = (g: string): string => NOME_GRUPO[g] ?? `Estante ${g}`;
+
+export type Endereco = { grupo: string; posicao: string; normalizada: string };
+
+/** Lê o endereço do Bling. "*" e "#" são marcas de contagens antigas; GAV virou LOC; "1" sozinho NÃO é LOC 1. */
+export function lerEndereco(original: string | null | undefined): Endereco {
+  const t = String(original ?? "").toUpperCase().replace(/[*#]/g, " ").replace(/\s+/g, " ").trim();
+  if (!t) return { grupo: SEM_LOCAL, posicao: SEM_LOCAL, normalizada: "" };
+  const l = lerLocal(t.replace(/^(LOC|GAV) ?- ?(?=\d)/, "$1 "));
+  if (l) {
+    const id = ROTA[l.parada].id;
+    const posicao = id === "LOC" ? l.texto : id === "PRAT" ? `PRAT ${l.prateleira}` : `${id}${l.prateleira}`;
+    return { grupo: id, posicao, normalizada: l.texto };
+  }
+  const grupo = /^LOJA\b/.test(t) ? "LOJA" : /^OFICINA\b/.test(t) ? "OFICINA" : /^PRAT\b/.test(t) ? "PRAT" : "OUTRAS";
+  return { grupo, posicao: t, normalizada: t };
+}
+
+export type NovaPosicao = { grupo: string; localizacao: string; tipo: "posicao" | "sacola" | "sem_local"; ordem: number; os?: string };
+export type PecaDeSacola = { posicao: string; os: string; chave: string; qtd: number; no_saldo: boolean; origem: string };
+
+/** As posições que existem na loja mesmo vazias no Bling: 65 escaninhos, as prateleiras das estantes, a loja e a oficina. */
+export function mapaFixo(): { grupo: string; localizacao: string }[] {
+  const l = Array.from({ length: 65 }, (_, i) => ({ grupo: "LOC", localizacao: `LOC ${i + 1}` }));
+  for (const r of ROTA) for (let n = 1; n <= r.prateleiras; n++) l.push({ grupo: r.id, localizacao: r.id === "PRAT" ? `PRAT ${n}` : `${r.id}${n}` });
+  l.push({ grupo: "LOJA", localizacao: "LOJA" }, { grupo: "OFICINA", localizacao: "OFICINA" });
+  return l;
+}
+
+/** Endereços escritos no Bling + mapa fixo + sacolas = todas as posições, já em ordem de contagem. */
+export function montarPosicoes(originais: string[], sacolas: { posicao: string; grupo: string; os: string }[]) {
+  const enderecos = originais.map((original) => ({ original, ...lerEndereco(original) }));
+  const m = new Map<string, Omit<NovaPosicao, "ordem">>();
+  for (const p of mapaFixo()) m.set(p.localizacao, { ...p, tipo: "posicao" });
+  for (const e of enderecos) if (e.grupo !== SEM_LOCAL && !m.has(e.posicao)) m.set(e.posicao, { grupo: e.grupo, localizacao: e.posicao, tipo: "posicao" });
+  for (const s of sacolas) m.set(s.posicao, { grupo: s.grupo, localizacao: s.posicao, tipo: "sacola", os: s.os });
+  m.set(SEM_LOCAL, { grupo: SEM_LOCAL, localizacao: SEM_LOCAL, tipo: "sem_local" });
+  const g = (x: string) => { const i = (GRUPOS as readonly string[]).indexOf(x); return i < 0 ? GRUPOS.length : i; };
+  const posicoes: NovaPosicao[] = [...m.values()]
+    .sort((a, b) => g(a.grupo) - g(b.grupo) || a.localizacao.localeCompare(b.localizacao, "pt-BR", { numeric: true }))
+    .map((p, ordem) => ({ ...p, ordem: ordem * 10 }));
+  return { posicoes, enderecos: enderecos.map(({ original, posicao, normalizada }) => ({ original, posicao, normalizada })) };
+}
+
+/** S = serviço no Bling. Kit, produto-pai de variação e nome de serviço em cadastro de produto: o gestor decide. */
+export function classificar(p: { tipo?: string; formato?: string; nome?: string }): "inventariar" | "duvidoso" | "servico" {
+  if (p.tipo === "S") return "servico";
+  if ((p.tipo && p.tipo !== "P") || (p.formato && p.formato !== "S")) return "duvidoso";
+  return /^\s*(servi[cç]o|m[aã]o de obra|taxa|frete)\b/i.test(p.nome ?? "") ? "duvidoso" : "inventariar";
+}
+
+/** "3", "2,5". Vazio = nulo (pendente). undefined = não é quantidade. */
+export function lerQuantidade(t: string): number | null | undefined {
+  const x = t.trim().replace(",", ".");
+  if (!x) return null;
+  if (!/^\d{1,6}(\.\d{1,3})?$/.test(x)) return undefined;
+  return Number(x);
+}
+export const textoQtd = (n: number | null | undefined): string => (n == null ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
+
+export type Contagem = { qtd: number | null; versao: number; auto?: boolean; por?: string; em?: string };
+export type Item = {
+  id: number; sku: string; nome: string; local: string; original: string | null; pos: number | null; casa: string | null; bling: number | null; cls: string;
+  /** Esperado nesta sacola (só quando a posição é uma sacola). */
+  esperado: number | null;
+  sacolas: { s: string; os: string; q: number; o: string; b: boolean }[];
+  devolvidas: number | null; saiu: number | null; outros: { l: string; q: number }[]; cont: Contagem;
+};
+export type Posicao = { id: number; g: string; l: string; t: "posicao" | "sacola" | "sem_local"; os: string | null; s: "pendente" | "em_contagem" | "concluida"; v: number; por: string | null; em: string | null; n: number; c: number; d: number };
+export type Painel = {
+  sessao: { id: number; nome: string; ensaio: boolean; status: "preparando" | "aberta" | "concluida" | "cancelada"; base: string | null; inicio: string | null; fim: string | null };
+  posicoes: Posicao[]; skus: number; conferidos: number; fora: number; reposicionamentos: number; divergencias: number; semLocal: number; duvidosos: number; servicos: number;
+};
+
+/** Na ordem dos potes: PT 2 antes de PT 10. Sem localização: com saldo primeiro. */
+export function ordenarItens(l: Item[], semLocal: boolean): Item[] {
+  return [...l].sort((a, b) => (semLocal ? Number(!a.bling) - Number(!b.bling) : 0) || a.local.localeCompare(b.local, "pt-BR", { numeric: true }) || a.sku.localeCompare(b.sku, "pt-BR", { numeric: true }));
+}
+
+export function resumoGrupos(l: Posicao[]): { g: string; total: number; ok: number }[] {
+  const m = new Map<string, { g: string; total: number; ok: number }>();
+  for (const p of l) { const x = m.get(p.g) ?? { g: p.g, total: 0, ok: 0 }; x.total++; if (p.s === "concluida") x.ok++; m.set(p.g, x); }
+  return [...m.values()];
+}
+
+const ERROS: Record<string, string> = {
+  SESSAO_FECHADA: "Este inventário não está aberto para contagem.", POSICAO_CONCLUIDA: "A posição já foi concluída: corrija a quantidade em vez de apagar.",
+  ORIGEM_INSUFICIENTE: "A quantidade contada nesta posição é menor do que a que você quer tirar.", JA_EXISTE: "Já existe um inventário em andamento.",
+  BASE_INCOMPLETA: "A leitura do Bling ainda não terminou.", POSICAO_REPETIDA: "Esta posição já existe.", JA_CONTADO: "Este produto já tem contagem: corrija a contagem antes.", DADOS: "Confira os dados e tente de novo.",
+};
+type RespostaBanco = { erro?: string; faltam?: number; posicoes?: number; duvidosos?: number; itens?: { sku: string; qtd: number }[]; atual?: Contagem };
+export function textoErro(r: RespostaBanco): string {
+  if (r.erro === "CONFLITO") return `${r.atual?.por ?? "Outra pessoa"} mudou esta contagem para ${r.atual?.qtd == null ? "pendente" : textoQtd(r.atual.qtd)}. Confira e grave de novo se for o caso.`;
+  if (r.erro === "SEM_LOCAL_POR_ULTIMO") return `"Sem localização" fecha por último: ${r.faltam === 1 ? "falta 1 posição" : `faltam ${r.faltam} posições`}.`;
+  if (r.erro === "FALTA_CONTAR_DEVOLVIDAS") return `Foram devolvidas peças para cá e falta contar: ${(r.itens ?? []).map((i) => `${i.sku} (${textoQtd(i.qtd)})`).join(", ")}.`;
+  if (r.erro === "FALTA_TERMINAR") return `Ainda não dá para fechar: ${r.posicoes} posições pendentes e ${r.duvidosos} produtos para classificar.`;
+  return ERROS[r.erro ?? ""] ?? "Não consegui gravar agora. Tente de novo.";
+}
+
+// ───────────── relatório ─────────────
+
+export type LinhaRelatorio = {
+  sku: string; id: number | null; nome: string; original: string | null; local: string | null; normalizada: string; onde: string; bling: number | null; esperado: number; fora: number;
+  sacolas: number | null; posicoes: number | null; completo: boolean; dif: number | null; cls: string; statusPos: string | null; rep: string | null; pend: number | null;
+};
+export type Relatorio = {
+  produtos: LinhaRelatorio[];
+  reposicionamentos: { id: string; sku: string; produto: number | null; nome: string; de: string; para: string; qtd: number; status: string; contada: boolean; oa: number | null; od: number | null; da: number | null; dd: number | null; por: string; em: string; motivo: string }[];
+  contagens: { pos: string; os: string | null; sku: string; nome: string; qtd: number; auto: boolean; por: string; em: string }[];
+};
+type Celula = string | number | null;
+const quando = (t: string) => new Date(t).toLocaleString("pt-BR", { timeZone: "America/Manaus" });
+
+export function pendenciasDe(l: LinhaRelatorio): string {
+  return [
+    !l.completo && (l.pend ? `conferir ${textoQtd(l.pend)} devolvida(s) no destino` : "contagem não concluída"),
+    l.bling == null && l.cls !== "sem_cadastro" && "saldo não informado pelo Bling", l.cls === "duvidoso" && "validar a classificação", l.cls === "sem_cadastro" && "peça de sacola sem cadastro no Bling",
+  ].filter(Boolean).join("; ");
+}
+
+export function tabelaProdutos(l: LinhaRelatorio[]): Celula[][] {
+  return [
+    ["SKU", "Descrição", "Localização cadastrada", "Posição do inventário", "Localização física encontrada", "Saldo original do Bling", "Esperado nas sacolas", "Físico nas sacolas", "Físico nas posições", "Total físico encontrado", "Divergência", "Reposicionamentos", "Pendências", "Observações", "ID Bling"],
+    ...l.map((p): Celula[] => [
+      p.sku, p.nome, p.original ?? "", p.local ?? "", p.onde, p.bling, p.esperado, p.sacolas, p.posicoes, p.sacolas == null && p.posicoes == null ? null : Math.round(((p.sacolas ?? 0) + (p.posicoes ?? 0)) * 1000) / 1000,
+      p.dif, p.rep ?? "", pendenciasDe(p), p.fora ? `${textoQtd(p.fora)} un. de sacola não estão no saldo do Bling (Hunter, compra sem entrada ou já baixada) e não entram na divergência` : "", p.id == null ? "" : String(p.id),
+    ]),
+  ];
+}
+export function tabelaReposicionamentos(r: Relatorio["reposicionamentos"]): Celula[][] {
+  const st: Record<string, string> = { aplicado: "Somado ao destino", pendente: "Falta conferir no destino", conferido: "Conferido no destino" };
+  return [["Data e hora", "SKU", "ID Bling", "Descrição", "Origem", "Destino", "Quantidade", "Situação", "Já contada na origem", "Origem antes", "Origem depois", "Destino antes", "Destino depois", "Operador", "Motivo", "ID da operação"],
+    ...r.map((x): Celula[] => [quando(x.em), x.sku, x.produto == null ? "" : String(x.produto), x.nome, x.de, x.para, x.qtd, st[x.status] ?? x.status, x.contada ? "Sim" : "Não", x.oa, x.od, x.da, x.dd, x.por, x.motivo, x.id])];
+}
+export function tabelaContagens(c: Relatorio["contagens"]): Celula[][] {
+  return [["Posição", "OS", "SKU", "Descrição", "Quantidade", "Zero automático", "Operador", "Data e hora"], ...c.map((x): Celula[] => [x.pos, x.os ?? "", x.sku, x.nome, x.qtd, x.auto ? "Sim" : "", x.por, quando(x.em)])];
+}
+
+/** CSV que abre certo no Excel em português. Texto que começa como fórmula sai com apóstrofo. */
+export function gerarCsv(t: Celula[][]): string {
+  const c = (v: Celula) => {
+    if (v == null) return "";
+    if (typeof v === "number") return String(v).replace(".", ",");
+    const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "\uFEFF" + t.map((l) => l.map(c).join(";")).join("\r\n") + "\r\n";
+}
