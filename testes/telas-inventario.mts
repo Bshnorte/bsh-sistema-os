@@ -23,6 +23,8 @@ const P = [
   [1, "ZT-1", "Rotor teste", "LOC 1", 5], [2, "ZT-2", "Escova teste", "LOC 1 *", 4], [3, "ZT-3", "Induzido teste", "GAV 2", 2.5], [4, "ZT-4", "Mancal teste", "LOC 8 #", 1],
   [5, "ZT-5", "Peça sem endereço", "AMCOR", 3], [6, "ZT-6", "Kit no 1", "1", 7], [7, "ZT-7", "Parafuso teste", "G1 POTE 3", 40], [8, "ZT-8", "Disco teste", "PRAT 2 CX 4", 6], [9, "ZT-9", "Peça da LOC 20", "LOC 20", 2],
 ] as const;
+/** O Bling muda durante a contagem: a loja está aberta. */
+const agora = new Map<number, number>();
 const escritas: string[] = [];
 const bling = createServer((req, res) => {
   const u = new URL(req.url!, "http://x"), manda = (d: unknown, s = 200) => { res.writeHead(s, { "Content-Type": "application/json" }); res.end(JSON.stringify(d)); };
@@ -30,7 +32,7 @@ const bling = createServer((req, res) => {
   if (u.pathname === "/oauth/token") return manda({ access_token: "a", refresh_token: "r", expires_in: 21600 });
   if (req.method !== "GET") { escritas.push(`${req.method} ${u.pathname}`); return manda({}, 403); }
   if (u.pathname === "/produtos") return manda({ data: Number(u.searchParams.get("pagina")) > 1 ? [] : [...P.map(([id, codigo, nome]) => ({ id, codigo, nome, tipo: "P", formato: "S", situacao: "A" })), { id: 50, codigo: "SV", nome: "Mão de obra", tipo: "S", formato: "S" }] });
-  if (u.pathname === "/estoques/saldos") return manda({ data: P.filter((p) => u.searchParams.getAll("idsProdutos[]").includes(String(p[0]))).map((p) => ({ produto: { id: p[0] }, saldoFisicoTotal: p[4], saldoVirtualTotal: 999 })) });
+  if (u.pathname === "/estoques/saldos") return manda({ data: P.filter((p) => u.searchParams.getAll("idsProdutos[]").includes(String(p[0]))).map((p) => ({ produto: { id: p[0] }, saldoFisicoTotal: agora.get(p[0]) ?? p[4], saldoVirtualTotal: 999 })) });
   const p = P.find((x) => u.pathname === `/produtos/${x[0]}`);
   return p ? manda({ data: { id: p[0], codigo: p[1], nome: p[2], estoque: { localizacao: p[3], saldoVirtualTotal: 999 } } }) : manda({ data: [] });
 }).listen(3999, "127.0.0.1");
@@ -76,7 +78,7 @@ try {
   ok((await admin.from("inventario_acessos").insert({ usuario_id: equipe[0] })).error, "gravação direta na tabela é recusada pelo banco");
   for (const p of equipe) certo(await admin.rpc("inventario_acesso", { p_usuario: gestor, p_pessoa: p, p_liberar: false }));
   for (const s of certo(await admin.from("inventario_sessoes").select("id").in("status", ["preparando", "aberta"]))!) certo(await admin.rpc("inventario_status", { p_usuario: gestor, p_sessao: s.id, p_status: "cancelada" }));
-  await admin.from("os_bling").delete().eq("bling_id", OS);
+  await admin.from("os_bling").delete().in("bling_id", [OS, OS + 1]);
   certo(await admin.from("os_bling").insert({ bling_id: OS, numero: "99001", situacao_nome: "Aprovada", equipamento: "SERRA TESTE" }));
   certo(await admin.from("os_bling_itens").insert({ os_bling_id: OS, tipo: "peca", ordem: 1, codigo: "ZT-1", nome: "Rotor teste", quantidade: 2 }));
   certo(await admin.from("oficina_os").insert({ bling_id: OS, sacola: 3 }));
@@ -181,6 +183,18 @@ try {
   await ir(g, "LOC 20"); await campo(g, "ZT-9").fill("3"); await campo(g, "ZT-9").blur(); await salvo(g); await g.waitForTimeout(300); ok((await contado("ZT-9", "LOC 20")) === 3 && (await posicao("LOC 20")).status === "concluida", "correção em posição concluída");
   await t(g, "inv-reabrir").click(); await t(g, "inv-reabrir-sim").click(); await t(g, "inv-concluir").waitFor(); ok((await contado("ZT-9", "LOC 20")) === 3, "reabrir mantém o que foi contado");
 
+  // ---------- loja aberta: uma sacola nova levou 1 disco da PRAT 2 e chegaram 2 ----------
+  const lidas = async () => { for (let i = 0; i < 40; i++) { const r = certo(await admin.rpc("inventario_leituras_faltam", { p_sessao: sessao, p_limite: 0 })) as { faltam: number }; if (!r.faltam) return true; await g.waitForTimeout(500); } return false; };
+  ok(await lidas(), "o saldo da hora de cada contagem é lido sozinho");
+  certo(await admin.from("os_bling").insert({ bling_id: OS + 1, numero: "99002", situacao_nome: "Aprovada", equipamento: "SERRA TESTE" }));
+  certo(await admin.from("os_bling_itens").insert({ os_bling_id: OS + 1, tipo: "peca", ordem: 1, codigo: "ZT-8", nome: "Disco teste", quantidade: 1 }));
+  certo(await admin.from("oficina_os").insert({ bling_id: OS + 1, sacola: 4 })); certo(await admin.from("oficina_pecas").insert({ bling_id: OS + 1, chave: "ZT8", situacao: "ok", origem: "estoque" }));
+  const comSacolaNova = await foto();
+  agora.set(8, 8); await ir(g, "PRAT 2"); await campo(g, "ZT-8").fill("7"); await campo(g, "ZT-8").blur(); await salvo(g); await g.waitForTimeout(300);
+  ok(await lidas(), "contou de novo, leu de novo"); await concluir(g);
+  agora.set(8, 5); // vendeu 3 depois de contar
+  await ir(g, "LOC 20"); await concluir(g); ok(await lidas(), "nada por ler");
+
   // ---------- acompanhar e exportar ----------
   await t(g, "aba-painel").click(); await t(g, "inv-kpi").first().waitFor(); await print(g, "8-painel");
   await t(g, "aba-historico").click(); await t(g, "inv-historico").waitFor(); ok((await t(g, "inv-historico").innerText()).includes("Ana Teste"), "histórico mostra quem fez"); await print(g, "9-historico");
@@ -191,6 +205,8 @@ try {
   console.log(cab.map((c, i) => `${c}=${l1[i]}`).join(" | "));
   // Posições 5 + sacola 2 - Bling 5 = +2: a sacola é extensão do estoque.
   ok(l1.some((x, i) => /diverg|diferen/i.test(cab[i]) && Number(x.replace(/[^\d,.-]/g, "").replace(",", ".")) === 2), "divergência do ZT-1: 5 nas posições + 2 na sacola - 5 no Bling = 2");
+  const l8 = csv.split(/\r?\n/).find((l) => l.startsWith("ZT-8;"))?.split(";") ?? [], col = (n: string) => l8[cab.indexOf(n)];
+  ok(col("Saldo original do Bling") === "6" && col("Saldo do Bling na hora da contagem") === "8" && col("Em sacola na hora da contagem") === "1" && col("Divergência") === "0", `entrada, sacola nova e venda no meio não viram divergência (${l8.slice(5, 13).join(" ")})`);
   for (const x of ["relatorio", "contagens", "reposicionamentos"]) ok((await baixar(`baixar-${x}-xlsx`)).subarray(0, 2).toString() === "PK", `Excel de ${x}`);
 
   // ---------- encerrar ----------
@@ -199,19 +215,20 @@ try {
   const post = (data: object) => g.request.post(B + "/inventario/dados", { data, headers: { Origin: B } }).then((x) => x.json());
   for (let i = 0; i < resto.length - 1; i += 10) await Promise.all(resto.slice(i, Math.min(i + 10, resto.length - 1)).map((x) => post({ acao: "concluir", pos: x.id, op: randomUUID() })));
   await post({ acao: "concluir", pos: resto.at(-1)!.id, op: randomUUID() });
-  await g.reload(); await t(g, "aba-preparar").click(); await t(g, "prep-encerrar").click(); await t(g, "prep-confirmar").click();
+  const cedo = await post({ acao: "status", sessao, status: "concluida" }); ok(cedo.codigo === "FALTA_LER", "não encerra antes de ler o saldo da hora de tudo");
+  await g.reload(); ok(await lidas(), "a tela aberta termina de ler"); await t(g, "aba-preparar").click(); await t(g, "prep-encerrar").click(); await t(g, "prep-confirmar").click();
   await g.getByText("Encerrado", { exact: true }).waitFor(); ok(true, "com tudo concluído, encerra");
   const nao = await post({ acao: "contar", pos: (await posicao("LOC 1")).id, produto: 1, qtd: 1, versao: 0, op: randomUUID() }); ok(nao.erro, "encerrado não aceita mais contagem");
 
   ok(escritas.length === 0, `nenhuma escrita no Bling ${escritas.join(", ")}`);
-  ok((await foto()) === antes, "OS, sacolas, peças e estoque do BSHFlow ficaram iguais");
+  ok((await foto()) === comSacolaNova && comSacolaNova !== antes, "OS, sacolas, peças e estoque do BSHFlow ficaram iguais");
   ok(!erros.length, `nenhum erro de tela ${erros.join(" | ")}`);
 } catch (e) {
   falhas++; console.error("PAROU", e);
   let n = 0; for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: `/tmp/parou-${n++}.png` }).catch(() => {});
 } finally {
   await browser.close(); bling.close(); bling.closeAllConnections();
-  await admin.from("os_bling").delete().eq("bling_id", OS);
+  await admin.from("os_bling").delete().in("bling_id", [OS, OS + 1]);
 }
 console.log(falhas ? `${falhas} de ${feitos} FALHARAM` : `Tudo certo: ${feitos} verificações`);
 process.exit(falhas ? 1 : 0);

@@ -19,6 +19,7 @@ create table os_bling (bling_id bigint primary key, numero text); create table o
 insert into os_bling values (9,'95000'); insert into os_bling_itens values (9,'ZZ-9','Peça só da OS');
 S
 P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null; P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null
+for i in 1 2; do P < supabase/migrations/20270105010000_inventario_loja_aberta.sql 2>/dev/null; done
 G="'00000000-0000-0000-0000-000000000001'"; ANA="'00000000-0000-0000-0000-000000000002'"; BIA="'00000000-0000-0000-0000-000000000003'"; V="'00000000-0000-0000-0000-000000000004'"
 u() { echo "'10000000-0000-0000-0000-$(printf %012d "$1")'"; }
 q() { P -c "select $1" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL' || true; }
@@ -70,8 +71,22 @@ q "inventario_concluir($(u 24),$ANA,$L8)" >/dev/null
 confere "sem localização por último" SEM_LOCAL_POR_ULTIMO "$(q "inventario_concluir($(u 25),$ANA,$SEM)->>'erro'")"
 # Sacola: esperava 4 do X, achou 3; a peça do Hunter não está no saldo.
 q "inventario_contar($(u 26),$ANA,$S3,$X,3,0)" >/dev/null; q "inventario_contar($(u 27),$ANA,$S3,$R,1,0)" >/dev/null; q "inventario_concluir($(u 28),$ANA,$S3)" >/dev/null
+# Loja aberta: cada contagem guarda o saldo do Bling da hora. ler POS PRODUTO SALDO SEPARADO ESPERADO FORA
+ver() { P -c "select versao from inventario_contagens where posicao_id=$1 and produto_id=$2"; }
+ler() { q "inventario_leituras_gravar($ANA,1,jsonb_build_array(jsonb_build_object('pos',$1,'produto',$2,'versao',${7:-$(ver $1 $2)},'saldo',$3,'separado',$4,'esperado',$5,'fora',$6)))->>'lidos'"; }
+div() { P -c "select coalesce(trim_scale(divergencia)::text,'falta ler') from inventario_contas(1) where produto_id=$1"; }
+confere "sem o saldo da hora não há divergência" "falta ler" "$(div $X)"
+confere "leitura de contagem que já mudou não vale" 0 "$(ler $L1 $X 9 4 0 0 1)"
+ler $L1 $X 9 4 0 0 >/dev/null; ler $S3 $X null 4 4 0 >/dev/null;
+for a in $UM $L8; do ler $a $R -1 0 0 0 >/dev/null; done; ler $S3 $R null 0 0 1 >/dev/null; q "inventario_leituras_gravar($ANA,1,(select jsonb_agg(jsonb_build_object('pos',posicao_id,'produto',produto_id,'versao',versao,'saldo',9,'separado',4)) from inventario_contagens where produto_id=$X))" >/dev/null
 confere "divergência = posições + sacolas - Bling" "-2" "$(P -c "select trim_scale(divergencia) from inventario_contas(1) where produto_id=$X")"
 confere "peça do Hunter não entra" "3" "$(P -c "select trim_scale(divergencia) from inventario_contas(1) where produto_id=$R")"
+# LOC 1 tem 4, S3 tem 3 (esperava 4). A sacola fica igual; muda o que o Bling tinha na hora de contar a LOC 1.
+P -c "update inventario_leituras set saldo=8 where posicao_id=$L1 and produto_id=$X" >/dev/null; confere "venda antes de contar: compara com o saldo já baixado" "-1" "$(div $X)"
+P -c "update inventario_leituras set saldo=9, separado=5 where posicao_id=$L1 and produto_id=$X" >/dev/null; confere "peça foi para uma sacola nova antes de contar: não falta na prateleira" "-1" "$(div $X)"
+P -c "update inventario_leituras set separado=4 where posicao_id=$L1 and produto_id=$X" >/dev/null
+confere "contar de novo pede leitura nova" "falta ler" "$(q "inventario_contar($(u 50),$ANA,$L1,$X,4,$(ver $L1 $X))" >/dev/null; div $X)"; ler $L1 $X 9 4 0 0 >/dev/null; confere "lida de novo" "-2" "$(div $X)"
+confere "sem acesso não grava leitura" "ERROR:  INV_SEM_ACESSO" "$(q "inventario_leituras_gravar($V,1,'[]')" | head -1)"
 confere "não fecha com posição e classificação pendentes" "FALTA_TERMINAR 2 1" "$(q "(r->>'erro')||' '||(r->>'posicoes')||' '||(r->>'duvidosos') from inventario_status($G,1,'concluida') r")"
 confere "busca com acento e por código" "B2 X-1" "$(q "inventario_buscar(1,'CORTES',array['cortes'],$L1)->0->>'sku'") $(q "inventario_buscar(1,'X1',array['x1'],$L1)->0->>'sku'")"
 confere "histórico não se altera" 1 "$(P -c "update inventario_historico set operador_nome='x'" 2>&1 | grep -c 'não pode ser alterado')"
@@ -88,6 +103,6 @@ confere "encerrado não aceita contagem" SESSAO_FECHADA "$(q "inventario_contar(
 confere "relatório" "6" "$(q "jsonb_array_length(inventario_relatorio(1)->'produtos')")"
 for r in anon authenticated; do confere "$r não lê" 1 "$(P -c "set role $r; select * from inventario_contagens" 2>&1 | grep -c 'permission denied')"; confere "$r não chama" 1 "$(P -c "set role $r; select inventario_painel(1)" 2>&1 | grep -c 'permission denied')"; done
 confere "servidor não grava por fora das funções" 1 "$(P -c "set role service_role; delete from inventario_contagens" 2>&1 | grep -c 'permission denied')"
-confere "RLS em todas" 8 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
+confere "RLS em todas" 9 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
 A -d postgres -c "drop database if exists $DB with (force)"
 [ "$falhas" == 0 ] && echo "TUDO OK ($n)" || { echo "$falhas falha(s) de $n"; exit 1; }

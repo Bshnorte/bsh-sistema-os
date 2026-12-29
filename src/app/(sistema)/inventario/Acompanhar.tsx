@@ -13,7 +13,7 @@ export function PainelGeral({ painel: p, abrir }: { painel: Painel; abrir: (id: 
   return (
     <>
       <dl className="inv-kpi" data-teste="inv-kpi">{n.map(([t, v]) => <div key={t}><dt>{t}</dt><dd>{typeof v === "number" ? v.toLocaleString("pt-BR") : v}</dd></div>)}</dl>
-      <p className="of-s">A divergência só conta produto com a posição e as sacolas dele já concluídas: posições + sacolas − saldo do Bling. &quot;Sacolas&quot; inclui as peças já entregues na oficina.</p>
+      <p className="of-s">A divergência só conta produto com a posição e as sacolas dele já concluídas: posições + sacolas − saldo do Bling na hora em que cada um foi contado, então a loja pode vender durante a contagem. &quot;Sacolas&quot; inclui as peças já entregues na oficina.</p>
       {resumoGrupos(p.posicoes).map((g) => (
         <section className="of-cx inv-grupo" key={g.g}>
           <h2>{nomeGrupo(g.g)} <small>{g.ok} de {g.total}</small></h2>
