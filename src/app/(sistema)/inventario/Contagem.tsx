@@ -83,7 +83,7 @@ export function Contagem({ painel, pos, abrir, fila, gravar, ouvinteRef, atualiz
           <h2>{pos.t === "sacola" ? "SACOLA" : "POSIÇÃO"}: {pos.l}{pos.os && pos.t === "sacola" && <small> da OS {pos.os}</small>}</h2>
           <span className={`of-tg ${pos.s === "concluida" ? "o" : pos.s === "em_contagem" ? "a" : ""}`}>{pos.s === "concluida" ? `Concluída por ${pos.por}, ${dataHora(pos.em)}` : pos.s === "em_contagem" ? `Em contagem, ${pos.por}` : "Pendente"}</span>
         </header>
-        {pos.t === "sem_local" && <p className="of-am">Estes produtos não têm endereço no Bling. Conte cada um na posição em que ele aparecer, pela busca acima. Esta lista fecha por último.</p>}
+        {pos.t === "sem_local" && <p className="of-am">Estes produtos não têm no Bling um endereço que exista na loja. Conte cada um na posição em que ele aparecer, pela busca acima. Esta lista fecha por último.</p>}
         {pos.s === "concluida" && aberta && <p className="of-s">Posição concluída. Mudar uma quantidade aqui é uma correção e fica no histórico.</p>}
         {falhou && <p className="of-r">Não consegui ler esta posição. <button type="button" className="of-ln" onClick={() => void carregar()}>Tentar de novo</button></p>}
         {!dados || dados.id !== pos.id ? !falhou && <p className="of-s">Abrindo…</p> : !contaveis.length ? (

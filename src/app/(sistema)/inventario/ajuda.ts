@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Contagem } from "@/lib/inventario";
 
-export type Resposta = { ok?: boolean; erro?: string; codigo?: string; repetida?: boolean; atual?: Contagem; status?: string; zeros?: number; id?: number; fim?: true; pagina?: number | null; texto?: string };
+export type Resposta = { ok?: boolean; erro?: string; codigo?: string; repetida?: boolean; atual?: Contagem; status?: string; zeros?: number; id?: number; fim?: true; pagina?: number | null; texto?: string; faltam?: number };
 
 const TEMPO = 20_000;
 async function pedir<T>(url: string, init?: RequestInit, tempo = TEMPO): Promise<T> {

@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { locaisPorId } from "@/lib/cotacao-servidor";
-import { classificar, montarPosicoes, type PecaDeSacola, type Relatorio } from "@/lib/inventario";
+import { classificar, montarPosicoes, separadas, type PecaDeSacola, type Relatorio } from "@/lib/inventario";
 import { normalizar, chaveCodigo } from "@/lib/makita";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { usuarioAtual, type UsuarioAtual } from "@/lib/usuario";
@@ -61,7 +61,7 @@ export const buscar = (sessao: number, texto: string, posicao: number) => {
 type Produto = { id: number; codigo?: string; nome?: string; tipo?: string; formato?: string; estoque?: { saldoVirtualTotal?: number } };
 type Estado = { produtos: number; semSaldo: number; proximosSaldos: number[]; semLocal: number; proximosLocais: number[]; antigos: number; proximosAntigos: number[]; localMaisAntigo: string | null; enderecos: string[] };
 export type Passo = { erro?: string; fim?: true; pagina?: number | null; texto: string };
-const PAGINAS_POR_PASSO = 5, POR_PEDIDO = 50;
+const PAGINAS_POR_PASSO = 5, POR_PEDIDO = 50, FOLGA_MS = 700;
 
 async function lerProdutos(eu: string, sessao: number, pagina: number): Promise<Passo> {
   let p = pagina, fim = false;
@@ -81,15 +81,22 @@ async function lerProdutos(eu: string, sessao: number, pagina: number): Promise<
   return { pagina: fim ? null : p, texto: `Produtos lidos: ${produtos}` };
 }
 
-async function lerSaldosFisicos(eu: string, sessao: number, ids: number[]) {
+async function saldosFisicos(ids: number[]): Promise<Map<number, number>> {
   const partes: number[][] = [];
   for (let i = 0; i < ids.length; i += POR_PEDIDO) partes.push(ids.slice(i, i + POR_PEDIDO));
   const saldo = new Map<number, number>();
-  for (let i = 0; i < partes.length; i += 2) await Promise.all(partes.slice(i, i + 2).map(async (l) => {
+  // Um pedido por vez, com folga: a loja está aberta e divide com a gente os 3 pedidos por segundo do Bling.
+  for (const [i, l] of partes.entries()) {
+    if (i) await new Promise((x) => setTimeout(x, FOLGA_MS));
     const r = await blingGet<{ data?: { produto?: { id: number }; saldoFisicoTotal?: number }[] }>("/estoques/saldos", { "idsProdutos[]": l.map(String) });
     // Só o físico. Se o Bling não mandar, fica "não informado": nunca zero, nunca o virtual.
     for (const x of r.data ?? []) if (x.produto && typeof x.saldoFisicoTotal === "number") saldo.set(Number(x.produto.id), x.saldoFisicoTotal);
-  }));
+  }
+  return saldo;
+}
+
+async function lerSaldosDaBase(eu: string, sessao: number, ids: number[]) {
+  const saldo = await saldosFisicos(ids);
   await rpc("base_saldos", { p_usuario: eu, p_sessao: sessao, p_itens: ids.map((id) => ({ id, saldo: saldo.get(id) ?? null })) });
 }
 
@@ -125,12 +132,29 @@ async function lerSacolas() {
 export async function passoDaBase(eu: string, sessao: number, pagina: number | null, antigos: boolean): Promise<Passo> {
   if (pagina) return lerProdutos(eu, sessao, pagina);
   const e = await rpc<Estado>("base_estado", { p_sessao: sessao });
-  if (e.proximosSaldos.length) { await lerSaldosFisicos(eu, sessao, e.proximosSaldos); return { texto: `Saldos físicos: faltam ${Math.max(0, e.semSaldo - e.proximosSaldos.length)}` }; }
+  if (e.proximosSaldos.length) { await lerSaldosDaBase(eu, sessao, e.proximosSaldos); return { texto: `Saldos físicos: faltam ${Math.max(0, e.semSaldo - e.proximosSaldos.length)}` }; }
   if (e.proximosLocais.length) { await relerLocais(eu, sessao, e.proximosLocais); return { texto: `Localizações novas ou GAV: faltam ${Math.max(0, e.semLocal - e.proximosLocais.length)}` }; }
   if (antigos && e.proximosAntigos.length) { await relerLocais(eu, sessao, e.proximosAntigos); return { texto: `Relendo as localizações: faltam ${Math.max(0, e.antigos - e.proximosAntigos.length)}` }; }
   const s = await lerSacolas(), m = montarPosicoes(e.enderecos, s.lugares);
   const r = await rpc<{ erro?: string }>("base_montar", { p_usuario: eu, p_sessao: sessao, p_posicoes: m.posicoes, p_enderecos: m.enderecos, p_sacolas: s.pecas });
   return r.erro ? { erro: "A leitura do Bling ainda não terminou.", texto: "" } : { fim: true, texto: "Base pronta" };
+}
+
+type Falta = { pos: number; produto: number; versao: number; id: number | null; chave: string; lugar: string; tipo: string };
+const LEITURAS_POR_VEZ = 100;
+export const leiturasFaltam = (sessao: number) => rpc<{ faltam: number }>("leituras_faltam", { p_sessao: sessao, p_limite: 0 }).then((r) => r.faltam);
+
+/**
+ * A loja não para (gestor, 29/12/2026): guarda o saldo do Bling e as sacolas da hora de cada contagem. A tela chama
+ * enquanto faltar; são no máximo dois pedidos ao Bling por vez, só leitura.
+ */
+export async function lerNaHora(eu: string, sessao: number): Promise<{ ok: true; faltam: number }> {
+  const { faltam, itens } = await rpc<{ faltam: number; itens: Falta[] }>("leituras_faltam", { p_sessao: sessao, p_limite: LEITURAS_POR_VEZ });
+  if (!itens.length) return { ok: true, faltam: 0 };
+  const ids = [...new Set(itens.filter((x) => x.tipo !== "sacola" && x.id).map((x) => x.id!))];
+  const [saldos, reservas] = await Promise.all([saldosFisicos(ids), carregarReservas()]);
+  const r = await rpc<{ lidos: number }>("leituras_gravar", { p_usuario: eu, p_sessao: sessao, p_itens: itens.map((x) => ({ pos: x.pos, produto: x.produto, versao: x.versao, saldo: (x.id && saldos.get(x.id)) ?? null, ...separadas(reservas[x.chave], x.tipo === "sacola" ? x.lugar : null) })) });
+  return { ok: true, faltam: Math.max(0, faltam - r.lidos) };
 }
 
 export const lerRelatorio = (sessao: number) => rpc<Relatorio>("relatorio", { p_sessao: sessao });

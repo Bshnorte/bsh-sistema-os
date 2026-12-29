@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Painel, Posicao } from "@/lib/inventario";
-import { dataHora, ler, useGravador } from "./ajuda";
+import { dataHora, ler, mandar, useGravador } from "./ajuda";
 import { Contagem } from "./Contagem";
 import { Historico, PainelGeral, RelatorioFinal } from "./Acompanhar";
 import { Preparar } from "./Preparar";
@@ -52,6 +52,18 @@ export function Inventario({ inicial, eu }: { inicial: Painel | null; eu: Eu }) 
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", volta); };
   }, [atualizar, contando]);
 
+  // A loja está aberta: logo depois de contar, o sistema guarda o saldo do Bling daquela hora. Uma leitura por vez, com folga.
+  const faltaLer = sessao?.status === "aberta" ? painel?.faltaLer ?? 0 : 0, lendo = useRef(false);
+  useEffect(() => {
+    if (!faltaLer || !id) return;
+    const t = setInterval(async () => {
+      if (lendo.current) return;
+      lendo.current = true;
+      try { const r = await mandar({ acao: "leitura", sessao: id }, 60_000); if (!r.erro) setPainel((p) => (p && p.sessao.id === id ? { ...p, faltaLer: r.faltam ?? 0 } : p)); } catch { /* tenta na próxima volta */ } finally { lendo.current = false; }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [faltaLer, id]);
+
   const ouvinte = useRef<Parameters<typeof useGravador>[0]>(() => {});
   const { fila, gravar } = useGravador((...a) => { ouvinte.current(...a); void atualizar(); }, (t) => avisar(t, true));
   const semRede = [...fila.values()].some((x) => x.estado === "sem-rede");
@@ -72,7 +84,7 @@ export function Inventario({ inicial, eu }: { inicial: Painel | null; eu: Eu }) 
         <section className="inv-topo">
           <div className="inv-barra" role="progressbar" aria-valuenow={feitas} aria-valuemin={0} aria-valuemax={total} aria-label="Progresso geral"><i style={{ width: `${total ? (feitas / total) * 100 : 0}%` }} /></div>
           <p data-teste="inv-progresso"><b>{feitas}</b> de {total} posições concluídas ({total ? Math.floor((feitas / total) * 100) : 0}%), <b>{total - feitas}</b> pendentes</p>
-          <p className="of-s">Operador: <b>{eu.nome}</b>. Saldos do Bling lidos em {dataHora(sessao?.base)}.</p>
+          <p className="of-s">Operador: <b>{eu.nome}</b>. Saldos do Bling lidos em {dataHora(sessao?.base)}.{faltaLer > 0 && <span data-teste="inv-falta-ler"> Lendo o saldo da hora de {faltaLer} {faltaLer === 1 ? "contagem" : "contagens"}.</span>}</p>
         </section>
       )}
       {abas.length > 1 && <nav className="of-abas inv-abas" aria-label="Partes do inventário">{abas.map(([k, n]) => <button key={k} type="button" aria-current={aba === k ? "page" : undefined} onClick={() => setAba(k)} data-teste={`aba-${k}`}>{n}</button>)}</nav>}

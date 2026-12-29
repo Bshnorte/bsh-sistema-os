@@ -11,10 +11,15 @@ export const nomeGrupo = (g: string): string => NOME_GRUPO[g] ?? `Estante ${g}`;
 
 export type Endereco = { grupo: string; posicao: string; normalizada: string };
 
-/** Lê o endereço do Bling. "*" e "#" são marcas de contagens antigas; GAV virou LOC; "1" sozinho NÃO é LOC 1. */
+/** Escritos no Bling, mas não são lugares da loja (gestor, 29/12/2026): o produto é contado onde aparecer. Saem do Bling só depois do inventário. */
+const NAO_SAO_LUGARES = new Set(["AMCOR", "CX3", "AMA2", "AMA3", "AMA8", "PIOVAN"]);
+
+/** Lê o endereço do Bling. "*" e "#" são marcas de contagens antigas; GAV virou LOC; "1" sozinho é o salão da loja (gestor, 29/12/2026), não a LOC 1. */
 export function lerEndereco(original: string | null | undefined): Endereco {
   const t = String(original ?? "").toUpperCase().replace(/[*#]/g, " ").replace(/\s+/g, " ").trim();
   if (!t) return { grupo: SEM_LOCAL, posicao: SEM_LOCAL, normalizada: "" };
+  if (t === "1") return { grupo: "LOJA", posicao: "LOJA", normalizada: "LOJA" };
+  if (NAO_SAO_LUGARES.has(t.replace(/ /g, ""))) return { grupo: SEM_LOCAL, posicao: SEM_LOCAL, normalizada: t };
   const l = lerLocal(t.replace(/^(LOC|GAV) ?- ?(?=\d)/, "$1 "));
   if (l) {
     const id = ROTA[l.parada].id;
@@ -34,6 +39,13 @@ export function mapaFixo(): { grupo: string; localizacao: string }[] {
   for (const r of ROTA) for (let n = 1; n <= r.prateleiras; n++) l.push({ grupo: r.id, localizacao: r.id === "PRAT" ? `PRAT ${n}` : `${r.id}${n}` });
   l.push({ grupo: "LOJA", localizacao: "LOJA" }, { grupo: "OFICINA", localizacao: "OFICINA" });
   return l;
+}
+
+/** Das sacolas de agora: quanto do produto está separado e ainda no saldo; e, numa sacola, o que devia estar nela. */
+export function separadas(l: { sacola: number | null; n: string; qtd: number; conta: boolean }[] | undefined, lugar: string | null) {
+  const soma = (f: (r: NonNullable<typeof l>[number]) => boolean) => Math.round((l ?? []).filter(f).reduce((s, r) => s + r.qtd, 0) * 1000) / 1000;
+  const aqui = (r: { sacola: number | null; n: string }) => lugar === (r.sacola == null ? `OFICINA OS ${r.n}` : `S${r.sacola}`);
+  return { separado: soma((r) => r.conta), esperado: soma((r) => r.conta && aqui(r)), fora: soma((r) => !r.conta && aqui(r)) };
 }
 
 /** Endereços escritos no Bling + mapa fixo + sacolas = todas as posições, já em ordem de contagem. */
@@ -83,6 +95,8 @@ export type Posicao = { id: number; g: string; l: string; t: "posicao" | "sacola
 export type Painel = {
   sessao: { id: number; nome: string; ensaio: boolean; status: "preparando" | "aberta" | "concluida" | "cancelada"; base: string | null; inicio: string | null; fim: string | null };
   posicoes: Posicao[]; skus: number; conferidos: number; fora: number; reposicionamentos: number; divergencias: number; semLocal: number; duvidosos: number; servicos: number;
+  /** Contagens ainda sem o saldo do Bling da hora em que foram feitas. */
+  faltaLer?: number;
 };
 
 /** Na ordem dos potes: PT 2 antes de PT 10. Sem localização: com saldo primeiro. */
@@ -115,6 +129,8 @@ export function textoErro(r: RespostaBanco): string {
 export type LinhaRelatorio = {
   sku: string; id: number | null; nome: string; original: string | null; local: string | null; normalizada: string; onde: string; bling: number | null; esperado: number; fora: number;
   sacolas: number | null; posicoes: number | null; completo: boolean; dif: number | null; cls: string; statusPos: string | null; rep: string | null; pend: number | null;
+  /** Saldo do Bling e peças em sacola na hora da contagem; `atraso` = minutos entre contar e ler. */
+  lido: boolean; naHora: number | null; separado: number | null; lidoEm: string | null; atraso: number | null;
 };
 export type Relatorio = {
   produtos: LinhaRelatorio[];
@@ -127,16 +143,25 @@ const quando = (t: string) => new Date(t).toLocaleString("pt-BR", { timeZone: "A
 export function pendenciasDe(l: LinhaRelatorio): string {
   return [
     !l.completo && (l.pend ? `conferir ${textoQtd(l.pend)} devolvida(s) no destino` : "contagem não concluída"),
-    l.bling == null && l.cls !== "sem_cadastro" && "saldo não informado pelo Bling", l.cls === "duvidoso" && "validar a classificação", l.cls === "sem_cadastro" && "peça de sacola sem cadastro no Bling",
+    l.completo && !l.lido && "falta ler no Bling o saldo da hora da contagem", l.lido && l.lidoEm && l.naHora == null && l.cls !== "sem_cadastro" && "saldo não informado pelo Bling", l.cls === "duvidoso" && "validar a classificação", l.cls === "sem_cadastro" && "peça de sacola sem cadastro no Bling",
+  ].filter(Boolean).join("; ");
+}
+
+const ATRASO_MIN = 10;
+export function observacoesDe(p: LinhaRelatorio): string {
+  return [
+    p.naHora != null && p.bling != null && p.naHora !== p.bling && `o saldo do Bling mudou de ${textoQtd(p.bling)} para ${textoQtd(p.naHora)} entre a base e a contagem`,
+    (p.atraso ?? 0) >= ATRASO_MIN && `saldo lido ${p.atraso} min depois de contar: se houver divergência, conte de novo`,
+    p.fora && `${textoQtd(p.fora)} un. de sacola não estão no saldo do Bling (Hunter, compra sem entrada ou já baixada) e não entram na divergência`,
   ].filter(Boolean).join("; ");
 }
 
 export function tabelaProdutos(l: LinhaRelatorio[]): Celula[][] {
   return [
-    ["SKU", "Descrição", "Localização cadastrada", "Posição do inventário", "Localização física encontrada", "Saldo original do Bling", "Esperado nas sacolas", "Físico nas sacolas", "Físico nas posições", "Total físico encontrado", "Divergência", "Reposicionamentos", "Pendências", "Observações", "ID Bling"],
+    ["SKU", "Descrição", "Localização cadastrada", "Posição do inventário", "Localização física encontrada", "Saldo original do Bling", "Saldo do Bling na hora da contagem", "Em sacola na hora da contagem", "Esperado nas sacolas", "Físico nas sacolas", "Físico nas posições", "Total físico encontrado", "Divergência", "Reposicionamentos", "Pendências", "Observações", "ID Bling"],
     ...l.map((p): Celula[] => [
-      p.sku, p.nome, p.original ?? "", p.local ?? "", p.onde, p.bling, p.esperado, p.sacolas, p.posicoes, p.sacolas == null && p.posicoes == null ? null : Math.round(((p.sacolas ?? 0) + (p.posicoes ?? 0)) * 1000) / 1000,
-      p.dif, p.rep ?? "", pendenciasDe(p), p.fora ? `${textoQtd(p.fora)} un. de sacola não estão no saldo do Bling (Hunter, compra sem entrada ou já baixada) e não entram na divergência` : "", p.id == null ? "" : String(p.id),
+      p.sku, p.nome, p.original ?? "", p.local ?? "", p.onde, p.bling, p.naHora, p.separado, p.esperado, p.sacolas, p.posicoes, p.sacolas == null && p.posicoes == null ? null : Math.round(((p.sacolas ?? 0) + (p.posicoes ?? 0)) * 1000) / 1000,
+      p.dif, p.rep ?? "", pendenciasDe(p), observacoesDe(p), p.id == null ? "" : String(p.id),
     ]),
   ];
 }

@@ -1,6 +1,6 @@
 import { ErroBling } from "@/lib/bling";
 import { textoErro } from "@/lib/inventario";
-import { buscar, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
+import { buscar, leiturasFaltam, lerNaHora, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
 
 // Inventário: leituras (GET) e gravações (POST). Rota, e não ação de tela, porque o Next faz as ações uma de cada
 // vez e a contagem não pode esperar na fila. Nada vai ao Bling.
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
   const p = new URL(req.url).searchParams, sessao = inteiro(p.get("sessao")), pos = inteiro(p.get("pos"));
   try {
     switch (p.get("ver")) {
-      case "painel": return responder(await rpc("painel", { p_sessao: sessao }));
+      case "painel": { const [p1, faltaLer] = await Promise.all([rpc<object>("painel", { p_sessao: sessao }), leiturasFaltam(sessao)]); return responder(p1 && { ...p1, faltaLer }); }
       case "posicao": return responder(await rpc("posicao", { p_posicao: pos }));
       case "busca": return responder(await buscar(sessao, String(p.get("q") ?? "").slice(0, 80), pos));
       case "historico": return responder(await rpc("historico_ler", { p_sessao: sessao, p_posicao: pos || null, p_produto: inteiro(p.get("produto")) || null, p_antes: inteiro(p.get("antes")) || null }));
@@ -63,7 +63,12 @@ export async function POST(req: Request) {
       case "devolver": return await gravar("reposicionar", { p_operacao: op, p_produto: produto, p_origem: pos, p_destino: inteiro(b.destino), p_quantidade: qtd, p_contada: b.contada === true, p_motivo: String(b.motivo ?? "") });
       case "posicao": return await gravar("posicao_criar", { p_operacao: op, p_sessao: sessao, p_grupo: String(b.grupo ?? "OUTRAS"), p_localizacao: String(b.localizacao ?? "").slice(0, 60) });
     }
+    if (b.acao === "leitura") return responder(await lerNaHora(u, sessao));
     if (eu.perfil !== "gestor") return NEGADO();
+    if (b.acao === "status" && b.status === "concluida") {
+      const n = await leiturasFaltam(sessao);
+      if (n) return responder({ codigo: "FALTA_LER", erro: `Ainda falta ler no Bling o saldo de ${n} contagens. Deixe a tela aberta e tente de novo em instantes.` });
+    }
     switch (b.acao) {
       case "criar": return String(b.nome ?? "").trim() ? await gravar("criar", { p_nome: String(b.nome).slice(0, 80), p_ensaio: b.ensaio === true }) : invalido();
       case "base": return responder(await passoDaBase(u, sessao, inteiro(b.pagina) || null, b.antigos === true));

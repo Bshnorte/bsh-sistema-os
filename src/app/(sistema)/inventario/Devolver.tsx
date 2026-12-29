@@ -33,7 +33,7 @@ export function Devolver({ item: x, pos, painel, fechar, feito, avisar }: { item
   return (
     <Janela titulo={`${x.sku || "Sem código"} em ${pos.l}`} fechar={fechar}>
       <p>{x.nome}</p>
-      <p className="of-s">{x.casa && x.casa !== SEM_LOCAL ? `Endereço no Bling: ${x.casa}.` : "Sem endereço no Bling."}</p>
+      <p className="of-s">{x.casa && x.casa !== SEM_LOCAL ? `Endereço no Bling: ${x.casa}.` : "Sem endereço válido no Bling."}</p>
       <div className="inv-form">
         <label>Quantas unidades<input inputMode="decimal" autoFocus autoComplete="off" value={qtd} onChange={(e) => setQtd(e.target.value)} data-teste="dev-qtd" /></label>
         <fieldset><legend>O que você fez com elas</legend>
