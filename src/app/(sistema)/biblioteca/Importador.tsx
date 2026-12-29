@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, type VersaoLida } from "@/lib/biblioteca";
+import { ORIGEM_BOSCH, TIPO_MENSAGEM_BOSCH, lerDiagramaBosch, marcaDoSiteBosch, type VersaoLida } from "@/lib/biblioteca";
 import { ORIGEM_MAKITA, TIPO_MENSAGEM_MAKITA, lerColetaMakita } from "@/lib/biblioteca-makita";
 import { enviarDesenhoBiblioteca, gravarVersaoBosch, gravarVersaoMakita, modelosBoschFrequentes, modelosMakitaFrequentes, type ModeloFrequente } from "./acoes";
 
 type Recebido = {
-  fabricante: "Bosch" | "Makita";
+  fabricante: "Bosch" | "Makita" | "Skil";
   bruto: unknown;
   origemUrl: string;
   imagens: { pagina: number; url: string; arquivo: Blob }[];
@@ -18,6 +18,8 @@ type Recebido = {
 };
 
 const PAGINA_BOSCH = `${ORIGEM_BOSCH}/br/pt/bosch-pt/spareparts`;
+/** A Skil fica no mesmo site da Bosch, em outra seção: mesma coleta, fabricante Skil. */
+const PAGINA_SKIL = `${ORIGEM_BOSCH}/br/pt/skil/spareparts`;
 const PAGINA_MAKITA = `${ORIGEM_MAKITA}/diagram-parts-where-used-search`;
 /** Acima disto (soma dos desenhos) os desenhos vão um por vez antes de gravar: a Vercel recusa envios de ~4,5 MB. */
 const LIMITE_ENVIO_JUNTO = 3_000_000;
@@ -85,7 +87,7 @@ export default function Importador() {
         }
         const imagens = (it.imagens ?? []).filter((i) => i && i.arquivo instanceof Blob);
         return {
-          fabricante: "Bosch" as const,
+          fabricante: marcaDoSiteBosch(String(it.origemUrl ?? "")),
           bruto: it.diagrama,
           origemUrl: String(it.origemUrl ?? ""),
           imagens,
@@ -154,10 +156,13 @@ export default function Importador() {
 
   return (
     <section className="cartao" data-teste="importador-biblioteca">
-      <h2><span className="n">⇩</span>Receber do site da Bosch ou da Makita</h2>
+      <h2><span className="n">⇩</span>Receber do site da Bosch, da Skil ou da Makita</h2>
       <p className="pequeno">
         1. <button type="button" className="secundario" onClick={() => { janela.current = window.open(PAGINA_BOSCH, "bosch-coleta"); }} data-teste="abrir-bosch">
           Abrir o site da Bosch
+        </button>{" "}
+        <button type="button" className="secundario" onClick={() => { janela.current = window.open(PAGINA_SKIL, "bosch-coleta"); }} data-teste="abrir-skil">
+          Abrir o site da Skil
         </button>{" "}
         <button type="button" className="secundario" onClick={() => abrirMakita()} data-teste="abrir-makita">
           Abrir o site da Makita

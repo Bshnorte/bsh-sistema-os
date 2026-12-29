@@ -131,7 +131,7 @@ export function montarItem(a: {
   let custo: number | null = null, origemCusto: ItemCotacao["origemCusto"] = null;
   if (m?.preco) { custo = m.preco; origemCusto = "makita"; }
   else if (b?.custo) { custo = b.custo; origemCusto = "bling"; }
-  else if (a.site && marca === "Bosch") { custo = custoPeloSiteBosch(a.site); origemCusto = "site"; }
+  else if (a.site && marca !== "Makita") { custo = custoPeloSiteBosch(a.site); origemCusto = "site"; }
   return {
     chave: chaveCodigo(b?.codigo || a.codigo),
     codigo: b?.codigo || m?.codigo || a.codigo,

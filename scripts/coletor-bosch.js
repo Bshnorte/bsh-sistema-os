@@ -8,11 +8,12 @@
 // Uso: coletarBosch([30194, 30195, 23116, 23117], { "3611BA02D0": "GBH 2-24 D, GBH 2-24D" })
 //   ids  = número interno da Bosch (vem da busca /spareparts/api/search/results?q=...)
 //   apelidos (opcional) = como o modelo aparece no cadastro, por código da máquina.
-async function coletarBosch(ids, apelidos = {}, destino = "https://bsh-sistema-os.vercel.app") {
+//   secao = "skil" para máquina Skil (aba aberta por "Abrir o site da Skil"): entra com a marca Skil.
+async function coletarBosch(ids, apelidos = {}, destino = "https://bsh-sistema-os.vercel.app", secao = "bosch-pt") {
   if (!window.opener) throw new Error("Abra esta aba pelo botão da tela Biblioteca do sistema.");
   const itens = [];
   for (const id of ids) {
-    const caminho = `/br/pt/bosch-pt/spareparts/api/product/explosionDiagram/${id}`;
+    const caminho = `/br/pt/${secao}/spareparts/api/product/explosionDiagram/${id}`;
     const r = await fetch(caminho);
     if (!r.ok) throw new Error(`Bosch respondeu ${r.status} para ${id}`);
     const diagrama = (await r.json()).data;

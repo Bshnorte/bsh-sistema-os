@@ -81,7 +81,7 @@ export function Bolsa({ n, cheia }: { n: number | null; cheia: boolean }) {
   );
 }
 
-const COR: Record<string, string> = { bosch: "#0b5cad", makita: "#0b8a8f", dewalt: "#f2b300" };
+const COR: Record<string, string> = { bosch: "#0b5cad", makita: "#0b8a8f", dewalt: "#f2b300", skil: "#c4161c" };
 /** Desenho do tipo da máquina, na cor da marca. */
 export function Maquina({ maq, marca }: { maq: string; marca: string }) {
   const c = COR[marca.toLowerCase()] ?? "#5b6b7f", a = "#46525f", b = "#9aa6b2", m = maq.toLowerCase();

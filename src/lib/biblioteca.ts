@@ -5,12 +5,18 @@ import { chaveBusca } from "./busca-maquina.ts";
 
 /** Origem aceita para receber dados da Bosch na tela de importação. */
 export const ORIGEM_BOSCH = "https://www.boschtoolservice.com";
+/** Marcas aceitas na biblioteca (a tabela biblioteca_versoes confere a mesma lista). */
+export type FabricanteBiblioteca = "Bosch" | "Makita" | "Skil" | "DeWalt";
+/** O site de peças da Bosch também serve a Skil, na seção /skil/: a marca sai do endereço de onde a vista foi copiada. */
+export function marcaDoSiteBosch(origemUrl: string): "Bosch" | "Skil" {
+  return /^\/[a-z]{2}\/[a-z]{2}\/skil\//i.test(origemUrl.slice(ORIGEM_BOSCH.length)) ? "Skil" : "Bosch";
+}
 /** Tipo da mensagem que o coletor (scripts/coletor-bosch.js) manda à tela de importação. */
 export const TIPO_MENSAGEM_BOSCH = "bsh-biblioteca-bosch";
 
 /** Modelo só com letras e números, em maiúsculas, sem a marca: "GWS 850 BT" → "GWS850BT". */
 export function chaveModelo(texto: string | null | undefined): string {
-  return chaveBusca(String(texto ?? "").replace(/\b(BOSCH|MAKITA)\b/gi, " "));
+  return chaveBusca(String(texto ?? "").replace(/\b(BOSCH|MAKITA|SKIL|DEWALT)\b/gi, " "));
 }
 
 /** Código da plaqueta só com letras e números: "3 601 C77 5D0" → "3601C775D0". */
@@ -119,8 +125,8 @@ export function lerDiagramaBosch(dados: unknown): VersaoLida {
   const tensaoDoPais = paisBruto.match(/(\d{2,3})\s*V\b/i);
   return {
     origemId: txt(d.productId, 40),
-    // "Bare" na Bosch = máquina sem bateria/acessório; não faz parte do modelo.
-    modelo: txt(String(det.tradingDescription ?? d.productName ?? "").replace(/\s+bare\b/i, ""), 120) || codigo,
+    // "Bare" na Bosch = máquina sem bateria/acessório; não faz parte do modelo; a marca Skil já fica no fabricante.
+    modelo: txt(String(det.tradingDescription ?? d.productName ?? "").replace(/\s+bare\b/i, "").replace(/^\s*skil\s+/i, ""), 120) || codigo,
     codigo,
     codigoFormatado: txt(det.productNumber, 40),
     tensao: tensaoDoPais ? `${tensaoDoPais[1]}V` : tensaoDaBosch(String(det.voltage_1 ?? "")),

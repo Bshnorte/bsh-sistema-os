@@ -22,6 +22,8 @@ export const BOSCH_DIFAL = 1.16;
 export const MINIMO = { Bosch: 5, Makita: 2 } as const;
 
 export type Fabricante = "Bosch" | "Makita" | string;
+/** Marcas com preço no site de peças da Bosch: a Skil segue a mesma conta, como já era antes de ter marca própria (29/12/2026). */
+const NO_SITE_BOSCH = ["Bosch", "Skil"];
 export type Selo = "bling" | "estimado" | "sem";
 
 export type PrecoPeca = {
@@ -46,7 +48,7 @@ export function arredondarMeio(v: number): number {
 /** Preço estimado pela regra. null quando não há base. */
 export function precoEstimado(fabricante: Fabricante, base: { precoSite?: number | null; custoMakita?: number | null }): number | null {
   let bruto: number | null = null;
-  if (fabricante === "Bosch" && base.precoSite && base.precoSite > 0) bruto = base.precoSite * BOSCH_DESCONTO * BOSCH_DIFAL * MARKUP;
+  if (NO_SITE_BOSCH.includes(fabricante) && base.precoSite && base.precoSite > 0) bruto = base.precoSite * BOSCH_DESCONTO * BOSCH_DIFAL * MARKUP;
   if (fabricante === "Makita" && base.custoMakita && base.custoMakita > 0) bruto = base.custoMakita * MARKUP;
   if (bruto === null) return null;
   const minimo = fabricante === "Makita" ? MINIMO.Makita : MINIMO.Bosch;

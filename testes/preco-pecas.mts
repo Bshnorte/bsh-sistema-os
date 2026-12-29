@@ -13,6 +13,7 @@ igual("arredonda p/ cima a 0,50", [arredondarMeio(3.01), arredondarMeio(3.5), ar
 // Exemplos do doc de conferência: induzido Bosch site 159,97 → 195,36 → 195,50; cabo Makita custo 13,61 × 2,24 = 30,49 → 30,50.
 igual("estimado Bosch", precoEstimado("Bosch", { precoSite: 159.97 }), 195.5);
 igual("estimado Makita", precoEstimado("Makita", { custoMakita: 13.61 }), 30.5);
+igual("Skil pelo site igual à Bosch; DeWalt sem base", [precoEstimado("Skil", { precoSite: 159.97 }), precoEstimado("DeWalt", { precoSite: 159.97 })], [195.5, null]);
 igual("mínimo Bosch R$5", precoEstimado("Bosch", { precoSite: 1 }), 5);
 igual("mínimo Makita R$2", precoEstimado("Makita", { custoMakita: 0.34 }), 2);
 igual("sem base", [precoEstimado("Bosch", { precoSite: null }), precoEstimado("Makita", { custoMakita: 0 }), precoEstimado("Bosch", { custoMakita: 10 })], [null, null, null]);

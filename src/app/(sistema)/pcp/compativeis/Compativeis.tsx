@@ -33,7 +33,7 @@ export function Compativeis({ lista, gestor }: { lista: Compativel[]; gestor: bo
       <section className="of-cx"><h2>Sugerir uma peça compatível</h2>
         <form className="of-form" onSubmit={(e) => { e.preventDefault(); rodar(() => sugerirCompativel(f), () => setF(VAZIA)); }}>
           {campo("original", "Código original")}{campo("compativel", "Código da compatível")}{campo("nome", "Nome da peça")}
-          <select aria-label="Marca" value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })}>{["Bosch", "Makita", "DeWalt", "Outra"].map((m) => <option key={m}>{m}</option>)}</select>
+          <select aria-label="Marca" value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })}>{["Bosch", "Makita", "Skil", "DeWalt", "Outra"].map((m) => <option key={m}>{m}</option>)}</select>
           {campo("motivo", "Por que serve")}<button className="of-b p" disabled={ocupado || !f.original.trim() || !f.compativel.trim() || !f.motivo.trim()}>Sugerir</button>
         </form>
       </section>

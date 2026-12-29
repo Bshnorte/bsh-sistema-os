@@ -14,7 +14,7 @@ export default async function PaginaBiblioteca({ searchParams }: { searchParams:
   await exigirGestor();
   const termo = String((await searchParams).termo ?? "").trim().slice(0, 80);
   const supabase = await clienteDaSessao();
-  const base = "id, modelo, codigo_formatado, tensao, pais, apelidos, coletado_em";
+  const base = "id, fabricante, modelo, codigo_formatado, tensao, pais, apelidos, coletado_em";
   const lerVersoes = (colunas: string) => supabase.from("biblioteca_versoes").select(colunas).order("modelo").order("tensao");
   const [primeira, { data: coletas }] = await Promise.all([
     lerVersoes(`${base}, etiqueta, foto_caminho, foto_origem`),
@@ -25,7 +25,7 @@ export default async function PaginaBiblioteca({ searchParams }: { searchParams:
   const { data: lidas, error } = semEtiqueta ? await lerVersoes(base) : primeira;
   const todas = (lidas ?? []) as unknown as Record<string, unknown>[];
   const versoes = termo
-    ? filtrarMaquinas(todas, (v) => `${v.modelo} ${v.tensao} ${((v.apelidos as string[] | null) ?? []).join(" ")} ${v.codigo_formatado}`, termo)
+    ? filtrarMaquinas(todas, (v) => `${v.fabricante} ${v.modelo} ${v.tensao} ${((v.apelidos as string[] | null) ?? []).join(" ")} ${v.codigo_formatado}`, termo)
     : todas;
   const caminhos = versoes.map((v) => v.foto_caminho as string | null).filter((c): c is string => Boolean(c));
   const fotos = new Map<string, string>();
@@ -45,7 +45,7 @@ export default async function PaginaBiblioteca({ searchParams }: { searchParams:
     <div className="tela-biblioteca">
       <section className="cartao">
         <h2><span className="n">📘</span>Biblioteca técnica</h2>
-        {!error && <BuscaAutomatica inicial={termo} placeholder="Procurar máquina: GBH 2-24D, HW101, código da plaqueta…" />}
+        {!error && <BuscaAutomatica inicial={termo} placeholder="Procurar máquina: GBH 2-24D, HW101, Skil, código da plaqueta…" />}
         {semEtiqueta && !error && (
           <p className="mensagem aviso pequeno">Para usar a etiqueta (mais recente / mais antiga) e a foto de referência, aplique o SQL 20261215020000 no Supabase.</p>
         )}
@@ -55,10 +55,11 @@ export default async function PaginaBiblioteca({ searchParams }: { searchParams:
           <p className="suave">{termo ? `Nenhuma máquina na biblioteca com “${termo}”.` : "Nenhuma versão guardada ainda."}</p>
         ) : (
           <table className="tabela-simples biblio-tabela-versoes">
-            <thead><tr><th>Modelo</th><th>Código</th><th>Tensão</th><th>País</th><th>Peças</th>{!semEtiqueta && <><th>Etiqueta</th><th>Foto de referência</th></>}<th>Como aparece no cadastro</th><th>Copiado em</th></tr></thead>
+            <thead><tr><th>Marca</th><th>Modelo</th><th>Código</th><th>Tensão</th><th>País</th><th>Peças</th>{!semEtiqueta && <><th>Etiqueta</th><th>Foto de referência</th></>}<th>Como aparece no cadastro</th><th>Copiado em</th></tr></thead>
             <tbody>
               {(versoes ?? []).map((v) => (
                 <tr key={v.id as string}>
+                  <td>{v.fabricante as string}</td>
                   <td><strong>{v.modelo as string}</strong></td>
                   <td>{v.codigo_formatado as string}</td>
                   <td>{v.tensao as string}</td>

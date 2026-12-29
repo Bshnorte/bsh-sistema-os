@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { usuarioAtual } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { TENSOES } from "@/lib/formatos";
+import { TENSOES, marcaPadrao } from "@/lib/formatos";
 
 export type DadosMaquina = {
   marca: string;
@@ -50,7 +50,7 @@ function lerMaquina(form: FormData): DadosMaquina {
   const serieDigitada = String(form.get("numero_serie") ?? "").trim();
   const semSerie = normalizarSerie(serieDigitada) === "";
   return {
-    marca: marca.trim().replace(/\s+/g, " "),
+    marca: marcaPadrao(marca),
     modelo: String(form.get("modelo") ?? "").trim().replace(/\s+/g, " "),
     modelo_a_conferir: form.get("modelo_a_conferir") === "on",
     // Não é pedido na tela (gestor, 07/12): vem da tabela do Bling ou fica "Não informado".

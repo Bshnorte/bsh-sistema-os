@@ -221,7 +221,7 @@ function Estoque({ acao, lote, valorOs, valorEstoque, limite, jaTem }: { acao: A
       ))}
       <form className="of-form of-nsg" onSubmit={(e) => { e.preventDefault(); rodar(() => porEstoque(lote, { ...f, qtd: Number(f.qtd), preco: null, origem: "pcp" }), () => setF({ ...f, codigo: "", nome: "", qtd: "1" })); }}>
         <input aria-label="Código" placeholder="Digite o código" value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /><input aria-label="Nome da peça" placeholder="Nome da peça" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
-        <select aria-label="Marca" value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })}>{["Makita", "Bosch", "DeWalt", "Outra"].map((m) => <option key={m}>{m}</option>)}</select>
+        <select aria-label="Marca" value={f.marca} onChange={(e) => setF({ ...f, marca: e.target.value })}>{["Makita", "Bosch", "Skil", "DeWalt", "Outra"].map((m) => <option key={m}>{m}</option>)}</select>
         <input className="q" aria-label="Quantidade" inputMode="numeric" value={f.qtd} onChange={(e) => setF({ ...f, qtd: e.target.value })} /><button className="of-b" disabled={ocupado || !f.codigo.trim()}>Pôr na lista</button>
       </form>
     </section>

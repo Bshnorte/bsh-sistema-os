@@ -19,7 +19,7 @@ const r: Regra = {
   os: new Map([[1, { n: "95104", saida: "2027-01-14", porte: "maior" }], [2, { n: "95110", saida: "2027-01-20", porte: "pequena" }]]),
 };
 
-ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita,Gama" && niveis("Skil")[0].join() === "Gama", "ordem por marca");
+ok(niveis("Bosch")[0].join() === "TV Lar,Xavier" && niveis("makita")[0].join() === "Makita,Gama" && niveis("Skil")[0].join() === "Gama" && marcaDaPeca("SKIL - ROTOR", "Bosch") === "Skil", "ordem por marca");
 const [l] = montarLinhas([item(1, 1, "515611-3"), item(2, 2, "515611.3")], new Map());
 ok(l.qtd === 2 && l.itens.length === 2, "a mesma peça de duas OS vira uma linha");
 ok(montarLinhas([item(1, 1, "A1"), item(2, null, "A1")], new Map()).length === 2 && grupoDoItem(item(1, null, "A-1")) === "E:A1", "estoque separado da OS");

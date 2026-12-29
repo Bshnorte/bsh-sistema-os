@@ -8,7 +8,7 @@ import { filtrarMaquinas } from "@/lib/busca-maquina";
 import { chaveCodigo } from "@/lib/makita";
 import { chaveDePara } from "@/lib/de-para";
 import {
-  CODIGO_COTACAO, bloqueiosPedido, celularValido, corpoPedidoVenda, textoWhatsApp,
+  CODIGO_COTACAO, bloqueiosPedido, celularValido, corpoPedidoVenda, marcaDaCotacao, textoWhatsApp,
   type ClienteCotacao, type ItemCotacao,
 } from "@/lib/cotacao";
 import { buscarClientes, cadastrarRapido, gravarPedido, type ResultadoPedido } from "@/lib/cotacao-pedido";
@@ -88,7 +88,7 @@ export async function dadosDaVista(versaoId: string): Promise<DadosVista> {
     supabase.from("biblioteca_pecas").select("codigo, codigo_formatado, substituto_codigo, substituto_formatado, nome, substituto_nome").eq("versao_id", versaoId),
   ]);
   if (!v) return { erro: "Versão não encontrada na biblioteca." };
-  const marca = String(v.fabricante) === "Makita" ? "Makita" : "Bosch";
+  const marca = marcaDaCotacao(v.fabricante);
   const origem = `${v.modelo} ${tensaoTela(String(v.tensao))}`;
 
   type Linha = { chave: string; vale: string; original: string; nome: string; codigos: string[] };
@@ -123,7 +123,7 @@ export async function dadosDaVista(versaoId: string): Promise<DadosVista> {
   const makita: Map<string, LinhaMakitaCot> = marca === "Makita"
     ? await makitaPorCodigo(supabase, [...todos, ...novo.values()])
     : new Map();
-  const site = marca === "Bosch" ? await sitePorCodigo(supabase, todos) : new Map<string, number>();
+  const site = marca !== "Makita" ? await sitePorCodigo(supabase, todos) : new Map<string, number>();
 
   const itens: Record<string, ItemCotacao> = {};
   for (const l of linhas.values()) {

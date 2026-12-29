@@ -7,7 +7,7 @@ import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
 import { chavePeca } from "@/componentes/ListaRapida";
 import type { PecaTela } from "@/app/(sistema)/biblioteca/acoes";
 import {
-  CODIGO_COTACAO, TIPOS, bloqueiosPedido, dinheiro, incluir, novoCodigoCotacao, lerValor, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
+  CODIGO_COTACAO, TIPOS, bloqueiosPedido, dinheiro, incluir, novoCodigoCotacao, lerValor, marcaDaCotacao, margem, margemAlvo, precoItem, precoTabela, textoWhatsApp, totais,
   type ClienteCotacao, type ItemCotacao, type Tipo,
 } from "@/lib/cotacao";
 import { chaveCodigo } from "@/lib/makita";
@@ -138,7 +138,7 @@ export default function Cotacao({ blingLigado, venda = null }: { blingLigado: bo
         ? { ...base, posicao: p.posicao, nome: p.substitutoNome || p.nome || base.nome }
         : {
           chave: k, codigo: p.substitutoFormatado ?? p.codigoFormatado, nome: p.substitutoNome || p.nome,
-          marca: v.fabricante === "Makita" ? "Makita" : "Bosch", tipo: "Peça", origem: `${v.modelo} ${v.tensao.replace(/V$/, " V")}`,
+          marca: marcaDaCotacao(v.fabricante), tipo: "Peça", origem: `${v.modelo} ${v.tensao.replace(/V$/, " V")}`,
           posicao: p.posicao, quantidade: 1, precoBling: null, saldoBling: null, custo: null, origemCusto: null, saldoMakita: null,
         };
       setItens((l) => [...l, item]);

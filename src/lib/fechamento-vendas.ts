@@ -1,6 +1,6 @@
 // Vendas em andamento na Central de Fechamento (etapa 2). Só regras, sem banco e sem tela.
 // Uso nos testes: node --experimental-strip-types testes/fechamento-vendas.mts
-import { precoItem, totais, type ClienteCotacao, type ItemCotacao } from "./cotacao.ts";
+import { marcaDaCotacao, precoItem, totais, type ClienteCotacao, type ItemCotacao } from "./cotacao.ts";
 import { lojaAberta } from "./painel.ts";
 import { somarDias } from "./painel-filtros.ts";
 
@@ -30,7 +30,7 @@ export function limparItens(itens: unknown): ItemCotacao[] {
     const negociado = numero(x.negociado);
     return [{
       chave, nome, codigo: texto(x.codigo, 60), codigoAntigo: x.codigoAntigo ? texto(x.codigoAntigo, 60) : null,
-      marca: x.marca === "Makita" ? "Makita" : "Bosch", tipo: x.tipo === "Máquina" || x.tipo === "Acessório" ? x.tipo : "Peça",
+      marca: marcaDaCotacao(x.marca), tipo: x.tipo === "Máquina" || x.tipo === "Acessório" ? x.tipo : "Peça",
       origem: texto(x.origem, 80), posicao: x.posicao ? texto(x.posicao, 20) : null, quantidade: q,
       precoBling: numero(x.precoBling), saldoBling: numero(x.saldoBling), custo: numero(x.custo),
       origemCusto: x.origemCusto === "makita" || x.origemCusto === "bling" || x.origemCusto === "site" ? x.origemCusto : null,

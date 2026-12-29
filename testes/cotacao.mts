@@ -1,6 +1,6 @@
 // Cotação rápida (modelo v7 aprovado por Marcus em 21/12/2026). Dados fictícios.
 // Uso: node --experimental-strip-types testes/cotacao.mts
-import { alternar, arredondarMeio, custoPeloSiteBosch, incluir, lerValor, margem, marcaPeloNome, precoItem, precoTabela, textoWhatsApp, tipoPeloNome, totais, type ItemCotacao } from "../src/lib/cotacao.ts";
+import { alternar, arredondarMeio, custoPeloSiteBosch, incluir, lerValor, margem, marcaDaCotacao, marcaPeloNome, precoItem, precoTabela, textoWhatsApp, tipoPeloNome, totais, type ItemCotacao } from "../src/lib/cotacao.ts";
 
 let falhas = 0;
 function igual(nome: string, obtido: unknown, esperado: unknown) {
@@ -67,6 +67,10 @@ igual("tipo pelo nome", [
   tipoPeloNome("ESCOVA DE CARVAO", 20),
 ], ["Máquina", "Acessório", "Peça", "Peça"]);
 igual("marca pelo nome/código", [marcaPeloNome("ESCOVA MAKITA CB-325"), marcaPeloNome("PECA", "194992-4"), marcaPeloNome("INTERRUPTOR", "1617000525")], ["Makita", "Makita", "Bosch"]);
+
+igual("Skil e DeWalt pelo nome", ["ROTOR SKIL 4400", "ESCOVA DEWALT", "CHAVE DE WALT", "ROTOR"].map((n) => marcaPeloNome(n)), ["Skil", "DeWalt", "DeWalt", "Bosch"]);
+igual("marca guardada", ["Skil", "DeWalt", "Makita", "Vonder", null].map(marcaDaCotacao), ["Skil", "DeWalt", "Makita", "Bosch", "Bosch"]);
+igual("Skil e DeWalt com o mesmo preço de antes (regra Bosch)", (["Skil", "DeWalt"] as const).map((marca) => precoTabela(item({ marca, custo: 70, origemCusto: "bling" })).valor), [100, 100]);
 
 // WhatsApp (sem custo nem margem no texto)
 const txt = textoWhatsApp([item({ nome: "ESCOVA", codigo: "CB-325", custo: 10, origemCusto: "makita", saldoBling: 3, quantidade: 2 }), item({ chave: "Z", nome: "ROTOR", codigo: "R1" })], new Date("2026-12-21T18:00:00Z"), "Cliente Teste");

@@ -7,6 +7,8 @@ import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import {
   ORIGEM_BOSCH,
+  marcaDoSiteBosch,
+  type FabricanteBiblioteca,
   acharVersoes,
   assinaturaLista,
   compararListas,
@@ -48,7 +50,7 @@ export async function gravarVersaoBosch(fd: FormData): Promise<ResultadoGravacao
   const origemUrl = String(fd.get("origem_url") ?? "");
   if (origemUrl && !origemUrl.startsWith(`${ORIGEM_BOSCH}/`)) return { erro: "Origem fora do site da Bosch." };
   const apelidos = lerApelidos(String(fd.get("apelidos") ?? ""), versao.modelo);
-  return gravarVersaoLida("Bosch", versao, origemUrl, apelidos, fd, eu.id);
+  return gravarVersaoLida(marcaDoSiteBosch(origemUrl), versao, origemUrl, apelidos, fd, eu.id);
 }
 
 /**
@@ -84,7 +86,7 @@ type DesenhoEnviado = { caminho: string; largura: number; altura: number; bytes:
 export async function enviarDesenhoBiblioteca(fd: FormData): Promise<{ ref?: string; erro?: string }> {
   await exigirGestor();
   const fabricante = String(fd.get("fabricante") ?? "");
-  if (fabricante !== "Bosch" && fabricante !== "Makita") return { erro: "Fabricante inválido." };
+  if (!["Bosch", "Makita", "Skil"].includes(fabricante)) return { erro: "Fabricante inválido." };
   const codigo = String(fd.get("codigo") ?? "");
   if (!/^[A-Za-z0-9._-]{1,60}$/.test(codigo)) return { erro: "Código da versão inválido." };
   const pagina = Number(fd.get("pagina"));
@@ -182,7 +184,7 @@ export async function modelosBoschFrequentes(): Promise<{ modelos?: ModeloFreque
 }
 
 async function gravarVersaoLida(
-  fabricante: "Bosch" | "Makita",
+  fabricante: FabricanteBiblioteca,
   versao: VersaoLida,
   origemUrl: string,
   apelidos: string[],

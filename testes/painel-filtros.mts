@@ -22,7 +22,7 @@ const L = [
   os("1001", "Em aberto", { data: hoje, falta: 0, vendedor: null }),
   os("1002", "Aguardando aprovação", { dias: 5, faixa: "vermelho", chance: { rotulo: "Alta" }, falta: 480, cliente: "Norte Obras Ltda", pessoa: "juridica", vendedor: 2 }),
   os("1003", "Aguardando aprovação", { dias: 1, chance: { rotulo: "Média" }, maquina: "PARAFUSADEIRA HP1640", marca: "Makita" }),
-  os("1004", "Aprovada", { dataPrevista: "2026-12-19", falta: 372 }),
+  os("1004", "Aprovada", { dataPrevista: "2026-12-19", falta: 372, marca: "Vonder" }),
   os("1005", "Aguardando componentes", { dataPrevista: "2026-12-28", falta: 700, textoBusca: "cliente pediu para ligar a tarde" }),
   os("1006", "serviço concluído", { dias: 9, faixa: "vermelho", falta: 350 }),
   os("1007", "serviço concluído", { dias: 1, dataPrevista: "2026-12-22", marca: "Makita", falta: 0 }),
@@ -43,7 +43,8 @@ ok(nums(f) === "1001,1002,1003", "Em aberto + Aguardando aprovação ao mesmo te
 ok(nums(alternar(f, "sits", "Em aberto")) === "1002,1003", "clicar de novo desmarca só aquela");
 ok(alternar(f, "sits", "").sits.length === 0, "Todas abertas desmarca tudo");
 ok(nums(alternar(f, "marca", "Makita")) === "1003", "situação e marca se somam");
-ok(nums(ler("marca=outras")) === "1009" && nums(ler("marca=outras|Makita")) === "1003,1007,1009", "Outras marcas, sozinha e junto com Makita");
+ok(nums(ler("marca=outras")) === "1004" && nums(ler("marca=outras|Makita")) === "1003,1004,1007", "Outras marcas, sozinha e junto com Makita");
+ok(nums(ler("marca=DeWalt")) === "1009" && nums(ler("marca=Skil")) === "" && nums(ler("marca=DeWalt|Makita")) === "1003,1007,1009", "Skil e DeWalt têm botão próprio e saem de Outras");
 ok(nums(ler("vend=sem")) === "1001" && nums(ler("vend=2|sem")) === "1001,1002", "Sem vendedor, sozinho e junto com outro");
 ok(nums(ler("c_prazo=atrasadas&pf=pj")) === "1002", "prazo e empresa");
 ok(nums(ler("c_min=400")) === "1002,1005,1010", "mínimo usa o que se recebe (recusada conta só a taxa)");

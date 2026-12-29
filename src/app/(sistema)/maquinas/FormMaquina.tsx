@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { criarMaquina, editarMaquina, type DadosMaquina, type EstadoMaquina } from "./acoes";
 import { atualizarCatalogo } from "./acoes-catalogo";
-import { MARCAS_PRINCIPAIS, TENSOES, TIPOS_EQUIPAMENTO, tipoVisivel } from "@/lib/formatos";
+import { MARCAS_COM_TABELA, MARCAS_PRINCIPAIS, marcaPadrao, TENSOES, TIPOS_EQUIPAMENTO, tipoVisivel } from "@/lib/formatos";
 import { procurarNoCatalogo, servicosParaOutraMarca, type MaquinaDoCatalogo } from "@/lib/catalogo-maquinas";
 import { reais } from "@/lib/atendimento";
 
@@ -39,7 +39,8 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     {},
   );
   const estado = soCampos ? (estadoExterno ?? {}) : estadoProprio;
-  const v = { ...inicial, ...estado.valores };
+  const lidos = { ...inicial, ...estado.valores };
+  const v = { ...lidos, marca: lidos.marca ? marcaPadrao(lidos.marca) : lidos.marca };
   const marcaInicial = v.marca ? (MARCAS_PRINCIPAIS.includes(v.marca) ? v.marca : "outra") : "";
   const [marca, setMarca] = useState(marcaInicial);
   const [marcaOutra, setMarcaOutra] = useState(marcaInicial === "outra" ? (v.marca ?? "") : "");
@@ -55,14 +56,16 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
   const [atualizadoAgora, setAtualizadoAgora] = useState(false);
   const ultimaAtualizacao = useRef(0);
   const termo = modelo.trim();
-  // Outra marca: a busca do modelo só olha serviços que não são Bosch/Makita.
-  const listaBusca = marca === "outra" ? lista.filter((c) => !c.marca || !MARCAS_PRINCIPAIS.includes(c.marca)) : lista;
+  // Skil, DeWalt e OUTRA quase não têm serviço por modelo no Bling: se não achar, escolhe pelo tipo.
+  const semTabela = marca !== "" && !MARCAS_COM_TABELA.includes(marca);
+  // Nelas, a busca do modelo só olha os serviços sem marca e os da própria marca (OUTRA: das que não têm botão).
+  const listaBusca = semTabela ? lista.filter((c) => !c.marca || (marca === "outra" ? !MARCAS_PRINCIPAIS.includes(c.marca) : c.marca === marca)) : lista;
   const achados = !escolhido && termo.length >= 2 ? procurarNoCatalogo(listaBusca, termo) : [];
-  const semAchados = !escolhido && marca !== "outra" && lista.length > 0 && termo.length >= 3 && achados.length === 0;
+  const semAchados = !escolhido && !semTabela && lista.length > 0 && termo.length >= 3 && achados.length === 0;
   // Máquina de outra marca (gestor, 21/12): fluxo único e de cima para baixo:
   // toca OUTRA → digita a marca → toca o serviço base (define o valor) → digita o modelo.
   const [tipoBase, setTipoBase] = useState("");
-  const bases = !escolhido && marca === "outra" ? servicosParaOutraMarca(lista, tipoBase) : [];
+  const bases = !escolhido && semTabela ? servicosParaOutraMarca(lista, tipoBase) : [];
 
   function atualizarLista() {
     ultimaAtualizacao.current = Date.now();
@@ -95,7 +98,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     }
     // Serviço base de outra marca: o modelo é o da máquina do cliente, não o do serviço.
     // Fica o que já foi digitado (o modelo que não estava na tabela).
-    const baseOutraMarca = !c.marca && (c.generico || comoBase || marca === "outra");
+    const baseOutraMarca = !c.marca && (c.generico || comoBase || semTabela);
     setModelo(baseOutraMarca ? modelo.trim() : c.modelo);
     // "OUTRAS MAQUINAS" não diz a função: fica para digitar (opcional).
     if (c.tipo && !/^outras?\b/i.test(c.tipo)) setTipo(c.tipo);
@@ -112,8 +115,9 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
     // Serviço sem marca com modelo de referência (ex.: "MARTELOS 2-4 KG 1859"): Bosch/Makita
     // usa o modelo do serviço; outra marca digita o modelo da máquina.
     if (escolhido && !escolhido.marca && !escolhido.generico) {
-      if (m === "outra" && modelo === escolhido.modelo) setModelo("");
-      if (m !== "outra" && !modelo.trim()) setModelo(escolhido.modelo);
+      const comTabela = MARCAS_COM_TABELA.includes(m);
+      if (!comTabela && modelo === escolhido.modelo) setModelo("");
+      if (comTabela && !modelo.trim()) setModelo(escolhido.modelo);
     }
   }
 
@@ -219,10 +223,10 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
           </label>
         </div>
         {marca === "outra" && (
-          <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca (ex.: Vonder, Dewalt)" required minLength={2} maxLength={60}
+          <input name="marca_outra" aria-label="Nome da marca" placeholder="Nome da marca (ex.: Vonder, Stanley)" required minLength={2} maxLength={60}
             value={marcaOutra} onChange={(e) => setMarcaOutra(e.target.value)} style={{ marginTop: "0.4rem" }} />
         )}
-        {marca === "outra" && !escolhido && (
+        {semTabela && !escolhido && (
           <div className="modelo-com-lista bases-outra-marca" data-teste="bases-outra-marca" style={{ marginTop: "0.4rem" }}>
             <label htmlFor="tipo_base">Tipo da máquina * <span className="pequeno suave">(define o valor do serviço)</span></label>
             <input id="tipo_base" value={tipoBase} onChange={(e) => setTipoBase(e.target.value)} autoComplete="off"
@@ -257,7 +261,7 @@ export default function FormMaquina({ modo, clienteId, clienteNome, id, inicial,
         <div className="modelo-com-lista" data-teste="catalogo-maquinas">
           <label htmlFor="modelo">Modelo *</label>
           <input id="modelo" name="modelo" required maxLength={120} value={modelo} onChange={(e) => setModelo(e.target.value)}
-            placeholder={marca === "outra" ? "Modelo da máquina do cliente" : "Digite o modelo. Ex.: HR2470, GSB 13"} autoComplete="off" role="combobox"
+            placeholder={semTabela ? "Modelo da máquina do cliente" : "Digite o modelo. Ex.: HR2470, GSB 13"} autoComplete="off" role="combobox"
             aria-expanded={achados.length > 0} aria-controls="achados-catalogo" />
           {achados.length > 0 && (
             <ul className="lista-catalogo" id="achados-catalogo" data-teste="achados-catalogo">
