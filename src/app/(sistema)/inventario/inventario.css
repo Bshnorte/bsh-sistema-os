@@ -1,0 +1,35 @@
+/* Inventário (29/12/2026). Usa as peças of- do PCP; aqui só o que é próprio, com o prefixo inv-. */
+.inv-sinc { margin-left: auto !important; font-weight: 500; } .inv-sinc::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); margin-right: 6px; }
+.of .inv-sinc[data-estado="salvo"] { color: var(--ok); } .of .inv-sinc[data-estado="salvando"] { color: var(--am); } .inv-sinc[data-estado="salvando"]::before { background: #e0a100; }
+.of .inv-sinc[data-estado="sem-rede"] { color: var(--ve); font-weight: 600; } .inv-sinc[data-estado="sem-rede"]::before { background: var(--ve); }
+.inv-ensaio { margin-left: 8px; }
+.inv-topo { margin-bottom: 8px; } .inv-topo p { margin: 3px 0; }
+.inv-barra { height: 9px; background: #d7e1ec; border-radius: 9px; overflow: hidden; } .inv-barra i { display: block; height: 100%; background: var(--ok); }
+.of .inv-abas button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; margin-bottom: -1px; padding: 9px 12px; color: #33414f; font-size: 14px; font-weight: 500; } .of .inv-abas button[aria-current="page"] { color: var(--az); border-color: var(--ac); font-weight: 600; }
+.inv-busca input { width: 100%; min-height: 44px; margin-top: 5px; font-size: 16px; } .inv-busca label { display: block; }
+.inv-nav { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: end; } .inv-nav select { display: block; width: 100%; min-height: 44px; margin-top: 4px; font-size: 16px; } .inv-setas { display: flex; gap: 6px; } .of .inv-setas .of-b { min-height: 44px; }
+.of .inv-pos h2 { font-size: 21px; color: var(--az); margin: 0; }
+.inv-lista { margin-top: 10px; }
+.inv-l { display: grid; grid-template-columns: 130px minmax(0, 1fr) 62px 76px 178px 116px; gap: 4px 12px; align-items: center; padding: 7px 4px; border-top: 1px solid var(--li); } .inv-l.pend .inv-qtd { background: #fffaf0; }
+.inv-cab { font-size: 12px; color: var(--su); font-weight: 600; border-top: 0; } .inv-cab span:nth-child(n+3):nth-child(-n+5) { text-align: center; }
+.inv-sku, .inv-nome { overflow-wrap: anywhere; } .inv-l small { display: block; } .inv-n { text-align: center; font-size: 15px; }
+.inv-c { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; gap: 4px; } .inv-c small { grid-column: 1 / -1; text-align: center; } .of .inv-c .of-b { min-height: 42px; padding: 0; font-size: 20px; }
+.of input.inv-qtd { width: 100%; min-height: 42px; text-align: center; font-size: 18px; font-weight: 600; padding: 2px; }
+.inv-a { display: flex; flex-direction: column; align-items: flex-start; }
+.inv-fim { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 14px; } .of .inv-concluir { min-height: 46px; padding: 6px 22px; font-size: 16px; margin-left: auto; }
+.of .inv-caixa { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; font-weight: 400; font-size: 14px; }
+.inv-form { display: grid; gap: 10px; max-width: 460px; } .inv-form > label:not(.inv-caixa) { display: grid; gap: 4px; } .of .inv-form input:not([type="checkbox"]):not([type="radio"]), .of .inv-form select { width: 100%; min-height: 44px; font-size: 16px; } .inv-form fieldset { border: 1px solid var(--li); border-radius: 9px; padding: 6px 12px; margin: 0; display: grid; } .inv-form legend { font-size: 13px; font-weight: 500; padding: 0 4px; } .inv-form > button { justify-self: start; }
+.inv-zeros { margin: 6px 0; padding-left: 18px; max-height: 42vh; overflow: auto; font-size: 13.5px; }
+.inv-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 8px; margin: 0 0 8px; } .inv-kpi div { background: #fff; border: 1px solid #dbe4ee; border-radius: 12px; padding: 9px 12px; } .inv-kpi dt { font-size: 12.5px; color: var(--su); } .inv-kpi dd { margin: 0; font-size: 22px; font-weight: 600; color: var(--az); }
+.inv-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; } .of .inv-chips button { min-height: 32px; padding: 3px 10px; font-size: 13px; font-weight: 500; border: 1px solid var(--li); border-radius: 8px; background: #fff; color: var(--ink); } .of .inv-chips button.concluida { background: var(--ob); color: #124a28; } .of .inv-chips button.em_contagem { background: var(--ab); color: var(--am); }
+.inv-pessoas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.inv details { margin: 8px 0; } .inv details p { overflow-wrap: anywhere; font-size: 13px; }
+@media (max-width: 760px) {
+  .inv-nav { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .inv-setas { grid-column: 1 / -1; } .of .inv-setas .of-b { flex: 1; }
+  .inv-cab { display: none; } .inv-l { grid-template-columns: 1fr 1fr minmax(168px, 1.5fr); padding: 11px 0; } .inv-sku { grid-column: 1 / -1; font-size: 16px; } .inv-nome { grid-column: 1 / -1; }
+  .inv-n { text-align: left; } .inv-n::before { content: attr(data-rotulo); display: block; font-size: 12px; color: var(--su); } .inv-a { grid-column: 1 / -1; flex-direction: row; gap: 14px; } .of .inv-a .of-ln { min-height: 40px; }
+  .of .inv-c .of-b, .of input.inv-qtd { min-height: 48px; } .of .inv-concluir { width: 100%; } .inv .of-lista li { flex-wrap: wrap; } .of .inv .of-b, .inv .of-acoes .of-b { min-height: 42px; }
+}
+/* A Chavinha fica por cima do canto: sobra espaço no fim da página e, no celular, ela só aparece quando há recado. */
+.inv { padding-bottom: 92px; }
+@media (max-width: 760px) { body:has(.inv) .chv-botao:not(.pendente):not(:has(.chv-contador)) { display: none; } }
