@@ -21,7 +21,7 @@ const certo = <T,>(r: { data: T; error: { message: string } | null }): T => { if
 // ---------- Bling simulado ----------
 const P = [
   [1, "ZT-1", "Rotor teste", "LOC 1", 5], [2, "ZT-2", "Escova teste", "LOC 1 *", 4], [3, "ZT-3", "Induzido teste", "GAV 2", 2.5], [4, "ZT-4", "Mancal teste", "LOC 8 #", 1],
-  [5, "ZT-5", "Peça sem endereço", "", 3], [6, "ZT-6", "Kit no 1", "1", 7], [7, "ZT-7", "Parafuso teste", "G1 POTE 3", 40], [8, "ZT-8", "Disco teste", "PRAT 2 CX 4", 6], [9, "ZT-9", "Peça da LOC 20", "LOC 20", 2],
+  [5, "ZT-5", "Peça sem endereço", "AMCOR", 3], [6, "ZT-6", "Kit no 1", "1", 7], [7, "ZT-7", "Parafuso teste", "G1 POTE 3", 40], [8, "ZT-8", "Disco teste", "PRAT 2 CX 4", 6], [9, "ZT-9", "Peça da LOC 20", "LOC 20", 2],
 ] as const;
 const escritas: string[] = [];
 const bling = createServer((req, res) => {
@@ -108,7 +108,7 @@ try {
   const prod = certo(await admin.from("inventario_produtos").select("sku, saldo_bling, localizacao_original, inventario_posicoes(localizacao)").eq("sessao_id", sessao))! as unknown as { sku: string; saldo_bling: number; localizacao_original: string; inventario_posicoes: { localizacao: string } | null }[];
   const casa = (s: string) => prod.find((x) => x.sku === s)?.inventario_posicoes?.localizacao;
   ok(casa("ZT-3") === "LOC 2" && casa("ZT-2") === "LOC 1" && casa("ZT-4") === "LOC 8", "GAV 2 vira LOC 2; * e # são ignorados");
-  ok(casa("ZT-6") !== "LOC 1", "endereço 1 não é tratado como LOC 1");
+  ok(casa("ZT-6") === "LOJA", "endereço 1 é o salão da loja, não a LOC 1");
   ok(prod.find((x) => x.sku === "ZT-3")?.localizacao_original === "GAV 2", "endereço original fica guardado");
   ok(Number(prod.find((x) => x.sku === "ZT-1")?.saldo_bling) === 5, "saldo é o físico, não o virtual");
   await print(g, "1-preparar");

@@ -11,10 +11,15 @@ export const nomeGrupo = (g: string): string => NOME_GRUPO[g] ?? `Estante ${g}`;
 
 export type Endereco = { grupo: string; posicao: string; normalizada: string };
 
-/** Lê o endereço do Bling. "*" e "#" são marcas de contagens antigas; GAV virou LOC; "1" sozinho NÃO é LOC 1. */
+/** Escritos no Bling, mas não são lugares da loja (gestor, 29/12/2026): o produto é contado onde aparecer. Saem do Bling só depois do inventário. */
+const NAO_SAO_LUGARES = new Set(["AMCOR", "CX3", "AMA2", "AMA3", "AMA8", "PIOVAN"]);
+
+/** Lê o endereço do Bling. "*" e "#" são marcas de contagens antigas; GAV virou LOC; "1" sozinho é o salão da loja (gestor, 29/12/2026), não a LOC 1. */
 export function lerEndereco(original: string | null | undefined): Endereco {
   const t = String(original ?? "").toUpperCase().replace(/[*#]/g, " ").replace(/\s+/g, " ").trim();
   if (!t) return { grupo: SEM_LOCAL, posicao: SEM_LOCAL, normalizada: "" };
+  if (t === "1") return { grupo: "LOJA", posicao: "LOJA", normalizada: "LOJA" };
+  if (NAO_SAO_LUGARES.has(t.replace(/ /g, ""))) return { grupo: SEM_LOCAL, posicao: SEM_LOCAL, normalizada: t };
   const l = lerLocal(t.replace(/^(LOC|GAV) ?- ?(?=\d)/, "$1 "));
   if (l) {
     const id = ROTA[l.parada].id;

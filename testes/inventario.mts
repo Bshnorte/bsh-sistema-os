@@ -7,9 +7,9 @@ const e = (t: string | null) => { const x = lerEndereco(t); return `${x.grupo}|$
 
 ok(e("LOC 1"), "LOC|LOC 1|LOC 1", "LOC 1"); ok(e("LOC 08 *"), "LOC|LOC 8|LOC 8", "marca *"); ok(e("#LOC 33#"), "LOC|LOC 33|LOC 33", "marca #");
 ok(e("GAV 2"), "LOC|LOC 2|LOC 2", "GAV"); ok(e("GAV58"), "LOC|LOC 58|LOC 58", "GAV junto"); ok(e("LOC-39"), "LOC|LOC 39|LOC 39", "LOC com traço");
-ok(e("1"), "OUTRAS|1|1", "1 não é LOC 1"); ok(e("LOC 66"), "OUTRAS|LOC 66|LOC 66", "escaninho que não existe");
+ok(e("1"), "LOJA|LOJA|LOJA", "1 é o salão da loja"); ok(e("1 *"), "LOJA|LOJA|LOJA", "1 com marca antiga também"); ok(e("LOC 66"), "OUTRAS|LOC 66|LOC 66", "escaninho que não existe");
 ok(e("G1 PT48"), "G|G1|G1 PT48", "pote dentro da prateleira"); ok(e("H388"), "H|H3|H3 PT88", "H388"); ok(e("B-5"), "B|B5|B5", "B-5"); ok(e("PRAT02 POTE40"), "PRAT|PRAT 2|PRAT 2 PT40", "PRAT"); ok(e("F4 P75"), "PRAT|PRAT 4|PRAT 4 PT75", "F é a PRAT (gestor, 26/12)");
-ok(e("LOJA"), "LOJA|LOJA|LOJA", "loja"); ok(e("AMCOR"), "OUTRAS|AMCOR|AMCOR", "outras"); ok(e("OFICINA"), "OFICINA|OFICINA|OFICINA", "oficina");
+ok(e("LOJA"), "LOJA|LOJA|LOJA", "loja"); ok(["AMCOR", "CX 3", "AMA2 *", "AMA3", "AMA8", "PIOVAN"].map((x) => e(x).split("|")[1]), Array(6).fill(SEM_LOCAL), "não são lugares da loja"); ok(e("VITRINE"), "OUTRAS|VITRINE|VITRINE", "outras"); ok(e("OFICINA"), "OFICINA|OFICINA|OFICINA", "oficina");
 for (const v of ["", " * ", "*", null]) ok(e(v), `${SEM_LOCAL}|${SEM_LOCAL}|`, "sem localização");
 
 const fixo = mapaFixo();
