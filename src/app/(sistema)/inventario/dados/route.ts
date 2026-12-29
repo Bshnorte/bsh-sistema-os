@@ -1,6 +1,6 @@
 import { ErroBling } from "@/lib/bling";
 import { textoErro } from "@/lib/inventario";
-import { buscar, leiturasFaltam, lerNaHora, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
+import { buscar, daFolha, lancarFolha, leiturasFaltam, lerNaHora, lerPessoas, lerSessoes, passoDaBase, quemConta, rpc, SemSql } from "@/lib/inventario-servidor";
 
 // Inventário: leituras (GET) e gravações (POST). Rota, e não ação de tela, porque o Next faz as ações uma de cada
 // vez e a contagem não pode esperar na fila. Nada vai ao Bling.
@@ -16,6 +16,7 @@ function falha(e: unknown) {
   const t = e instanceof Error ? e.message : String(e);
   if (t.includes("INV_SEM_ACESSO")) return NEGADO();
   if (t.includes("INV_NAO_PREPARANDO")) return responder({ erro: "A base já foi fechada: a contagem está aberta ou encerrada." });
+  if (t.includes("INV_PAPEL")) return responder({ erro: "Nada foi lançado: uma posição da folha tem peça devolvida que ainda falta contar na tela." });
   console.error("inventario", t);
   return responder({ erro: e instanceof ErroBling ? `${e.message} Nada foi perdido: toque de novo para continuar.` : "Não consegui falar com o banco agora." }, 503);
 }
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
   const p = new URL(req.url).searchParams, sessao = inteiro(p.get("sessao")), pos = inteiro(p.get("pos"));
   try {
     switch (p.get("ver")) {
-      case "painel": { const [p1, faltaLer] = await Promise.all([rpc<object>("painel", { p_sessao: sessao }), leiturasFaltam(sessao)]); return responder(p1 && { ...p1, faltaLer }); }
+      case "painel": { const [p1, faltaLer, recontar] = await Promise.all([rpc<object>("painel", { p_sessao: sessao }), leiturasFaltam(sessao), daFolha(sessao, true)]); return responder(p1 && { ...p1, faltaLer, recontar }); }
       case "posicao": return responder(await rpc("posicao", { p_posicao: pos }));
       case "busca": return responder(await buscar(sessao, String(p.get("q") ?? "").slice(0, 80), pos));
       case "historico": return responder(await rpc("historico_ler", { p_sessao: sessao, p_posicao: pos || null, p_produto: inteiro(p.get("produto")) || null, p_antes: inteiro(p.get("antes")) || null }));
@@ -68,6 +69,15 @@ export async function POST(req: Request) {
     if (b.acao === "status" && b.status === "concluida") {
       const n = await leiturasFaltam(sessao);
       if (n) return responder({ codigo: "FALTA_LER", erro: `Ainda falta ler no Bling o saldo de ${n} contagens. Deixe a tela aberta e tente de novo em instantes.` });
+      const r = (await daFolha(sessao, true)).length;
+      if (r) return responder({ codigo: "FALTA_RECONTAR", erro: `Falta contar de novo ${r} ${r === 1 ? "peça" : "peças"} da folha de papel. Veja a aba Recontar.` });
+    }
+    if (b.acao === "folha") {
+      const dia = String(b.dia ?? ""), itens = Array.isArray(b.itens) ? (b.itens as Record<string, unknown>[]) : [], concluir = Array.isArray(b.concluir) ? b.concluir.map(inteiro) : [];
+      const certos = itens.map((x) => ({ n: inteiro(x?.n), pos: inteiro(x?.pos), codigo: String(x?.codigo ?? "").slice(0, 80), qtd: Number(x?.qtd) }));
+      if (!op || !/^\d{4}-\d{2}-\d{2}$/.test(dia) || Number.isNaN(Date.parse(dia)) || certos.length > 3000 || certos.some((x) => !x.pos || !Number.isFinite(x.qtd)) || concluir.some((x) => !x)) return invalido();
+      const r = await lancarFolha(u, sessao, op, dia, certos, concluir, b.gravar === true);
+      return responder(r.erro ? { ...r, codigo: r.erro, erro: textoErro(r as Parameters<typeof textoErro>[0]) } : r);
     }
     switch (b.acao) {
       case "criar": return String(b.nome ?? "").trim() ? await gravar("criar", { p_nome: String(b.nome).slice(0, 80), p_ensaio: b.ensaio === true }) : invalido();

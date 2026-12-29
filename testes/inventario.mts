@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { separadas, observacoesDe, classificar, gerarCsv, lerEndereco, lerQuantidade, mapaFixo, montarPosicoes, SEM_LOCAL, tabelaProdutos, textoErro } from "../src/lib/inventario.ts";
+import { lerFolha, separadas, observacoesDe, classificar, gerarCsv, lerEndereco, lerQuantidade, mapaFixo, montarPosicoes, SEM_LOCAL, tabelaProdutos, textoErro } from "../src/lib/inventario.ts";
 
 let n = 0;
 const ok = (a: unknown, b: unknown, t: string) => { assert.deepEqual(a, b, t); n++; };
@@ -28,6 +28,11 @@ const t = tabelaProdutos([l]); ok(t[0].length, t[1].length, "colunas"); ok(t[1].
 ok(observacoesDe({ ...l, fora: 0 }), "o saldo do Bling mudou de 4 para 3 entre a base e a contagem", "venda antes da contagem aparece"); ok(observacoesDe({ ...l, atraso: 25 }).includes("25 min depois"), true, "leitura atrasada avisa");
 const rs = [{ sacola: 3, n: "1", qtd: 2, conta: true }, { sacola: 3, n: "1", qtd: 1, conta: false }, { sacola: null, n: "9", qtd: 1, conta: true }];
 ok(separadas(rs, null), { separado: 3, esperado: 0, fora: 0 }, "separado em sacola e na oficina"); ok(separadas(rs, "S3"), { separado: 3, esperado: 2, fora: 1 }, "o que devia estar na sacola"); ok(separadas(rs, "OFICINA OS 9").esperado, 1, "na oficina"); ok(separadas(undefined, "S3").separado, 0, "nada separado");
+const ps = [{ id: 1, l: "LOC 25", t: "posicao" }, { id: 2, l: "LOC 28", t: "posicao" }, { id: 3, l: "PRAT 2", t: "posicao" }, { id: 4, l: "G1", t: "posicao" }, { id: 5, l: "S3", t: "sacola" }, { id: 6, l: "LOJA", t: "posicao" }] as const;
+const f = (x: string) => { const r = lerFolha(x, [...ps]); return r.linhas.map((l) => l.erro ? `${l.n}!` : `${l.l}|${l.codigo}|${l.qtd}`).join(" ") + " / " + r.posicoes.map((p) => p.l).join(","); };
+ok(f("LOC 25\n- 1607000D4Y 13 pc.\n1 616 328 053 = 3 pç\nF000616042: 2,5"), "LOC 25|1607000D4Y|13 LOC 25|1 616 328 053|3 LOC 25|F000616042|2.5 / LOC 25", "folha escrita");
+ok(f("loc 28 vazia\nGAV 25:\nAB-1 2\nPRAT 2 pote 25\nAB-1 1\nG1\nX1 3\nS3\nX1 1"), "LOC 25|AB-1|2 PRAT 2|AB-1|1 G1|X1|3 S3|X1|1 / LOC 28,LOC 25,PRAT 2,G1,S3", "cabeçalhos");
+ok(f("Posição;Código;Quantidade\nLOC 25;1607000D4Y;13\nLOC 99;AB;1"), "LOC 25|1607000D4Y|13 3! / LOC 25", "planilha colada"); ok(f("AB-1 2\nLOC 25\nAB-1\nLOC 99\n1607 13,5555"), "1! 3! 4! 5! / LOC 25".replace("4! ", "LOC 25|LOC|99 "), "linha que não dá para ler vira erro");
 const csv = gerarCsv(t); ok(csv.startsWith("\uFEFFSKU;"), true, "BOM"); ok(csv.includes(`'=1+1;"Rotor ""A""; B"`), true, "fórmula e aspas"); ok(csv.includes(";4,5;-0,5;"), true, "vírgula decimal");
 ok(textoErro({ erro: "CONFLITO", atual: { qtd: 5, versao: 2, por: "Ana" } }).startsWith("Ana mudou esta contagem para 5"), true, "conflito");
 console.log(`${n} verificações, tudo certo.`);

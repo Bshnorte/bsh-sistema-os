@@ -35,6 +35,7 @@ function frase(e: Evento): string {
     case "reposicionamento": return `Levou ${textoQtd(Number(d.quantidade))} de ${d.de} para ${d.para}. ${d.status === "pendente" ? `${d.para} ainda não contada` : `${d.para}: de ${a.destino == null ? 0 : q(a.destino)} para ${q(d.destino)}`}${a.origem !== d.origem ? `; ${d.de}: de ${q(a.origem)} para ${q(d.origem)}` : ""}${d.motivo ? `. ${d.motivo}` : ""}`;
     case "posicao_concluida": return `${e.pos}: concluiu${Number(d.zeros) ? `, ${d.zeros} com zero automático` : ""}`;
     case "posicao_reaberta": return `${e.pos}: reabriu`;
+    case "folha_lancada": return `Lançou a folha de papel de ${String(d.dia).split("-").reverse().join("/")}: ${d.linhas} linhas, ${d.posicoes} posições concluídas`;
     case "posicao_criada": return `Criou a posição ${e.pos}`;
     case "posicoes_juntadas": return `Juntou ${a.localizacao} em ${d.localizacao}`;
     case "classificacao": return d.classificacao === "servico" ? "Tirou do inventário (serviço)" : "Confirmou no inventário";

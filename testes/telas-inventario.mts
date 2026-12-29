@@ -195,6 +195,18 @@ try {
   agora.set(8, 5); // vendeu 3 depois de contar
   await ir(g, "LOC 20"); await concluir(g); ok(await lidas(), "nada por ler");
 
+  // ---------- folha de papel ----------
+  await t(g, "aba-folha").click(); await t(g, "folha-dia").fill("2026-12-20"); await t(g, "folha-texto").fill("LOC 2\nZT-3 2\nLOC 41 vazia\nLOC 42\nXX-99 1");
+  await t(g, "folha-conferir").click(); await t(g, "folha-problemas").waitFor(); ok((await t(g, "folha-linhas").innerText()).includes("Linha 5: código não encontrado"), "código errado na folha é apontado"); await print(g, "8a-folha-erro");
+  ok((await contado("ZT-3", "LOC 2")) === null, "e nada é lançado");
+  await t(g, "folha-texto").fill("LOC 2\nZT-3 2\nLOC 41 vazia\nLOC 42"); await t(g, "folha-inteira-LOC 42").uncheck(); await t(g, "folha-conferir").click(); await t(g, "folha-certa").waitFor(); ok((await contado("ZT-3", "LOC 2")) === null, "conferir não lança"); await print(g, "8b-folha-certa");
+  await t(g, "folha-lancar").click(); await g.getByText("Folha lançada").waitFor();
+  ok((await contado("ZT-3", "LOC 2")) === 2 && (await posicao("LOC 2")).status === "concluida" && (await posicao("LOC 41")).status === "concluida" && (await posicao("LOC 42")).status === "pendente", "lança e conclui só as posições completas");
+  ok(await lidas(), "lê o saldo da folha"); await g.reload(); await t(g, "aba-recontar").click(); ok((await t(g, "rec-item").count()) === 1 && (await t(g, "rec-item").innerText()).includes("ZT-3"), "só o que não bate vai para recontagem"); await print(g, "8c-recontar");
+  const antesRec = await g.request.post(B + "/inventario/dados", { data: { acao: "status", sessao, status: "concluida" }, headers: { Origin: B } }).then((x) => x.json()); ok(antesRec.codigo === "FALTA_RECONTAR", "não encerra com recontagem pendente");
+  await t(g, "rec-item").locator("input").fill("2,5"); await t(g, "rec-item").getByRole("button").click(); await t(g, "rec-item").waitFor({ state: "detached" }); await salvo(g);
+  ok((await contado("ZT-3", "LOC 2")) === 2.5, "a nova contagem vale"); ok(await lidas(), "lê de novo"); await g.reload(); await t(g, "inv-progresso").waitFor(); ok(!(await t(g, "aba-recontar").count()), "bateu, não volta para a lista");
+
   // ---------- acompanhar e exportar ----------
   await t(g, "aba-painel").click(); await t(g, "inv-kpi").first().waitFor(); await print(g, "8-painel");
   await t(g, "aba-historico").click(); await t(g, "inv-historico").waitFor(); ok((await t(g, "inv-historico").innerText()).includes("Ana Teste"), "histórico mostra quem fez"); await print(g, "9-historico");
