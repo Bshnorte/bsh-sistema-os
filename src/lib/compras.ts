@@ -8,6 +8,8 @@ import { diaDoIso, hora, limite, nomeDia, quando, tempoMontar, type Calendario, 
 export const ORDEM_FORNECEDORES: Record<string, string[][]> = {
   Bosch: [["TV Lar", "Xavier"], ["ABA", "Gama"]],
   Makita: [["Makita", "Gama"], ["ATD"], ["Santos"]],
+  // Skil: os mesmos da Bosch (gestor, 29/12/2026).
+  Skil: [["TV Lar", "Xavier"], ["ABA", "Gama"]],
   DeWalt: [["Xavier", "Gama"]],
 };
 export const niveis = (marca: string): string[][] =>
@@ -196,7 +198,7 @@ export function respostaDaPlanilha(l: Pick<Linha, "qtd" | "cotacoes">, saldo: nu
   return c.respondido && c.naoTem === r.naoTem && c.preco === r.preco && c.qtdTem === r.qtd ? null : r;
 }
 /** Marca da peça: a que está no começo do nome dela ("MAKITA - ROTOR") vale mais que a da máquina no cadastro. */
-export const marcaDaPeca = (nome: string, daMaquina: string): string => { const m = /^\s*(bosch|makita|dewalt|skil)\b/i.exec(nome)?.[1].toLowerCase(); return [...Object.keys(ORDEM_FORNECEDORES), "Skil"].find((x) => x.toLowerCase() === m) ?? daMaquina; };
+export const marcaDaPeca = (nome: string, daMaquina: string): string => { const m = /^\s*(bosch|makita|dewalt|skil)\b/i.exec(nome)?.[1].toLowerCase(); return Object.keys(ORDEM_FORNECEDORES).find((x) => x.toLowerCase() === m) ?? daMaquina; };
 /** Marcar ou desmarcar tudo num fornecedor (gestor, 28/12/2026): só o que a pessoa poderia mudar uma a uma. O já pedido ou respondido fica. */
 export const mudaTudo = (linhas: Pick<Linha, "grupo" | "qtd" | "cotacoes">[], f: string, sim: boolean): string[] => linhas.filter((l) => {
   const c = l.cotacoes.find((x) => x.fornecedor === f);
