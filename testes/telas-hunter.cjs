@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-// Hunter: busca de máquinas em 4 jeitos (nº da OS, modelo, função ou código da peça; 21 e 22/12/2026) e plano de montagem (spec v0.8), só gestor.
+// Hunter: busca de máquinas em 4 jeitos (nº da OS, modelo, função ou código da peça; 21 e 22/12/2026) e plano de montagem (spec v0.8), gestor e vendedor liberado (29/12/2026).
 // Lista sugestiva: "Usei esta peça" grava só no nosso banco (sem baixa, nada no Bling).
 // Pré-requisito: gestor marcus.teste. Dados fictícios (modelo ZZT 9-99).
 // Uso: node --env-file=.env.local testes/telas-hunter.cjs /pasta/para/prints
@@ -222,7 +222,7 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   const { data: osDepois } = await admin.from('os_bling').select('situacao_nome').eq('bling_id', 881004).single();
   ok(osDepois.situacao_nome === 'Sucata', 'nada muda na OS (sem baixa, nada no Bling)');
 
-  // Vendedor não usa.
+  // Vendedor só usa depois que o gestor libera.
   const email = `vend.hunter.${Date.now()}@exemplo.com`;
   await admin.auth.admin.createUser({ email, password: 'Vend-12345', email_confirm: true, user_metadata: { nome: 'Vendedor Hunter' } });
   const p2 = await (await browser.newContext()).newPage();
@@ -238,6 +238,30 @@ const padroes = [881001, 881002, 881003, 881004, 881005, 881006, 881008, 881009]
   const r1 = await v.rpc('marcar_peca_usada', { p_os: 881003, p_codigo: 'ZZ-IND', p_usada: true });
   const r2 = await v.rpc('hunter_pecas_do_modelo', { p_modelo: 'ZZT 9-99' });
   ok(Boolean(r1.error) && Boolean(r2.error), 'vendedor não marca peça nem lê a lista pelo banco');
+
+  // Liberado pelo gestor em Usuários (29/12/2026): usa o Hunter, sem Nome padrão nem Localizações.
+  await p.setViewportSize({ width: 1280, height: 900 });
+  const linha = p.locator('tr', { hasText: email });
+  await p.goto(B + '/usuarios'); await linha.locator('[data-teste=alternar-hunter]').click();
+  await p.waitForSelector('text=Hunter liberado'); 
+  ok(await linha.locator('text=Usa o Hunter').count() === 1, 'gestor libera e a etiqueta aparece');
+  if (shots) await linha.screenshot({ path: shots + '/usuarios-hunter.png' });
+  await p2.goto(B + '/hunter?modo=os&os=91020'); await p2.waitForSelector('[data-teste=melhor-combinacao]');
+  ok(await p2.locator('a[href="/hunter"]').count() > 0, 'liberado vê "Hunter" no menu e acha as doadoras');
+  ok(await p2.locator('a[href^="/hunter/padronizar"], a[href="/gerencia"], a[href="/usuarios"], a[href="/pcp"]').count() === 0, 'liberado não ganha Nome padrão nem telas do gestor');
+  ok(!/custo|margem/i.test(await p2.innerText('.tela-hunter')), 'sem custo nem margem na tela');
+  if (shots) await p2.screenshot({ path: shots + '/hunter-vendedor.png', fullPage: true });
+  await p2.goto(B + '/hunter/padronizar'); ok(!p2.url().includes('padronizar'), 'liberado não abre Nome padrão');
+  await p2.goto(B + '/hunter/localizacoes'); ok(await p2.locator('#copia').count() === 0, 'liberado não abre Localizações');
+  const usa = async () => (await v.rpc('marcar_peca_usada', { p_os: 881003, p_codigo: 'ZZ-IND', p_usada: true })).error;
+  const le = await v.rpc('hunter_pecas_do_modelo', { p_modelo: 'ZZT 9-99' });
+  ok(!(await usa()) && !le.error && le.data.length > 0, 'liberado marca a peça e lê a lista do modelo pelo banco');
+  const { data: vend } = await admin.from('usuarios').select('id').eq('email', email).single();
+  await admin.from('usuarios').update({ perfil: 'pcp' }).eq('id', vend.id);
+  ok(Boolean(await usa()), 'virou PCP: perde o Hunter mesmo estando na lista');
+  await admin.from('usuarios').update({ perfil: 'vendedor' }).eq('id', vend.id);
+  await p.goto(B + '/usuarios'); await linha.locator('[data-teste=alternar-hunter]').click(); await p.waitForSelector('text=Hunter fechado');
+  await p2.goto(B + '/hunter'); ok(!p2.url().includes('/hunter') && Boolean(await usa()), 'gestor fecha e o acesso acaba na tela e no banco');
 
   await admin.from('hunter_pecas_usadas').delete().in('os_bling_id', ids);
   await admin.from('os_bling_padrao').delete().in('os_bling_id', ids);

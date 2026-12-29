@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { exigirGestor } from "@/lib/usuario";
+import { exigirHunter } from "@/lib/hunter-acesso";
 import { SITUACOES_NA_LOJA } from "@/lib/padronizacao";
 import { planoMaquina, reais, type MaquinaNaLoja } from "@/lib/hunter";
 import { buscarOs, buscarPeca, carregarParadas, comPecas, type Parada } from "./dados";
@@ -31,7 +31,7 @@ function Tensao({ m }: { m: MaquinaNaLoja }) {
 const dias = (m: Pick<MaquinaNaLoja, "dias">) => (m.dias == null ? "—" : `${m.dias} dias`);
 
 export default async function PaginaHunter({ searchParams }: { searchParams: Promise<Params> }) {
-  await exigirGestor();
+  const gestor = (await exigirHunter()).perfil === "gestor";
   const p = await searchParams;
   // Endereços antigos: modo=maquina (tipo + tensão) abre a busca por função.
   const modo: Modo = p.modo === "peca" ? "peca" : p.modo === "funcao" || p.modo === "maquina" ? "funcao" : p.modo === "modelo" || p.modelo ? "modelo" : "os";
@@ -45,7 +45,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
     <div className="tela-hunter">
       <div className="cartao-titulo-linha">
         <h1>Hunter</h1>
-        <Link href="/hunter/padronizar" className="pequeno">Nome padrão das máquinas na loja →</Link>
+        {gestor && <Link href="/hunter/padronizar" className="pequeno">Nome padrão das máquinas na loja →</Link>}
       </div>
       <p className="suave">
         Acha máquinas paradas na loja para reaproveitar e comprar menos. É só uma <strong>sugestão</strong>:
@@ -53,7 +53,7 @@ export default async function PaginaHunter({ searchParams }: { searchParams: Pro
       </p>
       {paradas.length === 0
         ? <p className="mensagem aviso pequeno">Nenhuma máquina parada na loja.</p>
-        : <Busca paradas={paradas} inicio={inicio} pecaInicial={pecaInicial} osInicial={osInicial} />}
+        : <Busca paradas={paradas} inicio={inicio} pecaInicial={pecaInicial} osInicial={osInicial} gestor={gestor} />}
       {base && <PlanoMaquina p={p} paradas={paradas} escolhida={base} />}
     </div>
   );

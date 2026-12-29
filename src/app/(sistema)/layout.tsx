@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { usuarioAtual, NOME_PERFIL, TELAS_PCP } from "@/lib/usuario";
 import { podeInventario } from "@/lib/inventario-servidor";
+import { podeUsarHunter } from "@/lib/hunter-acesso";
 import { sair } from "@/app/login/acoes";
 import { Suspense } from "react";
 import { GuardaPcp } from "@/componentes/GuardaPcp";
@@ -18,6 +19,8 @@ export default async function LayoutSistema({ children }: { children: React.Reac
   const pcp = usuario.perfil === "pcp";
   // Inventário (29/12/2026): o gestor e quem ele liberou.
   const inventario = (await podeInventario(usuario)) ? [{ href: "/inventario", rotulo: "Inventário" }] : [];
+  // Hunter (29/12/2026): o gestor e os vendedores que ele liberou.
+  const hunter = !gestor && (await podeUsarHunter(usuario)) ? [{ href: "/hunter", rotulo: "Hunter" }] : [];
   const caminho = (await headers()).get("x-caminho") ?? "/";
   const telaLiberada = !pcp || TELAS_PCP.some((t) => caminho === t || caminho.startsWith(`${t}/`));
   return (
@@ -41,6 +44,7 @@ export default async function LayoutSistema({ children }: { children: React.Reac
             { href: "/cotacao", rotulo: "Cotação rápida" },
             { href: "/makita", rotulo: "Makita / Bling" },
             ...(gestor ? [{ href: "/pcp", rotulo: "PCP" }, { href: "/oficina", rotulo: "Oficina" }, { href: "/gerencia", rotulo: "Gerência" }, { href: "/mapa-vivo", rotulo: "Mapa vivo" }, { href: "/assistente", rotulo: "Assistente" }, { href: "/hunter", rotulo: "Hunter" }, { href: "/biblioteca", rotulo: "Biblioteca" }, { href: "/ia", rotulo: "IA" }, { href: "/usuarios", rotulo: "Usuários" }, { href: "/diagnostico", rotulo: "Diagnóstico" }] : []),
+            ...hunter,
             ...inventario,
             { href: "/conta", rotulo: "Minha conta" },
           ]}
