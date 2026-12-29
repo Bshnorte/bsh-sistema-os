@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { nomePadrao, SITUACOES_NA_LOJA, type Confianca } from "@/lib/padronizacao";
 import type { LinhaPadrao } from "./dados";
 import { aplicarPadroes } from "./acoes";
+import { MARCAS_PRINCIPAIS } from "@/lib/formatos";
 import { CORRIGIDO_PELO_GESTOR } from "@/lib/modelo-da-os";
 
 type Valor = { funcao: string; modelo: string; tensao: string; marca: string };
@@ -139,13 +140,13 @@ export default function Padronizar({ linhas }: { linhas: LinhaPadrao[] }) {
                   </td>
                   <td>
                     <div className="opcoes mini">
-                      {["Bosch", "Makita"].map((m) => (
+                      {MARCAS_PRINCIPAIS.map((m) => (
                         <label key={m}>
                           <input type="radio" name={`marca-${l.os}`} value={m} checked={v.marca === m}
                             onChange={() => mudar(l, "marca", m)} onClick={() => v.marca === m && mudar(l, "marca", "")} /> {m}
                         </label>
                       ))}
-                      {v.marca && !["Bosch", "Makita"].includes(v.marca) && <span className="pequeno">{v.marca}</span>}
+                      {v.marca && !MARCAS_PRINCIPAIS.includes(v.marca) && <span className="pequeno">{v.marca}</span>}
                     </div>
                   </td>
                   <td className="nome-padrao">{nomePadrao(v) || <span className="suave">—</span>}</td>

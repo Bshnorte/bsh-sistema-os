@@ -17,7 +17,7 @@
 
 import { livre, type Reservas } from "./reservas.ts";
 
-export type Marca = "Makita" | "Bosch";
+export type Marca = "Makita" | "Bosch" | "Skil" | "DeWalt";
 export type Tipo = "Peça" | "Acessório" | "Máquina";
 export type Selo = "bling" | "estimado" | "negociado" | "sem";
 
@@ -25,21 +25,26 @@ export const TIPOS: Tipo[] = ["Peça", "Acessório", "Máquina"];
 
 type Regra = { conta: (custo: number) => number; texto: string; margemAlvo: number };
 
+const REGRA_BOSCH: Record<Tipo, Regra> = {
+  "Peça": { conta: (c) => c / 0.7, texto: "margem 30%", margemAlvo: 30 },
+  "Acessório": { conta: (c) => c / 0.7, texto: "margem 30%", margemAlvo: 30 },
+  "Máquina": { conta: (c) => c / 0.75, texto: "margem 25%", margemAlvo: 25 },
+};
+
+/** Skil e DeWalt seguem a regra da Bosch: é a conta que já valia para elas antes de terem marca própria (29/12/2026). */
 export const REGRAS: Record<Marca, Record<Tipo, Regra>> = {
   Makita: {
     "Peça": { conta: (c) => c * 2.24, texto: "× 2,24", margemAlvo: 55 },
     "Acessório": { conta: (c) => c / 0.6, texto: "margem 40%", margemAlvo: 40 },
     "Máquina": { conta: (c) => c / 0.65, texto: "margem 35%", margemAlvo: 35 },
   },
-  Bosch: {
-    "Peça": { conta: (c) => c / 0.7, texto: "margem 30%", margemAlvo: 30 },
-    "Acessório": { conta: (c) => c / 0.7, texto: "margem 30%", margemAlvo: 30 },
-    "Máquina": { conta: (c) => c / 0.75, texto: "margem 25%", margemAlvo: 25 },
-  },
+  Bosch: REGRA_BOSCH,
+  Skil: REGRA_BOSCH,
+  DeWalt: REGRA_BOSCH,
 };
 
 /** Preço mínimo de peça estimada (mesmo da lista rápida). */
-export const MINIMO_PECA: Record<Marca, number> = { Makita: 2, Bosch: 5 };
+export const MINIMO_PECA: Record<Marca, number> = { Makita: 2, Bosch: 5, Skil: 5, DeWalt: 5 };
 /** Custo Bosch estimado pelo preço do site: desconto da loja 53% e DIFAL 16%. */
 export const custoPeloSiteBosch = (site: number) => Math.round(site * 0.47 * 1.16 * 100) / 100;
 
@@ -167,8 +172,15 @@ export function tipoPeloNome(nome: string, preco: number | null): Tipo {
   return "Peça";
 }
 
-/** Marca pelo nome/código: Makita pelo nome; senão Bosch (regra do parceiro). */
+/** Marca guardada (biblioteca, venda salva) nas quatro da cotação; o que não for conhecido fica Bosch, como sempre. */
+export function marcaDaCotacao(marca: unknown): Marca {
+  return (Object.keys(REGRAS) as Marca[]).find((m) => m === marca) ?? "Bosch";
+}
+
+/** Marca pelo nome/código: a escrita no nome; senão Bosch (regra do parceiro). */
 export function marcaPeloNome(nome: string, codigo = ""): Marca {
+  if (/\bSKIL\b/i.test(nome)) return "Skil";
+  if (/\bDE ?WALT\b/i.test(nome)) return "DeWalt";
   return /MAKITA/i.test(nome) || /^\d{6}-\d$/.test(codigo.trim()) ? "Makita" : "Bosch";
 }
 

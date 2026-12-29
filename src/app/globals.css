@@ -297,7 +297,7 @@ details.cancelar-atendimento { margin-top: 0.5rem; }
 details.cancelar-atendimento summary { font-size: 0.8rem; color: #6b7280; cursor: pointer; text-decoration: underline; list-style: none; }
 
 /* ===== Conceito visual do protótipo v2 (gestor, 07/12): botões grandes ===== */
-:root { --bosch: #c8102e; --makita: #00909e; --retorno: #7c3aed; --outra: #c2410c; }
+:root { --bosch: #c8102e; --makita: #00909e; --skil: #1f2937; --dewalt: #8a6100; --retorno: #7c3aed; --outra: #c2410c; }
 
 /* Tipo de atendimento: 4 botões grandes com subtítulo */
 .botoes-tipo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -316,14 +316,16 @@ details.cancelar-atendimento summary { font-size: 0.8rem; color: #6b7280; cursor
 .botoes-tipo label:has(input:disabled) { opacity: 0.55; cursor: default; }
 .botoes-tipo + .bloco-destaque { margin-top: 12px; }
 
-/* Marca: BOSCH / MAKITA / OUTRA em botões largos com a cor da marca */
-.botoes-marca { display: flex; gap: 10px; margin-top: 0.3rem; }
-.botoes-marca label { position: relative; flex: 1; margin: 0; padding: 14px; border: 2px solid var(--borda); background: #fff; border-radius: 9px;
+/* Marca: BOSCH / MAKITA / SKIL / DEWALT / OUTRA em botões largos com a cor da marca */
+.botoes-marca { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 0.3rem; }
+.botoes-marca label { position: relative; flex: 1 1 88px; margin: 0; padding: 14px 6px; border: 2px solid var(--borda); background: #fff; border-radius: 9px;
   text-align: center; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; color: var(--texto); cursor: pointer; user-select: none; }
 .botoes-marca label input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .botoes-marca label:hover { border-color: var(--marca); }
 .botoes-marca label.marca-bosch:has(input:checked) { border-color: var(--bosch); color: var(--bosch); background: #fdecef; }
 .botoes-marca label.marca-makita:has(input:checked) { border-color: var(--makita); color: var(--makita); background: #e5f6f7; }
+.botoes-marca label.marca-skil:has(input:checked) { border-color: var(--skil); color: var(--skil); background: #eef0f3; }
+.botoes-marca label.marca-dewalt:has(input:checked) { border-color: #f2b300; color: var(--dewalt); background: #fff7db; }
 .botoes-marca label.marca-outra:has(input:checked) { border-color: var(--outra); color: var(--outra); background: #fff1e6; }
 .botoes-marca label:has(input:focus-visible) { outline: 2px solid var(--marca); outline-offset: 1px; }
 

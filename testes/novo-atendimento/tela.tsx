@@ -4,7 +4,16 @@ import { createRoot } from "react-dom/client";
 import EntradaNova from "@/app/(sistema)/atendimentos/EntradaNova";
 import CondicaoFisica from "@/app/(sistema)/atendimentos/CondicaoFisica";
 import SairDoAtendimento from "@/app/(sistema)/atendimentos/SairDoAtendimento";
+import { montarCatalogo } from "@/lib/catalogo-maquinas";
 import { guardarClienteAtual } from "@/componentes/ClienteAtual";
+
+/** #marcas: com uma tabela de serviços do Bling (fictícia) para o teste das marcas. */
+const catalogo = location.hash !== "#marcas" ? [] : montarCatalogo([
+  { bling_id: 1, nome: "SERVIÇO DE MANUTENÇÃO MARTELETE D25133 DEWALT", preco: 80 },
+  { bling_id: 2, nome: "SERVIÇO DE MANUTENÇÃO MARTELETE GBH 2-24 D BOSCH", preco: 80 },
+  { bling_id: 3, nome: "SERVICO DE MANUTENCAO SERRA MARMORE", preco: 40 },
+  { bling_id: 4, nome: "SERVIÇO DE MANUTENÇÃO FURADEIRA 300 DREMEL", preco: 45 },
+], { genericos: true });
 
 function Tela() {
   const [cliente, setCliente] = useState<{ id: string; nome: string } | null>(null);
@@ -17,7 +26,7 @@ function Tela() {
     <div>
       <SairDoAtendimento teste="novo-atendimento">+ Novo atendimento</SairDoAtendimento>
       <p data-teste="cliente">{cliente?.nome ?? "(cliente novo)"}</p>
-      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={[]} catalogo={[]} servicos={[]} osAnteriores={[]}
+      <EntradaNova cliente={cliente} inicialCliente={{}} maquinas={[]} catalogo={catalogo} servicos={[]} osAnteriores={[]}
         clienteNoBling={false} avisosBling={[]} contatos={[]} />
     </div>
   );

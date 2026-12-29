@@ -65,7 +65,17 @@ export const TENSOES = [
   { valor: "outra", rotulo: "Outra" },
 ] as const;
 
-export const MARCAS_PRINCIPAIS = ["Bosch", "Makita"];
+/** Marcas com botão próprio nas telas (Skil e DeWalt: gestor, 29/12/2026). As outras entram por "Outra". */
+export const MARCAS_PRINCIPAIS = ["Bosch", "Makita", "Skil", "DeWalt"];
+/** Marcas com a tabela de serviços do Bling por modelo. Nas outras, o valor sai do serviço por tipo quando o modelo não tem serviço. */
+export const MARCAS_COM_TABELA = ["Bosch", "Makita"];
+/** A marca do jeito que o sistema escreve: "SKILL", "de walt", "Dewalt" → "Skil", "DeWalt". Outra marca fica como veio. */
+export function marcaPadrao(texto: string): string {
+  const t = texto.trim().replace(/\s+/g, " ");
+  const k = t.toLowerCase().replace(/[\s-]/g, "");
+  if (k === "skill") return "Skil";
+  return MARCAS_PRINCIPAIS.find((m) => m.toLowerCase() === k) ?? t;
+}
 
 export const TIPOS_EQUIPAMENTO = [
   "Furadeira",

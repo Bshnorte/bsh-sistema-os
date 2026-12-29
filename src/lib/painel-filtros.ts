@@ -4,6 +4,7 @@
 //
 // Os filtros moram na URL, com os mesmos nomes de antes: visões salvas e favoritos antigos valem.
 import { chaveBusca, combinaMaquina } from "./busca-maquina.ts";
+import { MARCAS_PRINCIPAIS } from "./formatos.ts";
 import { CARTOES_ESCOLHA, lerReais, lojaAberta, semAcento, situacaoDoPainel, type Faixa, type GrupoOp } from "./painel.ts";
 
 /** O que os filtros precisam saber de cada OS (subconjunto de OsPainel). */
@@ -234,7 +235,7 @@ export function filtro(f: FiltrosPainel, c: Contexto): (o: OsFiltravel, semSitua
   return (o, semSituacao = false) => {
     if (!semSituacao && (f.sits.length ? !f.sits.includes(o.situacao) : o.grupo === "encerradas")) return false;
     if (!doVendedor(o, f.vend)) return false;
-    if (f.marca.length && !f.marca.includes(o.marca) && !(f.marca.includes("outras") && o.marca !== "Bosch" && o.marca !== "Makita")) return false;
+    if (f.marca.length && !f.marca.includes(o.marca) && !(f.marca.includes("outras") && !MARCAS_PRINCIPAIS.includes(o.marca))) return false;
     if (f.pf.length && !f.pf.includes(o.pessoa === "fisica" ? "pf" : o.pessoa === "juridica" ? "pj" : "")) return false;
     if (f.chance.length && !f.chance.includes(norm(o.chance?.rotulo ?? ""))) return false;
     if (f.prazo.length && !f.prazo.some((p) => FAIXA_DO_PRAZO[p] === o.faixa)) return false;

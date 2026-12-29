@@ -1,6 +1,6 @@
 // Biblioteca técnica: leitura do JSON da Bosch e ligação máquina → versão.
 // Uso: node --experimental-strip-types testes/biblioteca.mts
-import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
+import { compararPosicao, acharVersoes, chaveCodigo, chaveModelo, compararListas, lerApelidos, lerDiagramaBosch, lerPreco, marcaDoSiteBosch, ORIGEM_BOSCH, compararVersoesPecas, ordenarPorEtiqueta, versaoPadrao, type VersaoResumo } from "../src/lib/biblioteca.ts";
 import { tensaoNoTexto, modelosBoschNoTexto, contarModelosBosch } from "../src/lib/biblioteca.ts";
 import { contarModelosMakita, lerColetaMakita, modelosMakitaNoTexto, tensaoDaLinhaMakita } from "../src/lib/biblioteca-makita.ts";
 
@@ -153,6 +153,13 @@ igual("Bosch no texto", ["FURADEIRA GSB 13 RE 127V BOSCH", "GWS 9-125S 220V", "S
   [["GSB 13 RE"], ["GWS 9-125 S"], ["GDC 150"], ["GSB 18V-50"], ["GSR 180-LI"], [], []]);
 igual("contar Bosch", contarModelosBosch(["GDC 150 127V", "GDC-150 220V", "GKS 190", null]),
   [{ modelo: "GDC 150", total: 2, v127: 1, v220: 1 }, { modelo: "GKS 190", total: 1, v127: 0, v220: 0 }]);
+
+// Skil e DeWalt (gestor, 29/12/2026): a Skil vem do mesmo site da Bosch, em outra seção.
+igual("Skil: marca pelo endereço da coleta", [`${ORIGEM_BOSCH}/br/pt/skil/spareparts/api/product/explosionDiagram/31174`, `${ORIGEM_BOSCH}/br/pt/bosch-pt/spareparts/api/product/explosionDiagram/1`, ""].map(marcaDoSiteBosch), ["Skil", "Bosch", "Bosch"]);
+igual("Skil e DeWalt: chave sem a marca", ["Skil 4400", "DeWalt D25133", "SKIL"].map(chaveModelo), ["4400", "D25133", ""]);
+const vSk: VersaoResumo[] = [["127V", "F012440001"], ["220V", "F012440002"]].map(([tensao, c], i) => ({ id: `s${i}`, fabricante: "Skil", modelo: "4400", codigo_produto: c, codigo_formatado: c, tensao, pais: "BR", apelidos: ["SKIL4400", "4400SKIL", "4400"] }));
+for (const modelo of ["4400", "SKIL 4400", "4400 SKIL", "SERRA MARMORE 4400 127V SKIL", "SERRA MARMORE SKIL 4400"])
+  igual(`Skil 4400 escrita "${modelo}"`, ids(acharVersoes([...versoes, ...vSk], { modelo, tensao: "127V" })).certas, ["s0"]);
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

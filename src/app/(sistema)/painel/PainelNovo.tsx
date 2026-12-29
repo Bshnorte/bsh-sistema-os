@@ -201,7 +201,7 @@ export default function PainelNovo(x: Props) {
         </div>
         <div className="pn-l pn-bus">
           <Busca valor={f.q} mudar={(q) => mudar((a) => ({ ...a, q }))} />
-          {linha("marca", "Marca", [["", "Todas"], ["Makita", "Makita"], ["Bosch", "Bosch"], ["outras", "Outras"]])}
+          {linha("marca", "Marca", [["", "Todas"], ["Makita", "Makita"], ["Bosch", "Bosch"], ["Skil", "Skil"], ["DeWalt", "DeWalt"], ["outras", "Outras"]])}
           {linha("prazo", "Prazo", [["", "Prazo: todos"], ["atrasadas", "Atrasadas"], ["vencendo", "Vencendo"], ["no_prazo", "No prazo"]])}
         </div>
         <div className="pn-l pn-bus pn-b2">
