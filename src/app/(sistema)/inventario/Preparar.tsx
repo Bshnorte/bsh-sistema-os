@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { GRUPOS, nomeGrupo, SEM_LOCAL, textoQtd, type Painel } from "@/lib/inventario";
 import { Janela } from "../pcp/ui";
 import { dataHora, ler, mandar, mandarSeguro, SEM_REDE, type Resposta } from "./ajuda";
+import { Sacolas } from "./Sacolas";
 import type { Avisar } from "./Inventario";
 
 type Dados = {
@@ -89,6 +90,7 @@ export function Preparar({ painel, avisar, atualizar, abriu }: { painel: Painel 
             <span className="of-s">Ler o Bling de novo desfaz as junções.</span></form>}
         </section>
       )}
+      {s?.status === "aberta" && <Sacolas sessao={s.id} avisar={avisar} atualizar={atualizar} />}
       {vivo && s && (
         <section className="of-cx"><h2>{s.status === "preparando" ? "4. Abrir a contagem" : "Encerrar"}</h2>
           <p>{s.status === "preparando" ? "Depois de aberta, a base não muda mais." : "Só encerra com todas as posições concluídas e a classificação resolvida."}</p>

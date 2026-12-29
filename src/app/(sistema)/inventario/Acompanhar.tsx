@@ -36,6 +36,7 @@ function frase(e: Evento): string {
     case "posicao_concluida": return `${e.pos}: concluiu${Number(d.zeros) ? `, ${d.zeros} com zero automático` : ""}`;
     case "posicao_reaberta": return `${e.pos}: reabriu`;
     case "folha_lancada": return `Lançou a folha de papel de ${String(d.dia).split("-").reverse().join("/")}: ${d.linhas} linhas, ${d.posicoes} posições concluídas`;
+    case "sacolas_conferidas": return `Considerou conferidas ${d.sacolas} sacolas iguais às de ${String(d.dia).split("-").reverse().join("/")}`;
     case "posicao_criada": return `Criou a posição ${e.pos}`;
     case "posicoes_juntadas": return `Juntou ${a.localizacao} em ${d.localizacao}`;
     case "classificacao": return d.classificacao === "servico" ? "Tirou do inventário (serviço)" : "Confirmou no inventário";

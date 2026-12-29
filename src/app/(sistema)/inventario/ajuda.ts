@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ConferenciaFolha, Contagem } from "@/lib/inventario";
+import type { ConferenciaFolha, Contagem, SacolaConferida } from "@/lib/inventario";
 
-export type Resposta = { ok?: boolean; erro?: string; codigo?: string; repetida?: boolean; atual?: Contagem; status?: string; zeros?: number; id?: number; fim?: true; pagina?: number | null; texto?: string; faltam?: number } & Pick<ConferenciaFolha, "gravou" | "problemas" | "linhas">;
+export type Resposta = { ok?: boolean; erro?: string; codigo?: string; repetida?: boolean; atual?: Contagem; status?: string; zeros?: number; id?: number; fim?: true; pagina?: number | null; texto?: string; faltam?: number; sacolas?: SacolaConferida[]; dia?: string } & Pick<ConferenciaFolha, "gravou" | "problemas" | "linhas">;
 
 const TEMPO = 20_000;
 async function pedir<T>(url: string, init?: RequestInit, tempo = TEMPO): Promise<T> {

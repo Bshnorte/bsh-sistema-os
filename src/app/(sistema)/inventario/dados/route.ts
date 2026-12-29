@@ -85,6 +85,7 @@ export async function POST(req: Request) {
       case "recomecar": return await gravar("base_recomecar", { p_sessao: sessao });
       case "status": return await gravar("status", { p_sessao: sessao, p_status: String(b.status) });
       case "classificar": return await gravar("classificar", { p_produto: produto, p_inventariar: b.inventariar === true });
+      case "sacolas": return op ? await gravar("sacolas_conferidas", { p_operacao: op, p_sessao: sessao, p_gravar: b.gravar === true }) : invalido();
       case "juntar": return await gravar("juntar", { p_sessao: sessao, p_de: pos, p_para: inteiro(b.destino) });
       case "acesso": return uuid(b.pessoa) ? await gravar("acesso", { p_pessoa: b.pessoa, p_liberar: b.liberar === true }) : invalido();
     }

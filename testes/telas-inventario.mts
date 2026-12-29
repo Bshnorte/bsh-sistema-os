@@ -232,6 +232,15 @@ try {
   await g.getByText("Encerrado", { exact: true }).waitFor(); ok(true, "com tudo concluído, encerra");
   const nao = await post({ acao: "contar", pos: (await posicao("LOC 1")).id, produto: 1, qtd: 1, versao: 0, op: randomUUID() }); ok(nao.erro, "encerrado não aceita mais contagem");
 
+  // ---------- segundo inventário: as sacolas conferidas no primeiro ----------
+  const criado = await post({ acao: "criar", nome: "Teste de telas 2", ensaio: true }) as { id: number };
+  for (let i = 0, pagina: number | null = 1; i < 60; i++) { const b = await post({ acao: "base", sessao: criado.id, pagina }) as { fim?: true; erro?: string; pagina?: number | null }; if (b.erro) throw new Error(b.erro); if (b.fim) break; pagina = b.pagina ?? null; }
+  await post({ acao: "status", sessao: criado.id, status: "aberta" }); await g.goto(`${B}/inventario`); await t(g, "aba-preparar").click(); await t(g, "sac-ver").click(); await t(g, "sac-iguais").waitFor();
+  ok((await t(g, "sac-iguais").innerText()).includes("S3") && (await t(g, "sac-contar").innerText()).includes("S4 (nova"), "S3 continua igual; S4 é nova e fica para contar"); await print(g, "12-sacolas");
+  await t(g, "sac-gravar").click(); await g.getByText("Sacolas conferidas registradas").waitFor();
+  const sacs = certo(await admin.from("inventario_posicoes").select("localizacao, status").eq("sessao_id", criado.id).in("localizacao", ["S3", "S4"]))!; ok(sacs.find((x) => x.localizacao === "S3")?.status === "concluida" && sacs.find((x) => x.localizacao === "S4")?.status === "pendente", "só a igual entra como contada");
+  await post({ acao: "status", sessao: criado.id, status: "cancelada" });
+
   ok(escritas.length === 0, `nenhuma escrita no Bling ${escritas.join(", ")}`);
   ok((await foto()) === comSacolaNova && comSacolaNova !== antes, "OS, sacolas, peças e estoque do BSHFlow ficaram iguais");
   ok(!erros.length, `nenhum erro de tela ${erros.join(" | ")}`);
