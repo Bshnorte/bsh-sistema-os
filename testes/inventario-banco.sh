@@ -20,6 +20,7 @@ insert into os_bling values (9,'95000'); insert into os_bling_itens values (9,'Z
 S
 P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null; P < supabase/migrations/20270104010000_inventario.sql 2>/dev/null
 for i in 1 2; do P < supabase/migrations/20270105010000_inventario_loja_aberta.sql 2>/dev/null; done
+for i in 1 2; do P < supabase/migrations/20270106010000_inventario_folha_papel.sql 2>/dev/null; done
 G="'00000000-0000-0000-0000-000000000001'"; ANA="'00000000-0000-0000-0000-000000000002'"; BIA="'00000000-0000-0000-0000-000000000003'"; V="'00000000-0000-0000-0000-000000000004'"
 u() { echo "'10000000-0000-0000-0000-$(printf %012d "$1")'"; }
 q() { P -c "select $1" 2>&1 | grep -v '^CONTEXT\|^PL/pgSQL' || true; }
@@ -103,6 +104,32 @@ confere "encerrado não aceita contagem" SESSAO_FECHADA "$(q "inventario_contar(
 confere "relatório" "6" "$(q "jsonb_array_length(inventario_relatorio(1)->'produtos')")"
 for r in anon authenticated; do confere "$r não lê" 1 "$(P -c "set role $r; select * from inventario_contagens" 2>&1 | grep -c 'permission denied')"; confere "$r não chama" 1 "$(P -c "set role $r; select inventario_painel(1)" 2>&1 | grep -c 'permission denied')"; done
 confere "servidor não grava por fora das funções" 1 "$(P -c "set role service_role; delete from inventario_contagens" 2>&1 | grep -c 'permission denied')"
-confere "RLS em todas" 9 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
+# Folha de papel, num segundo inventário. LOC 1: X-1 (saldo 9) e B2 (0); LOC 8: C3 (-1).
+q "inventario_criar($G,'Papel',true)" >/dev/null
+q "inventario_base_produtos($G,2,'[{\"id\":1,\"codigo\":\"X-1\",\"nome\":\"Sku X\",\"classificacao\":\"inventariar\"},{\"id\":2,\"codigo\":\"B2\",\"nome\":\"Escova\",\"classificacao\":\"inventariar\"},{\"id\":3,\"codigo\":\"C3\",\"nome\":\"Rotor\",\"classificacao\":\"inventariar\"},{\"id\":4,\"codigo\":\"C.3\",\"nome\":\"Rotor igual\",\"classificacao\":\"inventariar\"},{\"id\":7,\"codigo\":\"SV\",\"nome\":\"Serviço\",\"classificacao\":\"servico\"}]')" >/dev/null
+q "inventario_base_saldos($G,2,'[{\"id\":1,\"saldo\":9},{\"id\":2,\"saldo\":5},{\"id\":3,\"saldo\":1},{\"id\":4,\"saldo\":0}]')" >/dev/null
+q "$(sed "s/,1,/,2,/" <<<"$MONTA")" >/dev/null; q "inventario_status($G,2,'aberta')" >/dev/null
+o2() { P -c "select id from inventario_posicoes where sessao_id=2 and localizacao='$1'"; }; p2() { P -c "select id from inventario_produtos where sessao_id=2 and sku='$1'"; }
+M1=$(o2 "LOC 1"); M5=$(o2 "LOC 5"); M8=$(o2 "LOC 8"); MS=$(o2 SEM); Y=$(p2 X-1); Z=$(p2 B2)
+li() { echo "{\"n\":$1,\"pos\":$2,\"sku\":\"$3\",\"chave\":\"$(echo "$3" | tr -cd 'A-Za-z0-9' | tr a-z A-Z)\",\"qtd\":$4}"; }
+confere "folha: só o gestor lança" "ERROR:  INV_SEM_ACESSO" "$(q "inventario_papel_lancar($(u 500),$ANA,2,'2026-12-20','[]',array[]::bigint[],true)" | head -1)"
+RUIM="$(li 1 $M1 X-1 9),$(li 2 $M1 NADA 1),$(li 3 $M1 SV 1),$(li 4 $M8 'C 3' 1),$(li 5 $MS B2 1),$(li 6 $M8 B2 1),$(li 7 $M8 b2 2),$(li 8 $M8 c.3 0)"
+confere "folha: diz o problema de cada linha" "-,SEM_CADASTRO,SERVICO,CODIGO_REPETIDO,POSICAO,LINHA_REPETIDA,LINHA_REPETIDA,-" "$(P -c "select string_agg(coalesce(l->>'problema','-'),',' order by (l->>'n')::int) from jsonb_array_elements(inventario_papel_lancar($(u 501),$G,2,'2026-12-20','[$RUIM]',array[$M1]::bigint[],true)->'linhas') l")"
+confere "folha com problema não grava nada" "0 pendente" "$(P -c "select count(*) from inventario_contagens where sessao_id=2") $(P -c "select status from inventario_posicoes where id=$M1")"
+BOA="$(li 1 $M1 x1 9),$(li 2 $M8 C3 2)"
+confere "folha: conferir não grava" "true false 0" "$(P -c "select (r->>'ok')||' '||(r->>'gravou')||' '||(select count(*) from inventario_contagens where sessao_id=2) from inventario_papel_lancar($(u 502),$G,2,'2026-12-20','[$BOA]',array[$M1,$M5]::bigint[],false) r")"
+confere "folha: lança" "true true" "$(P -c "select (r->>'ok')||' '||(r->>'gravou') from inventario_papel_lancar($(u 502),$G,2,'2026-12-20','[$BOA]',array[$M1,$M5]::bigint[],true) r")"
+confere "folha: reenvio não duplica" "true 3" "$(P -c "select inventario_papel_lancar($(u 502),$G,2,'2026-12-20','[$BOA]',array[$M1,$M5]::bigint[],true)->>'repetida'") $(P -c "select count(*) from inventario_contagens where sessao_id=2")"
+confere "completa fecha e zera; parcial fica aberta" "concluida 0 concluida em_contagem" "$(P -c "select status from inventario_posicoes where id=$M1") $(c $M1 $Z) $(P -c "select status from inventario_posicoes where id=$M5") $(P -c "select status from inventario_posicoes where id=$M8")"
+confere "folha não apaga o que já foi contado" JA_CONTADA "$(P -c "select inventario_papel_lancar($(u 503),$G,2,'2026-12-20','[$(li 1 $M8 C3 5)]',array[]::bigint[],true)->'linhas'->0->>'problema'")"
+confere "nem posição já concluída" PAPEL_POSICAO "$(P -c "select inventario_papel_lancar($(u 504),$G,2,'2026-12-20','[]',array[$M1]::bigint[],true)->>'erro'")"
+confere "dia no futuro não vale" DADOS "$(P -c "select inventario_papel_lancar($(u 505),$G,2,current_date+3,'[]',array[]::bigint[],true)->>'erro'")"
+rec() { P -c "select coalesce(string_agg(x->>'sku',',' order by x->>'sku'),'nada') from jsonb_array_elements(inventario_papel_lista(2,true)) x"; }
+le2() { q "inventario_leituras_gravar($G,2,(select jsonb_agg(jsonb_build_object('pos',posicao_id,'produto',produto_id,'versao',versao,'saldo',case produto_id when $Y then 13 when $Z then 5 else 1 end,'separado',case produto_id when $Y then 4 else 0 end)) from inventario_contagens where sessao_id=2))" >/dev/null; }
+confere "antes de ler o Bling, nada a recontar" nada "$(rec)"; le2
+# X-1 bate na prateleira (13 no Bling, 4 em sacola, 9 na folha) mas a sacola dele não foi contada; B2 deu zero e o Bling tem 5.
+confere "recontar só o que não bate, com zero automático" B2 "$(rec)"
+q "inventario_contar($(u 510),$ANA,$M1,$Z,0,1)" >/dev/null; le2; confere "recontou e deu o mesmo: sai da lista, a divergência fica" "nada -5" "$(rec) $(P -c "select trim_scale(divergencia) from inventario_contas(2) where produto_id=$Z")"
+confere "RLS em todas" 10 "$(P -c "select count(*) from pg_class where relname like 'inventario\_%' and relkind='r' and relrowsecurity")"
 A -d postgres -c "drop database if exists $DB with (force)"
 [ "$falhas" == 0 ] && echo "TUDO OK ($n)" || { echo "$falhas falha(s) de $n"; exit 1; }

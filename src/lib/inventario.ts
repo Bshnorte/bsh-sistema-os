@@ -83,6 +83,44 @@ export function lerQuantidade(t: string): number | null | undefined {
 }
 export const textoQtd = (n: number | null | undefined): string => (n == null ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 3 }));
 
+// ───────────── folha de papel ─────────────
+
+export type LinhaFolha = { n: number; texto: string; pos: number; l: string; codigo: string; qtd: number; erro?: string };
+/**
+ * Lê a folha digitada: "LOC 25" abre a posição e cada linha abaixo é código e quantidade ("1607000D4Y 13", "1 616 328 053 = 3 pç").
+ * "LOC 28 vazia" também abre. Planilha colada vem em três colunas: posição, código, quantidade. O que não der para ler vira erro, nunca chute.
+ */
+export function lerFolha(texto: string, posicoes: Pick<Posicao, "id" | "l" | "t">[]): { linhas: LinhaFolha[]; posicoes: { id: number; l: string }[] } {
+  const compacto = (t: string) => t.toUpperCase().replace(/\s+/g, " ").trim(), porNome = new Map(posicoes.filter((p) => p.t !== "sem_local").map((p) => [compacto(p.l), p]));
+  const achar = (t: string) => {
+    const x = compacto(t).replace(/ ?:$/, "").replace(/ ?\(?VAZI[AO]\)?$/, "").replace(/ ?:$/, "").replace(/ (POTE|PT|CX|CAIXA) ?\d+$/, "").trim();
+    return porNome.get(x) ?? (/^((LOC|GAV|PRAT) ?-? ?|[A-H]-?)\d{1,2}$/.test(x) ? porNome.get(lerEndereco(x).posicao) : undefined);
+  };
+  const linhas: LinhaFolha[] = [], abertas = new Map<number, { id: number; l: string }>();
+  let atual: { id: number; l: string } | undefined;
+  texto.split(/\r?\n/).forEach((bruta, i) => {
+    const t = bruta.trim().replace(/^[-–•]\s*/, "");
+    if (!t || /quantidade|\bqtde?\b/i.test(t)) return;
+    const col = t.split(/[;\t]/).map((x) => x.trim()), linha = { n: i + 1, texto: t, pos: 0, l: "", codigo: "", qtd: 0 };
+    const so = col.filter(Boolean).length === 1 ? achar(col.find(Boolean)!) : undefined;
+    if (so) { atual = { id: so.id, l: so.l }; abertas.set(so.id, atual); return; }
+    let codigo: string | undefined, qtd: number | null | undefined, onde = atual;
+    if (col.length >= 3) { const p = achar(col[0]); onde = p && { id: p.id, l: p.l }; codigo = col[1]; qtd = lerQuantidade(col[2]); if (!p) { linhas.push({ ...linha, erro: `não achei a posição "${col[0]}"` }); return; } abertas.set(p.id, onde!); }
+    else { const m = /^(.*[^\s=:;\t])[\s=:;]+(\d{1,6}(?:[.,]\d{1,3})?)\s*(?:p[cç]s?|pe[cç]as?|und?|unid)?\.?$/i.exec(t); codigo = m?.[1]; qtd = m ? lerQuantidade(m[2]) : undefined; }
+    if (!codigo || qtd == null) linhas.push({ ...linha, erro: "não entendi: escreva o código e a quantidade" });
+    else if (!onde) linhas.push({ ...linha, codigo, qtd, erro: "falta dizer a posição antes desta linha" });
+    else linhas.push({ ...linha, pos: onde.id, l: onde.l, codigo, qtd });
+  });
+  return { linhas, posicoes: [...abertas.values()] };
+}
+export const PROBLEMA_FOLHA: Record<string, string> = {
+  POSICAO: "posição não serve para a folha", QUANTIDADE: "quantidade inválida", SEM_CADASTRO: "código não encontrado no Bling", CODIGO_REPETIDO: "este código está repetido no Bling",
+  SERVICO: "é serviço, não entra na contagem", POSICAO_CONCLUIDA: "a posição já foi concluída na tela", JA_CONTADA: "já foi contada na tela, e a folha não apaga", LINHA_REPETIDA: "aparece duas vezes nesta posição",
+};
+export type ConferenciaFolha = { ok?: boolean; gravou?: boolean; repetida?: boolean; problemas?: number; linhas?: { n: number; sku: string | null; nome: string | null; casa: string | null; problema: string | null }[]; erro?: string };
+/** Contagem que veio da folha e ainda não foi refeita na tela. */
+export type DaFolha = { pos: number; l: string; produto: number; sku: string; nome: string; local: string; versao: number; dia: string };
+
 export type Contagem = { qtd: number | null; versao: number; auto?: boolean; por?: string; em?: string };
 export type Item = {
   id: number; sku: string; nome: string; local: string; original: string | null; pos: number | null; casa: string | null; bling: number | null; cls: string;
@@ -97,6 +135,8 @@ export type Painel = {
   posicoes: Posicao[]; skus: number; conferidos: number; fora: number; reposicionamentos: number; divergencias: number; semLocal: number; duvidosos: number; servicos: number;
   /** Contagens ainda sem o saldo do Bling da hora em que foram feitas. */
   faltaLer?: number;
+  /** Peças da folha de papel que não batem com o Bling: falta contar de novo. */
+  recontar?: DaFolha[];
 };
 
 /** Na ordem dos potes: PT 2 antes de PT 10. Sem localização: com saldo primeiro. */
@@ -120,6 +160,7 @@ export function textoErro(r: RespostaBanco): string {
   if (r.erro === "CONFLITO") return `${r.atual?.por ?? "Outra pessoa"} mudou esta contagem para ${r.atual?.qtd == null ? "pendente" : textoQtd(r.atual.qtd)}. Confira e grave de novo se for o caso.`;
   if (r.erro === "SEM_LOCAL_POR_ULTIMO") return `"Sem localização" fecha por último: ${r.faltam === 1 ? "falta 1 posição" : `faltam ${r.faltam} posições`}.`;
   if (r.erro === "FALTA_CONTAR_DEVOLVIDAS") return `Foram devolvidas peças para cá e falta contar: ${(r.itens ?? []).map((i) => `${i.sku} (${textoQtd(i.qtd)})`).join(", ")}.`;
+  if (r.erro === "PAPEL_POSICAO") return "Uma das posições marcadas como completas já foi concluída na tela ou não serve para a folha.";
   if (r.erro === "FALTA_TERMINAR") return `Ainda não dá para fechar: ${r.posicoes} posições pendentes e ${r.duvidosos} produtos para classificar.`;
   return ERROS[r.erro ?? ""] ?? "Não consegui gravar agora. Tente de novo.";
 }
@@ -135,7 +176,7 @@ export type LinhaRelatorio = {
 export type Relatorio = {
   produtos: LinhaRelatorio[];
   reposicionamentos: { id: string; sku: string; produto: number | null; nome: string; de: string; para: string; qtd: number; status: string; contada: boolean; oa: number | null; od: number | null; da: number | null; dd: number | null; por: string; em: string; motivo: string }[];
-  contagens: { pos: string; os: string | null; sku: string; nome: string; qtd: number; auto: boolean; por: string; em: string }[];
+  contagens: { pos: string; os: string | null; sku: string; nome: string; qtd: number; auto: boolean; por: string; em: string; papel?: string }[];
 };
 type Celula = string | number | null;
 const quando = (t: string) => new Date(t).toLocaleString("pt-BR", { timeZone: "America/Manaus" });
@@ -171,7 +212,7 @@ export function tabelaReposicionamentos(r: Relatorio["reposicionamentos"]): Celu
     ...r.map((x): Celula[] => [quando(x.em), x.sku, x.produto == null ? "" : String(x.produto), x.nome, x.de, x.para, x.qtd, st[x.status] ?? x.status, x.contada ? "Sim" : "Não", x.oa, x.od, x.da, x.dd, x.por, x.motivo, x.id])];
 }
 export function tabelaContagens(c: Relatorio["contagens"]): Celula[][] {
-  return [["Posição", "OS", "SKU", "Descrição", "Quantidade", "Zero automático", "Operador", "Data e hora"], ...c.map((x): Celula[] => [x.pos, x.os ?? "", x.sku, x.nome, x.qtd, x.auto ? "Sim" : "", x.por, quando(x.em)])];
+  return [["Posição", "OS", "SKU", "Descrição", "Quantidade", "Zero automático", "Operador", "Data e hora", "Folha de papel de"], ...c.map((x): Celula[] => [x.pos, x.os ?? "", x.sku, x.nome, x.qtd, x.auto ? "Sim" : "", x.por, quando(x.em), x.papel ? x.papel.split("-").reverse().join("/") : ""])];
 }
 
 /** CSV que abre certo no Excel em português. Texto que começa como fórmula sai com apóstrofo. */
