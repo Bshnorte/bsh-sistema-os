@@ -25,14 +25,26 @@ const P = [
 ] as const;
 /** O Bling muda durante a contagem: a loja está aberta. */
 const agora = new Map<number, number>();
-const escritas: string[] = [];
+const escritas: string[] = [], ajustes: string[] = [];
+/** Produto em que o Bling dá erro no próximo lançamento. */
+let cai = 0;
 const bling = createServer((req, res) => {
   const u = new URL(req.url!, "http://x"), manda = (d: unknown, s = 200) => { res.writeHead(s, { "Content-Type": "application/json" }); res.end(JSON.stringify(d)); };
   req.resume();
   if (u.pathname === "/oauth/token") return manda({ access_token: "a", refresh_token: "r", expires_in: 21600 });
+  if (u.pathname === "/estoques" && req.method === "POST") {
+    let c = ""; req.on("data", (d) => { c += d; }); req.on("end", () => {
+      const x = JSON.parse(c), id = Number(x.produto.id), tinha = agora.get(id) ?? P.find((p) => p[0] === id)![4];
+      ajustes.push(`${P.find((p) => p[0] === id)![1]} ${x.operacao}${x.quantidade}`);
+      if (id === cai) { cai = 0; return manda({}, 500); }
+      agora.set(id, tinha + (x.operacao === "E" ? 1 : -1) * x.quantidade); manda({ data: { id: ajustes.length } }, 201);
+    });
+    return;
+  }
+  if (u.pathname === "/depositos") return manda({ data: [{ id: 77, descricao: "Geral", padrao: true }] });
   if (req.method !== "GET") { escritas.push(`${req.method} ${u.pathname}`); return manda({}, 403); }
   if (u.pathname === "/produtos") return manda({ data: Number(u.searchParams.get("pagina")) > 1 ? [] : [...P.map(([id, codigo, nome]) => ({ id, codigo, nome, tipo: "P", formato: "S", situacao: "A" })), { id: 50, codigo: "SV", nome: "Mão de obra", tipo: "S", formato: "S" }] });
-  if (u.pathname === "/estoques/saldos") return manda({ data: P.filter((p) => u.searchParams.getAll("idsProdutos[]").includes(String(p[0]))).map((p) => ({ produto: { id: p[0] }, saldoFisicoTotal: agora.get(p[0]) ?? p[4], saldoVirtualTotal: 999 })) });
+  if (u.pathname === "/estoques/saldos") return manda({ data: P.filter((p) => u.searchParams.getAll("idsProdutos[]").includes(String(p[0]))).map((p) => ({ produto: { id: p[0] }, saldoFisicoTotal: agora.get(p[0]) ?? p[4], saldoVirtualTotal: 999, depositos: [{ id: 77, saldoFisico: agora.get(p[0]) ?? p[4] }] })) });
   const p = P.find((x) => u.pathname === `/produtos/${x[0]}`);
   return p ? manda({ data: { id: p[0], codigo: p[1], nome: p[2], estoque: { localizacao: p[3], saldoVirtualTotal: 999 } } }) : manda({ data: [] });
 }).listen(3999, "127.0.0.1");
@@ -101,7 +113,7 @@ try {
   // ---------- preparar ----------
   await g.goto(B + "/inventario"); ok(await g.locator("a[href='/inventario']").count(), "gestor vê Inventário no menu");
   if (await t(g, "aba-preparar").count()) await t(g, "aba-preparar").click(); // já houve um inventário encerrado
-  await t(g, "prep-nome").fill("Teste de telas"); await t(g, "prep-criar").click();
+  await t(g, "prep-nome").fill("Teste de telas"); await t(g, "prep-ensaio").uncheck(); await t(g, "prep-criar").click();
   await t(g, "prep-ler").click(); await t(g, "prep-validar").waitFor({ timeout: 60_000 });
   sessao = certo(await admin.from("inventario_sessoes").select("id").order("id", { ascending: false }).limit(1).single())!.id;
   const locs = certo(await admin.from("inventario_posicoes").select("localizacao, grupo").eq("sessao_id", sessao))!;
@@ -196,19 +208,24 @@ try {
   await ir(g, "LOC 20"); await concluir(g); ok(await lidas(), "nada por ler");
 
   // ---------- folha de papel ----------
-  await t(g, "aba-folha").click(); await t(g, "folha-dia").fill("2026-12-20"); await t(g, "folha-texto").fill("LOC 2\nZT-3 2\nLOC 41 vazia\nLOC 42\nXX-99 1");
+  await t(g, "aba-folha").click(); await t(g, "folha-dia").fill("2026-12-20"); await t(g, "folha-contador").fill("Caio Teste"); await t(g, "folha-texto").fill("LOC 2\nZT-3 2\nLOC 41 vazia\nLOC 42\nXX-99 1");
   await t(g, "folha-conferir").click(); await t(g, "folha-problemas").waitFor(); ok((await t(g, "folha-linhas").innerText()).includes("Linha 5: código não encontrado"), "código errado na folha é apontado"); await print(g, "8a-folha-erro");
   ok((await contado("ZT-3", "LOC 2")) === null, "e nada é lançado");
   await t(g, "folha-texto").fill("LOC 2\nZT-3 2\nLOC 41 vazia\nLOC 42"); await t(g, "folha-inteira-LOC 42").uncheck(); await t(g, "folha-conferir").click(); await t(g, "folha-certa").waitFor(); ok((await contado("ZT-3", "LOC 2")) === null, "conferir não lança"); await print(g, "8b-folha-certa");
   await t(g, "folha-lancar").click(); await g.getByText("Folha lançada").waitFor();
   ok((await contado("ZT-3", "LOC 2")) === 2 && (await posicao("LOC 2")).status === "concluida" && (await posicao("LOC 41")).status === "concluida" && (await posicao("LOC 42")).status === "pendente", "lança e conclui só as posições completas");
-  ok(await lidas(), "lê o saldo da folha"); await g.reload(); await t(g, "aba-recontar").click(); ok((await t(g, "rec-item").count()) === 1 && (await t(g, "rec-item").innerText()).includes("ZT-3"), "só o que não bate vai para recontagem"); await print(g, "8c-recontar");
-  const antesRec = await g.request.post(B + "/inventario/dados", { data: { acao: "status", sessao, status: "concluida" }, headers: { Origin: B } }).then((x) => x.json()); ok(antesRec.codigo === "FALTA_RECONTAR", "não encerra com recontagem pendente");
-  await t(g, "rec-item").locator("input").fill("2,5"); await t(g, "rec-item").getByRole("button").click(); await t(g, "rec-item").waitFor({ state: "detached" }); await salvo(g);
-  ok((await contado("ZT-3", "LOC 2")) === 2.5, "a nova contagem vale"); ok(await lidas(), "lê de novo"); await g.reload(); await t(g, "inv-progresso").waitFor(); ok(!(await t(g, "aba-recontar").count()), "bateu, não volta para a lista");
+  ok(await lidas(), "lê o saldo da folha"); await g.reload(); await t(g, "aba-folha").click(); ok((await t(g, "folhas-lancadas").innerText()).includes("Contada em 20/12 por Caio Teste"), "a folha guarda quem contou"); ok(!(await t(g, "aba-recontar").count()), "não há mais lista de recontagem");
+  await t(g, "folha-nome").fill("Caio T."); await t(g, "folha-nome-salvar").click(); await t(g, "folhas-lancadas").getByText("por Caio T.").waitFor(); await print(g, "8c-quem-contou"); ok(true, "o nome pode ser corrigido");
+  await ir(g, "LOC 2"); ok((await t(g, "inv-posicao-atual").innerText()).includes("Contada na folha por Caio T., 20/12"), "a posição mostra quem contou, não quem lançou");
+
+  // ---------- a peça já foi inventariada? ----------
+  const peca = (p: Page, c: string) => p.request.get(`${B}/api/inventario-pecas?c=${c}`).then((x) => x.json());
+  const pz = await peca(bia, "ZT-3,zt1,NADA"); ok(pz.ZT3?.contada[0].l === "LOC 2" && pz.ZT3.dia === "2026-12-20" && pz.ZT1 && !pz.NADA, `vendedor lê a situação da peça ${JSON.stringify(pz)}`);
+  ok(!(await (await fora.request.get(`${B}/api/inventario-pecas?c=ZT3`)).text()).includes("LOC 2"), "sem login não lê nada");
+  await t(g, "inv-busca").fill("ZT-3"); await t(g, "inv-resultados").getByText("Inventariada em 20/12: LOC 2 (2)").waitFor(); ok(true, "a busca do inventário mostra a situação"); await print(g, "8d-peca");
 
   // ---------- acompanhar e exportar ----------
-  await t(g, "aba-painel").click(); await t(g, "inv-kpi").first().waitFor(); await print(g, "8-painel");
+  await t(g, "aba-painel").click(); await t(g, "inv-kpi").first().waitFor(); ok((await g.getByRole("button", { name: "✓ LOC 2", exact: true }).getAttribute("title"))?.includes("por Caio T."), "o painel diz quem contou"); await print(g, "8-painel");
   await t(g, "aba-historico").click(); await t(g, "inv-historico").waitFor(); ok((await t(g, "inv-historico").innerText()).includes("Ana Teste"), "histórico mostra quem fez"); await print(g, "9-historico");
   await t(g, "aba-relatorio").click(); await t(g, "inv-relatorio").waitFor(); await print(g, "10-relatorio");
   const baixar = async (n: string) => { const [d] = await Promise.all([g.waitForEvent("download"), t(g, n).click()]); return readFileSync(await d.path()); };
@@ -232,6 +249,19 @@ try {
   await g.getByText("Encerrado", { exact: true }).waitFor(); ok(true, "com tudo concluído, encerra");
   const nao = await post({ acao: "contar", pos: (await posicao("LOC 1")).id, produto: 1, qtd: 1, versao: 0, op: randomUUID() }); ok(nao.erro, "encerrado não aceita mais contagem");
 
+  // ---------- ajuste no Bling ----------
+  ok(!ajustes.length, "até aqui nada foi ao Bling");
+  ok((await ana.request.post(B + "/inventario/dados", { data: { acao: "ajustar", sessao, produto: 1, dif: 1 }, headers: { Origin: B } })).status() === 403 && (await ana.request.get(`${B}/inventario/dados?ver=ajustes-bling&sessao=${sessao}`)).status() === 403, "quem só conta não ajusta");
+  await t(g, "aba-ajuste").click(); await t(g, "aj-item").first().waitFor(); const aj = (s: string) => g.locator(`[data-teste=aj-item][data-sku="${s}"]`);
+  ok((await aj("ZT-3").innerText()).includes("2,5 para 2") && (await aj("ZT-1").innerText()).includes("5 para 7"), "mostra o saldo de agora e o novo"); ok(await t(g, "aj-gravar").isDisabled(), "nada vem marcado");
+  agora.set(4, 9); // o ZT-4 mudou no Bling depois da contagem
+  await t(g, "aj-todos").click(); ok((await t(g, "aj-item").count()) === 4 || (await t(g, "aj-item").count()) > 2, "só o grupo escolhido"); const n = await t(g, "aj-item").count(); await print(g, "13-ajuste");
+  await t(g, "aj-gravar").click(); await print(g, "14-ajuste-confirma"); ok(!ajustes.length, "sem confirmar, nada sai"); cai = 3; await t(g, "aj-sim").click(); await t(g, "aj-feitos").waitFor({ timeout: 30_000 }); await t(g, "aj-pulados").waitFor();
+  const pu = await t(g, "aj-pulados").innerText(); console.log(n, ajustes.join(" "), "|", pu.replace(/\n/g, " "));
+  ok(pu.includes("ZT-4: o saldo no Bling mudou") && !ajustes.some((x) => x.startsWith("ZT-4")), "pula o que mudou no Bling"); ok(ajustes.includes("ZT-1 E2") && ajustes.includes("ZT-3 S0.5"), "grava a diferença, entrada ou saída");
+  ok(pu.includes("ZT-3: o Bling não confirmou") && !(await aj("ZT-3").count()) && ajustes.filter((x) => x.startsWith("ZT-3")).length === 1, "sem confirmação do Bling, trava e não repete"); await print(g, "15-ajuste-feito");
+  const li = t(g, "aj-feitos").locator("li", { hasText: "ZT-1" }); await li.locator("[data-teste=aj-desfazer]").click(); await t(g, "aj-sim").click(); await li.getByText("Desfeito").waitFor(); ok(ajustes.at(-1) === "ZT-1 S2" && agora.get(1) === 5, "desfazer volta ao saldo de antes");
+
   // ---------- segundo inventário: as sacolas conferidas no primeiro ----------
   const criado = await post({ acao: "criar", nome: "Teste de telas 2", ensaio: true }) as { id: number };
   for (let i = 0, pagina: number | null = 1; i < 60; i++) { const b = await post({ acao: "base", sessao: criado.id, pagina }) as { fim?: true; erro?: string; pagina?: number | null }; if (b.erro) throw new Error(b.erro); if (b.fim) break; pagina = b.pagina ?? null; }
@@ -241,7 +271,7 @@ try {
   const sacs = certo(await admin.from("inventario_posicoes").select("localizacao, status").eq("sessao_id", criado.id).in("localizacao", ["S3", "S4"]))!; ok(sacs.find((x) => x.localizacao === "S3")?.status === "concluida" && sacs.find((x) => x.localizacao === "S4")?.status === "pendente", "só a igual entra como contada");
   await post({ acao: "status", sessao: criado.id, status: "cancelada" });
 
-  ok(escritas.length === 0, `nenhuma escrita no Bling ${escritas.join(", ")}`);
+  ok(escritas.length === 0, `fora do ajuste, nenhuma escrita no Bling ${escritas.join(", ")}`);
   ok((await foto()) === comSacolaNova && comSacolaNova !== antes, "OS, sacolas, peças e estoque do BSHFlow ficaram iguais");
   ok(!erros.length, `nenhum erro de tela ${erros.join(" | ")}`);
 } catch (e) {

@@ -123,6 +123,29 @@ export type SacolaConferida = { id: number; l: string; os: string; sit: "igual" 
 /** Contagem que veio da folha e ainda não foi refeita na tela. */
 export type DaFolha = { pos: number; l: string; produto: number; sku: string; nome: string; local: string; versao: number; dia: string };
 
+/** `contador` = quem contou no papel; `por` = quem lançou na tela. */
+export type FolhaLancada = { lote: string; dia: string; em: string; por: string; contador: string | null; pos: number[] };
+
+// ───────────── ajuste do saldo no Bling ─────────────
+
+export type AjusteFalta = { produto: number; bling: number; sku: string; nome: string; local: string; g: string; onde: string; saldo: number; dif: number; lido: string };
+export type AjusteFeito = { id: number; produto: number; bling: number; deposito: number; sku: string; nome: string; antes: number; dif: number; sit: "enviando" | "feito" | "recusado" | "incerto"; motivo: string; por: string; em: string; desfaz: number | null; desfeito: boolean };
+export type Ajustes = { faltam: AjusteFalta[]; feitos: AjusteFeito[] };
+
+// ───────────── a peça já foi inventariada? ─────────────
+
+/** `contada`: posições já concluídas. `falta`: onde ela ainda pode aparecer (a casa, uma sacola ou o destino de uma devolução). */
+export type PecaNoInventario = { aberto: boolean; dia: string | null; contada: { l: string; q: number }[]; falta: string[] };
+export const diaMes = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+/** Zero com o inventário aberto não é "acabou": a peça pode aparecer em outra posição ainda não contada. */
+export function textoInventariada(p: PecaNoInventario): { sit: "sim" | "parte" | "nao"; texto: string } {
+  if (!p.dia || !p.contada.length) return { sit: "nao", texto: p.aberto ? "Ainda não inventariada" : "Não contada no inventário" };
+  const com = p.contada.filter((x) => x.q > 0), onde = com.map((x) => `${x.l} (${textoQtd(x.q)})`).join(", "), dia = diaMes(p.dia);
+  if (p.falta.length) return { sit: "parte", texto: `Inventariada em parte em ${dia}${onde ? `: ${onde}` : ""}. Falta contar ${p.falta.join(", ")}` };
+  if (com.length) return { sit: "sim", texto: `✓ Inventariada em ${dia}: ${onde}` };
+  return p.aberto ? { sit: "parte", texto: `Contada em ${dia}: não achada em ${p.contada.map((x) => x.l).join(", ")}` } : { sit: "sim", texto: `✓ Inventariada em ${dia}: zero` };
+}
+
 export type Contagem = { qtd: number | null; versao: number; auto?: boolean; por?: string; em?: string };
 export type Item = {
   id: number; sku: string; nome: string; local: string; original: string | null; pos: number | null; casa: string | null; bling: number | null; cls: string;
@@ -137,8 +160,8 @@ export type Painel = {
   posicoes: Posicao[]; skus: number; conferidos: number; fora: number; reposicionamentos: number; divergencias: number; semLocal: number; duvidosos: number; servicos: number;
   /** Contagens ainda sem o saldo do Bling da hora em que foram feitas. */
   faltaLer?: number;
-  /** Peças da folha de papel que não batem com o Bling: falta contar de novo. */
-  recontar?: DaFolha[];
+  /** Folhas de papel lançadas e as posições que cada uma concluiu. */
+  folhas?: FolhaLancada[];
 };
 
 /** Na ordem dos potes: PT 2 antes de PT 10. Sem localização: com saldo primeiro. */
@@ -155,6 +178,8 @@ export function resumoGrupos(l: Posicao[]): { g: string; total: number; ok: numb
 const ERROS: Record<string, string> = {
   SESSAO_FECHADA: "Este inventário não está aberto para contagem.", POSICAO_CONCLUIDA: "A posição já foi concluída: corrija a quantidade em vez de apagar.",
   ORIGEM_INSUFICIENTE: "A quantidade contada nesta posição é menor do que a que você quer tirar.", JA_EXISTE: "Já existe um inventário em andamento.",
+  AJUSTE_SO_OFICIAL: "Só o inventário oficial pode ir ao Bling.", AJUSTE_MUDOU: "a contagem mudou ou já foi ajustado. Confira a lista.", SALDO_MUDOU: "o saldo no Bling mudou depois da contagem.", AJUSTE_REPETIDO: "já está sendo enviado ou já foi desfeito.",
+  SEM_SALDO: "o Bling não informou o saldo.", FALTA_NO_DEPOSITO: "o depósito padrão do Bling não tem essa quantidade para tirar.", INCERTO: "o Bling não confirmou. Confira lá antes de repetir.", RECUSADO: "o Bling recusou o lançamento.",
   SEM_CONFERENCIA: "Não há uma lista de sacolas anterior para comparar.",
   BASE_INCOMPLETA: "A leitura do Bling ainda não terminou.", POSICAO_REPETIDA: "Esta posição já existe.", JA_CONTADO: "Este produto já tem contagem: corrija a contagem antes.", DADOS: "Confira os dados e tente de novo.",
 };

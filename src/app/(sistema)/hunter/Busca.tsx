@@ -7,6 +7,7 @@ import { chaveSituacao } from "@/lib/padronizacao";
 import type { BuscaOs, BuscaPeca, DetalheMaquina, Parada } from "./dados";
 import { saldosNoBling } from "../makita/acoes";
 import EstoqueLivre from "@/componentes/EstoqueLivre";
+import PecaInventariada from "@/componentes/PecaInventariada";
 import { chaveCodigo } from "@/lib/makita";
 import { procurarPeca, verMaquina } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
@@ -305,5 +306,5 @@ function NaLoja({ codigo }: { codigo: string }) {
     });
     return () => { vivo = false; };
   }, [codigo]);
-  return <p data-teste="hunter-na-loja">{erro ? `Estoque da loja: ${erro}` : saldo === undefined ? "Lendo o estoque da loja…" : <EstoqueLivre codigo={codigo} saldo={saldo} rotulo="Na loja:" vazio="sem cadastro no Bling" />}</p>;
+  return <p data-teste="hunter-na-loja">{erro ? `Estoque da loja: ${erro}` : saldo === undefined ? "Lendo o estoque da loja…" : <EstoqueLivre codigo={codigo} saldo={saldo} rotulo="Na loja:" vazio="sem cadastro no Bling" />} <PecaInventariada codigo={codigo} /></p>;
 }

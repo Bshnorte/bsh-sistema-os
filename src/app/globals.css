@@ -1742,6 +1742,10 @@ main:has(.tela-cotacao) { max-width: 1500px; }
 .luzes-embutidas h3 { margin: 6px 0 10px; }
 
 /* Estoque livre e sacola da peça, igual em todas as buscas (gestor, 26/12). */
+/* A peça já foi contada no inventário? (gestor, 29/12) */
+.pc-inv { display: block; font-size: 0.8rem; font-weight: 500; line-height: 1.3; white-space: normal; color: var(--suave); }
+.pc-inv.sim { color: #1c6b3c; }
+.pc-inv.parte { color: #8a4b00; }
 .est-livre { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; vertical-align: middle; font-weight: 400; }
 .num .est-livre, .r .est-livre, .n .est-livre { justify-content: flex-end; }
 .mk-tab .est-livre { max-width: 230px; font-size: 14px; }

@@ -5,10 +5,11 @@ import type { Painel, Posicao } from "@/lib/inventario";
 import { dataHora, ler, mandar, useGravador } from "./ajuda";
 import { Contagem } from "./Contagem";
 import { Historico, PainelGeral, RelatorioFinal } from "./Acompanhar";
-import { Folha, Recontar } from "./Folha";
+import { Ajuste } from "./Ajuste";
+import { Folha } from "./Folha";
 import { Preparar } from "./Preparar";
 
-type Aba = "contagem" | "painel" | "historico" | "relatorio" | "preparar" | "folha" | "recontar";
+type Aba = "contagem" | "painel" | "historico" | "relatorio" | "preparar" | "folha" | "ajuste";
 export type Eu = { nome: string; gestor: boolean };
 export type Avisar = (texto: string, erro?: boolean) => void;
 
@@ -70,9 +71,8 @@ export function Inventario({ inicial, eu }: { inicial: Painel | null; eu: Eu }) 
   const semRede = [...fila.values()].some((x) => x.estado === "sem-rede");
 
   const feitas = lista?.filter((o) => o.s === "concluida").length ?? 0, total = lista?.length ?? 0;
-  const recontar = sessao?.status === "aberta" ? painel?.recontar ?? [] : [];
   const pos: Posicao | undefined = lista?.find((o) => o.id === posId);
-  const abas: [Aba, string][] = [...(contando ? [["contagem", "Contagem"], ...(recontar.length ? [["recontar", `Recontar (${recontar.length})`]] : []), ["painel", "Painel"], ["historico", "Histórico"], ["relatorio", "Relatório"]] as [Aba, string][] : []), ...(eu.gestor && sessao?.status === "aberta" ? [["folha", "Folha de papel"]] as [Aba, string][] : []), ...(eu.gestor ? [["preparar", "Preparar"]] as [Aba, string][] : [])];
+  const abas: [Aba, string][] = [...(contando ? [["contagem", "Contagem"], ["painel", "Painel"], ["historico", "Histórico"], ["relatorio", "Relatório"]] as [Aba, string][] : []), ...(eu.gestor && sessao?.status === "aberta" ? [["folha", "Folha de papel"]] as [Aba, string][] : []), ...(eu.gestor && contando ? [["ajuste", "Ajuste no Bling"]] as [Aba, string][] : []), ...(eu.gestor ? [["preparar", "Preparar"]] as [Aba, string][] : [])];
 
   return (
     <div className="of inv" data-teste="tela-inventario">
@@ -95,8 +95,8 @@ export function Inventario({ inicial, eu }: { inicial: Painel | null; eu: Eu }) 
       {contando && painel && aba === "painel" && <PainelGeral painel={painel} abrir={abrir} />}
       {contando && painel && aba === "historico" && <section className="of-cx"><h2>Tudo o que foi feito</h2><Historico sessao={painel.sessao.id} /></section>}
       {contando && painel && aba === "relatorio" && <RelatorioFinal painel={painel} />}
-      {contando && painel && aba === "recontar" && <Recontar lista={recontar} faltaLer={faltaLer} fila={fila} gravar={gravar} avisar={avisar} />}
       {contando && painel && eu.gestor && <div hidden={aba !== "folha"}><Folha key={painel.sessao.id} painel={painel} avisar={avisar} atualizar={atualizar} /></div>}
+      {contando && painel && eu.gestor && aba === "ajuste" && <Ajuste key={painel.sessao.id} painel={painel} avisar={avisar} />}
       {aba === "preparar" && (eu.gestor ? <Preparar painel={painel} avisar={avisar} atualizar={atualizar} abriu={() => setAba("contagem")} />
         : <section className="of-cx" data-teste="inv-aviso"><h2>Nenhum inventário aberto</h2><p>O gestor ainda está preparando. Volte quando ele abrir a contagem.</p></section>)}
       <div role="status" aria-live="polite">{aviso && <button type="button" className={`of-balao${aviso.erro ? " erro" : ""}`} onClick={() => setAviso(null)} data-teste="of-aviso">{aviso.texto}</button>}</div>

@@ -6,6 +6,7 @@ import type { DetalheBling, SaldoBling } from "@/lib/makita-bling";
 import { modelosJuntos } from "@/lib/busca-maquina";
 import { chaveCodigo, conteudoDoKit, dinheiro, diasDesde, lerListaColada, listaDaPlanilha, situacaoDaLinha, type LinhaLista, type Situacao } from "@/lib/makita";
 import EstoqueLivre, { useReservas } from "@/componentes/EstoqueLivre";
+import PecaInventariada from "@/componentes/PecaInventariada";
 import { livre, textoReservas } from "@/lib/reservas";
 import { lerPlanilha } from "@/lib/planilha-leitor";
 import { baixarXlsx } from "@/lib/planilha-escrever";
@@ -290,7 +291,7 @@ export default function ConsultaMakita({ dataEstoque, blingLigado }: { dataEstoq
                           {l.preco_promo !== null && <span className="mk-promo">promo {dinheiro(l.preco_promo)}</span>}
                         </td>
                         <td className="r">
-                          {b === undefined ? <span className="mk-q0">…</span> : b === null ? <span className="mk-q0" title="Não cadastrado no Bling">—</span> : <span className={`mk-q${b ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.codigo} saldo={b} /></span>}
+                          {b === undefined ? <span className="mk-q0">…</span> : b === null ? <span className="mk-q0" title="Não cadastrado no Bling">—</span> : <span className={`mk-q${b ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.codigo} saldo={b} /><PecaInventariada codigo={l.codigo} /></span>}
                         </td>
                         <td className="r">
                           <span className={`mk-q${l.mk_saldo ? "" : " mk-q0"}`}>{qtd(l.mk_saldo)}</span>
@@ -394,6 +395,7 @@ function Detalhe({ item: x, saldoLista, detalhe, blingLigado, dataEstoque, diasE
           ) : (
             <>
               <div className="mk-n" data-teste="saldo-bling"><EstoqueLivre codigo={x.codigo} saldo={bl} /></div>
+              <PecaInventariada codigo={x.codigo} />
               <div className="mk-o">
                 Local: <b>{d?.localizacao || (d ? "sem localização" : "…")}</b>
                 {d && d.depositos.length > 1 && <>{d.depositos.map((dp) => <span key={dp.nome} className="mk-dep">{dp.nome}: <b>{qtd(dp.virtual)}</b></span>)}</>}
@@ -543,7 +545,7 @@ function Lote({ blingLigado, toast }: { blingLigado: boolean; toast: (t: string)
                       <td className="r mk-q">{l.quantidade}</td>
                       <td className="r mk-money">{l.item.preco !== null ? dinheiro(l.item.preco) : "—"}</td>
                       <td className="r mk-money">{l.item.preco !== null ? dinheiro(l.item.preco * l.quantidade) : "—"}</td>
-                      <td className="r">{l.bling === null ? <span className="mk-q0">—</span> : <span className={`mk-q${l.bling ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.item.codigo} saldo={l.bling} /></span>}</td>
+                      <td className="r">{l.bling === null ? <span className="mk-q0">—</span> : <span className={`mk-q${l.bling ? "" : " mk-q0"}`}><EstoqueLivre codigo={l.item.codigo} saldo={l.bling} /><PecaInventariada codigo={l.item.codigo} /></span>}</td>
                       <td className="r"><span className={`mk-q${l.item.mk_saldo ? "" : " mk-q0"}`}>{qtd(l.item.mk_saldo)}</span>{l.item.mk_local && <span className="mk-loc">{l.item.mk_local}</span>}</td>
                       <td><span className={`mk-sit ${l.sit.s}`}>{l.sit.texto}</span></td>
                     </tr>

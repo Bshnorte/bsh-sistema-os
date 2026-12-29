@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { lerFolha, separadas, observacoesDe, classificar, gerarCsv, lerEndereco, lerQuantidade, mapaFixo, montarPosicoes, SEM_LOCAL, tabelaProdutos, textoErro } from "../src/lib/inventario.ts";
+import { lerFolha, separadas, observacoesDe, classificar, gerarCsv, lerEndereco, lerQuantidade, mapaFixo, montarPosicoes, SEM_LOCAL, tabelaProdutos, textoErro, textoInventariada } from "../src/lib/inventario.ts";
 
 let n = 0;
 const ok = (a: unknown, b: unknown, t: string) => { assert.deepEqual(a, b, t); n++; };
@@ -35,4 +35,8 @@ ok(f("loc 28 vazia\nGAV 25:\nAB-1 2\nPRAT 2 pote 25\nAB-1 1\nG1\nX1 3\nS3\nX1 1"
 ok(f("Posição;Código;Quantidade\nLOC 25;1607000D4Y;13\nLOC 99;AB;1"), "LOC 25|1607000D4Y|13 3! / LOC 25", "planilha colada"); ok(f("AB-1 2\nLOC 25\nAB-1\nLOC 99\n1607 13,5555"), "1! 3! 4! 5! / LOC 25".replace("4! ", "LOC 25|LOC|99 "), "linha que não dá para ler vira erro");
 const csv = gerarCsv(t); ok(csv.startsWith("\uFEFFSKU;"), true, "BOM"); ok(csv.includes(`'=1+1;"Rotor ""A""; B"`), true, "fórmula e aspas"); ok(csv.includes(";4,5;-0,5;"), true, "vírgula decimal");
 ok(textoErro({ erro: "CONFLITO", atual: { qtd: 5, versao: 2, por: "Ana" } }).startsWith("Ana mudou esta contagem para 5"), true, "conflito");
+const pi = (x: object) => { const r = textoInventariada({ aberto: true, dia: "2026-12-29", contada: [], falta: [], ...x }); return `${r.sit}: ${r.texto}`; };
+ok(pi({ contada: [{ l: "LOC 42", q: 4 }, { l: "S3", q: 1 }] }), "sim: ✓ Inventariada em 29/12: LOC 42 (4), S3 (1)", "peça contada");
+ok(pi({ contada: [{ l: "LOC 1", q: 0 }] }), "parte: Contada em 29/12: não achada em LOC 1", "zero com o inventário aberto"); ok(pi({ aberto: false, contada: [{ l: "LOC 1", q: 0 }] }), "sim: ✓ Inventariada em 29/12: zero", "zero no fim");
+ok(pi({ contada: [{ l: "LOC 35", q: 1 }], falta: ["PRAT 2"] }), "parte: Inventariada em parte em 29/12: LOC 35 (1). Falta contar PRAT 2", "falta a casa dela"); ok(pi({ dia: null, falta: ["A1"] }), "nao: Ainda não inventariada", "não contada");
 console.log(`${n} verificações, tudo certo.`);
