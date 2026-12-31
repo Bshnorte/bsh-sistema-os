@@ -6,6 +6,7 @@ import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { ehGarantiaFabrica } from "@/lib/os-para-bling";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { coresDasOs } from "@/lib/revisao-ia-servidor";
+import { soDigitos } from "@/lib/formatos";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
@@ -45,6 +46,10 @@ export type OsPainel = {
   acao: string;
   /** Documentos que existem para a OS (orçamento sempre). */
   docs: { obs: boolean; tecnico: boolean; nf: boolean; ia?: "verde" | "amarelo" | "vermelho" | null; sacola?: { n: number | null } };
+  /** Celular do cadastro do cliente, só dígitos ("" = sem). Para conferir a identidade e buscar. */
+  telefone: string;
+  /** Nome do contato no Bling, só quando a OS não está ligada a um cliente da base nova. */
+  clienteBling?: string;
   /** Texto livre usado pela busca (observações internas). */
   textoBusca: string;
   /** Data prevista do Bling = data combinada com o cliente (aaaa-mm-dd). */
@@ -105,6 +110,14 @@ async function lerSacolas(ids: number[]): Promise<Map<number, { n: number | null
   return new Map((l ?? []).filter((o) => o.oficina_os?.sacola != null || o.oficina_pecas.length).map((o) => [Number(o.bling_id), { n: o.oficina_os?.sacola ?? null }]));
 }
 
+/** Nome e telefone do contato do Bling das OS sem cliente ligado (o servidor é quem lê). Sem conseguir ler, ficam como antes. */
+async function contatosSemCadastro(os: Linha[]): Promise<Map<number, { nome: string; telefone: string }>> {
+  const ids = [...new Set(os.filter((o) => !o.cliente_id && Number(o.contato_bling_id) > 0).map((o) => Number(o.contato_bling_id)))];
+  const l = ids.length ? await emLotes<{ bling_id: number; nome: string; celular: string | null; telefone: string | null }>(ids, (lote) =>
+    clienteAdmin().from("contatos_bling").select("bling_id, nome, celular, telefone").in("bling_id", lote)) : [];
+  return new Map((l ?? []).map((c) => [Number(c.bling_id), { nome: c.nome.trim(), telefone: soDigitos(c.celular || c.telefone) }]));
+}
+
 /** "2026-12-28" ou null (o Bling manda "0000-00-00" quando não há data). */
 const dia = (d: string | null | undefined) => (d && !d.startsWith("0000") ? d.slice(0, 10) : null);
 const grupoTexto = (equipamento: string | null) => grupoDaMaquina(primeiraLinha(equipamento)) ?? "outros";
@@ -161,7 +174,7 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
   const sessao = await clienteDaSessao();
   let q = admin
     .from("os_bling")
-    .select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, total, cliente_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
+    .select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
     .in("situacao_id", ids);
   if (periodo) q = q.gte("data", periodo.de).lte("data", `${periodo.ate}T23:59:59`);
   const { data, error } = await q.order("data", { ascending: false }).limit(MAX_ENCERRADAS);
@@ -169,12 +182,13 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
   const os = (data ?? []) as unknown as Linha[];
   const blingIds = os.map((o) => o.bling_id);
   const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
-  const [padroes, clientes, sacolas] = await Promise.all([
+  const [padroes, clientes, sacolas, semCadastro] = await Promise.all([
     emLotes<{ os_bling_id: number; funcao: string; modelo: string; tensao: string | null; marca: string | null }>(blingIds, (lote) =>
       admin.from("os_bling_padrao").select("os_bling_id, funcao, modelo, tensao, marca").in("os_bling_id", lote),
     ),
-    emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote)),
+    emLotes<{ id: string; nome: string; tipo_pessoa: string; celular: string | null }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa, celular").in("id", lote)),
     lerSacolas(blingIds),
+    contatosSemCadastro(os),
   ]);
   const padrao = new Map((padroes ?? []).map((x) => [Number(x.os_bling_id), x]));
   const cliente = new Map((clientes ?? []).map((c) => [c.id, c]));
@@ -182,6 +196,7 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
     const pd = padrao.get(o.bling_id);
     const maquina = pd ? [pd.funcao, pd.modelo, pd.tensao].filter(Boolean).join(" ") : primeiraLinha(o.equipamento);
     const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
+    const contato = o.cliente_id ? undefined : semCadastro.get(Number(o.contato_bling_id));
     const vend = o.vendedor == null || o.vendedor === "" || Number(o.vendedor) === 0 ? null : Number(o.vendedor);
     return {
       bling_id: o.bling_id,
@@ -211,6 +226,8 @@ export async function carregarEncerradas(ids: number[], periodo: { de: string; a
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: "Encerrada",
       docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: false, sacola: sacolas.get(o.bling_id) },
+      telefone: soDigitos(cli?.celular ?? contato?.telefone),
+      clienteBling: contato?.nome || undefined,
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
       dataPrevista: dia(o.data_prevista),
       taxaReceber: null,
@@ -259,7 +276,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
   // Pagamentos (Observações internas). OS citadas que não estão abertas entram no rateio pelo valor.
   const abertas = new Set(os.map((o) => o.numero));
   const citadas = [...new Set(os.flatMap((o) => [...String(o.observacoes_internas ?? "").matchAll(/\bOS\s*[-:.#nº°]*\s*(\d{4,6})\b/gi)].map((m) => m[1])))].filter((n) => !abertas.has(n));
-  const [hist, historico, padroes, ordens, coresIa, sacolas, nomeNaRotina, clientes, fora2] = await Promise.all([
+  const [hist, historico, padroes, ordens, coresIa, sacolas, nomeNaRotina, clientes, fora2, semCadastro] = await Promise.all([
     // Histórico de situações (pedaço 1). Sem ele, tudo vira "estimado".
     emLotes<{ bling_id: number } & Mudanca>(ids, (lote) =>
       admin.from("os_bling_situacoes").select("bling_id, situacao_nome, visto_em, origem").in("bling_id", lote).order("visto_em"),
@@ -274,8 +291,9 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     coresDasOs(ids).catch(() => new Map<number, "verde" | "amarelo" | "vermelho">()),
     lerSacolas(ids),
     rotina ? nomesDosClientes(admin, os) : null,
-    emLotes<{ id: string; nome: string; tipo_pessoa: string }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa").in("id", lote)),
+    emLotes<{ id: string; nome: string; tipo_pessoa: string; celular: string | null }>(clientesIds, (lote) => sessao.from("clientes").select("id, nome, tipo_pessoa, celular").in("id", lote)),
     emLotes<{ numero: string; total: number | string | null }>(citadas, (lote) => admin.from("os_bling").select("numero, total").in("numero", lote)),
+    rotina ? new Map<number, { nome: string; telefone: string }>() : contatosSemCadastro(os),
   ]);
   const porOs = new Map<number, Mudanca[]>();
   for (const h of hist ?? []) {
@@ -308,6 +326,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     const valor = inviavel ? taxaAnalise(o.totalServicos) : valorDaOs(o.total);
     const pg = inviavel ? undefined : pagamentos.get(o.numero);
     const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
+    const contato = o.cliente_id ? undefined : semCadastro.get(Number(o.contato_bling_id));
     const garantia = ehGarantiaFabrica({ categoria: o.categoria, obsInternas: o.observacoes_internas });
     return {
       bling_id: o.bling_id,
@@ -337,6 +356,8 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
       vendedor: Number.isFinite(vend) ? vend : null,
       acao: proximaAcao(sit.chave, dias, limite, estadia),
       docs: { obs: Boolean(o.observacoes_internas?.trim()), tecnico: Boolean(o.observacoes_servico?.trim()), nf: comNf.has(o.bling_id), ia: coresIa.get(o.bling_id) ?? null, sacola: sacolas.get(o.bling_id) },
+      telefone: soDigitos(cli?.celular ?? contato?.telefone),
+      clienteBling: contato?.nome || undefined,
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
       dataPrevista: dia(o.data_prevista),
       taxaReceber: sit.grupo === "recusadas" ? taxaAReceber(o.totalServicos, o.observacoes_internas, pagamentos.get(o.numero)?.pago ?? 0) : null,

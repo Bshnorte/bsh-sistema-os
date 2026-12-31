@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { reais } from "@/lib/atendimento";
+import { FORA, PARECIDO } from "@/lib/busca-painel";
+import { formatarCelular } from "@/lib/formatos";
 import { CARTOES_ESCOLHA, type GrupoOp } from "@/lib/painel";
 import {
   alternar, aReceber, assuntoDe, cartaoProprio, chaveDaSituacao, chips, diaBr, doVendedor, ehAntiga, emEspera, emRisco, FILAS, filaDe, filtro, lerFiltros, limpar,
-  limitesDaMeta, metaDoPeriodo, norm, ordemDoCaminho, ordenarPainel, paraConsulta, periodoEntrada, proximoAberto, realizado, rotuloEntrada, seloDoRitmo,
+  limitesDaMeta, metaDoPeriodo, norm, notaDoPainel, ordemDoCaminho, ordenarPainel, paraConsulta, periodoEntrada, proximoAberto, realizado, rotuloEntrada, seloDoRitmo,
   situacoesDoCartao, FILA_MAX_DIAS, VOLTAM, type Datas, type FiltroLista, type FiltrosPainel, type Ordem, type Padrao, type PeriodoMeta,
 } from "@/lib/painel-filtros";
 import { acaoDoContato, contatosPorOs, diaAnotado, faltaNoBling, textoDoContato, type Contato } from "@/lib/painel-contatos";
@@ -125,7 +127,12 @@ export default function PainelNovo(x: Props) {
   // ── Contas
   const ctx = useMemo(() => ({ ...datas, estadiaDesde: x.estadiaDesde }), [datas, x.estadiaDesde]);
   const passa = useMemo(() => filtro(f, ctx), [f, ctx]);
-  const mostradas = useMemo(() => ordenarPainel(todas.filter((o) => passa(o)), f.ordem, datas), [todas, passa, f.ordem, datas]);
+  const mostradas = useMemo(() => ordenarPainel(todas.filter((o) => passa(o)), f.ordem, datas, f.q), [todas, passa, f.ordem, datas, f.q]);
+  // Busca: a nota diz o que é só parecido e o que os outros filtros estão escondendo.
+  const nota = useMemo(() => notaDoPainel(f.q), [f.q]);
+  const comBusca = f.q.trim() !== "";
+  const parecidas = comBusca ? mostradas.filter((o) => nota(o) >= PARECIDO).length : 0;
+  const escondidas = useMemo(() => (comBusca ? todas.filter((o) => o.grupo !== "encerradas" && !passa(o) && nota(o) < FORA).length : 0), [comBusca, todas, passa, nota]);
   const semSit = useMemo(() => { const c = new Map<string, number>(); for (const o of lista) if (passa(o, true)) c.set(o.situacao, (c.get(o.situacao) ?? 0) + 1); return c; }, [lista, passa]);
   const doVend = useMemo(() => lista.filter((o) => doVendedor(o, f.vend)), [lista, f.vend]);
   const filas = useMemo(() => {
@@ -141,6 +148,8 @@ export default function PainelNovo(x: Props) {
 
   const nomeVendedor = (c: number) => x.vendedores.find((v) => v.codigo === c)?.nome ?? `Vendedor ${c}`;
   const listaChips = chips(f, { hoje, meu: padrao.meu, nomeVendedor });
+  const outrosFiltros = listaChips.filter((c) => !("q" in c.tirar)).map((c) => c.texto);
+  const verTodasDaBusca = () => mudar((a) => ({ ...limpar(a), q: a.q }));
   const temFiltro = listaChips.length > 0 && !(listaChips.length === 1 && padrao.meu !== "" && f.vend.join() === padrao.meu);
   const visaoAtual = x.visoes.find((v) => paraConsulta(lerFiltros(Object.fromEntries(new URLSearchParams(v.filtros)), padrao, nomes), padrao) === consulta && consulta !== "");
   const [quantas, setQuantas] = useState(PASSO);
@@ -230,6 +239,13 @@ export default function PainelNovo(x: Props) {
             <OrdemDaLista ordem={f.ordem} mudar={(ordem) => mudar((a) => ({ ...a, ordem }))} />
           </span>
         </div>
+        {comBusca && (escondidas > 0 || parecidas > 0) && (
+          <div className="pn-l pn-achou" role="status" data-teste="aviso-busca">
+            {escondidas > 0 && <><strong data-teste="escondidas">Mais {escondidas} OS desta busca {escondidas === 1 ? "está escondida" : "estão escondidas"} pelos filtros: {outrosFiltros.join(", ")}.</strong>
+              <button type="button" className="pn-chip" onClick={verTodasDaBusca} data-teste="ver-escondidas">Mostrar todas</button></>}
+            {parecidas > 0 && <small data-teste="parecidas">{parecidas} com nome só parecido, no fim da lista: confira o telefone.</small>}
+          </div>
+        )}
         {(x.visoes.length > 0 || temFiltro) && (
           <div className="pn-l pn-visoes" data-teste="visoes">
             {x.visoes.length > 0 && <small>Visões salvas:</small>}
@@ -255,8 +271,8 @@ export default function PainelNovo(x: Props) {
         <table className="pn-tabela" data-teste="lista-painel">
           <thead><tr><th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th>Data combinada</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>{comContatos && <th>Contato</th>}</tr></thead>
           <tbody>
-            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : "Nenhuma OS com essa seleção."}</td></tr>}
-            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} />)}
+            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : comBusca && !escondidas && !encMarcadas.length ? "Nenhuma OS aberta com essa busca. As já entregues ficam em Encerradas, junto das situações." : "Nenhuma OS com essa seleção."}</td></tr>}
+            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} parecida={comBusca && nota(o) >= PARECIDO} />)}
           </tbody>
         </table>
         {mostradas.length > quantas && <p className="pn-mais"><button type="button" onClick={() => setQuantas((q) => q + PASSO)} data-teste="mostrar-mais">Mostrar mais {Math.min(PASSO, mostradas.length - quantas)} de {mostradas.length - quantas}</button></p>}
@@ -303,7 +319,7 @@ function useCampo(valor: string, mudar: (v: string) => void) {
 }
 function Busca({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
   const campo = useCampo(valor, mudar);
-  return <input type="search" className="pn-q" {...campo} placeholder="Procurar OS, cliente, máquina ou observação" aria-label="Procurar OS, cliente, máquina ou observação" data-teste="busca" />;
+  return <input type="search" className="pn-q" {...campo} placeholder="Procurar OS, cliente, telefone, máquina ou observação" aria-label="Procurar OS, cliente, telefone, máquina ou observação" data-teste="busca" />;
 }
 function Minimo({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
   const campo = useCampo(valor, mudar);
@@ -438,7 +454,7 @@ function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVe
   );
 }
 
-const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar }: { o: OsPainel; datas: Datas; gestor: boolean; registrar?: (o: OsPainel) => void }) {
+const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida }: { o: OsPainel; datas: Datas; gestor: boolean; registrar?: (o: OsPainel) => void; /** Achada só por nome parecido. */ parecida?: boolean }) {
   const fechada = o.grupo === "encerradas", recusada = o.grupo === "recusadas", receber = aReceber(o);
   const data = o.dataPrevista, vencida = !fechada && !recusada && data != null && (data < datas.hoje || emRisco(o, datas));
   const cor = COR_SITUACAO[chaveDaSituacao(o.situacao)] ?? "";
@@ -446,7 +462,7 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar }: { o: OsPa
   return (
     <tr data-teste="linha-os" data-os={o.numero}>
       <td className="c-os"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero />{o.local !== undefined && <small className={o.local ? "pn-local" : ""} title={o.local ? "Local da máquina (campo Localização do Bling)" : "Sem local na última cópia do campo Localização do Bling"} data-teste="local">{o.local || "sem local"}</small>}</td>
-      <td className="c-cli">{o.cliente_id ? <Link href={`/?cliente=${o.cliente_id}`} prefetch={false} title="Abrir o cliente no Atendimento">{o.cliente}</Link> : <span className="pn-sv" title="A OS do Bling não está ligada a um cliente da base nova">{o.cliente}</span>}</td>
+      <td className="c-cli">{o.cliente_id ? <Link href={`/?cliente=${o.cliente_id}`} prefetch={false} title="Abrir o cliente no Atendimento">{o.cliente}</Link> : <span className="pn-sv" title="A OS do Bling não está ligada a um cliente da base nova">{o.clienteBling || o.cliente}</span>}{o.telefone && <small className="pn-fone" data-teste="telefone">{formatarCelular(o.telefone)}</small>}{parecida && <small className="pn-tg am pn-parecida" data-teste="nome-parecido">nome parecido</small>}</td>
       <td className="c-maq"><strong>{o.maquina}</strong>{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) && <small>{o.marca}</small>}</td>
       <td className="c-sit"><span className={`pn-tg ${cor}`}>{o.situacao.charAt(0).toUpperCase() + o.situacao.slice(1)}</span></td>
       <td className="c-tempo"><Tempo o={o} /></td>
