@@ -4,6 +4,7 @@
 //
 // Os filtros moram na URL, com os mesmos nomes de antes: visões salvas e favoritos antigos valem.
 import { chaveBusca, combinaMaquina } from "./busca-maquina.ts";
+import { FORA, notaDaBusca } from "./busca-painel.ts";
 import { MARCAS_PRINCIPAIS } from "./formatos.ts";
 import { CARTOES_ESCOLHA, lerReais, lojaAberta, semAcento, situacaoDoPainel, type Faixa, type GrupoOp } from "./painel.ts";
 
@@ -13,6 +14,8 @@ export type OsFiltravel = {
   maquina: string; marca: string; situacao: string; chave: string; grupo: GrupoOp; dias: number | null; faixa: Faixa;
   falta: number | null; chance: { rotulo: string } | null; vendedor: number | null; acao: string; textoBusca: string;
   dataPrevista: string | null; taxaReceber: number | null;
+  /** Celular do cadastro, só dígitos. */ telefone?: string;
+  /** Nome do contato no Bling, quando a OS não está ligada a um cliente. */ clienteBling?: string;
   /** Último contato registrado com o cliente (parte 2). */
   contato?: ContatoAtual | null;
 };
@@ -207,7 +210,10 @@ const ROTULO_PRAZO: Record<string, string> = { atrasadas: "Atrasadas", vencendo:
 const FAIXA_DO_PRAZO: Record<string, Faixa> = { atrasadas: "vermelho", vencendo: "amarelo", no_prazo: "ok" };
 const numero = (t: string) => { const n = t.trim() ? lerReais(t.trim()) : 0; return Number.isFinite(n) ? n : 0; };
 
-/** Busca única: nº, cliente, máquina (com ou sem espaço e hífen), próxima ação e observações internas. */
+/** Nota da busca do Painel (menor primeiro): a regra de `testeDaBusca` mais nome parecido, telefone e parte da OS. */
+export const notaDoPainel = (q: string): ((o: OsFiltravel) => number) => notaDaBusca<OsFiltravel>(q, testeDaBusca);
+
+/** Busca direta (a da Central de Fechamento, e a base da do Painel): nº, cliente, máquina (com ou sem espaço e hífen), próxima ação e observações internas. */
 export function testeDaBusca(q: string): (o: OsFiltravel) => boolean {
   const frase = norm(q);
   if (!frase) return () => true;
@@ -229,7 +235,7 @@ export const cartaoProprio = (g: string, o: OsFiltravel, c: Contexto) =>
 
 /** Monta o teste dos filtros. `semSituacao`: ignora a situação, para contar cada botão. */
 export function filtro(f: FiltrosPainel, c: Contexto): (o: OsFiltravel, semSituacao?: boolean) => boolean {
-  const busca = testeDaBusca(f.q);
+  const nota = notaDoPainel(f.q);
   const periodo = periodoEntrada(f, c.hoje);
   const minimo = numero(f.min);
   return (o, semSituacao = false) => {
@@ -243,7 +249,7 @@ export function filtro(f: FiltrosPainel, c: Contexto): (o: OsFiltravel, semSitua
     if (f.g && !cartaoProprio(f.g, o, c)) return false;
     if (minimo > 0 && aReceber(o) < minimo) return false;
     if (periodo) { const d = (o.data ?? "").slice(0, 10); if (!d || d < periodo.de || d > periodo.ate) return false; }
-    return busca(o);
+    return nota(o) < FORA;
   };
 }
 
@@ -255,7 +261,12 @@ function urgencia(o: OsFiltravel, d: Datas): number {
   const fila = filaDe(o, d);
   return (fila ? 1e6 : 0) + (fila === "ri" ? 2e5 : 0) + pesoDaOs(o) - (ehAntiga(o, d.hoje) ? 1e5 : 0);
 }
-export function ordenarPainel<T extends OsFiltravel>(l: T[], ordem: Ordem, d: Datas): T[] {
+/** `q`: com busca, o que bate certo vem antes do parecido; dentro de cada grupo vale a ordem escolhida. */
+export function ordenarPainel<T extends OsFiltravel>(l: T[], ordem: Ordem, d: Datas, q = ""): T[] {
+  if (q.trim()) {
+    const nota = notaDoPainel(q), notas = new Map(l.map((o) => [o.bling_id, nota(o)]));
+    return ordenarPainel(l, ordem, d).sort((a, b) => notas.get(a.bling_id)! - notas.get(b.bling_id)!);
+  }
   const recente = (a: T, b: T) => (b.data ?? "").localeCompare(a.data ?? "") || b.bling_id - a.bling_id;
   if (ordem === "recentes") return [...l].sort(recente);
   const nota = ordem === "valor" ? aReceber : ordem === "paradas" ? (o: T) => o.dias ?? -1 : (o: T) => urgencia(o, d);
