@@ -31,6 +31,8 @@ create table if not exists public.retiradas (
   constraint retiradas_saldo_ou_conferir check ((saldo is null) = (conferir is not null)),
   constraint retiradas_cancelada_com_motivo check ((cancelada_em is null) = (cancelada_por is null) and (cancelada_em is null) = (cancelada_motivo is null))
 );
+-- O que forma o saldo, linha a linha, para o papel e a reimpressão saírem iguais.
+alter table public.retiradas add column if not exists linhas jsonb check (jsonb_typeof(linhas) = 'array');
 comment on table public.retiradas is 'Pedidos de retirada de máquina feitos no Painel de OS. Registro interno: não muda a OS no Bling.';
 comment on column public.retiradas.lote is 'O mesmo em todas as máquinas pedidas juntas; vazio quando foi uma só.';
 comment on column public.retiradas.saldo is 'Saldo em aberto consultado no pedido. Vazio = a conferir, e o porquê fica em conferir.';

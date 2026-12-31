@@ -70,7 +70,7 @@ try {
   await foto("retirada-varias");
   await p.click(t("retirar-lote")); for (const n of ["94959", "94980", "94990"]) await papel(n, "impressa");
   j = await trabalhos();
-  ok(j.length === 4 && j.slice(1).map((x) => /OS (\d+)/.exec(x.texto)[1]).join() === "94959,94980,94990" && j[3].texto.includes("CONFERIR VALOR") && j[2].texto.includes("R$ 84,00"), "um papel por máquina, na ordem, com o saldo de cada uma");
+  ok(j.length === 4 && j.slice(1).map((x) => /OS (\d+)/.exec(x.texto)[1]).join() === "94959,94980,94990" && j[3].texto.includes("CONFERIR VALOR") && j[2].texto.includes("R$ 84,00") && /Servico +R\$ 100,00\nPecas +R\$ 50,00\nDesconto +- R\$ 19,00\n-+\nTOTAL EM ABERTO\nR\$ 131,00/.test(j[1].texto) && !/Servico/.test(j[3].texto), "um papel por máquina, na ordem, com o saldo de cada uma");
   const lotes = new Set(E.tabelas.retiradas.slice(1).map((r) => r.lote)); ok(lotes.size === 1 && !lotes.has(null) && await p.locator(t("barra-retirada")).count() === 0, "mesmo lote nas três; a barra some");
   await foto("retirada-em-andamento");
 
@@ -80,7 +80,7 @@ try {
   await foto("retirada-papel-nao-saiu");
   await controle("pc=connected"); await linha("94959").locator(t("reimprimir")).click(); await papel("94959", "impressa");
   j = await trabalhos(); const quando = (x) => /Atendente: .*\n.*/.exec(x)[0];
-  ok(j.length === 5 && quando(j[4].texto) === quando(j[1].texto) && (await linha("94959").locator(t("papel-retirada")).innerText()) === "Papel impresso (2 vezes)" && E.tabelas.retiradas.length === 4, "reimpressão: mesma hora e atendente, sem pedido novo");
+  ok(j.length === 5 && j[4].texto === j[1].texto && quando(j[4].texto) === quando(j[1].texto) && (await linha("94959").locator(t("papel-retirada")).innerText()) === "Papel impresso (2 vezes)" && E.tabelas.retiradas.length === 4, "reimpressão: mesma hora e atendente, sem pedido novo");
   await controle("fim=error"); await linha("94655").locator(t("retirar")).click(); await papel("94655", "falhou"); await controle("fim=done");
   ok((await trabalhos()).at(-1).texto.includes("SEM SALDO EM ABERTO"), "tudo pago: SEM SALDO EM ABERTO; a falha do PrintNode aparece");
 

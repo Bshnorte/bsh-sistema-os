@@ -24,7 +24,7 @@ export const LOJA_PADRAO: Loja = {
   ],
 };
 
-type ItemApi = { produto?: { nome?: string; codigo?: string }; quantidade?: number; horas?: number; valorUnitario?: number; valorTotal?: number; desconto?: number };
+export type ItemApi = { produto?: { nome?: string; codigo?: string }; quantidade?: number; horas?: number; valorUnitario?: number; valorTotal?: number; desconto?: number };
 type OsApi = {
   id: number; numero?: string | number; data?: string; situacao?: { id?: number; nome?: string };
   equipamento?: string; numeroSerieEquipamento?: string; descricaoProblema?: string;
@@ -38,7 +38,7 @@ type ContatoApi = { id: number; nome?: string; fantasia?: string; tipo?: string;
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
 const cent = (v: number) => Math.round(v * 100) / 100;
 
-function itemDaApi(i: ItemApi, servico: boolean): ItemOrc {
+export function itemDaApi(i: ItemApi, servico: boolean): ItemOrc {
   const qtd = n(servico ? (i.horas ?? i.quantidade ?? 1) : (i.quantidade ?? 1)) || 1;
   const unit = n(i.valorUnitario);
   const desc = n(i.desconto); // percentual no Bling

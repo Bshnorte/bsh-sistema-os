@@ -10,7 +10,8 @@ export function prontaParaSair(situacao: string | null | undefined): ProntaParaS
 }
 
 /** `valor` null = não dá para afirmar: sai "CONFERIR VALOR", com o motivo só na tela. */
-export type Saldo = { valor: number | null; motivo: string };
+export type Saldo = { valor: number | null; motivo: string; /** O que forma o valor, na ordem do papel. Vazio quando não há o que separar. */ linhas?: LinhaDoValor[] };
+export type LinhaDoValor = { rotulo: string; valor: number };
 const conferir = (motivo: string): Saldo => ({ valor: null, motivo });
 const cent = (v: number) => Math.round(v * 100) / 100;
 
@@ -24,7 +25,9 @@ export type ContaDaRetirada = {
   dias: number | null; /** `dias` pode ser mais do que o tempo real. */ estimado: boolean;
   /** Empresa da lista de exceção; null = não consegui ler a lista. */ semEstadia: boolean | null;
   /** O que foi combinado na recusa: taxa e motoboy que faltam, e a estadia contada da data combinada (null = não dá para contar). undefined = não consegui ler. */
-  recusa?: { combinado: number | null; estadia: number | null };
+  recusa?: { combinado: number | null; /** Quanto do combinado é motoboy. */ motoboy: number; estadia: number | null };
+  /** Soma dos serviços e das peças da OS, antes do desconto; sem ela, sai uma linha só. */
+  itens?: { servicos: number; pecas: number };
   /** Valor combinado no Fechamento (desconto ou brinde); null = não há; undefined = não consegui ler. */
   combinado?: number | null;
 };
@@ -36,6 +39,15 @@ function estadiaDe(c: ContaDaRetirada, estadia: Estadia): number | null {
   const v = valorEstadia(c.dias, estadia);
   if (v === 0) return 0;
   return c.estimado || c.semEstadia == null ? null : v;
+}
+
+/** Linhas do papel, sem as zeradas. */
+const separar = (l: [string, number][]): LinhaDoValor[] => l.map(([rotulo, v]) => ({ rotulo, valor: cent(v) })).filter((x) => x.valor !== 0);
+/** Serviço, peças e desconto só quando os itens explicam o total da OS; senão, o total numa linha. */
+function linhasDaOs(valor: number, itens: ContaDaRetirada["itens"]): [string, number][] {
+  const cheio = itens ? cent(itens.servicos + itens.pecas) : 0;
+  if (!itens || cheio < valor - 0.009) return [["Serviço e peças", valor]];
+  return [["Serviço", itens.servicos], ["Peças", itens.pecas], ["Desconto", valor - cheio]];
 }
 
 /** Quanto falta receber na saída: serviço (ou taxa de análise) menos o pago, mais a estadia. Na dúvida, nunca supõe zero. */
@@ -51,7 +63,11 @@ export function saldoDaRetirada(c: ContaDaRetirada, estadia: Estadia): Saldo {
     if (taxa === 0 && c.recusa.combinado == null && c.pago <= 0 && !taxaNoBling(c.obs)) return conferir("sem mão de obra na OS para calcular a taxa de análise");
     // Dentro do prazo contando desde que ficou pronta, não há estadia seja qual for a data combinada.
     const e = c.semEstadia ? 0 : c.recusa.estadia ?? (c.dias != null && valorEstadia(c.dias, estadia) === 0 ? 0 : null);
-    return e == null || (e > 0 && c.semEstadia == null) ? conferir("falta a data combinada para contar a estadia") : { valor: cent(taxa + e), motivo: "" };
+    return e == null || (e > 0 && c.semEstadia == null) ? conferir("falta a data combinada para contar a estadia") : {
+      valor: cent(taxa + e), motivo: "", linhas: separar(c.recusa.combinado == null && taxa > 0 && c.pago > 0
+        ? [["Taxa de análise", taxa + c.pago], ["Já pago", -c.pago], ["Estadia", e]]
+        : [["Taxa de análise", taxa - c.recusa.motoboy], ["Motoboy", c.recusa.motoboy], ["Estadia", e]]),
+    };
   }
   const e = estadiaDe(c, estadia);
   if (c.garantia) return c.valor === 0 && e === 0 ? { valor: 0, motivo: "" } : conferir("garantia de fábrica: confira o que o cliente paga");
@@ -60,7 +76,7 @@ export function saldoDaRetirada(c: ContaDaRetirada, estadia: Estadia): Saldo {
   if (c.combinado === undefined) return conferir("não consegui ler o desconto combinado");
   if (c.combinado != null && Math.abs(c.combinado - c.valor) > 0.05) return conferir("o desconto combinado ainda não está na OS do Bling");
   if (e == null) return conferir("sem a data certa da conclusão para contar a estadia");
-  return { valor: cent(c.falta + e), motivo: "" };
+  return { valor: cent(c.falta + e), motivo: "", linhas: separar([...linhasDaOs(c.valor, c.itens), ["Já pago", c.falta - c.valor], ["Estadia", e]]) };
 }
 
 /** Soma de várias máquinas; basta uma em dúvida para o total ficar em dúvida. */

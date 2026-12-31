@@ -1,6 +1,6 @@
 // As ações REAIS da retirada com o banco, o login e o Bling simulados. O índice de "uma ativa por OS" é o do SQL.
 import { listaFicticia } from "./dados";
-export const estado = { lista: listaFicticia(), blingFora: false, usuario: { id: "u1", nome: "Neto", perfil: "vendedor" }, relidas: [] as number[], tabelas: { retiradas: [] as Linha[], retirada_papeis: [] as Linha[] } as Record<string, Linha[]> };
+export const estado = { lista: listaFicticia(), blingFora: false, usuario: { id: "u1", nome: "Neto", perfil: "vendedor" }, relidas: [] as number[], tabelas: { retiradas: [] as Linha[], retirada_papeis: [] as Linha[], os_bling: [{ bling_id: 1, servicos: [{ horas: 1, valorUnitario: 100, valorTotal: 100 }], pecas: [{ quantidade: 2, valorUnitario: 25 }] }] as Linha[] } as Record<string, Linha[]> };
 type Linha = Record<string, unknown>;
 let seq = 0;
 class Consulta {

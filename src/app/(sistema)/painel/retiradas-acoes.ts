@@ -50,14 +50,14 @@ export async function pedirRetirada(blingIds: number[]): Promise<RespostaRetirad
   const dono = (o: (typeof prontas)[number]) => o.cliente_id ?? (o.retirar!.contato ? `b${o.retirar!.contato}` : `os${o.bling_id}`);
   if (new Set(prontas.map(dono)).size > 1) return { ok: false, erro: "As máquinas não são do mesmo cliente. Retire as de cada um separadas." };
 
-  const saldos = await saldosDasProntas(prontas, painel.estadia, hojeManaus()), lote = prontas.length > 1 ? randomUUID() : null;
+  const saldos = await saldosDasProntas(prontas, painel.estadia, hojeManaus(), true), lote = prontas.length > 1 ? randomUUID() : null;
   const linhas = prontas.map((o) => {
     const s = saldos.get(o.bling_id), duvida = semBling.has(o.bling_id) ? "o Bling não respondeu na hora do pedido" : s?.motivo || "não consegui calcular";
     const valor = semBling.has(o.bling_id) ? null : s?.valor ?? null;
     return {
       bling_id: o.bling_id, numero: o.numero, cliente: (o.cliente_id ? o.cliente : o.clienteBling) || "sem cadastro", situacao: o.situacao, lote,
       maquina: o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) ? `${o.maquina} ${o.marca}` : o.maquina,
-      saldo: valor, conferir: valor == null ? duvida : null, atendente: usuario.nome, pedida_por: usuario.id,
+      saldo: valor, conferir: valor == null ? duvida : null, linhas: valor != null && s?.linhas?.length ? s.linhas : null, atendente: usuario.nome, pedida_por: usuario.id,
     };
   });
   // Uma gravação só: ou entram todas, ou nenhuma. O índice do banco barra o segundo clique ao mesmo tempo.
@@ -94,7 +94,7 @@ async function imprimir(admin: Admin, l: LinhaRetirada[], usuarioId: string, rei
   if (p.conectada === false) return todas("sem_conexao", "O computador da térmica está desligado ou sem internet.");
   for (const r of l) {
     const envio = await enviarCru(id, `Retirada OS ${r.numero}`, retiradaBase64({
-      numero: r.numero, maquina: r.maquina, cliente: r.cliente, saldo: r.saldo == null ? null : Number(r.saldo), atendente: r.atendente, quando: r.pedida_em,
+      numero: r.numero, maquina: r.maquina, cliente: r.cliente, saldo: r.saldo == null ? null : Number(r.saldo), linhas: r.linhas ?? undefined, atendente: r.atendente, quando: r.pedida_em,
     }));
     await fechar(r, envio.trabalho ? "na_fila" : "falhou", envio.erro, envio.trabalho);
   }

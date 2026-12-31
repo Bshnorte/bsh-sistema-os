@@ -13,7 +13,7 @@ export type PapelTermica = { folhas: FolhaTermica[]; lote: number | null; sacola
 export type TipoPapel = "tudo" | "coleta" | "pickings";
 
 /** Letras por linha no tamanho normal (a fonte mais larga, de 14 pontos, cabe 41). */
-const COLUNAS = 40;
+export const COLUNAS = 40;
 export const INICIO = "\x1b@\x1d\xf9\x20\x01\x1bt\x02";
 export const FIM = "\x1d\xf9\x1f1";
 // O corte fica acima da cabeça: sem avançar, cortaria as últimas linhas.
