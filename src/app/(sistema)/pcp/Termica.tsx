@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PapelTermica, TipoPapel } from "@/lib/picking-termica";
-import { acompanharTermica, imprimirNaTermica, testarTermica, type Impressao } from "./termica-acoes";
+import { acompanharTermica, imprimirNaTermica, testarRetirada, testarTermica, type Impressao } from "./termica-acoes";
 
 const VOLTAS = 15;
 
@@ -34,6 +34,7 @@ export function useTermica() {
     ocupado,
     imprimir: (d: PapelTermica, tipo: TipoPapel) => rodar(() => imprimirNaTermica(d, tipo)),
     testar: (dez = false) => rodar(() => testarTermica(dez)),
+    testarRetirada: () => rodar(testarRetirada),
     aviso: r && <p className={cor} role="status" data-teste="estado-termica" data-estado={r.estado}>{esgotou ? "Ainda na fila: confira se a térmica está ligada e com papel. Se não sair em 10 minutos, o pedido vence sozinho." : r.texto}</p>,
   };
 }
@@ -43,7 +44,7 @@ export function TestePicking() {
   return (
     <>
       <p className="pequeno">Imprime um picking de exemplo na térmica do PCP. Não mexe em nenhuma OS.</p>
-      <p className="acoes"><button type="button" disabled={t.ocupado} onClick={() => t.testar()} data-teste="testar-termica">Imprimir teste</button> <button type="button" className="secundario" disabled={t.ocupado} onClick={() => t.testar(true)} data-teste="testar-termica-10">Imprimir teste com 10 peças</button></p>
+      <p className="acoes"><button type="button" disabled={t.ocupado} onClick={() => t.testar()} data-teste="testar-termica">Imprimir teste</button> <button type="button" className="secundario" disabled={t.ocupado} onClick={() => t.testar(true)} data-teste="testar-termica-10">Imprimir teste com 10 peças</button> <button type="button" className="secundario" disabled={t.ocupado} onClick={t.testarRetirada} data-teste="testar-retirada">Imprimir teste da retirada</button></p>
       {t.aviso}
     </>
   );

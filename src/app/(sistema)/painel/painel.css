@@ -117,6 +117,25 @@ main:has(.painel-novo) { max-width: 1720px; }
 .painel-novo .c-reg button { background: #fff; color: var(--pn-az); border: 1px solid #b9cfe3; border-radius: 7px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
 .painel-novo .c-reg button:hover { background: var(--pn-azc); border-color: var(--pn-az); }
 
+/* Retirada */
+.pn-rb { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; }
+.painel-novo .pn-rb button { background: #fff; color: var(--pn-az); border: 1px solid #b9cfe3; border-radius: 7px; padding: 6px 10px; font-size: 13px; font-weight: 600; }
+.painel-novo .pn-rb button:hover { background: var(--pn-azc); border-color: var(--pn-az); }
+.painel-novo .pn-rb .pn-ret { background: #14704a; border-color: #14704a; color: #fff; padding: 7px 14px; }
+.painel-novo .pn-rb .pn-ret:hover { background: #0f5a3b; }
+.painel-novo .pn-rb .pn-canc { color: #b3261e; border-color: #ecc8c5; }
+.painel-novo .pn-junto { display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 5px 2px; font-size: 13px; font-weight: 400; cursor: pointer; }
+.painel-novo .pn-junto input { width: 18px; height: 18px; margin: 0; }
+.pn-junto:has(:disabled) { opacity: .45; cursor: default; }
+.pn-rt > strong { color: #6a3fa0; }
+.pn-rt small.pn-verm { font-weight: 700; }
+.pn-alta { bottom: 88px; }
+.pn-lote small { display: block; color: #c9d7e4; }
+.painel-novo .pn-lote .pn-lim { background: none; color: #fff; text-decoration: underline; padding: 7px 4px; font-weight: 400; }
+.pn-nota { margin: 0; font-size: 14px; }
+.pn-outro { margin-top: 12px; }
+.painel-novo .pn-outro input { flex: 1; font-size: 16px; }
+
 /* Registrar o contato */
 .pn-jan { width: min(600px, calc(100vw - 20px)); max-height: 90vh; overflow: auto; border: 0; border-radius: 12px; padding: 0; color: inherit; box-shadow: 0 14px 44px #0b2a4650; }
 .pn-jan::backdrop { background: #0b2a4680; }
@@ -155,6 +174,7 @@ main:has(.painel-novo) { max-width: 1720px; }
   .painel-novo .documentos > button, .painel-novo .documentos > a[data-teste="doc-ia"], .painel-novo .etiqueta-reimp.compacto > button { height: 36px; }
   .painel-novo .pn-tabela .c-reg { width: auto; }
   .painel-novo .c-reg button { min-height: 42px; padding: 8px 18px; font-size: 15px; }
+  .painel-novo .pn-rb button, .pn-junto { min-height: 42px; }
   .pn-dir { margin-left: 0; }
 }
 @media (max-width: 600px) {

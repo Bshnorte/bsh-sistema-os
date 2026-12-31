@@ -16,6 +16,7 @@ import {
   type MetricaMes, type Mudanca,
 } from "@/lib/painel";
 import type { ContatoAtual } from "@/lib/painel-filtros";
+import { prontaParaSair, type ProntaParaSair, type Saldo } from "@/lib/retirada";
 
 export type OsPainel = {
   bling_id: number;
@@ -60,6 +61,8 @@ export type OsPainel = {
   contato?: ContatoAtual | null;
   /** Prateleira da máquina (cópia do Bling); vazio = sem local. A página preenche, só nas abertas. */
   local?: string;
+  /** Só nas OS que podem sair da loja (Serviço concluído e Remontado sem conserto no Bling). O saldo a página preenche. */
+  retirar?: { pronta: ProntaParaSair; garantia: boolean; /** Contato no Bling. */ contato: number; saldo?: Saldo };
 };
 export type Vendedor = { codigo: number; nome: string; usuario_id: string | null };
 export type ResumoMes = { metrica: MetricaMes; aprovacao: number | null; ticket: number | null; hoje: number };
@@ -328,6 +331,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
     const cli = o.cliente_id ? cliente.get(o.cliente_id) : undefined;
     const contato = o.cliente_id ? undefined : semCadastro.get(Number(o.contato_bling_id));
     const garantia = ehGarantiaFabrica({ categoria: o.categoria, obsInternas: o.observacoes_internas });
+    const pronta = prontaParaSair(o.situacao_nome);
     return {
       bling_id: o.bling_id,
       numero: o.numero,
@@ -361,6 +365,7 @@ export async function carregarPainel(rotina = false): Promise<DadosPainel> {
       textoBusca: semAcento(`${o.observacoes_internas ?? ""}`).toLowerCase(),
       dataPrevista: dia(o.data_prevista),
       taxaReceber: sit.grupo === "recusadas" ? taxaAReceber(o.totalServicos, o.observacoes_internas, pagamentos.get(o.numero)?.pago ?? 0) : null,
+      retirar: pronta ? { pronta, garantia, contato: Number(o.contato_bling_id) || 0 } : undefined,
     };
   });
 

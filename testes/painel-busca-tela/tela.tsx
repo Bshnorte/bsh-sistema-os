@@ -23,5 +23,5 @@ const lista = [
 createRoot(document.getElementById("raiz")!).render(
   <PainelNovo hoje="2026-12-31" gestor={location.hash !== "#vendedor"} meu={location.hash === "#vendedor" ? "1" : ""} sitsGuardadas="" lista={lista} encerradas={[{ id: 641, nome: "Finalizada", qtd: 900 }]} maxEncerradas={500}
     vendedores={[{ codigo: 1, nome: "Vendedor Um", usuario_id: "u1" }, { codigo: 2, nome: "Vendedor Dois", usuario_id: "u2" }]}
-    mes={{ metrica: { mediaDia: 1, mediaMesAnterior: 1, mediaAno: 1 } as never, aprovacao: 0.8, ticket: 300, hoje: 0 }} resultado={null} estadiaDesde={8} cartoes={["atrasadas", "em_aberto"]} visoes={[]} eu="u1" contatos={[]} />,
+    mes={{ metrica: { mediaDia: 1, mediaMesAnterior: 1, mediaAno: 1 } as never, aprovacao: 0.8, ticket: 300, hoje: 0 }} resultado={null} estadiaDesde={8} cartoes={["atrasadas", "em_aberto"]} visoes={[]} eu="u1" contatos={[]} retiradas={null} />,
 );

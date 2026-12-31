@@ -12,7 +12,7 @@ const r = await esbuild.build({
   entryPoints: [path.join(aqui, "tela.tsx")], bundle: true, write: false, outdir: "/x", format: "iife", jsx: "automatic", nodePaths: [R + "/node_modules"],
   logLevel: "warning", define: { "process.env.NODE_ENV": '"production"' },
   plugins: [{ name: "stubs", setup(b) {
-    b.onResolve({ filter: /^next\/(link|navigation)$|^\.\/(acoes|contatos-acoes|Contatos)$|resumo\/ResumoOS$/ }, () => ({ path: path.join(aqui, "stub.cjs") }));
+    b.onResolve({ filter: /^next\/(link|navigation)$|^\.\/(acoes|contatos-acoes|retiradas-acoes|Contatos)$|resumo\/ResumoOS$/ }, () => ({ path: path.join(aqui, "stub.cjs") }));
     b.onResolve({ filter: /^\.\/(Documentos|Periodo)$/ }, () => ({ path: path.join(aqui, "vazio.tsx") }));
     b.onResolve({ filter: /^@\// }, (a) => b.resolve("./" + a.path.slice(2), { resolveDir: R + "/src", kind: a.kind }));
   } }],

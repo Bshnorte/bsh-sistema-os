@@ -7,6 +7,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarPainel, contarEncerradas, MAX_ENCERRADAS, preferenciasDoUsuario, usuariosDoSistema } from "./dados";
 import { carregarResultado } from "./resultado";
 import { carregarContatos } from "./contatos";
+import { carregarRetiradas, saldosDasProntas } from "./retiradas";
 import { salvarVendedor } from "./acoes";
 import PainelNovo from "./PainelNovo";
 
@@ -15,23 +16,32 @@ import PainelNovo from "./PainelNovo";
 // O PCP não abre esta tela (tem valores): exigirComercial() confere no servidor.
 type Params = Record<string, string | string[] | undefined>;
 
+/** Retirar várias máquinas relê cada OS no Bling antes de imprimir. */
+export const maxDuration = 60;
+
 export default async function PaginaPainel({ searchParams }: { searchParams: Promise<Params> }) {
   const usuario = await exigirComercial();
   const gestor = usuario.perfil === "gestor";
   const p = await searchParams;
   const hoje = hojeManaus();
   const painel = carregarPainel();
-  const [dados, pref, encerradas, resultado, guardados, contatos, locais, usuarios] = await Promise.all([
+  const [dados, pref, encerradas, resultado, guardados, contatos, locais, usuarios, retiradas, saldos] = await Promise.all([
     painel, preferenciasDoUsuario(usuario.id), contarEncerradas(),
     carregarResultado(hoje).catch((e) => { console.error("[painel] metas:", e instanceof Error ? e.message : e); return null; }),
     cookies(),
     carregarContatos(painel.then((d) => new Set(d.lista.map((o) => o.bling_id))), hoje).catch(() => null),
     painel.then((d) => lerLocais(clienteAdmin(), d.lista.map((o) => o.bling_id))),
     gestor ? usuariosDoSistema() : [],
+    painel.then((d) => carregarRetiradas(d.lista.map((o) => o.bling_id))).catch(() => null),
+    // Sem conseguir calcular, a OS pronta sai como "conferir valor".
+    painel.then((d) => saldosDasProntas(d.lista, d.estadia, hoje)).catch((e) => { console.error("[painel] saldos:", e instanceof Error ? e.message : e); return null; }),
   ]);
   const { vendedores } = dados;
   // Nenhum local lido = a leitura falhou: não escreve "sem local" em todas.
-  const lista = !locais.size ? dados.lista : dados.lista.map((o) => ({ ...o, local: (locais.get(o.bling_id) ?? "").trim().toUpperCase() }));
+  const lista = dados.lista.map((o) => ({
+    ...o, ...(locais.size ? { local: (locais.get(o.bling_id) ?? "").trim().toUpperCase() } : {}),
+    ...(o.retirar ? { retirar: { ...o.retirar, saldo: saldos?.get(o.bling_id) } } : {}),
+  }));
 
   // Vendedor ligado a um código abre já com as dele ("Minhas").
   const meu = [...vendedores.values()].find((v) => v.usuario_id === usuario.id)?.codigo ?? null;
@@ -47,6 +57,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         </p>
       )}
       {gestor && !contatos && <p className="mensagem aviso pequeno" data-teste="sem-contatos">O botão Registrar aparece depois de rodar no banco o SQL dos contatos (painel_contatos).</p>}
+      {gestor && !retiradas && <p className="mensagem aviso pequeno" data-teste="sem-retiradas">O botão Retirar aparece depois de rodar no banco o SQL das retiradas.</p>}
       {p.ok === "vendedor" && <p className="mensagem ok pequeno">Vendedor salvo.</p>}
       {p.ok === "visao" && <p className="mensagem ok pequeno">Visão salva.</p>}
       {(p.erro === "vendedor" || p.erro === "visao") && <p className="mensagem erro pequeno" role="alert">Não consegui salvar.</p>}
@@ -56,7 +67,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         lista={lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
         vendedores={codigos.map((c) => ({ codigo: c, nome: vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`, usuario_id: vendedores.get(c)?.usuario_id ?? null }))}
         mes={dados.mes} resultado={resultado} estadiaDesde={dados.estadia.a_partir_do_dia} cartoes={pref.cartoes} visoes={pref.visoes}
-        eu={usuario.id} contatos={contatos}
+        eu={usuario.id} contatos={contatos} retiradas={retiradas}
       />
 
       <details className="pn-ajuda">
@@ -68,6 +79,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           Embaixo do número da OS = local da máquina, copiado do campo Localização do Bling uma vez por dia útil; &quot;sem local&quot; = nada na última cópia.
           Falta receber = total da OS menos o que está escrito como &quot;PG R$&quot; ou &quot;PAGOU R$&quot; nas Observações internas; na recusada, só a taxa de análise.
           Registrar = anota o que o cliente respondeu; a OS sai do &quot;Fazer hoje&quot; e volta no dia indicado. Se a situação mudar no Bling, vale a nova situação.
+          Retirar = registra que o cliente veio buscar e imprime um papel por máquina na térmica; não muda o Bling, não dá baixa e não avisa o cliente. &quot;Conferir valor&quot; = o sistema não tem certeza do saldo.
           Chance = aprovação de OS parecidas nos últimos 2 anos.
         </p>
       </details>
