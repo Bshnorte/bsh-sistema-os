@@ -1,0 +1,75 @@
+import "server-only";
+import type { EstadoEtiqueta } from "@/lib/etiqueta";
+import { combinadoAReceber } from "@/lib/fechamento";
+import type { Estadia } from "@/lib/painel";
+import { saldoDaRetirada, type Saldo } from "@/lib/retirada";
+import { clienteAdmin } from "@/lib/supabase/admin";
+import { contasDasRecusadas, lerRecusas } from "../fechamento/dados";
+import type { OsPainel } from "./dados";
+
+// Retiradas pedidas no Painel (tabelas retiradas e retirada_papeis, sem acesso pelo navegador) e o saldo de cada OS pronta.
+export type Retirada = {
+  id: string; bling_id: number; numero: string; saldo: number | null; conferir: string | null; atendente: string; /** Instante do pedido. */ quando: string; lote: string | null;
+  papel: { estado: EstadoEtiqueta; detalhe: string | null; em: string; /** Quantos papéis saíram. */ vezes: number } | null;
+};
+type LinhaPapel = { id: number; estado: string; detalhe: string | null; pedido_em: string; trabalho_id: number | null };
+export type LinhaRetirada = {
+  id: string; lote: string | null; bling_id: number; numero: string; cliente: string; maquina: string; saldo: number | string | null; conferir: string | null;
+  atendente: string; pedida_em: string; retirada_papeis: LinhaPapel[];
+};
+export const COLUNAS_RETIRADA = "id, lote, bling_id, numero, cliente, maquina, saldo, conferir, atendente, pedida_em, retirada_papeis(id, estado, detalhe, pedido_em, trabalho_id)";
+export const ultimoPapel = (l: LinhaRetirada): LinhaPapel | undefined => [...l.retirada_papeis].sort((a, b) => Number(b.id) - Number(a.id))[0];
+
+export function retiradaParaTela(l: LinhaRetirada): Retirada {
+  const p = ultimoPapel(l);
+  return {
+    id: l.id, bling_id: Number(l.bling_id), numero: l.numero, saldo: l.saldo == null ? null : Number(l.saldo), conferir: l.conferir, atendente: l.atendente, quando: l.pedida_em, lote: l.lote,
+    papel: p ? { estado: p.estado as EstadoEtiqueta, detalhe: p.detalhe, em: p.pedido_em, vezes: l.retirada_papeis.filter((x) => x.estado === "impressa").length } : null,
+  };
+}
+
+/** Retiradas valendo, só das OS pedidas. null = falta rodar o SQL (ou não deu para ler): a tela segue sem o botão. */
+export async function carregarRetiradas(ids: number[]): Promise<Retirada[] | null> {
+  const linhas: LinhaRetirada[] = [];
+  for (let i = 0; i === 0 || i < ids.length; i += 200) {
+    const { data, error } = await clienteAdmin().from("retiradas").select(COLUNAS_RETIRADA).is("cancelada_em", null).in("bling_id", ids.slice(i, i + 200));
+    if (error) { console.error("[painel] retiradas:", error.message); return null; }
+    linhas.push(...((data ?? []) as unknown as LinhaRetirada[]));
+  }
+  return linhas.map(retiradaParaTela);
+}
+
+/** Saldo de cada OS que pode sair. Leitura que falha não derruba a tela nem vira zero: a OS sai como "conferir". */
+export async function saldosDasProntas(lista: OsPainel[], estadia: Estadia, hoje: string): Promise<Map<number, Saldo>> {
+  const prontas = lista.filter((o) => o.retirar), remontadas = prontas.filter((o) => o.retirar!.pronta === "remontado"), ids = prontas.map((o) => o.bling_id);
+  if (!ids.length) return new Map();
+  const admin = clienteAdmin();
+  const [excecao, combinados, recusas] = await Promise.all([
+    admin.from("parametros_loja").select("valor").eq("chave", "lista_excecao").maybeSingle()
+      .then(({ data, error }) => (error ? null : new Set((Array.isArray(data?.valor) ? (data.valor as unknown[]) : []).map(Number)))),
+    lerCombinados(ids),
+    lerRecusas(remontadas.map((o) => o.bling_id)).catch(() => null),
+  ]);
+  // A remontada com a marca de manutenção inviável também já está pronta: a conta é a mesma.
+  const contas = recusas ? await contasDasRecusadas(remontadas.map((o) => ({ ...o, chave: "remontado" })), recusas, estadia, hoje).catch(() => null) : null;
+  return new Map(prontas.map((o) => {
+    const { pronta, garantia, contato } = o.retirar!, r = recusas?.get(o.bling_id);
+    return [o.bling_id, saldoDaRetirada({
+      pronta, garantia, valor: o.valor, falta: o.falta, pago: o.pago, conferirPagamento: o.conferirPagamento, obs: o.textoBusca, taxa: o.taxaReceber,
+      dias: o.dias, estimado: o.estimado, semEstadia: excecao && excecao.has(contato),
+      recusa: contas ? { combinado: r ? combinadoAReceber(r, o.taxaReceber) : null, estadia: contas[o.bling_id]?.estadia ?? null } : undefined,
+      combinado: combinados && (combinados.get(o.bling_id) ?? null),
+    }, estadia)];
+  }));
+}
+
+/** Valor combinado na Central de Fechamento, por OS. undefined = não deu para ler (a tabela que ainda não existe conta como nenhum). */
+async function lerCombinados(ids: number[]): Promise<Map<number, number> | undefined> {
+  const m = new Map<number, number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await clienteAdmin().from("fechamento_combinados").select("bling_id, cheio, desconto").is("desfeito_em", null).in("bling_id", ids.slice(i, i + 200));
+    if (error) return ["42P01", "PGRST205"].includes(error.code) ? m : undefined;
+    for (const c of data ?? []) m.set(Number(c.bling_id), Math.round((Number(c.cheio) - Number(c.desconto)) * 100) / 100);
+  }
+  return m;
+}

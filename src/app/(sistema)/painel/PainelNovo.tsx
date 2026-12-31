@@ -18,13 +18,15 @@ import type { ResultadoMes } from "./resultado";
 import { apagarVisao, lerEncerradas, salvarCartao, salvarVisao } from "./acoes";
 import { desfazerContato } from "./contatos-acoes";
 import { Historico, Registrar } from "./Contatos";
+import { BarraRetirada, CancelarRetirada, LinhaRetirada, porQueBarrada, useRetirada, type ControleRetirada } from "./Retirada";
+import type { Retirada } from "./retiradas";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import Documentos from "./Documentos";
 import PeriodoEntrada from "./Periodo";
 import "./painel.css";
 
 // Painel de OS novo (protótipo V3 aprovado pelo gestor em 27/12/2026). Nada muda no Bling: a única
-// coisa gravada é o contato com o cliente (Contatos.tsx), na nossa tabela.
+// coisa gravada é o contato com o cliente (Contatos.tsx) e a retirada (Retirada.tsx), nas nossas tabelas.
 // A lista vem inteira do servidor e os filtros agem aqui, na hora: um clique marca, outro
 // desmarca, várias opções ao mesmo tempo. Quem manda é a URL (dá para favoritar e salvar visão).
 // O resumo por pessoa é o lugar da folha de trabalho (worksheet) que o gestor vai criar.
@@ -38,6 +40,7 @@ type Props = {
   cartoes: string[]; visoes: Visao[];
   /** Quem está usando a tela. */ eu: string;
   /** null = falta rodar o SQL dos contatos: sem Registrar. */ contatos: Contato[] | null;
+  /** null = falta rodar o SQL das retiradas: sem Retirar. */ retiradas: Retirada[] | null;
 };
 
 const PASSO = 100;
@@ -70,6 +73,7 @@ export default function PainelNovo(x: Props) {
   const [historico, setHistorico] = useState(false);
   const [aviso, setAviso] = useState<{ texto: string; desfazer?: Contato } | null>(null);
   useEffect(() => { if (!aviso) return; const t = setTimeout(() => setAviso(null), aviso.desfazer ? 12000 : 6000); return () => clearTimeout(t); }, [aviso]);
+  const retirada = useRetirada(lista, x.retiradas, useCallback((texto: string) => setAviso({ texto }), []));
   const registrar = useCallback((o: OsPainel) => setAbertaId(o.bling_id), []);
   const aberta = abertaId == null ? undefined : lista.find((o) => o.bling_id === abertaId);
   const salvou = (c: Contato, extra?: string) => {
@@ -272,7 +276,9 @@ export default function PainelNovo(x: Props) {
           <thead><tr><th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th>Data combinada</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>{comContatos && <th>Contato</th>}</tr></thead>
           <tbody>
             {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : comBusca && !escondidas && !encMarcadas.length ? "Nenhuma OS aberta com essa busca. As já entregues ficam em Encerradas, junto das situações." : "Nenhuma OS com essa seleção."}</td></tr>}
-            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} parecida={comBusca && nota(o) >= PARECIDO} />)}
+            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} parecida={comBusca && nota(o) >= PARECIDO}
+              retirada={retirada.porOs.get(o.bling_id)} marcada={retirada.escolhidas.includes(o)} ocupada={retirada.ocupadas.includes(o.bling_id)} barrada={porQueBarrada(o, retirada)} parou={retirada.parou}
+              pedir={retirada.ligada ? retirada.pedir : undefined} reimprimir={retirada.reimprimir} marcar={retirada.marcar} cancelar={retirada.cancelar} />)}
           </tbody>
         </table>
         {mostradas.length > quantas && <p className="pn-mais"><button type="button" onClick={() => setQuantas((q) => q + PASSO)} data-teste="mostrar-mais">Mostrar mais {Math.min(PASSO, mostradas.length - quantas)} de {mostradas.length - quantas}</button></p>}
@@ -280,6 +286,8 @@ export default function PainelNovo(x: Props) {
 
       {aberta && assuntoDe(aberta) && <Registrar key={aberta.bling_id} o={aberta} feriados={feriados} hoje={hoje} eu={eu} gestor={gestor} contatos={contatos.filter((c) => c.bling_id === aberta.bling_id)} desfazer={desfazer} salvou={salvou} onFechar={() => setAbertaId(null)} />}
       {historico && <Historico contatos={historia} hoje={hoje} eu={eu} gestor={gestor} desfazer={desfazer} onFechar={() => setHistorico(false)} />}
+      {retirada.cancelando && <CancelarRetirada key={retirada.cancelando.id} r={retirada.cancelando} onFechar={() => retirada.cancelar(null)} cancelou={retirada.cancelou} />}
+      <BarraRetirada c={retirada} alta={aviso != null} />
       {aviso && <div className="pn-aviso" role="status" data-teste="aviso-contato"><span>{aviso.texto}</span>{aviso.desfazer && <button type="button" onClick={() => { const c = aviso.desfazer!; setAviso(null); void desfazer(c); }} data-teste="desfazer">Desfazer</button>}</div>}
     </div>
   );
@@ -454,7 +462,11 @@ function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVe
   );
 }
 
-const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida }: { o: OsPainel; datas: Datas; gestor: boolean; registrar?: (o: OsPainel) => void; /** Achada só por nome parecido. */ parecida?: boolean }) {
+type PropsLinhaOs = {
+  o: OsPainel; datas: Datas; gestor: boolean; registrar?: (o: OsPainel) => void; /** Achada só por nome parecido. */ parecida?: boolean;
+  retirada?: Retirada; marcada: boolean; ocupada: boolean; barrada: string; parou: boolean; /** Sem ele, sem Retirar. */ pedir?: ControleRetirada["pedir"];
+} & Pick<ControleRetirada, "reimprimir" | "marcar" | "cancelar">;
+const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida, retirada, marcada, ocupada, barrada, parou, pedir, reimprimir, marcar, cancelar }: PropsLinhaOs) {
   const fechada = o.grupo === "encerradas", recusada = o.grupo === "recusadas", receber = aReceber(o);
   const data = o.dataPrevista, vencida = !fechada && !recusada && data != null && (data < datas.hoje || emRisco(o, datas));
   const cor = COR_SITUACAO[chaveDaSituacao(o.situacao)] ?? "";
@@ -476,9 +488,10 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida }:
         {o.conferirPagamento && <small className="pn-tg am" title="As observações internas falam em pagamento sem um valor PG R$ / PAGOU R$ claro">conferir pagamento</small>}
       </td>
       <td className="c-chance">{o.chance && <span className={`chance pn-tg ${{ alta: "vd", media: "am", baixa: "vm" }[norm(o.chance.rotulo)] ?? ""}`} title={`${o.chance.pct}% de aprovação em OS parecidas (máquina, valor${o.cliente_id ? " e cliente" : ""})`}>{o.chance.rotulo}</span>}</td>
-      <td className="c-acao">{falou ? <><strong className={falou.alerta ? "pn-verm" : ""}>{falou.titulo}</strong><small>{falou.nota}</small></> : <><strong className={o.faixa === "vermelho" ? "pn-verm" : ""}>{emRisco(o, datas) ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>
+      <td className="c-acao">{retirada ? null : falou ? <><strong className={falou.alerta ? "pn-verm" : ""}>{falou.titulo}</strong><small>{falou.nota}</small></> : <><strong className={o.faixa === "vermelho" ? "pn-verm" : ""}>{emRisco(o, datas) ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>
         {emRisco(o, datas) && <small>{o.acao}</small>}</>}
         {gestor && o.chave === "aprovada" && <Link href={`/pcp?picking=${o.bling_id}`} prefetch={false} className="pn-pick" data-teste="picking">Picking</Link>}
+        {pedir && !fechada && <LinhaRetirada o={o} hoje={datas.hoje} retirada={retirada} marcada={marcada} ocupada={ocupada} barrada={barrada} parou={parou} pedir={pedir} reimprimir={reimprimir} marcar={marcar} cancelar={cancelar} />}
       </td>
       <td className="c-doc"><Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} /></td>
       {registrar && <td className="c-reg">{assuntoDe(o) && <button type="button" onClick={() => registrar(o)} data-teste="registrar" aria-label={`Registrar contato da OS ${o.numero}`}>Registrar</button>}</td>}

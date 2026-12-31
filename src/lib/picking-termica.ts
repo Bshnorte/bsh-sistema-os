@@ -14,10 +14,10 @@ export type TipoPapel = "tudo" | "coleta" | "pickings";
 
 /** Letras por linha no tamanho normal (a fonte mais larga, de 14 pontos, cabe 41). */
 const COLUNAS = 40;
-const INICIO = "\x1b@\x1d\xf9\x20\x01\x1bt\x02";
-const FIM = "\x1d\xf9\x1f1";
+export const INICIO = "\x1b@\x1d\xf9\x20\x01\x1bt\x02";
+export const FIM = "\x1d\xf9\x1f1";
 // O corte fica acima da cabeça: sem avançar, cortaria as últimas linhas.
-const CORTE = "\n\n\n\n\n\x1bi";
+export const CORTE = "\n\n\n\n\n\x1bi";
 
 /** Sem acento e sem caractere de comando. */
 export function textoTermica(t: unknown): string {
@@ -39,13 +39,13 @@ export function quebrar(t: string, largura: number): string[] {
 }
 
 /** Texto num tamanho de 1 a 8 vezes o normal. */
-function linha(t: unknown, vezes = 1, negrito = false): string {
+export function linha(t: unknown, vezes = 1, negrito = false): string {
   const l = quebrar(textoTermica(t), Math.floor(COLUNAS / vezes));
   if (!l.length) return "";
   const n = vezes - 1;
   return `\x1d!${String.fromCharCode(n * 16 + n)}\x1bE${negrito ? "\x01" : "\x00"}${l.join("\n")}\n\x1d!\x00\x1bE\x00`;
 }
-const RISCO = `${"-".repeat(COLUNAS)}\n`;
+export const RISCO = `${"-".repeat(COLUNAS)}\n`;
 const un = (q: number) => String(q).replace(".", ",");
 /** Os três números em letra pequena: "estoque 4, livres 3, sacolas S3/1" (gestor, 28/12/2026). */
 export const textoEstoque = (p: { chave: string; saldo: number | null }, sacolas: Reservas | null): string => textoTresNumeros(p.saldo, sacolasDaPeca(sacolas, p.chave));
