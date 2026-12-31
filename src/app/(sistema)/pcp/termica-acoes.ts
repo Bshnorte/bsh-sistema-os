@@ -36,7 +36,7 @@ export async function testarTermica(dez = false): Promise<Impressao> {
 /** Papel da retirada de exemplo: não mexe em OS nenhuma. */
 export async function testarRetirada(): Promise<Impressao> {
   const u = await exigirOficina();
-  return mandar("Teste da retirada", retiradaBase64({ numero: "00000", maquina: "MÁQUINA DE EXEMPLO M9510 MAKITA", cliente: "Teste da impressora", saldo: 137, linhas: [{ rotulo: "Serviço", valor: 120 }, { rotulo: "Peças", valor: 80 }, { rotulo: "Desconto", valor: -19 }, { rotulo: "Já pago", valor: -50 }, { rotulo: "Estadia", valor: 6 }], atendente: u.nome, quando: new Date().toISOString() }));
+  return mandar("Teste da retirada", retiradaBase64({ numero: "00000", maquina: "MÁQUINA DE EXEMPLO M9510 MAKITA", cliente: "Teste da impressora", saldo: 137, linhas: [{ rotulo: "Serviço", valor: 120 }, { rotulo: "Peças", valor: 80 }, { rotulo: "Desconto", valor: -19 }, { rotulo: "Já pago", valor: -50 }, { rotulo: "Taxa de armazenagem", valor: 6 }], atendente: u.nome, quando: new Date().toISOString() }));
 }
 
 export async function acompanharTermica(trabalho: number): Promise<Impressao> {

@@ -102,6 +102,11 @@ try {
   ok((await A.pedirRetirada([6, 7])).erro?.includes("mesmo cliente") && !(await A.cancelarRetirada(dois.find((x) => x.ok).retiradas[0].id, " ")).ok, "servidor recusa clientes diferentes e cancelar sem motivo");
   E.blingFora = true; const semBling = await A.pedirRetirada([7]); E.blingFora = false;
   ok(semBling.ok && semBling.retiradas[0].saldo === null && (await trabalhos()).at(-1).texto.includes("CONFERIR VALOR"), "Bling fora do ar: sai com CONFERIR VALOR");
+  // Sem a data certa da conclusão: o resto sai no papel e só a armazenagem fica a conferir, também na reimpressão.
+  await A.cancelarRetirada(semBling.retiradas[0].id, "teste"); Object.assign(E.lista[6], { dias: 40, estimado: true });
+  const parte = (await A.pedirRetirada([7])).retiradas[0], gravada = E.tabelas.retiradas.at(-1);
+  ok(parte.saldo === null && parte.parcial === 131 && gravada.conferir && /Taxa de armazenagem +CONFERIR\n-+\nTOTAL SEM A TAXA DE ARMAZENAGEM\nR\$ 131,00/.test((await trabalhos()).at(-1).texto), "sem a data certa: só a armazenagem a conferir");
+  await abrir(); ok((await linha("94656").locator(t("saldo-retirada")).innerText()) === "R$ 131,00 e armazenagem a conferir", "a linha da OS diz o mesmo");
   E.usuario.perfil = "pcp"; ok(await A.pedirRetirada([6]).then(() => false, () => true), "PCP não pede retirada"); E.usuario.perfil = "vendedor";
   await abrir(); fora = true; await linha("94655").locator(t("retirar")).click();
   await p.waitForSelector(t("aviso-contato")); ok((await p.innerText(t("aviso-contato"))).startsWith("Sem conexão") && await linha("94655").locator(t("retirar")).isEnabled(), "sem conexão: avisa e não finge que deu certo");

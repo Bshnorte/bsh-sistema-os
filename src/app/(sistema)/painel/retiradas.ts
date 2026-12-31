@@ -3,14 +3,14 @@ import type { EstadoEtiqueta } from "@/lib/etiqueta";
 import { combinadoAReceber } from "@/lib/fechamento";
 import { itemDaApi, type ItemApi } from "@/lib/orcamento-servidor";
 import type { Estadia } from "@/lib/painel";
-import { saldoDaRetirada, type LinhaDoValor, type Saldo } from "@/lib/retirada";
+import { conhecidoDe, saldoDaRetirada, type LinhaDoValor, type Saldo } from "@/lib/retirada";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { contasDasRecusadas, lerRecusas } from "../fechamento/dados";
 import type { OsPainel } from "./dados";
 
 // Retiradas pedidas no Painel (tabelas retiradas e retirada_papeis, sem acesso pelo navegador) e o saldo de cada OS pronta.
 export type Retirada = {
-  id: string; bling_id: number; numero: string; saldo: number | null; conferir: string | null; atendente: string; /** Instante do pedido. */ quando: string; lote: string | null;
+  id: string; bling_id: number; numero: string; saldo: number | null; /** O que se sabe quando só a taxa de armazenagem está a conferir. */ parcial: number | null; conferir: string | null; atendente: string; /** Instante do pedido. */ quando: string; lote: string | null;
   papel: { estado: EstadoEtiqueta; detalhe: string | null; em: string; /** Quantos papéis saíram. */ vezes: number } | null;
 };
 type LinhaPapel = { id: number; estado: string; detalhe: string | null; pedido_em: string; trabalho_id: number | null };
@@ -24,7 +24,7 @@ export const ultimoPapel = (l: LinhaRetirada): LinhaPapel | undefined => [...l.r
 export function retiradaParaTela(l: LinhaRetirada): Retirada {
   const p = ultimoPapel(l);
   return {
-    id: l.id, bling_id: Number(l.bling_id), numero: l.numero, saldo: l.saldo == null ? null : Number(l.saldo), conferir: l.conferir, atendente: l.atendente, quando: l.pedida_em, lote: l.lote,
+    id: l.id, bling_id: Number(l.bling_id), numero: l.numero, saldo: l.saldo == null ? null : Number(l.saldo), parcial: l.saldo == null ? conhecidoDe({ valor: null, linhas: l.linhas }) : null, conferir: l.conferir, atendente: l.atendente, quando: l.pedida_em, lote: l.lote,
     papel: p ? { estado: p.estado as EstadoEtiqueta, detalhe: p.detalhe, em: p.pedido_em, vezes: l.retirada_papeis.filter((x) => x.estado === "impressa").length } : null,
   };
 }

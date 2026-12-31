@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { diaManaus } from "@/lib/painel";
-import { MAX_LOTE, MAX_MOTIVO, MOTIVOS_CANCELAR, textoDoSaldo, textoDoTotal, type Saldo } from "@/lib/retirada";
+import { MAX_LOTE, MAX_MOTIVO, MOTIVOS_CANCELAR, reaisDaRetirada, textoDoSaldo, textoDoTotal, type Saldo } from "@/lib/retirada";
 import { Janela } from "./Contatos";
 import type { OsPainel } from "./dados";
 import type { Retirada } from "./retiradas";
@@ -75,7 +75,7 @@ export function LinhaRetirada({ o, hoje, retirada: r, marcada, ocupada, barrada,
       <div className="pn-rt" data-teste="em-retirada">
         <strong>Em retirada</strong>
         <small>{dia === hoje ? "" : `${d.toLocaleDateString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit" })} às `}{hora}, {r.atendente}</small>
-        <small title={r.conferir ? `Conferir: ${r.conferir}` : "Saldo consultado no pedido"} data-teste="saldo-retirada">{r.saldo == null ? "Conferir valor" : r.saldo === 0 ? "Sem saldo em aberto" : `${textoDoSaldo(r.saldo)} em aberto`}</small>
+        <small title={r.conferir ? `Conferir: ${r.conferir}` : "Saldo consultado no pedido"} data-teste="saldo-retirada">{r.parcial != null ? `${reaisDaRetirada(r.parcial)} e armazenagem a conferir` : r.saldo == null ? "Conferir valor" : r.saldo === 0 ? "Sem saldo em aberto" : `${textoDoSaldo(r.saldo)} em aberto`}</small>
         <small className={cor} role="status" title={r.papel?.detalhe ?? undefined} data-teste="papel-retirada" data-estado={r.papel?.estado ?? "nenhum"}>{ocupada ? "Mandando para a térmica…" : texto}</small>
         <div className="pn-rb">
           <button type="button" disabled={ocupada} onClick={() => reimprimir(r)} data-teste="reimprimir" aria-label={`Reimprimir o papel da OS ${r.numero}`}>Reimprimir</button>
@@ -89,7 +89,7 @@ export function LinhaRetirada({ o, hoje, retirada: r, marcada, ocupada, barrada,
   return (
     <div className="pn-rb">
       <button type="button" className="pn-ret" disabled={ocupada} onClick={() => pedir([o.bling_id])} data-teste="retirar" aria-label={`Retirar a máquina da OS ${o.numero}`}
-        title={`Registra a retirada e imprime o papel. ${s.valor == null ? `Valor a conferir: ${s.motivo}` : textoDoTotal([s])}`}>{ocupada ? "Retirando…" : "Retirar"}</button>
+        title={`Registra a retirada e imprime o papel. ${s.valor == null ? `${s.linhas ? textoDoTotal([s]) : "Valor a conferir"}: ${s.motivo}` : textoDoTotal([s])}`}>{ocupada ? "Retirando…" : "Retirar"}</button>
       <label className="pn-junto" title={barrada || "Marque para retirar junto com outras máquinas do mesmo cliente"}>
         <input type="checkbox" checked={marcada} disabled={ocupada || (!marcada && barrada !== "")} onChange={() => marcar(o.bling_id)} data-teste="marcar-retirada" aria-label={`Juntar a OS ${o.numero} na retirada`} /> juntar
       </label>

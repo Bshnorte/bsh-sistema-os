@@ -156,16 +156,17 @@ export type ContaRecusada = {
   estadia: number | null; dias: number; /** 1º dia que paga estadia. */ comeca: string | null; aviso: string;
 };
 /**
- * Estadia da recusada: conta do dia combinado, e só com a máquina já remontada; se a oficina atrasou, conta do
- * dia em que ficou pronta. Empresa da lista de exceção e máquina que fica com a BSH não pagam.
+ * Estadia da recusada: 7 dias livres desde que ficou remontada, a mesma regra do serviço concluído (gestor, 31/12/2026).
+ * Com dia combinado depois disso, conta dele, que é o prazo escrito na mensagem da recusa. Sem dia combinado e sem a
+ * data certa da remontagem (`incerta`), não conta. Empresa da lista de exceção e máquina que fica com a BSH não pagam.
  */
-export function contaDaRecusada(o: { destino: Destino | null; combinada: string | null; pronta: string | null; semEstadia: boolean }, estadia: Estadia, hoje: string): ContaRecusada {
+export function contaDaRecusada(o: { destino: Destino | null; combinada: string | null; pronta: string | null; incerta?: boolean; semEstadia: boolean }, estadia: Estadia, hoje: string): ContaRecusada {
   const nada = (aviso: string, valor: number | null = null): ContaRecusada => ({ estadia: valor, dias: 0, comeca: null, aviso });
   if (o.destino === "fica") return nada("Fica com a BSH", 0);
   if (o.semEstadia) return nada("Empresa sem estadia", 0);
-  if (!o.combinada) return nada("Sem data combinada");
-  if (!o.pronta) return nada(o.combinada < hoje ? "A data passou e falta remontar" : "Falta remontar");
-  const base = o.pronta > o.combinada ? o.pronta : o.combinada, comeca = somarDias(base, estadia.a_partir_do_dia);
+  if (!o.pronta) return nada(!o.combinada ? "Sem data combinada" : o.combinada < hoje ? "A data passou e falta remontar" : "Falta remontar");
+  if (!o.combinada && o.incerta) return nada("Falta a data em que foi remontada");
+  const base = !o.combinada || o.pronta > o.combinada ? o.pronta : o.combinada, comeca = somarDias(base, estadia.a_partir_do_dia);
   const dias = Math.max(0, diasEntre(base, hoje)), valor = valorEstadia(dias, estadia);
-  return { estadia: valor, dias, comeca, aviso: valor > 0 ? `${dias} dias depois da data` : `Estadia só a partir de ${diaBr(comeca, hoje)}` };
+  return { estadia: valor, dias, comeca, aviso: valor > 0 ? `${dias} dias depois ${o.combinada ? "da data" : "de remontada"}` : `Estadia só a partir de ${diaBr(comeca, hoje)}` };
 }

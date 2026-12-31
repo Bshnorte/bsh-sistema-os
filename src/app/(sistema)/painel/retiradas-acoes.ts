@@ -57,7 +57,7 @@ export async function pedirRetirada(blingIds: number[]): Promise<RespostaRetirad
     return {
       bling_id: o.bling_id, numero: o.numero, cliente: (o.cliente_id ? o.cliente : o.clienteBling) || "sem cadastro", situacao: o.situacao, lote,
       maquina: o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) ? `${o.maquina} ${o.marca}` : o.maquina,
-      saldo: valor, conferir: valor == null ? duvida : null, linhas: valor != null && s?.linhas?.length ? s.linhas : null, atendente: usuario.nome, pedida_por: usuario.id,
+      saldo: valor, conferir: valor == null ? duvida : null, linhas: !semBling.has(o.bling_id) && s?.linhas?.length ? s.linhas : null, atendente: usuario.nome, pedida_por: usuario.id,
     };
   });
   // Uma gravação só: ou entram todas, ou nenhuma. O índice do banco barra o segundo clique ao mesmo tempo.

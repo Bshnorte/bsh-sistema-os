@@ -33,4 +33,4 @@ export const exigirComercial = async () => { if (estado.usuario.perfil === "pcp"
 export const relerSeAntiga = async (id: number) => { estado.relidas.push(id); return estado.blingFora ? { relida: false, erro: "O Bling não respondeu agora." } : { relida: true, erro: null }; };
 export const carregarPainel = async () => ({ lista: estado.lista, estadia: { valor_dia: 2, a_partir_do_dia: 8 } });
 export const lerRecusas = async () => new Map();
-export const contasDasRecusadas = async () => ({});
+export const contasDasRecusadas = async () => ({ 3: { estadia: null } });
