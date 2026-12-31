@@ -35,7 +35,7 @@ export async function lerRecusas(ids: number[]): Promise<Map<number, RecusaFeita
   }]));
 }
 
-/** Estadia de cada recusada na loja. O dia combinado é o do Bling; sem ele, o que foi registrado na recusa. */
+/** Estadia de cada recusada na loja, desde que ficou remontada. O dia combinado é o do Bling; sem ele, o que foi registrado na recusa. */
 export async function contasDasRecusadas(lista: OsPainel[], recusas: ReadonlyMap<number, RecusaFeita>, estadia: Estadia, hoje: string): Promise<Record<number, ContaRecusada>> {
   if (!lista.length) return {};
   const admin = clienteAdmin(), ids = lista.map((o) => o.bling_id), prontas = lista.filter((o) => o.chave === "remontado").map((o) => o.bling_id);
@@ -58,6 +58,6 @@ export async function contasDasRecusadas(lista: OsPainel[], recusas: ReadonlyMap
     // Sem o dia exato em que ficou pronta: a conclusão do Bling ou o começo do nosso registro, nunca a data de entrada, que cobraria a mais.
     const conclusao = x?.conclusao && !x.conclusao.startsWith("0000") ? x.conclusao : null;
     const pronta = q ? (q.estimado ? conclusao ?? q.inicioRegistro : q.desde)?.slice(0, 10) ?? null : null;
-    return [o.bling_id, contaDaRecusada({ destino: r?.destino ?? null, combinada: o.dataPrevista ?? r?.dia ?? null, pronta, semEstadia: Boolean(x && excecao.has(x.contato)) }, estadia, hoje)];
+    return [o.bling_id, contaDaRecusada({ destino: r?.destino ?? null, combinada: o.dataPrevista ?? r?.dia ?? null, pronta, incerta: Boolean(q?.estimado && !conclusao), semEstadia: Boolean(x && excecao.has(x.contato)) }, estadia, hoje)];
   }));
 }

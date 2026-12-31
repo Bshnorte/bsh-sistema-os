@@ -62,7 +62,8 @@ const c = (combinada: string | null, pronta: string | null, dia: string, x = {})
 ok(c("2026-12-10", "2026-12-09", "2026-12-17").estadia === 0 && c("2026-12-10", "2026-12-09", "2026-12-18").estadia === 2 && c("2026-12-10", "2026-12-09", "2026-12-28").estadia === 22, "7 dias livres, o 8º paga a 1ª diária");
 ok(c("2026-12-10", "2026-12-09", "2026-12-28").comeca === "2026-12-18", "1º dia de estadia");
 ok(c("2026-12-10", "2026-12-20", "2026-12-28").estadia === 2, "oficina atrasou: conta de quando ficou pronta");
-ok(c("2026-12-10", null, hoje).estadia === null && c("2026-12-10", null, hoje).aviso.includes("falta remontar") && c(null, "2026-12-09", hoje).estadia === null, "sem máquina pronta ou sem data não cobra");
+ok(c("2026-12-10", null, hoje).estadia === null && c("2026-12-10", null, hoje).aviso.includes("falta remontar"), "sem máquina pronta não cobra");
+ok(c(null, "2026-12-09", "2026-12-16").estadia === 0 && c(null, "2026-12-09", "2026-12-17").estadia === 2 && c(null, "2026-12-09", hoje, { incerta: true }).estadia === null, "sem dia combinado: 7 dias desde que ficou remontada, e só com a data certa");
 ok(c("2026-12-10", "2026-12-09", hoje, { semEstadia: true }).estadia === 0 && c("2026-12-10", "2026-12-09", hoje, { destino: "fica" }).estadia === 0, "exceção e máquina da BSH não pagam");
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
