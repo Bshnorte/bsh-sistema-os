@@ -6,6 +6,7 @@ import { MOTIVO_COM_PECA, MOTIVOS_PARADA, type Tipo } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
 import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorida";
 import { comecarOrcamento, pausarOrcamento, type NaTela } from "../orcamento-acoes";
+import { PESSOA_TESTE } from "@/lib/os-teste";
 import { Cronometro } from "./Cronometro";
 import { Orcamento } from "./Orcamento";
 import { Janela, Maquina, useAcao } from "../../pcp/ui";
@@ -59,12 +60,12 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
           <PecaACaminho item={proxima} />
           <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => (proxima.orc ? orcar(proxima) : rodar(() => comecar(proxima.id, proxima.t, pessoa.id)))} data-teste="comecar">Começar</button>
             {proxima.t === "m" && <button type="button" className="of-b" onClick={() => setJanela({ tipo: "vista", item: proxima })}>Abrir vista explodida</button>}
-            <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button></div>
+            {pessoa.id !== PESSOA_TESTE && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         </section>
       )}
       {comecados.length > 0 && <section className="of-cx" data-teste="orc-comecados"><h2>Orçamentos começados e não finalizados ({comecados.length})</h2>
         {comecados.map((i) => <div key={i.k} className="of-entre of-li" data-teste={`comecado-${i.os.n}`}><span><b>OS {i.os.n}</b>, {i.os.maq}<br /><span className="of-s"><Cronometro relogio={i.orc!.relogio} /> de trabalho{i.orc!.relogio?.pausas.length ? `. ${i.orc!.relogio.pausas.at(-1)!.motivo}` : ""}</span>{i.prazo && <span className={i.atrasado ? "of-r" : "of-s"}>. Prazo: {i.prazo}</span>}{i.orc!.falta.length > 0 && <><br /><span className="of-s">Falta: {i.orc!.falta.join(" ")}</span></>}</span><button type="button" className="of-b p" disabled={ocupado} onClick={() => orcar(i)} data-teste={`retomar-${i.os.n}`}>Retomar</button></div>)}</section>}
-      <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
+      <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && pessoa.id !== PESSOA_TESTE && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar. Montagem, só no sábado de manhã.</p>}
         <div className="of-form of-buscaos" role="search"><input ref={campo} type="search" inputMode="numeric" autoComplete="off" aria-label="Buscar OS pelo número" placeholder="Buscar OS pelo número" value={busca} onChange={(e) => setBusca(e.target.value)} data-teste="busca-os" />{busca && <button type="button" className="of-b" onClick={limpar}>Limpar busca</button>}</div>
         {num && !vistos.length && !outras.length && <p data-teste="busca-nada">{num.length < 3 ? "Não está na sua sequência. Digite mais números para procurar nas outras." : `Não achei a OS ${num} entre as que estão em trabalho.`}</p>}

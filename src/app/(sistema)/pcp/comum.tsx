@@ -38,7 +38,7 @@ async function abasDoPcp(d: Dados): Promise<Aba[]> {
 export async function Tela({ setor, titulo, sub, dados, children }: { setor: "pcp" | "oficina"; titulo: string; sub?: string; dados: Dados; children: React.ReactNode }) {
   const { of } = dados, falta = of.semSql || of.erro;
   const abas: Aba[] = falta ? [] : setor === "pcp" ? await abasDoPcp(dados)
-    : [{ href: "/oficina", nome: "Visão do setor" }, ...of.entrada.equipe.map((p) => ({ href: `/oficina/${p.id}`, nome: p.nome })), { href: "/agenda-oficina", nome: "Comercial" }, ...(dados.eu.perfil === "gestor" ? [{ href: `/oficina/${PESSOA_TESTE}`, nome: "Teste" }] : [])];
+    : [{ href: "/oficina", nome: "Visão do setor" }, ...of.entrada.equipe.map((p) => ({ href: `/oficina/${p.id}`, nome: p.nome })), { href: "/agenda-oficina", nome: "Comercial" }, ...(dados.eu.perfil === "gestor" && !of.entrada.equipe.some((p) => p.id === PESSOA_TESTE) ? [{ href: `/oficina/${PESSOA_TESTE}`, nome: "Teste" }] : [])];
   const { agora } = of.entrada, relogio = `${DIAS[semana(diaDe(agora))]}, ${ddmm(diaDe(agora))}, ${hora(agora)}`;
   return (
     <div className="of" data-teste={`tela-${setor}`}>
