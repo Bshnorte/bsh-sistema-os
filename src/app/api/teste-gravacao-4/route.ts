@@ -95,6 +95,9 @@ export async function POST(req: Request) {
     }
 
     if (os === "A" && passo === "gravar") return Response.json(await gravarEConferir(id, antes, T4.preservar, marca));
+    // Segunda gravação, diferente da que está na tela aberta no Bling: prova os campos próprios e a tela antiga.
+    if (os === "A" && passo === "gravar-2") return Response.json(await gravarEConferir(id, antes, T4.reenvio, marca));
+    if (os === "A" && passo === "tela-antiga-2") return Response.json({ ok: true, id, perdido: conferir2(T4.reenvio, antes, marca), lida: ver(antes) });
     if (os === "A" && passo === "tela-antiga") {
       // Só leitura: depois de a pessoa salvar no Bling o formulário que estava aberto desde antes.
       const difs = conferir2(T4.preservar, antes, marca);
