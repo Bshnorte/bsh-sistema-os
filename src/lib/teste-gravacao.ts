@@ -1,7 +1,7 @@
 // Teste 1 de gravação no Bling (gestor, 01/01/2027: "autorizo fazer o teste 1 ja de imediato").
 // Parte pura: o que cada passo manda e a comparação com a OS relida. Só vale para a OS do teste.
 
-export type Peca = { id: number; codigo: string; nome: string; qtd: number; preco: number; desc?: number };
+export type Peca = { id: number; codigo: string; nome: string; qtd: number; preco: number; desc?: number; lista?: number };
 export type Servico = { id: number; horas: number; preco: number };
 export type Estado = { pecas: Peca[]; servicos: Servico[]; desconto: { valor: number; unidade: "REAL" | "PERCENTUAL" }; laudo: string };
 
@@ -48,7 +48,7 @@ export function totais(e: Estado) {
 
 export function campos(e: Estado): Record<string, unknown> {
   return {
-    pecas: e.pecas.map((x) => ({ produto: { id: x.id, codigo: x.codigo, nome: x.nome }, quantidade: x.qtd, precoLista: x.preco, valorUnitario: x.preco, desconto: x.desc ?? 0 })),
+    pecas: e.pecas.map((x) => ({ produto: { id: x.id, codigo: x.codigo, nome: x.nome }, quantidade: x.qtd, precoLista: x.lista ?? x.preco, valorUnitario: x.preco, desconto: x.desc ?? 0 })),
     servicos: e.servicos.map((x) => ({ produto: { id: x.id }, horas: x.horas, precoLista: x.preco, valorUnitario: x.preco, valorTotal: r2(x.horas * x.preco) })),
     desconto: e.desconto, observacoesServico: e.laudo, ...totais(e),
   };
@@ -107,4 +107,32 @@ export function caminho(ts: Transicao[], de: number, para: number, meios: number
     }
   }
   return null;
+}
+
+// ───────────── teste 2 (gestor, 01/01/2027: "liberado para o este dois") ─────────────
+export const MARCA2 = "TESTE GRAVACAO 2 - 01/01/2027";
+/** Desconto de 10% já dentro do preço (22,00 vira 19,80), nunca no campo de desconto da peça. Um serviço só. */
+const base2 = (qtd: number): Estado => ({
+  pecas: [{ ...A, qtd, preco: 19.8, lista: 22 }, p(D), p(B)], servicos: [S1], desconto: { valor: 10, unidade: "REAL" },
+  laudo: `[LAUDO BSH FLOW]\nRolamento 6000 com folga. Trocar ${qtd}.\n[FIM DO LAUDO]`,
+});
+export const T2 = { inicial: INICIAL, orcamento: base2(2), corteCurto: base2(3), corteLongo: base2(4) };
+
+/** A conta como a tela do Bling faz: quantidade x preço de cada linha, sem olhar desconto por peça. */
+export function somaDaTela(l: Lida): number {
+  const pecas = (l.pecas ?? []).reduce((s, x) => s + r2(Number(x.quantidade) * Number(x.valorUnitario)), 0);
+  const servicos = (l.servicos ?? []).reduce((s, x) => s + r2(Number(x.horas) * Number(x.valorUnitario)), 0);
+  const v = Number(l.desconto?.valor ?? 0);
+  return r2(pecas + servicos - (l.desconto?.unidade === "PERCENTUAL" ? (pecas + servicos) * v / 100 : v));
+}
+/** Tudo que o teste 2 confere depois de cada envio. */
+export function conferir2(e: Estado, l: Lida): Dif[] {
+  const d = comparar(e, null, l), tela = somaDaTela(l);
+  if (tela !== r2(Number(l.total))) d.push({ campo: "soma das linhas x total", enviado: String(tela), noBling: String(l.total) });
+  if ((l.pecas ?? []).some((x) => Number(x.desconto))) d.push({ campo: "desconto por peça", enviado: "0", noBling: "tem" });
+  for (const [onde, txt, m] of [["laudo", l.observacoesServico, "[LAUDO BSH FLOW]"], ["observações internas", l.observacoesInternas, MARCA2]] as const) {
+    const n = String(txt ?? "").split(m).length - 1;
+    if (n > 1) d.push({ campo: `${onde} repetido`, enviado: "1", noBling: String(n) });
+  }
+  return d;
 }

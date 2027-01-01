@@ -250,7 +250,7 @@ export const TEMPO_LIMITE_ESCRITA_MS = 25_000;
  * criada): quem chama precisa conferir no Bling antes de tentar de novo, para
  * não criar OS duplicada.
  */
-export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT", caminho: string, corpo?: unknown): Promise<{ status: number; json: T | null }> {
+export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT", caminho: string, corpo?: unknown, limiteMs = TEMPO_LIMITE_ESCRITA_MS): Promise<{ status: number; json: T | null }> {
   let renovou = false;
   for (let tentativa = 0; tentativa < 4; tentativa++) {
     const token = await tokenDeAcesso(renovou);
@@ -259,7 +259,7 @@ export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT
     // Tempo limite (20/12/2026): sem ele, um Bling travado segurava a gravação até o servidor
     // derrubar a função no meio, deixando a tentativa pendurada.
     const parar = new AbortController();
-    const relogio = setTimeout(() => parar.abort(), TEMPO_LIMITE_ESCRITA_MS);
+    const relogio = setTimeout(() => parar.abort(), limiteMs);
     try {
       r = await fetch(`${BLING_API}${caminho}`, {
         method: metodo,

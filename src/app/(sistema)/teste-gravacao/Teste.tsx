@@ -3,9 +3,8 @@ import { useState } from "react";
 
 type R = { ok: boolean; id?: number | null; erro?: string; difs?: { campo: string; enviado: string; noBling: string }[] } & Record<string, unknown>;
 
-/** Teste 1 de gravação: roda passo a passo e para no primeiro problema. */
-export function Teste({ nomes, pronto }: { nomes: string[]; pronto: boolean }) {
-  const passos: [string, string][] = [["preparar", "Conferir caminhos e saldos (só leitura)"], ["criar", "Criar a OS TESTE BSH"], ...nomes.map((n, i) => [String(i), n] as [string, string]), ["orcada", "Mudar para Orçada"], ["sucata", "Encerrar em Sucata e conferir o estoque"]];
+/** Teste de gravação: roda passo a passo e para no primeiro problema. */
+export function Teste({ titulo, rota, passos, pronto }: { titulo: string; rota: string; passos: [string, string][]; pronto: boolean }) {
   const [feitos, setFeitos] = useState<Record<string, R>>({});
   const [id, setId] = useState<number | null>(null);
   const [agora, setAgora] = useState("");
@@ -13,7 +12,7 @@ export function Teste({ nomes, pronto }: { nomes: string[]; pronto: boolean }) {
     setAgora(passo);
     let r: R;
     try {
-      r = (await (await fetch("/api/teste-gravacao", { method: "POST", headers: { "Content-Type": "application/json", "x-teste-gravacao": "1" }, body: JSON.stringify({ passo, id: os }) })).json()) as R;
+      r = (await (await fetch(rota, { method: "POST", headers: { "Content-Type": "application/json", "x-teste-gravacao": "1" }, body: JSON.stringify({ passo, id: os }) })).json()) as R;
     } catch { r = { ok: false, erro: "Sem resposta. Confira no Bling antes de repetir." }; }
     setFeitos((f) => ({ ...f, [passo]: r }));
     setAgora("");
@@ -25,7 +24,7 @@ export function Teste({ nomes, pronto }: { nomes: string[]; pronto: boolean }) {
   }
   return (
     <div className="cartao">
-      <h1>Teste 1 de gravação no Bling</h1>
+      <h1>{titulo}</h1>
       <p>Só mexe em uma OS do cliente TESTE BSH, criada aqui. Termina em Sucata.</p>
       {!pronto && <p><strong>Este endereço de teste não tem a ligação com o Bling.</strong></p>}
       <p>
