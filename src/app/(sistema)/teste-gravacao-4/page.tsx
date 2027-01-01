@@ -26,6 +26,7 @@ export default async function Pagina() {
     <>
       <Teste titulo="Teste 4, OS B: valores e peças" rota={`${rota}B`} passos={B} pronto={pronto} />
       <Teste titulo="Teste 4, OS C: falhas, zerados e localização" rota={`${rota}C`} passos={C} pronto={pronto} />
+      {(["D", "E"] as const).map((o, i) => <Teste key={o} titulo={`Homologação, OS ${i + 1}`} rota={`${rota}${o}`} passos={[["preparar", "Conferir caminhos e saldos (só leitura)"], ["criar", "Criar a OS TESTE BSH"], ["sucata", "Encerrar em Sucata"]]} pronto={pronto} />)}
       <Teste titulo="Teste 4, OS A: preservação dos dados" rota={`${rota}A`} passos={A} pronto={pronto} parar={{
         gravar: "No Bling, abra esta OS e preencha Localização, Tipo da garantia, Compra de peças, Taxa de orçamento, técnico e forma de pagamento. Ponha um anexo e salve. Depois abra a mesma OS de novo no Bling e deixe essa aba aberta, sem salvar.",
         "tela-antiga": "Em outra aba, abra a OS no Bling e veja se os campos e o anexo continuam lá. Depois volte à aba que ficou aberta e salve.",
