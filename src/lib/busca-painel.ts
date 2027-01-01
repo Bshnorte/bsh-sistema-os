@@ -4,7 +4,7 @@
 // Nunca junta cadastros: cada OS continua com o cliente dela, e o nome só parecido vem depois e marcado.
 import { chaveBusca } from "./busca-maquina.ts";
 
-export type OsDaBusca = { numero: string; cliente: string; textoBusca: string; /** Celular do cadastro, só dígitos. */ telefone?: string; /** Nome do contato no Bling, quando a OS não está ligada a um cliente. */ clienteBling?: string };
+export type OsDaBusca = { numero: string; cliente: string; textoBusca: string; maquina?: string; /** Celular do cadastro, só dígitos. */ telefone?: string; /** Nome do contato no Bling, quando a OS não está ligada a um cliente. */ clienteBling?: string };
 
 /** Nota da busca: menor vem primeiro. A partir de PARECIDO, o nome não é o que foi digitado, só parecido. */
 export const FORA = Infinity;
@@ -77,14 +77,14 @@ function telefoneCerto(digitos: string): string {
   return d;
 }
 
-type Pronta = { chave: string; nomes: Palavra[]; nomeJunto: string; somJunto: string; fone: string; foneCerto: string; obs: string };
+type Pronta = { chave: string; /** Palavras da máquina sem número (o modelo tem regra própria). */ maquina: Palavra[]; nomes: Palavra[]; nomeJunto: string; somJunto: string; fone: string; foneCerto: string; obs: string };
 // A lista fica a mesma enquanto se digita: prepara cada OS uma vez só.
 const prontas = new WeakMap<OsDaBusca, Pronta>();
 function preparar(o: OsDaBusca): Pronta {
   let p = prontas.get(o);
   if (!p) {
     const nomes = palavras(o.clienteBling || o.cliente).map(comSom), fone = (o.telefone ?? "").replace(/\D/g, "");
-    p = { chave: chaveBusca(o.numero), nomes, nomeJunto: nomes.map((n) => n.escrita).join(""), somJunto: som(nomes.map((n) => n.escrita).join("")), fone, foneCerto: telefoneCerto(fone), obs: o.textoBusca.replace(/[\s().+-]/g, "") };
+    p = { chave: chaveBusca(o.numero), maquina: palavras(o.maquina ?? "").filter((m) => m.length >= 6 && !/\d/.test(m)).map(comSom), nomes, nomeJunto: nomes.map((n) => n.escrita).join(""), somJunto: som(nomes.map((n) => n.escrita).join("")), fone, foneCerto: telefoneCerto(fone), obs: o.textoBusca.replace(/[\s().+-]/g, "") };
     prontas.set(o, p);
   }
   return p;
@@ -125,16 +125,19 @@ export function notaDaBusca<T extends OsDaBusca>(q: string, direta: (q: string) 
     if (antiga(o) || original(o)) return 3;
     if (!digitadas.length) return FORA;
     // Sem as palavras de ligação, e com o que não é nome (máquina, nº, final do telefone) batendo como sempre.
-    let soma = 0, parecida = false;
+    let soma = 0, parecida = false, torta = 0;
     for (const x of digitadas) {
       if (p.nomes.some((n) => n.escrita.startsWith(x.escrita))) continue;
       const nota = Math.min(...p.nomes.map((n) => parecenca(x, n)));
       if (nota < FORA) { soma += nota; parecida = true; continue; }
       if (/^\d{4,}$/.test(x.escrita) && p.fone.includes(x.escrita)) continue;
       if (x.direta(o)) continue;
+      // Máquina escrita com erro: "esmerilhadera" acha ESMERILHADEIRA. Não é dúvida de cliente, então não sai marcada.
+      const maq = x.escrita.length >= 6 ? Math.min(...p.maquina.map((m) => parecenca(x, m))) : FORA;
+      if (maq < FORA) { torta += maq; continue; }
       soma = FORA; break;
     }
-    if (soma < FORA) return parecida ? PARECIDO + soma : 4;
+    if (soma < FORA) return parecida ? PARECIDO + soma : Math.min(4 + torta, PARECIDO - 1);
     // Nome junto ou separado de outro jeito: "max well" e Maxwel.
     return somJunto.length >= 5 && !/\d/.test(junto) && p.somJunto.includes(somJunto) ? PARECIDO + 1 : FORA;
   };

@@ -8,14 +8,14 @@ import { FORA, PARECIDO } from "@/lib/busca-painel";
 import { formatarCelular } from "@/lib/formatos";
 import { CARTOES_ESCOLHA, type GrupoOp } from "@/lib/painel";
 import {
-  alternar, aReceber, assuntoDe, cartaoProprio, chaveDaSituacao, chips, diaBr, doVendedor, ehAntiga, emEspera, emRisco, FILAS, filaDe, filtro, lerFiltros, limpar,
+  alternar, aReceber, assuntoDe, chaveDaSituacao, chips, diaBr, ehAntiga, emEspera, emRisco, FILAS, filaDe, filtro, lerFiltros, limpar,
   limitesDaMeta, metaDoPeriodo, norm, notaDoPainel, ordemDoCaminho, ordenarPainel, paraConsulta, periodoEntrada, proximoAberto, realizado, rotuloEntrada, seloDoRitmo,
   situacoesDoCartao, FILA_MAX_DIAS, VOLTAM, type Datas, type FiltroLista, type FiltrosPainel, type Ordem, type Padrao, type PeriodoMeta,
 } from "@/lib/painel-filtros";
 import { acaoDoContato, contatosPorOs, diaAnotado, faltaNoBling, textoDoContato, type Contato } from "@/lib/painel-contatos";
 import type { OsPainel, ResumoMes, SituacaoEncerrada } from "./dados";
 import type { ResultadoMes } from "./resultado";
-import { apagarVisao, lerEncerradas, salvarCartao, salvarVisao } from "./acoes";
+import { apagarVisao, lerEncerradas, procurarEncerradas, salvarCartao, salvarVisao } from "./acoes";
 import { desfazerContato } from "./contatos-acoes";
 import { Historico, Registrar } from "./Contatos";
 import { BarraRetirada, CancelarRetirada, LinhaRetirada, porQueBarrada, useRetirada, type ControleRetirada } from "./Retirada";
@@ -34,7 +34,7 @@ import "./painel.css";
 export type VendedorPainel = { codigo: number; nome: string; usuario_id: string | null };
 type Visao = { id: string; nome: string; filtros: string };
 type Props = {
-  hoje: string; gestor: boolean; meu: string; sitsGuardadas: string;
+  hoje: string; gestor: boolean; meu: string;
   lista: OsPainel[]; encerradas: SituacaoEncerrada[]; maxEncerradas: number;
   vendedores: VendedorPainel[]; mes: ResumoMes; resultado: ResultadoMes | null; estadiaDesde: number;
   cartoes: string[]; visoes: Visao[];
@@ -44,13 +44,12 @@ type Props = {
 };
 
 const PASSO = 100;
-const UM_ANO = 60 * 60 * 24 * 365;
+/** O Painel abre sem nenhum filtro, para todos (gestor, 01/01/2027); o que fica guardado são as visões salvas. */
+const SEM_PADRAO: Padrao = { meu: "", sits: "" };
 const SELO: Record<string, string> = { ok: "vd", amarelo: "am", vermelho: "vm", sem: "" };
 const COR_SITUACAO: Record<string, string> = { orcada: "rx", aguardando_aprovacao: "rx", aprovada: "az", em_andamento: "az", aguardando_componentes: "am", aguardando_peca: "am", servico_concluido: "vd" };
 const curto = (v: number) => `R$ ${Math.round(v).toLocaleString("pt-BR")}`;
 const inteiro = (v: number) => Math.round(v).toLocaleString("pt-BR");
-/** As situações marcadas valem na próxima abertura do Painel, neste computador (gestor, 13/12/2026). */
-const lembrarSituacoes = (sits: string[]) => { document.cookie = `painel_sits=${encodeURIComponent(sits.join("|"))}; path=/; max-age=${UM_ANO}; samesite=lax`; };
 /** Troca a URL sem ir ao servidor e avisa a tela na hora (pelo Next, o clique demorava a aparecer). */
 const MUDOU = "painel-url";
 const trocarUrl = (url: string) => { window.history.replaceState(null, "", url); window.dispatchEvent(new Event(MUDOU)); };
@@ -89,7 +88,9 @@ export default function PainelNovo(x: Props) {
     setAviso({ texto: r.ok ? `OS ${c.numero}: registro desfeito.` : ("erro" in r && r.erro) || "Não consegui desfazer." });
   };
 
-  const padrao: Padrao = useMemo(() => ({ meu: gestor ? "" : meu, sits: x.sitsGuardadas }), [gestor, meu, x.sitsGuardadas]);
+  const padrao = SEM_PADRAO, meuCodigo = gestor ? "" : meu;
+  // Visão salva pelo vendedor antes de 01/01/2027, sem vendedor escrito, queria dizer "Minhas": continua igual.
+  const padraoVisao: Padrao = useMemo(() => ({ meu: meuCodigo, sits: "" }), [meuCodigo]);
   const feriados = useMemo(() => new Set(x.resultado?.feriados ?? []), [x.resultado]);
   const datas: Datas = useMemo(() => ({ hoje, proximo: proximoAberto(hoje, feriados) }), [hoje, feriados]);
   const nomes = useMemo(() => {
@@ -103,13 +104,12 @@ export default function PainelNovo(x: Props) {
   const doServidor = useSearchParams().toString();
   const busca = useSyncExternalStore(ouvirUrl, () => new URLSearchParams(window.location.search).toString(), () => doServidor);
   const f = useMemo(() => lerFiltros(Object.fromEntries(new URLSearchParams(busca)), padrao, nomes), [busca, padrao, nomes]);
-  const mudar = (como: (f: FiltrosPainel) => FiltrosPainel, guardarSituacoes = false) => {
+  const mudar = (como: (f: FiltrosPainel) => FiltrosPainel) => {
     const novo = como(lerFiltros(Object.fromEntries(new URLSearchParams(window.location.search)), padrao, nomes));
-    if (guardarSituacoes) lembrarSituacoes(novo.sits);
     const q = paraConsulta(novo, padrao);
     trocarUrl(q ? `/painel?${q}` : "/painel");
   };
-  const marcar = (k: FiltroLista, v: string) => mudar((a) => alternar(a, k, v), k === "sits");
+  const marcar = (k: FiltroLista, v: string) => mudar((a) => alternar(a, k, v));
   const consulta = paraConsulta(f, padrao);
 
   // ── Encerradas: só vêm do servidor quando marcadas.
@@ -126,7 +126,6 @@ export default function PainelNovo(x: Props) {
   }, [pedido]);
   const buscandoEnc = Boolean(pedido) && enc.pedido !== pedido;
   const todas = useMemo(() => (pedido && enc.pedido === pedido ? [...lista, ...enc.lista] : lista), [lista, enc, pedido]);
-  const [verEnc, setVerEnc] = useState(false);
 
   // ── Contas
   const ctx = useMemo(() => ({ ...datas, estadiaDesde: x.estadiaDesde }), [datas, x.estadiaDesde]);
@@ -136,27 +135,69 @@ export default function PainelNovo(x: Props) {
   const nota = useMemo(() => notaDoPainel(f.q), [f.q]);
   const comBusca = f.q.trim() !== "";
   const parecidas = comBusca ? mostradas.filter((o) => nota(o) >= PARECIDO).length : 0;
-  const escondidas = useMemo(() => (comBusca ? todas.filter((o) => o.grupo !== "encerradas" && !passa(o) && nota(o) < FORA).length : 0), [comBusca, todas, passa, nota]);
+  // No balcão a busca nunca esconde: o que os filtros tirariam aparece logo abaixo, separado.
+  const foraDoFiltro = useMemo(() => (comBusca ? ordenarPainel(todas.filter((o) => o.grupo !== "encerradas" && !passa(o) && nota(o) < FORA), f.ordem, datas, f.q) : []), [comBusca, todas, passa, nota, f.ordem, datas, f.q]);
+  const escondidas = foraDoFiltro.length;
+  const [ent, setEnt] = useState<{ q: string; lista?: OsPainel[]; erro?: boolean }>({ q: "" });
+  const termo = f.q.trim(), entregues = comBusca && ent.q === termo ? ent : null;
+  // A busca cobre todas as situações: depois das abertas, na hora, vêm as já entregues, do servidor, quando se para de digitar.
+  useEffect(() => {
+    if (termo.replace(/[^\p{L}\d]/gu, "").length < 3) return;
+    let vale = true;
+    const t = setTimeout(() => { setEnt({ q: termo }); procurarEncerradas(termo).then((l) => vale && setEnt({ q: termo, lista: l }), () => vale && setEnt({ q: termo, erro: true })); }, 500);
+    return () => { vale = false; clearTimeout(t); };
+  }, [termo]);
+  const achadasEntregues = useMemo(() => (entregues?.lista ?? []).filter((o) => nota(o) < FORA && !todas.some((y) => y.bling_id === o.bling_id)), [entregues, nota, todas]);
   const semSit = useMemo(() => { const c = new Map<string, number>(); for (const o of lista) if (passa(o, true)) c.set(o.situacao, (c.get(o.situacao) ?? 0) + 1); return c; }, [lista, passa]);
-  const doVend = useMemo(() => lista.filter((o) => doVendedor(o, f.vend)), [lista, f.vend]);
+  // "Fazer hoje" segue os filtros da lista, menos a própria fila: o número do botão é o que o clique mostra.
+  const daFila = useMemo(() => { const p = filtro({ ...f, fila: [] }, ctx); return lista.filter((o) => p(o)); }, [lista, f, ctx]);
+  const deTodos = useMemo(() => { const p = filtro({ ...f, fila: [], vend: [] }, ctx); return lista.filter((o) => p(o)); }, [lista, f, ctx]);
   const filas = useMemo(() => {
     const m = new Map<string, OsPainel[]>(Object.keys(FILAS).map((k) => [k, []]));
-    for (const o of doVend) m.get(filaDe(o, datas))?.push(o);
+    for (const o of daFila) m.get(filaDe(o, datas))?.push(o);
     return m;
-  }, [doVend, datas]);
+  }, [daFila, datas]);
   const paraFazer = [...filas.values()].reduce((s, l) => s + l.length, 0);
-  const voltam = useMemo(() => doVend.filter((o) => emEspera(o, hoje)), [doVend, hoje]);
+  const voltam = useMemo(() => daFila.filter((o) => emEspera(o, hoje)), [daFila, hoje]);
   const proximaVolta = voltam.map((o) => o.contato!.volta!).sort()[0];
-  const historia = useMemo(() => { const minhas = new Set(lista.filter((o) => String(o.vendedor) === padrao.meu).map((o) => o.bling_id)); return padrao.meu ? contatos.filter((c) => c.por === eu || minhas.has(c.bling_id)) : contatos; }, [lista, contatos, padrao.meu, eu]);
-  const antigas = doVend.filter((o) => ehAntiga(o, hoje) && !filaDe(o, datas) && !emEspera(o, hoje) && Object.values(FILAS).some((r) => r.regra(o, datas))).length;
+  const historia = useMemo(() => { const minhas = new Set(lista.filter((o) => String(o.vendedor) === meuCodigo).map((o) => o.bling_id)); return meuCodigo ? contatos.filter((c) => c.por === eu || minhas.has(c.bling_id)) : contatos; }, [lista, contatos, meuCodigo, eu]);
+  const antigas = daFila.filter((o) => ehAntiga(o, hoje) && !filaDe(o, datas) && !emEspera(o, hoje) && Object.values(FILAS).some((r) => r.regra(o, datas))).length;
 
   const nomeVendedor = (c: number) => x.vendedores.find((v) => v.codigo === c)?.nome ?? `Vendedor ${c}`;
-  const listaChips = chips(f, { hoje, meu: padrao.meu, nomeVendedor });
+  const listaChips = chips(f, { hoje, meu: meuCodigo, nomeVendedor });
   const outrosFiltros = listaChips.filter((c) => !("q" in c.tirar)).map((c) => c.texto);
   const verTodasDaBusca = () => mudar((a) => ({ ...limpar(a), q: a.q }));
-  const temFiltro = listaChips.length > 0 && !(listaChips.length === 1 && padrao.meu !== "" && f.vend.join() === padrao.meu);
-  const visaoAtual = x.visoes.find((v) => paraConsulta(lerFiltros(Object.fromEntries(new URLSearchParams(v.filtros)), padrao, nomes), padrao) === consulta && consulta !== "");
+  const temFiltro = listaChips.length > 0;
+  const filtrosDaVisao = (v: Visao) => lerFiltros(Object.fromEntries(new URLSearchParams(v.filtros)), padraoVisao, nomes);
+  const visaoAtual = consulta === "" ? undefined : x.visoes.find((v) => paraConsulta(filtrosDaVisao(v), padrao) === consulta);
   const [quantas, setQuantas] = useState(PASSO);
+
+  // ── Gavetas: os indicadores e filtros abrem por cima da tabela, um de cada vez, e não a empurram.
+  const [gaveta, setGaveta] = useState<"" | "sits" | "hoje" | "numeros" | "filtros">("");
+  const barra = useRef<HTMLDivElement>(null), raiz = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const b = barra.current; if (!b) return;
+    // --pn-barra: onde para o cabeçalho da tabela. --pn-topo: quanto da janela já está ocupado acima da tabela.
+    const medir = () => { const s = raiz.current?.style; s?.setProperty("--pn-barra", `${b.offsetHeight}px`); s?.setProperty("--pn-topo", `${Math.round(b.offsetHeight + (raiz.current?.getBoundingClientRect().top ?? 0) + window.scrollY)}px`); };
+    const r = new ResizeObserver(medir);
+    r.observe(b); r.observe(document.body);
+    return () => r.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!gaveta) return;
+    const tecla = (e: KeyboardEvent) => e.key === "Escape" && setGaveta("");
+    const fora = (e: PointerEvent) => { if (!barra.current?.contains(e.target as Node)) setGaveta(""); };
+    window.addEventListener("keydown", tecla); window.addEventListener("pointerdown", fora);
+    return () => { window.removeEventListener("keydown", tecla); window.removeEventListener("pointerdown", fora); };
+  }, [gaveta]);
+  const botaoGaveta = (k: "sits" | "hoje" | "numeros" | "filtros", rotulo: string, n?: number) => (
+    <button type="button" className={`pn-gb${gaveta === k ? " on" : ""}`} aria-expanded={gaveta === k} onClick={() => setGaveta((g) => (g === k ? "" : k))} data-teste={`abrir-${k}`}>{rotulo}{n ? <em>{n}</em> : null} {gaveta === k ? "▴" : "▾"}</button>
+  );
+  const soMinhas = meuCodigo !== "" && f.vend.join() === meuCodigo;
+  const nFiltros = f.vend.filter((v) => !(soMinhas && v === meuCodigo)).length + f.marca.length + f.prazo.length + f.pf.length + f.chance.length + (rotuloEntrada(f, hoje) ? 1 : 0) + (f.min ? 1 : 0);
+  const linhaOs = (o: OsPainel) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} parecida={comBusca && nota(o) >= PARECIDO}
+    retirada={retirada.porOs.get(o.bling_id)} marcada={retirada.escolhidas.includes(o)} ocupada={retirada.ocupadas.includes(o.bling_id)} barrada={porQueBarrada(o, retirada)} parou={retirada.parou}
+    pedir={retirada.ligada ? retirada.pedir : undefined} reimprimir={retirada.reimprimir} marcar={retirada.marcar} cancelar={retirada.cancelar} />;
 
   const linha = (k: FiltroLista, rotulo: string, ops: [string, string][]) => (
     <div className="pn-seg" role="group" aria-label={rotulo} data-teste={`seg-${k}`}>
@@ -168,16 +209,43 @@ export default function PainelNovo(x: Props) {
   );
 
   return (
-    <div className="painel-novo">
-      <div className="pn-l">
-        <h1>Painel de OS</h1>
-        <div className="pn-l pn-dir">
-          {linha("vend", "Vendedor", [["", "Todos"], ...x.vendedores.map((v): [string, string] => [String(v.codigo), String(v.codigo) === padrao.meu ? "Minhas" : v.nome]), ["sem", "Sem vendedor"]])}
+    <div className="painel-novo pn-os" ref={raiz}>
+      <h1 className="pn-oculto">Painel de OS</h1>
+      <div className="pn-barra" ref={barra} data-teste="barra">
+        <div className="pn-l pn-b1">
+          <Busca valor={f.q} mudar={(q) => mudar((a) => ({ ...a, q }))} />
+          {meuCodigo !== "" && <button type="button" className={`pn-gb${soMinhas ? " on" : ""}`} aria-pressed={soMinhas} onClick={() => mudar((a) => ({ ...a, vend: soMinhas ? [] : [meuCodigo] }))} data-teste="minhas">{soMinhas ? "✓ " : ""}Minhas</button>}
+          {botaoGaveta("sits", f.sits.length === 1 ? `Situação: ${f.sits[0]}` : f.sits.length ? "Situações" : "Situação: todas abertas", f.sits.length > 1 ? f.sits.length : 0)}
+          {botaoGaveta("filtros", "Filtros", nFiltros)}
+          <button type="button" className="pn-gb" disabled={!temFiltro} onClick={() => mudar(limpar)} data-teste="limpar">✕ Limpar filtros</button>
+          {botaoGaveta("hoje", "Fazer hoje", paraFazer)}
+          {botaoGaveta("numeros", "Indicadores")}
         </div>
-      </div>
+        <div className="pn-l pn-res">
+          <strong data-teste="resumo">{mostradas.length} OS · {curto(soma(mostradas, aReceber))} a receber se tudo fechar</strong>
+          <span className="pn-l" data-teste="filtros-ativos">
+            {listaChips.map((c) => <button type="button" key={c.texto} className="pn-chip" aria-label={`Tirar filtro ${c.texto}`} onClick={() => mudar((a) => ({ ...a, ...tirarAgora(a, c.tirar, f) }))}>{c.texto} ✕</button>)}
+          </span>
+          <span className="pn-l pn-dir">
+            {buscandoEnc && <small role="status">Buscando as encerradas…</small>}
+            {!buscandoEnc && enc.erro && pedido && <small className="pn-tg vm" role="alert">Não consegui buscar as encerradas</small>}
+            {!buscandoEnc && pedido && enc.lista.length >= x.maxEncerradas && <small className="pn-tg am">Encerradas: só as {x.maxEncerradas} mais recentes. Use o 📅 Período</small>}
+            <OrdemDaLista ordem={f.ordem} mudar={(ordem) => mudar((a) => ({ ...a, ordem }))} />
+          </span>
+        </div>
 
-      <Resultado x={x} f={f} feriados={feriados} doVend={doVend} nomes={nomes} ctx={ctx} mudar={mudar} consulta={consulta} nomeVendedor={nomeVendedor} />
-
+        {gaveta !== "" && <div className={`pn-gaveta${gaveta === "sits" ? " pn-estreita" : ""}`} data-teste={`gaveta-${gaveta}`}>
+          {gaveta === "sits" && <div className="pn-sel" role="group" aria-label="Situação, pode marcar várias" data-teste="situacoes">
+            <div className="pn-l"><strong>Situação no Bling</strong><small>marque quantas quiser</small>
+              <button type="button" className="pn-chip pn-dir" disabled={!f.sits.length} onClick={() => marcar("sits", "")}>Todas abertas ({[...semSit.values()].reduce((s, n) => s + n, 0)})</button></div>
+            <div className="pn-sel-l">{nomes.map((n) => <CaixaSituacao key={n.nome} nome={n.nome} qtd={semSit.get(n.nome) ?? 0} on={f.sits.includes(n.nome)} onChange={() => marcar("sits", n.nome)} />)}</div>
+            {nomesEnc.length > 0 && <><small>Encerradas</small>
+              <div className="pn-sel-l">{nomesEnc.map((n) => <CaixaSituacao key={n.nome} nome={n.nome} qtd={n.qtd} on={f.sits.includes(n.nome)} onChange={() => marcar("sits", n.nome)} />)}</div></>}
+          </div>}
+          {gaveta === "numeros" && <>
+      <Resultado x={x} f={f} feriados={feriados} lista={lista} nomes={nomes} ctx={ctx} mudar={mudar} consulta={consulta} nomeVendedor={nomeVendedor} />
+          </>}
+          {gaveta === "hoje" && <>
       <section className="pn-cx" data-teste="fazer-hoje">
         <div className="pn-l pn-cab">
           <h2>Fazer hoje</h2>
@@ -185,7 +253,7 @@ export default function PainelNovo(x: Props) {
           {antigas > 0 && <small className="pn-dir" title={`Entraram há mais de ${FILA_MAX_DIAS} dias. Continuam na lista abaixo e nos valores.`}>{antigas} OS com mais de {FILA_MAX_DIAS} dias de casa ficam fora desta fila</small>}
           {comContatos && <button type="button" className={`pn-chip${antigas ? "" : " pn-dir"}`} onClick={() => setHistorico(true)} data-teste="historico">Contatos registrados</button>}
         </div>
-        <Pessoas lista={lista} datas={datas} vendedores={x.vendedores} meu={padrao.meu} vend={f.vend} marcar={(v) => marcar("vend", v)} contatos={comContatos ? contatos : null} eu={eu} />
+        <Pessoas lista={deTodos} datas={datas} vendedores={x.vendedores} meu={meuCodigo} vend={f.vend} marcar={(v) => marcar("vend", v)} contatos={comContatos ? contatos : null} eu={eu} />
         <div className="pn-fila">
           {Object.entries(FILAS).map(([k, r]) => {
             const l = filas.get(k)!, on = f.fila.includes(k);
@@ -204,22 +272,14 @@ export default function PainelNovo(x: Props) {
           )}
         </div>
       </section>
-
-      <section className="pn-cx">
-        <div className="pn-l pn-sit" role="group" aria-label="Situação, pode marcar várias" data-teste="situacoes">
-          <button type="button" className={f.sits.length ? "" : "on"} aria-pressed={!f.sits.length} onClick={() => marcar("sits", "")}>Todas abertas<em>{[...semSit.values()].reduce((s, n) => s + n, 0)}</em></button>
-          {nomes.map((n) => <BotaoSituacao key={n.nome} nome={n.nome} qtd={semSit.get(n.nome) ?? 0} on={f.sits.includes(n.nome)} onClick={() => marcar("sits", n.nome)} />)}
-          {nomesEnc.length > 0 && <button type="button" className="pn-abre" aria-expanded={verEnc || encMarcadas.length > 0} onClick={() => setVerEnc((v) => !v)} data-teste="ver-encerradas">Encerradas {verEnc || encMarcadas.length > 0 ? "▴" : "▾"}</button>}
-          {(verEnc || encMarcadas.length > 0) && nomesEnc.map((n) => <BotaoSituacao key={n.nome} nome={n.nome} qtd={n.qtd} on={f.sits.includes(n.nome)} onClick={() => marcar("sits", n.nome)} />)}
-        </div>
-        <div className="pn-l pn-bus">
-          <Busca valor={f.q} mudar={(q) => mudar((a) => ({ ...a, q }))} />
-          {linha("marca", "Marca", [["", "Todas"], ["Makita", "Makita"], ["Bosch", "Bosch"], ["Skil", "Skil"], ["DeWalt", "DeWalt"], ["outras", "Outras"]])}
-          {linha("prazo", "Prazo", [["", "Prazo: todos"], ["atrasadas", "Atrasadas"], ["vencendo", "Vencendo"], ["no_prazo", "No prazo"]])}
-        </div>
-        <div className="pn-l pn-bus pn-b2">
-          {linha("pf", "Tipo de cliente", [["", "PF e empresa"], ["pf", "Pessoa física"], ["pj", "Empresa"]])}
-          {linha("chance", "Chance", [["", "Chance: todas"], ["alta", "Alta"], ["media", "Média"], ["baixa", "Baixa"]])}
+          </>}
+          {gaveta === "filtros" && <div className="pn-campos">
+            <div><small>Vendedor</small>{linha("vend", "Vendedor", [["", "Todos"], ...x.vendedores.map((v): [string, string] => [String(v.codigo), String(v.codigo) === meuCodigo ? "Minhas" : v.nome]), ["sem", "Sem vendedor"]])}</div>
+            <div><small>Marca</small>{linha("marca", "Marca", [["", "Todas"], ["Makita", "Makita"], ["Bosch", "Bosch"], ["Skil", "Skil"], ["DeWalt", "DeWalt"], ["outras", "Outras"]])}</div>
+            <div><small>Prazo</small>{linha("prazo", "Prazo", [["", "Todos"], ["atrasadas", "Atrasadas"], ["vencendo", "Vencendo"], ["no_prazo", "No prazo"]])}</div>
+            <div><small>Cliente</small>{linha("pf", "Tipo de cliente", [["", "PF e empresa"], ["pf", "Pessoa física"], ["pj", "Empresa"]])}</div>
+            <div><small>Chance</small>{linha("chance", "Chance", [["", "Todas"], ["alta", "Alta"], ["media", "Média"], ["baixa", "Baixa"]])}</div>
+            <div className="pn-b2"><small>Entrada</small>
           <div className="pn-seg" role="group" aria-label="Entrada da OS" data-teste="seg-per">
             {([["", "Entrada: todas"], ["hoje", "Hoje"], ["7d", "7 dias"], ["mes", "Este mês"]] as const).map(([v, t]) => {
               const on = v ? f.per === v : !f.per && !f.de && !f.ate;
@@ -227,61 +287,51 @@ export default function PainelNovo(x: Props) {
             })}
           </div>
           <PeriodoEntrada key={`${f.per}-${f.de}-${f.ate}`} per={f.per} de={f.de} ate={f.ate} hoje={hoje} rotulo={rotuloEntrada(f, hoje)} onFiltrar={(p) => mudar((a) => ({ ...a, ...p }))} />
-          <Minimo valor={f.min} mudar={(min) => mudar((a) => ({ ...a, min }))} />
-        </div>
-
-        <div className="pn-l pn-res">
-          <strong data-teste="resumo">{mostradas.length} OS · {curto(soma(mostradas, aReceber))} a receber se tudo fechar</strong>
-          <span className="pn-l" data-teste="filtros-ativos">
-            {listaChips.map((c) => <button type="button" key={c.texto} className="pn-chip" aria-label={`Tirar filtro ${c.texto}`} onClick={() => mudar((a) => ({ ...a, ...tirarAgora(a, c.tirar, f) }), "sits" in c.tirar)}>{c.texto} ✕</button>)}
-            {temFiltro && <button type="button" className="pn-chip pn-limpa" onClick={() => mudar(limpar, true)} data-teste="limpar">Limpar tudo</button>}
-          </span>
-          <span className="pn-l pn-dir">
-            {buscandoEnc && <small role="status">Buscando as encerradas…</small>}
-            {!buscandoEnc && enc.erro && pedido && <small className="pn-tg vm" role="alert">Não consegui buscar as encerradas</small>}
-            {!buscandoEnc && pedido && enc.lista.length >= x.maxEncerradas && <small className="pn-tg am">Encerradas: só as {x.maxEncerradas} mais recentes. Use o 📅 Período</small>}
-            <OrdemDaLista ordem={f.ordem} mudar={(ordem) => mudar((a) => ({ ...a, ordem }))} />
-          </span>
-        </div>
-        {comBusca && (escondidas > 0 || parecidas > 0) && (
-          <div className="pn-l pn-achou" role="status" data-teste="aviso-busca">
-            {escondidas > 0 && <><strong data-teste="escondidas">Mais {escondidas} OS desta busca {escondidas === 1 ? "está escondida" : "estão escondidas"} pelos filtros: {outrosFiltros.join(", ")}.</strong>
-              <button type="button" className="pn-chip" onClick={verTodasDaBusca} data-teste="ver-escondidas">Mostrar todas</button></>}
-            {parecidas > 0 && <small data-teste="parecidas">{parecidas} com nome só parecido, no fim da lista: confira o telefone.</small>}
-          </div>
-        )}
-        {(x.visoes.length > 0 || temFiltro) && (
-          <div className="pn-l pn-visoes" data-teste="visoes">
-            {x.visoes.length > 0 && <small>Visões salvas:</small>}
+            </div>
+            <div><small>Valor</small><Minimo valor={f.min} mudar={(min) => mudar((a) => ({ ...a, min }))} /></div>
+          {x.visoes.length > 0 && <div data-teste="visoes">
+            {x.visoes.length > 0 && <small>Visões:</small>}
             {x.visoes.map((v) => (
               <button type="button" key={v.id} className={`pn-chip${visaoAtual?.id === v.id ? " on" : ""}`}
-                onClick={() => mudar(() => lerFiltros(Object.fromEntries(new URLSearchParams(v.filtros)), padrao, nomes))}>⭐ {v.nome}</button>
+                onClick={() => mudar(() => filtrosDaVisao(v))}>⭐ {v.nome}</button>
             ))}
+          </div>}
+            {(visaoAtual || temFiltro) && <div><small>Visão</small>
             {visaoAtual ? (
               <form action={apagarVisao}><input type="hidden" name="id" value={visaoAtual.id} /><button type="submit" className="pn-chip" data-teste="apagar-visao">Apagar &quot;{visaoAtual.nome}&quot;</button></form>
             ) : temFiltro && (
               <details className="pn-salvar">
                 <summary className="pn-chip" data-teste="salvar-visao">Salvar esta seleção</summary>
                 <form action={salvarVisao}>
-                  <input type="hidden" name="filtros" value={consulta} />
+                  <input type="hidden" name="filtros" value={paraConsulta(f, padraoVisao)} />
                   <input type="text" name="nome" maxLength={40} placeholder="Nome da visão" required aria-label="Nome da visão" />
                   <button type="submit">Salvar</button>
                 </form>
               </details>
             )}
-          </div>
-        )}
+            </div>}
+          </div>}
+        </div>}
+      </div>
 
+      <section className="pn-cx pn-lista">
+        {parecidas > 0 && <div className="pn-l pn-achou" role="status" data-teste="aviso-busca"><small data-teste="parecidas">{parecidas} com nome só parecido, no fim da lista: confira o telefone.</small></div>}
+        <div className="pn-rola" data-teste="rola" tabIndex={0} role="region" aria-label="Lista de OS">
         <table className="pn-tabela" data-teste="lista-painel">
-          <thead><tr><th>OS</th><th>Cliente</th><th>Máquina</th><th>Situação</th><th>Tempo · prazo</th><th>Data combinada</th><th className="num">Falta receber</th><th>Chance</th><th>Próxima ação</th><th>Documentos</th>{comContatos && <th>Contato</th>}</tr></thead>
+          <thead><tr><th className="c-os">OS</th><th className="c-cli">Cliente</th><th className="c-maq">Máquina</th><th className="c-sit">Situação</th><th className="c-tempo">Tempo · prazo</th><th className="c-data">Data combinada</th><th className="num c-valor">Falta receber</th><th className="c-chance">Chance</th><th className="c-acao">Próxima ação</th><th className="c-doc">Documentos</th>{comContatos && <th className="c-reg">Contato</th>}</tr></thead>
           <tbody>
-            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : comBusca && !escondidas && !encMarcadas.length ? "Nenhuma OS aberta com essa busca. As já entregues ficam em Encerradas, junto das situações." : "Nenhuma OS com essa seleção."}</td></tr>}
-            {mostradas.slice(0, quantas).map((o) => <LinhaOs key={o.bling_id} o={o} datas={datas} gestor={gestor} registrar={comContatos ? registrar : undefined} parecida={comBusca && nota(o) >= PARECIDO}
-              retirada={retirada.porOs.get(o.bling_id)} marcada={retirada.escolhidas.includes(o)} ocupada={retirada.ocupadas.includes(o.bling_id)} barrada={porQueBarrada(o, retirada)} parou={retirada.parou}
-              pedir={retirada.ligada ? retirada.pedir : undefined} reimprimir={retirada.reimprimir} marcar={retirada.marcar} cancelar={retirada.cancelar} />)}
+            {mostradas.length === 0 && <tr className="pn-vazia"><td colSpan={11}>{buscandoEnc ? "Buscando…" : comBusca && !escondidas && !encMarcadas.length ? "Nenhuma OS aberta com essa busca." : "Nenhuma OS com essa seleção."}</td></tr>}
+            {mostradas.slice(0, quantas).map(linhaOs)}
+            {escondidas > 0 && <tr className="pn-sep"><td colSpan={11}><div className="pn-l" role="status"><strong data-teste="escondidas">{escondidas === 1 ? "Mais 1 OS desta busca, fora dos filtros" : `Mais ${escondidas} OS desta busca, fora dos filtros`}: {outrosFiltros.join(", ")}</strong>
+              <button type="button" className="pn-chip" onClick={verTodasDaBusca} data-teste="ver-escondidas">Tirar os filtros</button></div></td></tr>}
+            {foraDoFiltro.slice(0, PASSO).map(linhaOs)}
+            {achadasEntregues.length > 0 && <tr className="pn-sep" data-teste="entregues"><td colSpan={11}><strong>Já entregues ou encerradas ({achadasEntregues.length})</strong></td></tr>}
+            {achadasEntregues.slice(0, PASSO).map(linhaOs)}
+            {entregues && !achadasEntregues.length && <tr className="pn-sep"><td colSpan={11}><span role={entregues.erro ? "alert" : "status"} data-teste="estado-entregues">{entregues.erro ? "Não consegui procurar nas já entregues." : entregues.lista ? "Nenhuma já entregue com essa busca." : "Procurando nas já entregues…"}</span></td></tr>}
           </tbody>
         </table>
         {mostradas.length > quantas && <p className="pn-mais"><button type="button" onClick={() => setQuantas((q) => q + PASSO)} data-teste="mostrar-mais">Mostrar mais {Math.min(PASSO, mostradas.length - quantas)} de {mostradas.length - quantas}</button></p>}
+        </div>
       </section>
 
       {aberta && assuntoDe(aberta) && <Registrar key={aberta.bling_id} o={aberta} feriados={feriados} hoje={hoje} eu={eu} gestor={gestor} contatos={contatos.filter((c) => c.bling_id === aberta.bling_id)} desfazer={desfazer} salvou={salvou} onFechar={() => setAbertaId(null)} />}
@@ -301,8 +351,8 @@ function tirarAgora(agora: FiltrosPainel, tirar: Partial<FiltrosPainel>, visto: 
   return { [k]: (agora[k] as string[]).filter((y) => !saiu.includes(y)) };
 }
 
-function BotaoSituacao({ nome, qtd, on, onClick }: { nome: string; qtd: number; on: boolean; onClick: () => void }) {
-  return <button type="button" className={on ? "on" : ""} aria-pressed={on} onClick={onClick} data-sit={nome}>{on ? "✓ " : ""}{nome.charAt(0).toUpperCase() + nome.slice(1)}<em>{qtd.toLocaleString("pt-BR")}</em></button>;
+function CaixaSituacao({ nome, qtd, on, onChange }: { nome: string; qtd: number; on: boolean; onChange: () => void }) {
+  return <label className={on ? "on" : ""} data-sit={nome}><input type="checkbox" checked={on} onChange={onChange} /><span>{nome.charAt(0).toUpperCase() + nome.slice(1)}</span><em>{qtd.toLocaleString("pt-BR")}</em></label>;
 }
 
 function OrdemDaLista({ ordem, mudar }: { ordem: Ordem; mudar: (o: Ordem) => void }) {
@@ -327,6 +377,17 @@ function useCampo(valor: string, mudar: (v: string) => void) {
 }
 function Busca({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
   const campo = useCampo(valor, mudar);
+  // "/" leva à busca de qualquer ponto da tela; ao abrir, o cursor já está nela (só com mouse: no celular abriria o teclado).
+  const { ref } = campo;
+  useEffect(() => {
+    if (window.matchMedia("(pointer: fine)").matches) ref.current?.focus({ preventScroll: true });
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable], dialog, [role=dialog]")) return;
+      e.preventDefault(); ref.current?.focus(); ref.current?.select();
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [ref]);
   return <input type="search" className="pn-q" {...campo} placeholder="Procurar OS, cliente, telefone, máquina ou observação" aria-label="Procurar OS, cliente, telefone, máquina ou observação" data-teste="busca" />;
 }
 function Minimo({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
@@ -369,11 +430,11 @@ function Pessoas({ lista, datas, vendedores, meu, vend, marcar, contatos, eu }: 
 }
 
 type PropsResultado = {
-  x: Props; f: FiltrosPainel; feriados: ReadonlySet<string>; doVend: OsPainel[]; nomes: { nome: string; chave: string; grupo: GrupoOp }[];
+  x: Props; f: FiltrosPainel; feriados: ReadonlySet<string>; lista: OsPainel[]; nomes: { nome: string; chave: string; grupo: GrupoOp }[];
   ctx: Datas & { estadiaDesde: number }; mudar: (como: (f: FiltrosPainel) => FiltrosPainel) => void; consulta: string; nomeVendedor: (c: number) => string;
 };
 /** Metas do período e cartões do que está na loja agora (clicar filtra a lista; clicar de novo tira). */
-function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVendedor }: PropsResultado) {
+function Resultado({ x, f, feriados, lista, nomes, ctx, mudar, consulta, nomeVendedor }: PropsResultado) {
   const [per, setPer] = useState<PeriodoMeta>("mes");
   const { hoje, mes, resultado } = x;
   const um = f.vend.length === 1;
@@ -410,7 +471,13 @@ function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVe
       </div>
     );
   };
-  const doCartao = (g: string) => { const s = situacoesDoCartao(g, nomes); return s ? doVend.filter((o) => s.includes(o.situacao)) : g === "hoje" ? doVend.filter((o) => (o.data ?? "").slice(0, 10) === hoje) : doVend.filter((o) => cartaoProprio(g, o, ctx)); };
+  /** O cartão conta a lista que o clique dele mostra: os outros filtros marcados continuam valendo. */
+  const doCartao = (g: string) => {
+    const s = situacoesDoCartao(g, nomes);
+    if (s && !s.length) return [];
+    const p = filtro(s ? { ...f, sits: s } : g === "hoje" ? { ...f, per: "hoje", de: "", ate: "" } : { ...f, g }, ctx);
+    return lista.filter((o) => p(o));
+  };
   const cp = doCartao("componente"), ng = doCartao("negociacao"), pr = doCartao("concluidas"), pot = doCartao("potencial");
 
   const escolhido = (chave: string, pos: number) => {
@@ -439,6 +506,7 @@ function Resultado({ x, f, feriados, doVend, nomes, ctx, mudar, consulta, nomeVe
     <>
       <div className="pn-l pn-meta-cab">
         <h2>Resultado e loja agora</h2>
+        {chips(f, { hoje, meu: "", nomeVendedor }).some((c) => !("vend" in c.tirar)) && <small data-teste="nota-filtros">Metas e números do mês seguem só o vendedor. Os valores das OS na loja seguem todos os filtros.</small>}
         <span className="pn-seg pn-dir" role="group" aria-label="Período das metas" data-teste="periodo-metas">
           {([["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"]] as const).map(([v, t]) => <button type="button" key={v} className={per === v ? "on" : ""} aria-pressed={per === v} onClick={() => setPer(v)}>{t}</button>)}
         </span>
@@ -470,12 +538,12 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida, r
   const fechada = o.grupo === "encerradas", recusada = o.grupo === "recusadas", receber = aReceber(o);
   const data = o.dataPrevista, vencida = !fechada && !recusada && data != null && (data < datas.hoje || emRisco(o, datas));
   const cor = COR_SITUACAO[chaveDaSituacao(o.situacao)] ?? "";
-  const falou = acaoDoContato(o, datas.hoje), anotado = diaAnotado(o);
+  const falou = acaoDoContato(o, datas.hoje), anotado = diaAnotado(o), risco = emRisco(o, datas);
   return (
     <tr data-teste="linha-os" data-os={o.numero}>
       <td className="c-os"><BotaoResumo blingId={o.bling_id} numero={o.numero} comoNumero />{o.local !== undefined && <small className={o.local ? "pn-local" : ""} title={o.local ? "Local da máquina (campo Localização do Bling)" : "Sem local na última cópia do campo Localização do Bling"} data-teste="local">{o.local || "sem local"}</small>}</td>
-      <td className="c-cli">{o.cliente_id ? <Link href={`/?cliente=${o.cliente_id}`} prefetch={false} title="Abrir o cliente no Atendimento">{o.cliente}</Link> : <span className="pn-sv" title="A OS do Bling não está ligada a um cliente da base nova">{o.clienteBling || o.cliente}</span>}{o.telefone && <small className="pn-fone" data-teste="telefone">{formatarCelular(o.telefone)}</small>}{parecida && <small className="pn-tg am pn-parecida" data-teste="nome-parecido">nome parecido</small>}</td>
-      <td className="c-maq"><strong>{o.maquina}</strong>{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) && <small>{o.marca}</small>}</td>
+      <td className="c-cli"><div className={(o.clienteBling || o.cliente).length > 24 ? "longo" : ""}>{o.cliente_id ? <Link href={`/?cliente=${o.cliente_id}`} prefetch={false} title={`${o.cliente} (abrir no Atendimento)`}>{o.cliente}</Link> : <span className="pn-sv" title="A OS do Bling não está ligada a um cliente da base nova">{o.clienteBling || o.cliente}</span>}{o.telefone && " "}{o.telefone && <small className="pn-fone" data-teste="telefone">{formatarCelular(o.telefone)}</small>}{parecida && <small className="pn-tg am pn-parecida" data-teste="nome-parecido" title="Nome só parecido com o que foi digitado: confira o telefone">nome parecido</small>}</div></td>
+      <td className="c-maq"><div title={`${o.maquina}${o.marca ? ` · ${o.marca}` : ""}`}><strong>{o.maquina}</strong>{o.marca && !o.maquina.toLowerCase().includes(o.marca.toLowerCase()) && <small> {o.marca}</small>}</div></td>
       <td className="c-sit"><span className={`pn-tg ${cor}`}>{o.situacao.charAt(0).toUpperCase() + o.situacao.slice(1)}</span></td>
       <td className="c-tempo"><Tempo o={o} /></td>
       <td className="c-data" data-teste="data-combinada">{data ? <span className={vencida ? "pn-tg vm" : ""}>{data === datas.hoje ? "Hoje" : diaBr(data, datas.hoje)}</span> : <small>sem data</small>}{anotado && <small title="Dito pelo cliente e registrado aqui; ainda não é a Data prevista do Bling">cliente: {diaBr(anotado, datas.hoje)}</small>}</td>
@@ -488,10 +556,13 @@ const LinhaOs = memo(function LinhaOs({ o, datas, gestor, registrar, parecida, r
         {o.conferirPagamento && <small className="pn-tg am" title="As observações internas falam em pagamento sem um valor PG R$ / PAGOU R$ claro">conferir pagamento</small>}
       </td>
       <td className="c-chance">{o.chance && <span className={`chance pn-tg ${{ alta: "vd", media: "am", baixa: "vm" }[norm(o.chance.rotulo)] ?? ""}`} title={`${o.chance.pct}% de aprovação em OS parecidas (máquina, valor${o.cliente_id ? " e cliente" : ""})`}>{o.chance.rotulo}</span>}</td>
-      <td className="c-acao">{retirada ? null : falou ? <><strong className={falou.alerta ? "pn-verm" : ""}>{falou.titulo}</strong><small>{falou.nota}</small></> : <><strong className={o.faixa === "vermelho" ? "pn-verm" : ""}>{emRisco(o, datas) ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>
-        {emRisco(o, datas) && <small>{o.acao}</small>}</>}
-        {gestor && o.chave === "aprovada" && <Link href={`/pcp?picking=${o.bling_id}`} prefetch={false} className="pn-pick" data-teste="picking">Picking</Link>}
-        {pedir && !fechada && <LinhaRetirada o={o} hoje={datas.hoje} retirada={retirada} marcada={marcada} ocupada={ocupada} barrada={barrada} parou={parou} pedir={pedir} reimprimir={reimprimir} marcar={marcar} cancelar={cancelar} />}
+      <td className="c-acao">
+        {!retirada && <strong className={(falou ? falou.alerta : o.faixa === "vermelho") ? "pn-verm" : ""}>{falou ? falou.titulo : risco ? (data! < datas.hoje ? "Data vencida: combinar outra" : "Data chegando: confirmar com a oficina") : o.acao}</strong>}
+        <div className="pn-l2">
+          {!retirada && (falou ? falou.nota && <small title={falou.nota}>{falou.nota}</small> : risco && <small title={o.acao}>{o.acao}</small>)}
+          {gestor && o.chave === "aprovada" && <Link href={`/pcp?picking=${o.bling_id}`} prefetch={false} className="pn-pick" data-teste="picking">Picking</Link>}
+          {pedir && !fechada && <LinhaRetirada o={o} hoje={datas.hoje} retirada={retirada} marcada={marcada} ocupada={ocupada} barrada={barrada} parou={parou} pedir={pedir} reimprimir={reimprimir} marcar={marcar} cancelar={cancelar} />}
+        </div>
       </td>
       <td className="c-doc"><Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} /></td>
       {registrar && <td className="c-reg">{assuntoDe(o) && <button type="button" onClick={() => registrar(o)} data-teste="registrar" aria-label={`Registrar contato da OS ${o.numero}`}>Registrar</button>}</td>}

@@ -10,7 +10,7 @@ main:has(.painel-novo) { max-width: 1720px; }
 .pn-cx { background: #fff; border: 1px solid var(--pn-bd); border-radius: 10px; box-shadow: 0 1px 2px #0b2a4612; margin-top: 14px; }
 
 /* Botões do painel: neutros; o que está marcado fica azul claro com ✓ */
-.pn-seg button, .pn-sit button, .pn-fila button, .pn-pes button, .pn-chip, .pn-mais button, .pn-cx .gr { background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 7px; font-weight: 600; font-size: 14px; }
+.pn-seg button, .pn-fila button, .pn-pes button, .pn-chip, .pn-mais button, .pn-cx .gr { background: #fff; color: inherit; border: 1px solid var(--pn-bd); border-radius: 7px; font-weight: 600; font-size: 14px; }
 .painel-novo button:focus-visible, .painel-novo summary:focus-visible { outline: 3px solid #7db7ea; outline-offset: 1px; }
 .pn-seg { display: inline-flex; flex-wrap: wrap; background: #dfe8f0; border-radius: 9px; padding: 3px; gap: 2px; }
 .pn-seg button { border: 0; background: none; min-height: 34px; padding: 5px 11px; color: #3d5268; }
@@ -52,16 +52,10 @@ main:has(.painel-novo) { max-width: 1720px; }
 .pn-fila b { font-size: 26px; line-height: 1; font-weight: 800; color: var(--pn-az); }
 .pn-fila strong, .pn-fila small { display: block; }
 .pn-fila .f-ap b { color: #6a3fa0; } .pn-fila .f-ri b { color: #b3261e; } .pn-fila .f-pr b { color: #14704a; } .pn-fila .f-re b { color: #875300; }
-.pn-pes button:hover, .pn-fila button:hover, .pn-sit button:hover, .pn-mais button:hover { border-color: var(--pn-az); background: #f3f8fd; }
-.painel-novo .pn-pes .on, .painel-novo .pn-fila .on, .painel-novo .pn-sit .on, .painel-novo .pn-chip.on { background: var(--pn-azc); border-color: var(--pn-az); color: #0d4d85; }
+.pn-pes button:hover, .pn-fila button:hover, .pn-mais button:hover { border-color: var(--pn-az); background: #f3f8fd; }
+.painel-novo .pn-pes .on, .painel-novo .pn-fila .on, .painel-novo .pn-chip.on { background: var(--pn-azc); border-color: var(--pn-az); color: #0d4d85; }
 
 /* Situações, busca e filtros */
-.pn-sit { padding: 11px 14px 0; gap: 6px; }
-.pn-sit button { font-size: 13.5px; padding: 6px 9px; }
-.pn-sit em { font-style: normal; background: #e9eff5; border-radius: 5px; padding: 1px 7px; margin-left: 5px; }
-.pn-sit .on em { background: #fff; }
-.pn-sit .pn-abre { color: var(--pn-sv); }
-.pn-bus { padding: 10px 14px; gap: 9px; }
 .painel-novo .pn-q { flex: 1 1 300px; width: auto; height: 42px; border: 1px solid #c5d1dd; border-radius: 8px; background: #fff; padding: 0 13px; font-size: 16px; }
 .pn-b2 { padding-top: 0; }
 .pn-b2 .botao-periodo { padding: 8px 12px; font-size: 14px; }
@@ -73,11 +67,9 @@ main:has(.painel-novo) { max-width: 1720px; }
 .painel-novo .pn-chip:hover { border-color: var(--pn-az); background: var(--pn-azc); }
 .painel-novo .pn-limpa { background: #fff; border-color: #b9cfe3; }
 .pn-achou { padding: 9px 14px; border-bottom: 1px solid var(--pn-bd); background: #fff8e6; }
-.pn-visoes { padding: 8px 14px; border-bottom: 1px solid var(--pn-bd); }
-.pn-visoes form { display: inline-flex; }
 .pn-salvar { position: relative; }
 .pn-salvar summary { list-style: none; border-radius: 7px; }
-.pn-salvar form { right: auto; left: 0; top: 34px; }
+.pn-salvar form { position: static; margin-top: 6px; box-shadow: none; }
 
 /* Lista */
 .painel-novo .pn-tabela th { font-size: 13px; padding: 8px 8px; background: #fafcfd; border-bottom: 1px solid var(--pn-bd); white-space: nowrap; }
@@ -161,8 +153,85 @@ main:has(.painel-novo) { max-width: 1720px; }
 .pn-aviso button, .pn-jt .pn-chip { flex: none; }
 .painel-novo .pn-aviso button { background: #fff; color: #14293d; border: 0; border-radius: 7px; padding: 7px 12px; font-size: 14px; font-weight: 700; }
 
-/* Tela menor: cada OS vira um cartão */
-@media (max-width: 1250px) {
+/* Tabela primeiro (gestor, 01/01/2027): controles em duas linhas baixas; situações, filtros, tarefas e indicadores
+   recolhidos, abrindo por cima. No computador a tabela é sempre tabela, com uma linha por OS. */
+main:has(.pn-os) { padding: 8px 10px 12px; }
+.pn-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.pn-barra { position: sticky; top: 0; z-index: 30; background: #fff; border: 1px solid var(--pn-bd); border-radius: 10px 10px 0 0; }
+.pn-b1 { padding: 6px 8px; gap: 6px; }
+.painel-novo .pn-b1 .pn-q { height: 38px; flex: 1 1 320px; border: 2px solid var(--pn-az); font-weight: 600; }
+.painel-novo .pn-gb { background: #fff; color: inherit; border: 1px solid #c5d1dd; border-radius: 8px; height: 38px; padding: 0 10px; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+.painel-novo .pn-gb:hover:enabled { border-color: var(--pn-az); background: #f3f8fd; }
+.painel-novo .pn-gb:disabled { opacity: .45; cursor: default; }
+.painel-novo .pn-gb.on { background: var(--pn-azc); border-color: var(--pn-az); color: #0d4d85; }
+.pn-gb em, .pn-sel em { font-style: normal; background: #e9eff5; border-radius: 5px; padding: 1px 6px; margin-left: 4px; }
+.pn-barra .pn-res { padding: 2px 8px; border-bottom: 0; flex-wrap: nowrap; }
+.pn-barra .pn-res > strong, .pn-barra .pn-res > .pn-dir { flex: none; font-size: 13.5px; }
+.pn-barra .pn-res > [data-teste=filtros-ativos] { flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.pn-barra .pn-res .pn-chip { flex: none; padding: 1px 8px; }
+.pn-barra .pn-res .pn-seg { padding: 2px; }
+.pn-barra .pn-res .pn-seg button { min-height: 22px; padding: 0 8px; font-size: 12.5px; }
+.pn-gaveta { position: absolute; left: -1px; right: -1px; top: 100%; max-height: 70dvh; overflow: auto; background: #f5f8fb; border: 1px solid var(--pn-bd); border-radius: 0 0 10px 10px; padding: 4px 12px 12px; box-shadow: 0 14px 30px #0b2a4633; }
+.pn-gaveta:has(.periodo-quadro) { overflow: visible; }
+.pn-gaveta .pn-cx { margin-top: 8px; }
+.pn-estreita { left: auto; width: min(560px, 100%); padding-top: 10px; background: #fff; }
+.pn-sel-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 2px 10px; margin: 6px 0; }
+.painel-novo .pn-sel label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 5px 7px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.painel-novo .pn-sel label:hover { background: #f3f8fd; } .painel-novo .pn-sel label.on { background: var(--pn-azc); font-weight: 700; }
+.painel-novo .pn-sel input { width: 17px; height: 17px; margin: 0; flex: none; }
+.pn-sel em { margin-left: auto; font-size: 13px; }
+.pn-campos { display: flex; flex-wrap: wrap; gap: 10px 22px; padding-top: 8px; }
+.pn-campos > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; }
+.pn-lista { margin-top: 0; border-top: 0; border-radius: 0 0 10px 10px; }
+.painel-novo .pn-sep td { background: #fff8e6; height: 30px; }
+
+/* Cabendo inteira, a página rola e a barra e o cabeçalho ficam no alto; em janela estreita ou com zoom, a tabela
+   rola para o lado dentro da própria caixa. */
+@media (max-width: 1349px) and (min-width: 751px), (max-width: 750px) and (pointer: fine) {
+  .pn-rola { height: calc(100dvh - var(--pn-topo, 260px) - 8px); min-height: 300px; overflow: auto; }
+  .painel-novo .pn-rola .pn-tabela th { top: 0; }
+}
+@media (max-width: 750px) {
+  .pn-barra { position: relative; }
+  .painel-novo .pn-b1 .pn-q { flex-basis: 100%; }
+  .pn-barra .pn-res, .pn-barra .pn-res > .pn-dir, .pn-barra .pn-res > [data-teste=filtros-ativos] { flex-wrap: wrap; flex: 0 1 auto; }
+}
+@media not all and (max-width: 750px) and (pointer: coarse) {
+  /* Letra confortável e até duas linhas por célula; nome, máquina e próxima ação nunca são cortados (gestor, 01/01/2027). */
+  .painel-novo .pn-tabela { table-layout: fixed; min-width: 1325px; border-collapse: separate; border-spacing: 0; }
+  .painel-novo .pn-tabela th { position: sticky; top: var(--pn-barra, 90px); z-index: 3; padding: 4px 5px; font-size: 12px; letter-spacing: -.1px; }
+  .painel-novo .pn-tabela td { height: 44px; padding: 2px 5px; font-size: 13.5px; line-height: 1.25; overflow-wrap: anywhere; }
+  .painel-novo .pn-tabela tr > :first-child { padding-left: 10px; }
+  .painel-novo .pn-tabela small { font-size: 12.5px; line-height: 1.25; }
+  .pn-tabela th.c-os { width: 73px; } .pn-tabela th.c-cli, .pn-tabela th.c-maq { width: 13%; } .pn-tabela th.c-sit { width: 117px; } .pn-tabela th.c-tempo { width: 86px; } .pn-tabela th.c-data { width: 99px; }
+  .pn-tabela th.c-valor { width: 102px; } .pn-tabela th.c-chance { width: 56px; } .pn-tabela th.c-doc { width: 170px; } .pn-tabela th.c-reg { width: 86px; }
+  /* Os anexos são os mesmos, do mesmo tamanho; cabem cinco por linha para a OS com sacola não ocupar três. */
+  .painel-novo .pn-tabela .documentos { grid-template-columns: repeat(5, 30px); }
+  /* O número da OS acompanha a rolagem para o lado. */
+  .painel-novo .pn-tabela .c-os { position: sticky; left: 0; z-index: 2; background: #fff; } .painel-novo .pn-tabela th.c-os { z-index: 4; background: #fafcfd; } .pn-tabela tbody tr:hover .c-os { background: #eff7fe; }
+  /* Nome curto: telefone embaixo. Nome comprido: o telefone segue o nome na segunda linha. */
+  .pn-tabela .c-cli small { white-space: nowrap; } .pn-tabela .c-cli .longo small, .pn-tabela .c-maq small { display: inline; } .pn-tabela .c-cli small.pn-tg { display: inline-block; margin: 0; padding: 0 5px; }
+  .pn-tabela .pn-tg { padding: 2px 6px; font-size: 13px; } .pn-tabela .c-sit .pn-tg { line-height: 1.2; }
+  .pn-tabela .c-acao { min-width: 0; } .pn-tabela .c-acao > strong { font-size: 13px; }
+  .pn-l2 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  .pn-l2 > .pn-pick { margin: 0; padding: 1px 9px; }
+  .pn-l2 > .pn-rb { flex-wrap: nowrap; margin: 2px 0 0; gap: 10px; }
+  .painel-novo .pn-tabela .pn-rb button, .painel-novo .pn-tabela .pn-rb .pn-ret { padding: 3px 11px; }
+  .painel-novo .pn-tabela .pn-junto { padding: 0; } .painel-novo .pn-tabela .pn-junto input { width: 17px; height: 17px; }
+  .pn-tabela .pn-rt { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+  .pn-tabela .c-valor small.pn-tg { width: auto; margin: 0; text-align: center; font-size: 12px; }
+  .painel-novo .c-reg button { padding: 6px 8px; }
+}
+
+/* Monitor maior: letra de 14 e colunas mais folgadas. */
+@media (min-width: 1500px) {
+  .painel-novo .pn-tabela td, .painel-novo .pn-tabela .c-acao > strong { font-size: 14px; }
+  .painel-novo .pn-tabela th { font-size: 13px; }
+  .pn-tabela th.c-tempo { width: 100px; } .pn-tabela th.c-data { width: 112px; } .pn-tabela th.c-valor { width: 116px; } .pn-tabela th.c-sit { width: 126px; } .pn-tabela th.c-chance { width: 64px; }
+}
+
+/* Só no celular (tela de toque estreita) cada OS vira um cartão. */
+@media (max-width: 750px) and (pointer: coarse) {
   .pn-tabela thead { display: none; }
   .pn-tabela, .pn-tabela tbody { display: block; }
   .pn-tabela tbody tr { display: grid; grid-template-columns: 1fr 1fr; padding: 9px 6px; border-bottom: 1px solid var(--pn-bd); }

@@ -7,6 +7,7 @@ import { ehGarantiaFabrica } from "@/lib/os-para-bling";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { coresDasOs } from "@/lib/revisao-ia-servidor";
 import { soDigitos } from "@/lib/formatos";
+import { semPrefixoOs } from "@/lib/busca-painel";
 import { lerMarca, primeiraLinha } from "@/lib/padronizacao";
 import { grupoDaMaquina, hojeManaus } from "@/lib/atendimento";
 import {
@@ -173,16 +174,57 @@ export const contarEncerradas = unstable_cache(async (): Promise<SituacaoEncerra
  */
 export async function carregarEncerradas(ids: number[], periodo: { de: string; ate: string } | null): Promise<OsPainel[]> {
   if (!ids.length) return [];
-  const admin = clienteAdmin();
-  const sessao = await clienteDaSessao();
-  let q = admin
+  let q = clienteAdmin()
     .from("os_bling")
-    .select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id")
+    .select(COLUNAS_ENCERRADAS)
     .in("situacao_id", ids);
   if (periodo) q = q.gte("data", periodo.de).lte("data", `${periodo.ate}T23:59:59`);
   const { data, error } = await q.order("data", { ascending: false }).limit(MAX_ENCERRADAS);
   if (error) throw new Error(`Não consegui ler as OS encerradas: ${error.message}`);
-  const os = (data ?? []) as unknown as Linha[];
+  return montarEncerradas((data ?? []) as unknown as Linha[]);
+}
+
+/** Quantas OS cada caminho da busca traz, no máximo. */
+const MAX_BUSCA = 100;
+/**
+ * Busca nas OS já entregues ou encerradas, só quando alguém pede (gestor, 01/01/2027): número da OS, cliente
+ * (nome ou telefone, pela mesma busca de clientes do Atendimento), contato do Bling sem cadastro e máquina.
+ * Só leitura; quem decide o que aparece, e em que ordem, é a nota da busca na tela.
+ */
+export async function buscarEncerradas(texto: string): Promise<OsPainel[]> {
+  const q = semPrefixoOs(texto).slice(0, 80), palavras = semAcento(q).split(/[^A-Za-z0-9]+/).filter(Boolean), digitos = soDigitos(q);
+  if (palavras.join("").length < 3) return [];
+  const admin = clienteAdmin(), sessao = await clienteDaSessao();
+  const soNumero = /^[\d\s().+\-/]+$/.test(q);
+  const base = () => admin.from("os_bling").select(COLUNAS_ENCERRADAS).in("situacao_id", SITUACOES_FINAIS).order("data", { ascending: false }).limit(MAX_BUSCA);
+  const fim = digitos.slice(-8), contatos = admin.from("contatos_bling").select("bling_id").limit(30);
+  const [clientes, semCadastro] = await Promise.all([
+    sessao.rpc("buscar_clientes", { p_termo: q }),
+    soNumero ? (fim.length === 8 ? contatos.or(`celular.ilike.*${fim.slice(0, 4)}*${fim.slice(4)},telefone.ilike.*${fim.slice(0, 4)}*${fim.slice(4)}`) : null)
+      : palavras.reduce((c, p) => c.ilike("nome", `%${p}%`), contatos),
+  ]);
+  if (clientes.error) throw new Error(`Não consegui procurar os clientes: ${clientes.error.message}`);
+  if (semCadastro?.error) throw new Error(`Não consegui procurar os contatos: ${semCadastro.error.message}`);
+  const ids = ((clientes.data ?? []) as { id: string }[]).map((c) => c.id), idsBling = (semCadastro?.data ?? []).map((c) => Number(c.bling_id));
+  const partes = await Promise.all([
+    soNumero && digitos.length <= 6 ? base().ilike("numero", `%${digitos}%`) : null,
+    ids.length ? base().in("cliente_id", ids) : null,
+    idsBling.length ? base().is("cliente_id", null).in("contato_bling_id", idsBling) : null,
+    // "GBH 2-24", "gbh224" e "GBH 2 24" são a mesma máquina: qualquer coisa cabe entre letras e números.
+    soNumero ? null : base().ilike("equipamento", `%${palavras.flatMap((p) => p.match(/[A-Za-z]+|\d/g) ?? []).join("%")}%`),
+  ]);
+  const os = new Map<number, Linha>();
+  for (const r of partes) {
+    if (r?.error) throw new Error(`Não consegui procurar nas encerradas: ${r.error.message}`);
+    for (const o of (r?.data ?? []) as unknown as Linha[]) os.set(o.bling_id, o);
+  }
+  return montarEncerradas([...os.values()].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? "")));
+}
+
+const COLUNAS_ENCERRADAS = "bling_id, numero, data, data_prevista, situacao_nome, equipamento, total, cliente_id, contato_bling_id, observacoes_internas, observacoes_servico, vendedor:bruto->vendedor->id";
+/** Linhas do banco → OS encerradas do Painel. */
+async function montarEncerradas(os: Linha[]): Promise<OsPainel[]> {
+  const admin = clienteAdmin(), sessao = await clienteDaSessao();
   const blingIds = os.map((o) => o.bling_id);
   const clientesIds = [...new Set(os.map((o) => o.cliente_id).filter((x): x is string => Boolean(x)))];
   const [padroes, clientes, sacolas, semCadastro] = await Promise.all([

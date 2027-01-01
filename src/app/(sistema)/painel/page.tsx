@@ -1,5 +1,4 @@
 import { exigirComercial } from "@/lib/usuario";
-import { cookies } from "next/headers";
 import { hojeManaus } from "@/lib/atendimento";
 import { lerLocais } from "@/lib/local-maquina";
 import { nomeVendedorBling } from "@/lib/os-para-bling";
@@ -25,10 +24,9 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const p = await searchParams;
   const hoje = hojeManaus();
   const painel = carregarPainel();
-  const [dados, pref, encerradas, resultado, guardados, contatos, locais, usuarios, retiradas, saldos] = await Promise.all([
+  const [dados, pref, encerradas, resultado, contatos, locais, usuarios, retiradas, saldos] = await Promise.all([
     painel, preferenciasDoUsuario(usuario.id), contarEncerradas(),
     carregarResultado(hoje).catch((e) => { console.error("[painel] metas:", e instanceof Error ? e.message : e); return null; }),
-    cookies(),
     carregarContatos(painel.then((d) => new Set(d.lista.map((o) => o.bling_id))), hoje).catch(() => null),
     painel.then((d) => lerLocais(clienteAdmin(), d.lista.map((o) => o.bling_id))),
     gestor ? usuariosDoSistema() : [],
@@ -43,7 +41,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     ...(o.retirar ? { retirar: { ...o.retirar, saldo: saldos?.get(o.bling_id) } } : {}),
   }));
 
-  // Vendedor ligado a um código abre já com as dele ("Minhas").
+  // Vendedor ligado a um código tem o botão "Minhas"; o Painel abre sem filtro (gestor, 01/01/2027).
   const meu = [...vendedores.values()].find((v) => v.usuario_id === usuario.id)?.codigo ?? null;
   const abertas = new Map<number, number>();
   for (const o of dados.lista) if (o.vendedor != null) abertas.set(o.vendedor, (abertas.get(o.vendedor) ?? 0) + 1);
@@ -63,7 +61,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
       {(p.erro === "vendedor" || p.erro === "visao") && <p className="mensagem erro pequeno" role="alert">Não consegui salvar.</p>}
 
       <PainelNovo
-        hoje={hoje} gestor={gestor} meu={meu == null ? "" : String(meu)} sitsGuardadas={lerCookie(guardados.get("painel_sits")?.value)}
+        hoje={hoje} gestor={gestor} meu={meu == null ? "" : String(meu)}
         lista={lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
         vendedores={codigos.map((c) => ({ codigo: c, nome: vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`, usuario_id: vendedores.get(c)?.usuario_id ?? null }))}
         mes={dados.mes} resultado={resultado} estadiaDesde={dados.estadia.a_partir_do_dia} cartoes={pref.cartoes} visoes={pref.visoes}
@@ -106,16 +104,11 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
                   </form>
                 );
               })}
-              <p className="suave pequeno">Ligar ao usuário faz o vendedor abrir o painel já com as OS dele (&quot;Minhas&quot;). Nome vazio volta a mostrar o código.</p>
+              <p className="suave pequeno">Ligar ao usuário dá ao vendedor o botão &quot;Minhas&quot; e o resumo dele. Nome vazio volta a mostrar o código.</p>
             </div>
           )}
         </details>
       )}
     </div>
   );
-}
-
-/** O navegador pode guardar um valor estragado: sem escolha, em vez de derrubar a tela. */
-function lerCookie(v: string | undefined): string {
-  try { return decodeURIComponent(v ?? ""); } catch { return ""; }
 }
