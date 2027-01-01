@@ -13,7 +13,7 @@ const B: [string, string][] = [
 ];
 const C: [string, string][] = [
   ["preparar", "Conferir caminhos e saldos (só leitura)"], ["criar", "Criar a OS C cortando a ligação no meio"], ["nao-chega", "Envio que não chega ao Bling, com reenvio"],
-  ["zerados", "Itens cobertos a zero"], ["localizacao", "Escrever a localização e depois trocar"], ["sucata", "Encerrar em Sucata"],
+  ["outra-marca", "Peça de outra marca, sem cadastro, com preço"], ["zerados", "Itens cobertos a zero"], ["localizacao", "Escrever a localização e depois trocar"], ["sucata", "Encerrar em Sucata"],
 ];
 
 export const dynamic = "force-dynamic";

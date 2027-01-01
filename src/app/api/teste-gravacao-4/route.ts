@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       for (const s of por) { await pausa(); await blingEscrever("PATCH", `/ordens/servico/${id}/situacoes/${s}`); }
       const lida = await ler(id), depois = await saldos();
       // Mudar a situação não pode mexer em mais nada, nem no saldo.
-      const difs = difsGerais(antes, lida, ["situacao"]);
+      const difs = difsGerais(antes, lida, passo === "sucata" ? ["situacao", "dataConclusao"] : ["situacao"]); // Sucata preenche a conclusão
       const igual = JSON.stringify(saldosAntes) === JSON.stringify(depois);
       if (!igual) difs.push({ campo: "saldo das peças", enviado: JSON.stringify(saldosAntes), noBling: JSON.stringify(depois) });
       return Response.json({ ok: Number(lida.situacao?.id) === alvo && !difs.length, id, difs, saldos: depois, lida: ver(lida) });
@@ -135,6 +135,16 @@ export async function POST(req: Request) {
       const r1 = await gravarEConferir(id, antes, T4.zerados, marca, { categoria: { id: CATEGORIA_GARANTIA } });
       const cat = Number((await ler(id) as { categoria?: { id?: number } }).categoria?.id);
       return Response.json({ ...r1, ok: r1.ok && cat === CATEGORIA_GARANTIA, categoria: cat });
+    }
+    if (os === "C" && passo === "outra-marca") {
+      // Decisão de 01/01/2027: peça de outra marca, sem cadastro, com o preço que o consultor definiu.
+      const avulsa = { produto: { codigo: COD_SEM_CADASTRO, nome: "PECA DE TESTE OUTRA MARCA" }, quantidade: 2, precoLista: 45.5, valorUnitario: 45.5, desconto: 0 };
+      const base = campos(T4.reenvio) as { pecas: unknown[]; total: number; totalPecas: number };
+      const soltosAntes = await produtosSoltos(), certo = Math.round((base.total + 91) * 100) / 100;
+      await pausa();
+      await enviar(id, antes, T4.reenvio, { pecas: [...base.pecas, avulsa], total: certo, totalPecas: Math.round((base.totalPecas + 91) * 100) / 100 });
+      const lida = await ler(id), nasceram = (await produtosSoltos()) - soltosAntes, soma = somaDaTela(lida);
+      return Response.json({ ok: nasceram === 0 && soma === certo && Number(lida.total) === certo, id, certo, produtosCriados: nasceram, lida: ver(lida) });
     }
     if (os === "C" && passo === "localizacao") {
       let atual = antes; const passos: string[] = [];
