@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { exigirGestor, exigirComercial } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
-import { carregarEncerradas, contarEncerradas, type OsPainel } from "./dados";
+import { buscarEncerradas, carregarEncerradas, contarEncerradas, type OsPainel } from "./dados";
 import { cartoesValidos, CARTOES_ESCOLHA } from "@/lib/painel";
 
 /**
@@ -86,4 +86,10 @@ export async function lerEncerradas(nomes: string[], periodo: { de: string; ate:
   if (!Array.isArray(nomes) || (periodo && !(dia.test(periodo.de) && dia.test(periodo.ate)))) return [];
   const ids = (await contarEncerradas()).filter((e) => nomes.includes(e.nome)).map((e) => e.id);
   return carregarEncerradas(ids, periodo);
+}
+
+/** "Procurar nas já entregues" (gestor, 01/01/2027): a busca do Painel nas OS encerradas. Só leitura. */
+export async function procurarEncerradas(q: string): Promise<OsPainel[]> {
+  await exigirComercial();
+  return typeof q === "string" ? buscarEncerradas(q) : [];
 }

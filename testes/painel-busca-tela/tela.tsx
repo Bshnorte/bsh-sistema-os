@@ -20,8 +20,9 @@ const lista = [
   os("94810", "Em aberto", "João da Silva Exemplo", "92991230004", "LIXADEIRA GSS 140", "Bosch"),
   os("94811", "serviço concluído", "Cliente não ligado", "92991230005", "PLAINA KP0800", "Makita", { cliente_id: null, clienteBling: "Wellington Teste" }),
 ];
+(window as unknown as { __entregues: OsPainel[] }).__entregues = [os("91200", "Finalizada", "Maxwel de Almeida Exemplo", "92991230001", "FURADEIRA HP1640", "Makita", { grupo: "encerradas", chave: "encerrada", dias: null })];
 createRoot(document.getElementById("raiz")!).render(
-  <PainelNovo hoje="2026-12-31" gestor={location.hash !== "#vendedor"} meu={location.hash === "#vendedor" ? "1" : ""} sitsGuardadas="" lista={lista} encerradas={[{ id: 641, nome: "Finalizada", qtd: 900 }]} maxEncerradas={500}
+  <PainelNovo hoje="2026-12-31" gestor={location.hash !== "#vendedor"} meu={location.hash === "#vendedor" ? "1" : ""} lista={lista} encerradas={[{ id: 641, nome: "Finalizada", qtd: 900 }]} maxEncerradas={500}
     vendedores={[{ codigo: 1, nome: "Vendedor Um", usuario_id: "u1" }, { codigo: 2, nome: "Vendedor Dois", usuario_id: "u2" }]}
     mes={{ metrica: { mediaDia: 1, mediaMesAnterior: 1, mediaAno: 1 } as never, aprovacao: 0.8, ticket: 300, hoje: 0 }} resultado={null} estadiaDesde={8} cartoes={["atrasadas", "em_aberto"]} visoes={[]} eu="u1" contatos={[]} retiradas={null} />,
 );

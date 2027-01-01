@@ -90,11 +90,13 @@ const itens = [
   await p.click('nav >> text=Painel'); await p.waitForSelector('[data-teste=cartoes]');
   // Os filtros agem na hora, sem ir ao servidor: espera só a lista desenhar.
   const pronto = () => p.waitForTimeout(350);
+  /** Indicadores, tarefas, situações e filtros ficam em gavetas: abre a pedida, se ainda não estiver. */
+  const abre = async (k, pg = p) => { if (!(await pg.locator(`[data-teste=gaveta-${k}]`).count())) await pg.click(`[data-teste=abrir-${k}]`); };
   const abrir = async (q = '') => { await p.goto(B + '/painel' + q); await p.waitForSelector('[data-teste=resumo]'); await pronto(); };
   const txt = async (s) => (await p.locator(s).innerText()).replace(/\s+/g, ' ');
   const nums = async () => (await p.locator('[data-teste=linha-os]').evaluateAll((l) => l.map((x) => x.dataset.os))).filter((x) => /^9[78]\d{3}$/.test(x)).sort();
   const linha = (n) => p.locator(`[data-teste=linha-os][data-os="${n}"]`);
-  const situacao = (n) => p.locator(`[data-teste=situacoes] button[data-sit="${n}"]`);
+  const situacao = (n) => p.locator(`[data-teste=situacoes] label[data-sit="${n}"] input`);
   const seg = (k, v) => p.locator(`[data-teste=seg-${k}] button[data-v="${v}"]`);
   const fila = (k) => p.locator(`[data-teste=fila-${k}]`);
 
@@ -104,21 +106,21 @@ const itens = [
   const cab = await p.locator('[data-teste=lista-painel] th').allInnerTexts();
   ok(cab.join('|') === 'OS|Cliente|Máquina|Situação|Tempo · prazo|Data combinada|Falta receber|Chance|Próxima ação|Documentos|Contato', 'as 9 colunas de sempre mais Data combinada: ' + cab.join('|'));
   ok((await linha('97001').locator('[data-teste=local]').innerText()) === 'B-04' && (await linha('97002').locator('[data-teste=local]').innerText()) === 'sem local', 'local da máquina embaixo do número da OS');
-  const conc = await txt('[data-teste=cartao-concluidas]');
+  await abre('numeros'); const conc = await txt('[data-teste=cartao-concluidas]');
   ok(conc.includes('R$ 530') && conc.includes('2 OS'), 'Prontas: falta receber 280 + 250 (sinal sem valor não abate): ' + conc);
-  const comp = await txt('[data-teste=cartao-componente]');
+  await abre('numeros'); const comp = await txt('[data-teste=cartao-componente]');
   ok(comp.includes('1.200') && comp.includes('2 OS'), 'Aguardando componentes: PG R$ 300 de 2 OS abatido uma vez: ' + comp);
-  const neg = await txt('[data-teste=cartao-negociacao]');
+  await abre('numeros'); const neg = await txt('[data-teste=cartao-negociacao]');
   ok(neg.includes('R$ 590') && neg.includes('2 OS'), 'Em negociação: 410 + 180: ' + neg);
-  const pot = await txt('[data-teste=cartao-potencial]');
+  await abre('numeros'); const pot = await txt('[data-teste=cartao-potencial]');
   ok(pot.includes('3.550'), 'Potencial = prontas 530 + componentes 1.200 + aprovadas 600 + 320 + 900: ' + pot);
   // Metas: 300 máquinas, 270 aprovações, R$ 94.500
-  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
-  const metas = (await txt('[data-teste=meta-entradas]')) + ' | ' + (await txt('[data-teste=meta-aprovacoes]')) + ' | ' + (await txt('[data-teste=meta-valor]'));
+  await abre('numeros'); await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
+  await abre('numeros'); const metas = (await txt('[data-teste=meta-entradas]')) + ' | ' + (await txt('[data-teste=meta-aprovacoes]')) + ' | ' + (await txt('[data-teste=meta-valor]'));
   ok(metas.includes('Meta 300') && metas.includes('Meta 270') && metas.includes('Meta R$ 94.500'), 'metas do mês: ' + metas);
-  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Semana' }).click(); await pronto();
-  ok(!(await txt('[data-teste=meta-valor]')).includes('94.500') || /Meta/.test(await txt('[data-teste=meta-valor]')), 'semana reparte a meta: ' + (await txt('[data-teste=meta-entradas]')));
-  ok(await p.locator('[data-teste=cartao-escolha-0]').count() === 1 && await p.locator('[data-teste=cartao-escolha-1]').count() === 1, '2 cartões escolhidos (padrão: atrasadas, em aberto)');
+  await abre('numeros'); await p.locator('[data-teste=periodo-metas] button', { hasText: 'Semana' }).click(); await pronto();
+  await abre('numeros'); ok(!(await txt('[data-teste=meta-valor]')).includes('94.500') || /Meta/.test(await txt('[data-teste=meta-valor]')), 'semana reparte a meta: ' + (await txt('[data-teste=meta-entradas]')));
+  await abre('numeros'); ok(await p.locator('[data-teste=cartao-escolha-0]').count() === 1 && await p.locator('[data-teste=cartao-escolha-1]').count() === 1, '2 cartões escolhidos (padrão: atrasadas, em aberto)');
   const l1 = (await linha('97001').innerText()).replace(/\s+/g, ' ');
   ok(l1.includes('R$ 280,00') && l1.includes('pago R$ 200,00'), 'linha mostra falta e pago: ' + l1);
   ok((await linha('97002').innerText()).includes('conferir pagamento'), 'sinal sem valor: selo conferir pagamento');
@@ -138,22 +140,22 @@ const itens = [
   } await p.setViewportSize({ width: 1440, height: 900 }); }
 
   // Fazer hoje
-  ok((await fila('ap').innerText()).startsWith('1') && (await fila('ri').innerText()).startsWith('1') && (await fila('pr').innerText()).startsWith('2') && (await fila('re').innerText()).startsWith('1') && (await fila('tx').innerText()).startsWith('1'),
+  await abre('hoje'); ok((await fila('ap').innerText()).startsWith('1') && (await fila('ri').innerText()).startsWith('1') && (await fila('pr').innerText()).startsWith('2') && (await fila('re').innerText()).startsWith('1') && (await fila('tx').innerText()).startsWith('1'),
     'Fazer hoje conta cada fila');
-  await fila('ap').click(); await fila('ri').click(); await pronto();
+  await abre('hoje'); await fila('ap').click(); await fila('ri').click(); await pronto();
   ok((await nums()).join() === '97003,97006', 'duas filas marcadas juntas: ' + (await nums()).join());
   await p.click('[data-teste=limpar]'); await pronto();
   ok((await nums()).length === 14, 'Limpar tudo volta a lista inteira');
 
   // Registrar o contato com o cliente
   const psqlLer = (sql) => require('child_process').execFileSync('psql', [DB, '-Atc', sql]).toString().trim();
-  const reg = async (n, op) => { await linha(n).locator('[data-teste=registrar]').click(); await p.click(`.pn-jan [data-op=${op}]`); };
+  await p.keyboard.press('Escape'); const reg = async (n, op) => { await linha(n).locator('[data-teste=registrar]').click(); await p.click(`.pn-jan [data-op=${op}]`); };
   const salvo = async (n) => { await p.waitForFunction((n) => document.querySelector('[data-teste=aviso-contato]')?.innerText.includes(`OS ${n}`), n); await pronto(); return txt('[data-teste=aviso-contato]'); };
   const noBanco = (n) => psqlLer(`select fila, resultado, dia is not null, volta_em > (now() at time zone 'America/Manaus')::date, coalesce(obs,''), desfeito_em is not null from public.painel_contatos where numero = '${n}' order by id desc limit 1`);
   const copiaBling = () => psqlLer("select md5(string_agg(t::text, ',' order by bling_id)) from public.os_bling t where bling_id between 770000 and 779999");
   const antes = copiaBling();
   ok(await linha('97008').locator('[data-teste=registrar]').count() === 0 && await linha('97006').locator('[data-teste=registrar]').count() === 1, 'Registrar só onde há o que perguntar ao cliente');
-  await linha('97006').locator('[data-teste=registrar]').click();
+  await p.keyboard.press('Escape'); await linha('97006').locator('[data-teste=registrar]').click();
   ok(await p.locator('.pn-jan [data-op]').count() === 6, 'aguardando aprovação: 6 respostas');
   await p.click('.pn-jan [data-op=aceitou]');
   ok(await p.locator('.pn-jan [data-val]').count() === 3, 'aceitou pede o dia da retirada');
@@ -162,18 +164,18 @@ const itens = [
   ok((await txt('.pn-jan [role=alert]')).includes('Escolha o dia'), 'sem dia não salva');
   await p.keyboard.press('Escape'); await pronto();
   ok(await p.locator('.pn-jan').count() === 0 && noBanco('97006') === '', 'Esc fecha sem registrar');
-  await linha('97006').locator('[data-teste=registrar]').click(); await p.fill('[data-teste=contato-obs]', 'Ligar à tarde');
+  await p.keyboard.press('Escape'); await linha('97006').locator('[data-teste=registrar]').click(); await p.fill('[data-teste=contato-obs]', 'Ligar à tarde');
   await p.evaluate(() => { const b = document.querySelector('.pn-jan [data-op=nao_respondeu]'); b.click(); b.click(); });
   const av = await salvo('97006');
   ok(av.includes('Não respondeu') && av.includes('Volta à fila'), 'aviso diz o que foi salvo e quando volta: ' + av);
   ok(noBanco('97006') === 'ap|nao_respondeu|f|t|Ligar à tarde|f', 'gravou no banco com a observação: ' + noBanco('97006'));
   ok(psqlLer('select count(*) from public.painel_contatos where bling_id between 770000 and 779999') === '1', 'clique duplo grava uma vez só');
-  ok((await fila('ap').innerText()).startsWith('0') && (await fila('de').innerText()).startsWith('1') && (await txt('[data-teste=resumo-pessoas]')).includes('Feitos hoje: 1'), 'saiu do Fazer hoje, entrou em Voltam outro dia e contou: ' + await txt('[data-teste=resumo-pessoas]'));
+  await abre('hoje'); ok((await fila('ap').innerText()).startsWith('0') && (await fila('de').innerText()).startsWith('1') && (await txt('[data-teste=resumo-pessoas]')).includes('Feitos hoje: 1'), 'saiu do Fazer hoje, entrou em Voltam outro dia e contou: ' + await txt('[data-teste=resumo-pessoas]'));
   ok((await linha('97006').innerText()).includes('Volta à fila'), 'próxima ação mostra o dia da volta');
-  await fila('de').click(); await pronto();
+  await abre('hoje'); await fila('de').click(); await pronto();
   ok((await nums()).join() === '97006', 'Voltam outro dia filtra a lista');
   await abrir();
-  ok((await fila('de').innerText()).startsWith('1') && (await linha('97006').innerText()).includes('Não respondeu'), 'continua registrado ao reabrir');
+  await abre('hoje'); ok((await fila('de').innerText()).startsWith('1') && (await linha('97006').innerText()).includes('Não respondeu'), 'continua registrado ao reabrir');
   await reg('97006', 'nao_respondeu'); await salvo('97006');
   ok((await linha('97006').innerText()).includes('2ª vez'), 'segunda tentativa aparece contada');
   await p.click('[data-teste=desfazer]'); await p.waitForFunction(() => document.querySelector('[data-teste=aviso-contato]')?.innerText.includes('desfeito'));
@@ -182,17 +184,17 @@ const itens = [
   ok(av3.includes('nova data no Bling') && (await linha('97003').innerText()).includes('Lançar a nova data no Bling') && (await linha('97003').locator('[data-teste=data-combinada]').innerText()).includes('cliente:'), 'nova data: lembra de lançar no Bling e mostra o dia dito: ' + av3);
   if (shots) for (const w of [1536, 1280]) { await p.setViewportSize({ width: w, height: 900 }); await p.screenshot({ path: `${shots}/contato-lista-${w}.png`, fullPage: true }); } await p.setViewportSize({ width: 1440, height: 900 });
   await reg('97010', 'nao_quer'); await salvo('97010');
-  ok((await fila('re').innerText()).startsWith('0') && (await nums()).includes('97010'), 'não quer mesmo: sai da recuperação e fica na lista');
+  await abre('hoje'); ok((await fila('re').innerText()).startsWith('0') && (await nums()).includes('97010'), 'não quer mesmo: sai da recuperação e fica na lista');
   await reg('97001', 'vem_buscar'); await p.locator('.pn-jan [data-val]').last().click(); await salvo('97001');
   ok(noBanco('97001').startsWith('pr|vem_buscar|t|t'), 'vem buscar: guarda o dia');
-  await p.click('[data-teste=historico]');
+  await abre('hoje'); await p.click('[data-teste=historico]');
   ok(await p.locator('.pn-jan [data-teste=contato]').count() === 4, 'histórico com quem, quando e o quê');
   if (shots) await p.screenshot({ path: shots + '/contato-historico.png' });
   await p.keyboard.press('Escape');
   ok(antes === copiaBling(), 'nenhum registro mexe na cópia das OS do Bling');
   // Mudou de situação no Bling com a tela aberta: não grava resposta que não serve mais.
   psql("update public.os_bling set situacao_nome = 'Aprovada', situacao_id = 9002 where bling_id = 770006");
-  await linha('97006').locator('[data-teste=registrar]').click(); await p.click('.pn-jan [data-op=caro]'); await p.waitForSelector('.pn-jan [role=alert]');
+  await p.keyboard.press('Escape'); await linha('97006').locator('[data-teste=registrar]').click(); await p.click('.pn-jan [data-op=caro]'); await p.waitForSelector('.pn-jan [role=alert]');
   ok((await txt('.pn-jan [role=alert]')).includes('A OS mudou para'), 'situação mudou no Bling: avisa e não grava');
   await p.setViewportSize({ width: 390, height: 844 }); if (shots) await p.screenshot({ path: shots + '/contato-390.png' });
   ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.querySelector('.pn-jan').scrollWidth <= document.querySelector('.pn-jan').clientWidth), 'janela sem rolagem lateral no celular');
@@ -205,14 +207,14 @@ const itens = [
   await abrir();
 
   // Documentos
-  await linha('97001').locator('[data-teste=doc-orcamento]').click();
+  await p.keyboard.press('Escape'); await linha('97001').locator('[data-teste=doc-orcamento]').click();
   await p.waitForSelector('[data-teste=janela-documento] .tabela-orcamento');
   const orc = (await p.locator('[data-teste=janela-documento]').innerText()).replace(/\s+/g, ' ');
   ok(orc.includes('INDUZIDO GBH 2-24') && orc.includes('Falta receber R$ 280,00'), 'orçamento abre por cima com itens e falta');
   if (shots) await p.screenshot({ path: shots + '/painel-orcamento.png' });
   await p.keyboard.press('Escape');
   ok(await p.locator('[data-teste=janela-documento]').count() === 0, 'Esc fecha o documento');
-  await linha('97003').locator('[data-teste=doc-tecnico]').click();
+  await p.keyboard.press('Escape'); await linha('97003').locator('[data-teste=doc-tecnico]').click();
   await p.waitForSelector('[data-teste=janela-documento] .texto-doc');
   ok((await p.locator('.texto-doc').innerText()).includes('Induzido em curto'), 'observação do técnico abre');
   await p.locator('.sobreposto .fechar').click();
@@ -221,19 +223,19 @@ const itens = [
   // Sacola (27/12): só nas OS com sacola ou peça separada; o clique mostra dentro e faltando, sem valores
   ok(await linha('97005').locator('[data-teste=doc-sacola]').innerText().then((t) => /S7/.test(t)), 'sacola: ícone com o número S7');
   ok(await linha('97003').locator('[data-teste=doc-sacola]').count() === 0 && !/S\d/.test(await linha('97004').locator('[data-teste=doc-sacola]').innerText()), 'sacola: sem ícone quando não há; sem número depois da oficina');
-  await linha('97005').locator('[data-teste=doc-sacola]').click();
+  await p.keyboard.press('Escape'); await linha('97005').locator('[data-teste=doc-sacola]').click();
   await p.waitForSelector('[data-teste=sacola-dentro]');
   const sac = (await p.locator('[data-teste=janela-documento]').innerText()).replace(/\s+/g, ' ');
   ok(/Sacola S7/.test(sac) && /ROLAMENTO TESTE 1 de 2 Estoque/.test(sac) && /Faltam.*ROLAMENTO TESTE 1 falta, a comprar.*ESCOVA TESTE 1 a separar/.test(sac) && !/R\$/.test(sac), 'sacola: dentro, faltando e sem valores (' + sac + ')');
   if (shots) await p.screenshot({ path: shots + '/painel-sacola.png' });
   await p.keyboard.press('Escape');
-  await linha('97004').locator('[data-teste=doc-sacola]').click();
+  await p.keyboard.press('Escape'); await linha('97004').locator('[data-teste=doc-sacola]').click();
   await p.waitForSelector('[data-teste=sacola-dentro]');
   ok(/já foram para a oficina/.test(await p.locator('[data-teste=janela-documento]').innerText()), 'sacola: depois da oficina, a lista continua');
   await p.keyboard.press('Escape');
 
   // Resumo da OS (13/12): nº da OS clicável e 📋 em Documentos abrem tudo da OS por cima
-  await linha('97001').locator('[data-teste=numero-resumo]').click();
+  await p.keyboard.press('Escape'); await linha('97001').locator('[data-teste=numero-resumo]').click();
   await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
   const res = (await p.locator('[data-teste=resumo-os]').innerText()).replace(/\s+/g, ' ');
   ok(res.includes('OS 97001') && res.includes('INDUZIDO GBH 2-24') && /Falta receber R\$ 280,00/.test(res) && /Pago R\$ 200,00/.test(res),
@@ -243,37 +245,35 @@ const itens = [
   if (shots) await p.locator('[data-teste=resumo-os]').screenshot({ path: shots + '/resumo-os.png' });
   await p.keyboard.press('Escape');
   ok(await p.locator('[data-teste=resumo-os]').count() === 0, 'Esc fecha o Resumo');
-  await linha('97003').locator('[data-teste=doc-resumo]').click();
+  await p.keyboard.press('Escape'); await linha('97003').locator('[data-teste=doc-resumo]').click();
   await p.waitForSelector('[data-teste=resumo-os] [data-teste=resumo-dados]');
   ok((await p.locator('[data-teste=resumo-os]').innerText()).includes('Induzido em curto'), '📋 em Documentos abre o Resumo (observação do técnico)');
   await p.click('[data-teste=fechar-resumo]');
 
   // Cartões e situações: um clique marca, outro desmarca, várias ao mesmo tempo
-  await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
-  ok((await nums()).join() === '97014,97015' && await situacao('Aguardando componentes').getAttribute('aria-pressed') === 'true', 'clicar no cartão marca a situação dele');
-  await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
+  await abre('numeros'); await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
+  ok((await nums()).join() === '97014,97015' && (await txt('[data-teste=abrir-sits]')).includes('Aguardando componentes'), 'clicar no cartão marca a situação dele');
+  await abre('numeros'); await p.locator('[data-teste=cartao-componente] .gr').click(); await pronto();
   ok((await nums()).length === 14, 'clicar de novo no cartão tira');
   // Dois cliques no mesmo instante: nenhum se perde
-  await p.evaluate(() => { for (const s of ['Em aberto', 'Aguardando aprovação']) document.querySelector(`[data-teste=situacoes] button[data-sit="${s}"]`).click(); });
+  await abre('sits'); await p.evaluate(() => { for (const s of ['Em aberto', 'Aguardando aprovação']) document.querySelector(`[data-teste=situacoes] label[data-sit="${s}"] input`).click(); });
   await pronto();
   ok((await nums()).join() === '97006,97008,97009,97013', 'Em aberto + Aguardando aprovação, mesmo clicando rápido: ' + (await nums()).join());
-  ok((await p.locator('[data-teste=filtros-ativos] button').count()) === 3, 'cada escolha aparece com ✕, mais o Limpar tudo');
-  await situacao('Em aberto').click(); await pronto();
+  ok((await p.locator('[data-teste=filtros-ativos] button').count()) === 2, 'cada escolha aparece com ✕');
+  await abre('sits'); await situacao('Em aberto').click(); await pronto();
   ok((await nums()).join() === '97006', 'clicar de novo desmarca só aquela');
   if (shots) await p.screenshot({ path: shots + '/painel-situacoes.png' });
-  await abrir();
-  ok((await nums()).join() === '97006', 'a escolha de situações vale na próxima abertura do Painel');
   await p.locator('[data-teste=filtros-ativos] button').first().click(); await pronto();
   ok((await nums()).length === 14, '✕ tira a situação');
-  await abrir(); ok((await nums()).length === 14, 'e continua tirada na próxima abertura');
-  await seg('marca', 'Makita').click(); await seg('marca', 'outras').click(); await pronto();
+  await abre('sits'); await situacao('Em aberto').click(); await pronto(); await abrir(); ok((await nums()).length === 14, 'o Painel sempre abre sem filtro');
+  await abre('filtros'); await seg('marca', 'Makita').click(); await seg('marca', 'outras').click(); await pronto();
   ok((await nums()).join() === '97002,97006,97009', 'Makita + Outras marcas: ' + (await nums()).join());
   await p.reload(); await p.waitForSelector('[data-teste=resumo]'); await pronto();
   ok((await nums()).join() === '97002,97006,97009', 'recarregar a página mantém os filtros');
   await p.click('nav >> text=Painel'); await pronto(); await p.waitForFunction(() => !location.search); await pronto();
   ok((await nums()).length === 14, 'clicar em Painel no menu abre sem filtro');
   // Encerradas só carregam quando marcadas
-  await p.click('[data-teste=ver-encerradas]'); await situacao('Finalizada').click(); await linha('97012').waitFor();
+  await abre('sits'); await situacao('Finalizada').click(); await linha('97012').waitFor();
   const fin = await nums();
   ok(fin.includes('97012') && fin.some((x) => x.startsWith('980')) && fin.every((x) => x === '97012' || x.startsWith('980')), 'marcar Finalizada carrega as finalizadas: ' + fin.length + ' OS');
   ok((await p.textContent('[data-teste=lista-painel]')).includes('total R$'), 'encerrada mostra o total da OS');
@@ -285,11 +285,11 @@ const itens = [
   ok(await buscar('painel teste carlos') !== '' && (await buscar('pix 01/12')) === '97001', 'busca por cliente e por observação interna');
   await p.fill('[data-teste=busca]', ''); await p.waitForTimeout(600);
   ok((await nums()).length === 14, 'apagar a busca volta a lista');
-  await p.fill('[data-teste=minimo]', '900'); await p.waitForTimeout(600);
+  await abre('filtros'); await p.fill('[data-teste=minimo]', '900'); await p.waitForTimeout(600);
   ok((await nums()).join() === '97005', 'mínimo R$ 900: ' + (await nums()).join());
   // Data de entrada: atalhos e o calendário no estilo do Bling (13/12)
   await abrir();
-  const abrirPeriodo = async () => { await p.click('[data-teste=botao-periodo]'); await p.waitForSelector('[data-teste=quadro-periodo]'); };
+  const abrirPeriodo = async () => { await abre('filtros'); await p.click('[data-teste=botao-periodo]'); await p.waitForSelector('[data-teste=quadro-periodo]'); };
   await abrirPeriodo();
   ok(await p.locator('.periodo-atalhos button').count() === 8 && await p.locator('.periodo-dias button').count() === 42, 'quadro do período: calendário do mês e atalhos');
   if (shots) await p.screenshot({ path: shots + '/painel-periodo.png' });
@@ -305,7 +305,7 @@ const itens = [
   ok((await nums()).join() === '97002,97003,97006,97010', 'período customizado: ' + (await nums()).join());
   // Lista de conferência das concluídas (inventário): mais antiga primeiro, para imprimir.
   await abrir();
-  await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
+  await abre('numeros'); await p.click('[data-teste=link-conferencia]'); await p.waitForURL(/\/painel\/conferencia/); await p.waitForLoadState('networkidle');
   const conf = await p.$$eval('[data-teste=lista-conferencia] tbody tr', (trs) => trs.map((t) => [...t.querySelectorAll('td')].map((td) => td.textContent.trim())));
   const diasConf = conf.map((r) => Number(r[6]));
   ok(conf.length >= 1 && conf.some((r) => r[1] === '97001') && diasConf.every((d, i) => i === 0 || d <= diasConf[i - 1]),
@@ -318,27 +318,27 @@ const itens = [
   if (shots) { await p.emulateMedia({ media: 'print' }); await p.screenshot({ path: shots + '/conferencia-impressao.png', fullPage: true }); await p.emulateMedia({ media: 'screen' }); }
   // Visões salvas: as novas e as de antes (links com os nomes antigos)
   await abrir('?marca=Makita');
-  await p.click('[data-teste=salvar-visao]'); await p.fill('.pn-salvar input[name=nome]', 'Makita abertas'); await p.click('.pn-salvar button');
+  await abre('filtros'); await p.click('[data-teste=salvar-visao]'); await p.fill('.pn-salvar input[name=nome]', 'Makita abertas'); await p.click('.pn-salvar button');
   await p.waitForURL(/ok=visao/);
   await abrir();
-  await p.locator('[data-teste=visoes] button', { hasText: 'Makita abertas' }).click(); await pronto();
+  await abre('filtros'); await p.locator('[data-teste=visoes] button', { hasText: 'Makita abertas' }).click(); await pronto();
   ok((await nums()).join() === '97002,97006', 'visão salva volta com os filtros');
-  await p.click('[data-teste=apagar-visao]'); await p.waitForURL((u) => !u.search); await pronto();
-  ok(await p.locator('[data-teste=visoes]').count() === 0, 'apagar a visão');
+  await abre('filtros'); await p.click('[data-teste=apagar-visao]'); await p.waitForURL((u) => !u.search); await pronto();
+  await abre('filtros'); ok(await p.locator('[data-teste=visoes]').count() === 0, 'apagar a visão');
   await abrir('?g=concluidas&c_maq=makita&sits=padrao'); ok((await nums()).join() === '97002', 'visão antiga (cartão + coluna Máquina) continua valendo');
   await abrir('?g=atrasadas'); ok(!(await nums()).includes('97010') && (await nums()).includes('97001'), 'cartão Atrasadas de antes, sem as recusadas');
   await abrir();
   await p.locator('[data-teste=ordem] button', { hasText: 'Mais recentes' }).click(); await pronto();
   ok(await p.locator('[data-teste=linha-os]').first().getAttribute('data-os') === '97008', 'ordem: mais recentes primeiro');
-  await p.click('[data-teste=cartao-escolha-1] summary'); await p.selectOption('[data-teste=cartao-escolha-1] select', 'em_conserto');
-  await p.click('[data-teste=cartao-escolha-1] form button');
-  await p.locator('[data-teste=cartao-escolha-1] .t', { hasText: 'Em conserto' }).waitFor();
+  await abre('numeros'); await p.click('[data-teste=cartao-escolha-1] summary'); await p.selectOption('[data-teste=cartao-escolha-1] select', 'em_conserto');
+  await abre('numeros'); await p.click('[data-teste=cartao-escolha-1] form button');
+  await abre('numeros'); await p.locator('[data-teste=cartao-escolha-1] .t', { hasText: 'Em conserto' }).waitFor();
   await abrir();
-  ok((await txt('[data-teste=cartao-escolha-1]')).toLowerCase().includes('em conserto'), 'cartão escolhido fica salvo para o usuário');
+  await abre('numeros'); ok((await txt('[data-teste=cartao-escolha-1]')).toLowerCase().includes('em conserto'), 'cartão escolhido fica salvo para o usuário');
 
   // Mesma conta de aprovações da Gerência
-  await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
-  const reaisPainel = Number((await p.locator('[data-teste=meta-valor] .n').innerText()).replace(/\D/g, '')), aprovPainel = `R$${(reaisPainel / 1000).toFixed(1).replace('.', ',')}mil`;
+  await abre('numeros'); await p.locator('[data-teste=periodo-metas] button', { hasText: 'Mês' }).click(); await pronto();
+  await abre('numeros'); const reaisPainel = Number((await p.locator('[data-teste=meta-valor] .n').innerText()).replace(/\D/g, '')), aprovPainel = `R$${(reaisPainel / 1000).toFixed(1).replace('.', ',')}mil`;
   await p.goto(B + '/gerencia');
   ok((await p.locator('main').innerText()).replace(/\s/g, '').includes(aprovPainel), 'valor aprovado do mês igual ao da Gerência: ' + aprovPainel);
   await abrir();
@@ -356,19 +356,22 @@ const itens = [
   await p2.goto(B + '/painel');
   await p2.waitForSelector('[data-teste=resumo]');
   const deles = async () => (await p2.locator('[data-teste=linha-os]').evaluateAll((l) => l.map((x) => x.dataset.os))).sort().join();
-  ok(await deles() === '97002,97004,97007,97013', 'vendedor abre com as dele: ' + await deles());
-  ok(await p2.locator('[data-teste=seg-vend] button.on').innerText() === '✓ Minhas' && await p2.locator('[data-teste=resumo-pessoas] div').innerText().then((t) => t.includes('Meu resumo')), 'filtro mostra "Minhas" e o resumo é o dele');
-  ok(!(await p2.locator('[data-teste=meta-valor]').innerText()).includes('Meta'), 'um vendedor só: número sem meta');
+  ok((await deles()).split(',').length >= 14, 'vendedor também abre sem filtro');
+  await p2.click('[data-teste=minhas]'); await p2.waitForTimeout(300);
+  ok(await deles() === '97002,97004,97007,97013', 'Minhas mostra só as dele: ' + await deles());
+  await abre('filtros', p2); ok(await p2.locator('[data-teste=seg-vend] button.on').innerText() === '✓ Minhas', 'filtro mostra "Minhas"');
+  await abre('hoje', p2); ok(await p2.locator('[data-teste=resumo-pessoas] div').innerText().then((t) => t.includes('Meu resumo')), 'o resumo é o dele');
+  await abre('numeros', p2); ok(!(await p2.locator('[data-teste=meta-valor]').innerText()).includes('Meta'), 'um vendedor só: número sem meta');
   ok(await p2.locator('[data-teste=picking]').count() === 0, 'vendedor não tem Picking');
-  await p2.locator('[data-teste=seg-vend] button', { hasText: 'Todos' }).click(); await p2.waitForTimeout(400);
+  await abre('filtros', p2); await p2.locator('[data-teste=seg-vend] button', { hasText: 'Todos' }).click(); await p2.waitForTimeout(400);
   // "Não aceita esperar": a vendedora registra e o gestor recebe na Chavinha (aviso interno).
-  await p2.locator('[data-teste=linha-os][data-os="97003"] [data-teste=registrar]').click(); await p2.click('.pn-jan [data-op=nao_espera]');
+  await p2.keyboard.press('Escape'); await p2.locator('[data-teste=linha-os][data-os="97003"] [data-teste=registrar]').click(); await p2.click('.pn-jan [data-op=nao_espera]');
   await p2.waitForSelector('[data-teste=aviso-contato]');
   const avv = await p2.innerText('[data-teste=aviso-contato]');
   ok(avv.includes('Marcus avisado') && psqlLer("select count(*) from public.chavinha_mensagens where texto like 'OS 97003: o cliente não aceita esperar%'") !== '0', 'não aceita esperar avisa o gestor na Chavinha: ' + avv);
   await p2.click('[data-teste=desfazer]'); await p2.waitForTimeout(800);
   ok((await deles()).split(',').length >= 14, 'Todos mostra as OS de todos');
-  ok(await p2.locator('[data-teste=cartao-escolha-1]').innerText().then((t) => !t.toLowerCase().includes('em conserto')), 'cartões escolhidos são de cada usuário');
+  await abre('numeros', p2); ok(await p2.locator('[data-teste=cartao-escolha-1]').innerText().then((t) => !t.toLowerCase().includes('em conserto')), 'cartões escolhidos são de cada usuário');
   ok(await p2.locator('#vendedores').count() === 0, 'vendedor não vê o cadastro de nomes');
   if (shots) await p2.screenshot({ path: shots + '/painel-vendedor.png', fullPage: true });
 

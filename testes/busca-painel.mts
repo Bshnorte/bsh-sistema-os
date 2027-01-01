@@ -84,6 +84,9 @@ ok(L.filter((o) => filtro(f, { ...datas, estadiaDesde: 8 })(o)).map((o) => o.num
 ok(ordenarPainel(L.filter((o) => notaDoPainel("exemplo")(o) < FORA), "valor", datas, "exemplo").map((o) => o.numero).join() === "94960,94959", "dentro do mesmo grupo vale a ordem escolhida");
 ok(som("Maxwell") === som("Maxuel") && diferenca("abc", "acb", 1) === 1 && diferenca("abc", "xyz", 1) === 2, "som e diferença");
 
+const maq = (q: string, maquina: string) => notaDoPainel(q)({ ...L[0], bling_id: 9999, maquina, cliente: "Outro Nome", clienteBling: undefined });
+ok(maq("esmerilhadera", "ESMERILHADEIRA M9510") < PARECIDO && maq("parafuzadeira gsr", "PARAFUSADEIRA GSR 120") < PARECIDO && maq("lixadeira", "FURADEIRA HP1640") === FORA, "máquina escrita com erro acha, sem marcar como nome parecido");
+
 // Rápida o bastante para agir enquanto se digita
 const muitas = Array.from({ length: 1500 }, (_, i) => ({ ...L[i % L.length], bling_id: 10000 + i }));
 notaDoPainel("aquece")(muitas[0]); const t0 = performance.now();
