@@ -126,13 +126,29 @@ export function somaDaTela(l: Lida): number {
   return r2(pecas + servicos - (l.desconto?.unidade === "PERCENTUAL" ? (pecas + servicos) * v / 100 : v));
 }
 /** Tudo que o teste 2 confere depois de cada envio. */
-export function conferir2(e: Estado, l: Lida): Dif[] {
+export function conferir2(e: Estado, l: Lida, marca = MARCA2): Dif[] {
   const d = comparar(e, null, l), tela = somaDaTela(l);
   if (tela !== r2(Number(l.total))) d.push({ campo: "soma das linhas x total", enviado: String(tela), noBling: String(l.total) });
   if ((l.pecas ?? []).some((x) => Number(x.desconto))) d.push({ campo: "desconto por peça", enviado: "0", noBling: "tem" });
-  for (const [onde, txt, m] of [["laudo", l.observacoesServico, "[LAUDO BSH FLOW]"], ["observações internas", l.observacoesInternas, MARCA2]] as const) {
+  for (const [onde, txt, m] of [["laudo", l.observacoesServico, "[LAUDO BSH FLOW]"], ["observações internas", l.observacoesInternas, marca]] as const) {
     const n = String(txt ?? "").split(m).length - 1;
     if (n > 1) d.push({ campo: `${onde} repetido`, enviado: "1", noBling: String(n) });
   }
   return d;
 }
+
+// ───────────── teste 3 (gestor, 01/01/2027: cartão "Pode fazer o teste 3") ─────────────
+export const MARCA3 = "TESTE GRAVACAO 3 - 01/01/2027";
+const BASE3: Estado = { pecas: [{ ...A, qtd: 2, preco: 19.8, lista: 22 }], servicos: [S1], desconto: { valor: 10, unidade: "REAL" }, laudo: "[LAUDO BSH FLOW]\nRolamento 6000 com folga.\n[FIM DO LAUDO]" };
+/** Pessoa 1 (técnico): inclui uma peça e completa o laudo. */
+const pessoa1 = (e: Estado): Estado => ({ ...e, pecas: [...e.pecas, p(B)], laudo: "[LAUDO BSH FLOW]\nRolamentos 6000 e 6001 com folga.\n[FIM DO LAUDO]" });
+/** Pessoa 2 (consultor): baixa o preço da primeira peça. */
+const pessoa2 = (e: Estado): Estado => ({ ...e, pecas: e.pecas.map((x) => (x.id === A.id ? { ...x, preco: 18 } : x)) });
+export const T3 = { inicial: INICIAL, base: BASE3, um: pessoa1(BASE3), dois: pessoa2(BASE3), ambos: pessoa2(pessoa1(BASE3)) };
+
+/** Retrato da OS: se mudou entre abrir e gravar, outra pessoa mexeu. */
+export const retrato = (l: Lida) => JSON.stringify([
+  (l.pecas ?? []).map((x) => [x.produto?.id, Number(x.quantidade), Number(x.valorUnitario), Number(x.desconto ?? 0)]),
+  (l.servicos ?? []).map((x) => [x.produto?.id, Number(x.horas), Number(x.valorUnitario)]),
+  Number(l.desconto?.valor ?? 0), l.desconto?.unidade ?? "", r2(Number(l.total)), String(l.observacoesServico ?? ""), String(l.observacoesInternas ?? ""), l.situacao?.id, l.dataPrevista ?? "",
+]);
