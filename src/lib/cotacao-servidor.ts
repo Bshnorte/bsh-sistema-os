@@ -11,8 +11,8 @@ import { custoPeloSiteBosch, marcaPeloNome, tipoPeloNome, type ItemCotacao, type
 // biblioteca técnica e de/para). Nada é gravado em lugar nenhum.
 
 type Lista<T> = { data?: T[] };
-type ProdutoApi = { id: number; codigo?: string; nome?: string; preco?: number; precoCusto?: number; situacao?: string; estoque?: { saldoVirtualTotal?: number } };
-export type ProdutoBling = { id: number; codigo: string; nome: string; preco: number; custo: number | null; saldo: number };
+type ProdutoApi = { id: number; codigo?: string; nome?: string; preco?: number; precoCusto?: number; situacao?: string; tipo?: string; estoque?: { saldoVirtualTotal?: number } };
+export type ProdutoBling = { id: number; codigo: string; nome: string; preco: number; custo: number | null; saldo: number; /** Serviço não é peça. */ servico?: boolean };
 
 export type LinhaMakitaCot = { chave: string; codigo: string; fam: string; descricao: string; preco: number | null; mk_saldo: number };
 
@@ -29,6 +29,7 @@ function lerProduto(p: ProdutoApi): ProdutoBling {
     preco: Number(p.preco ?? 0) || 0,
     custo: Number(p.precoCusto ?? 0) > 0 ? Number(p.precoCusto) : null,
     saldo: Number(p.estoque?.saldoVirtualTotal ?? 0),
+    ...(p.tipo === "S" ? { servico: true } : {}),
   };
 }
 

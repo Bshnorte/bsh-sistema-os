@@ -1,4 +1,5 @@
 import "server-only";
+import { comVez } from "@/lib/vez-da-os";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
@@ -212,7 +213,7 @@ export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n
   try {
     const s = (await situacoesOs()).find((x) => mesmaSituacao(x.nome, nome));
     if (!s) return `Não achei a situação "${nome}" no Bling. Mude à mão.`;
-    alertas = alertasDoBling((await blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`)).json);
+    alertas = alertasDoBling((await comVez(o.id, () => blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`))).json);
   } catch (e) {
     console.error("oficina situacao", o.id, e instanceof Error ? e.message : e);
     return `Não tive a confirmação de "${nome}" no Bling. Confira lá e, se precisar, mude à mão.`;

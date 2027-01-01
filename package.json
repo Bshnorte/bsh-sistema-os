@@ -49,7 +49,10 @@
     "teste:vista-revisao": "node --experimental-strip-types testes/vista-revisao.mts",
     "teste:riscos-revisao": "node --experimental-strip-types testes/riscos-revisao.mts",
     "teste:cenarios-revisao": "node --experimental-strip-types testes/cenarios-revisao.mts",
-    "teste:modo-cliente": "node --experimental-strip-types testes/modo-cliente.mts"
+    "teste:modo-cliente": "node --experimental-strip-types testes/modo-cliente.mts",
+    "teste:orcamento-tecnico": "node --experimental-strip-types testes/orcamento-tecnico.mts",
+    "teste:orcamento-tecnico-fila": "node --env-file=.env.local --import ./testes/servidor-no-node.mjs testes/orcamento-tecnico-fila.mts",
+    "teste:telas-orcamento-tecnico": "node --env-file=.env.local testes/telas-orcamento-tecnico.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

@@ -1,5 +1,6 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
+import { gravarPecas, type PecaLida } from "@/lib/pecas-base";
 import { locaisPorId } from "@/lib/cotacao-servidor";
 import type { Giro } from "@/lib/otimizacao-estoque";
 
@@ -28,21 +29,24 @@ export async function lerGiro(): Promise<Giro> {
 
 /** Foto do saldo de hoje. O que baixou desde a foto anterior vira a saída do dia. */
 export async function fotografarEstoque(): Promise<"ok" | "ja"> {
-  type P = { id: number; codigo?: string; nome?: string; estoque?: { saldoVirtualTotal?: number } };
+  type P = { id: number; codigo?: string; nome?: string; tipo?: string; preco?: number; estoque?: { saldoVirtualTotal?: number } };
   const admin = clienteAdmin(), { dia } = manaus();
   const { data: ultima, error } = await admin.from("estoque_fotos").select("dia, produtos").order("dia", { ascending: false }).limit(1).maybeSingle();
   checar(error);
   if (ultima && ultima.dia >= dia) return "ja";
-  const m = new Map<number, { id: number; codigo: string; nome: string; saldo: number }>();
+  const m = new Map<number, { id: number; codigo: string; nome: string; saldo: number }>(), inicio = new Date(), pecas: PecaLida[] = [];
   let pagina = 1;
   for (; pagina <= MAX_PAGINAS; pagina++) {
     const l = (await blingGet<{ data?: P[] }>("/produtos", { criterio: 2, pagina, limite: 100 })).data ?? [];
     if (!l.length) break;
     // Sem o saldo na resposta não é zero: contaria o estoque inteiro como saída.
+    for (const p of l) if (p.tipo !== "S") pecas.push({ id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", preco: p.preco, virtual: p.estoque?.saldoVirtualTotal });
     for (const p of l) { const s = p.estoque?.saldoVirtualTotal; if (typeof s === "number" && Number.isFinite(s)) m.set(p.id, { id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", saldo: s }); }
   }
   if (pagina > MAX_PAGINAS) throw new Error("produtos demais para uma foto");
   if (!m.size || (ultima && m.size < ultima.produtos * 0.8)) throw new Error(`leitura incompleta: ${m.size} produtos`);
+  // A mesma passada confere a base de peças do orçamento técnico, sem pedido a mais ao Bling.
+  await gravarPecas(pecas, inicio, true).catch((e) => console.error("base de peças", e instanceof Error ? e.message : e));
   const r = await admin.rpc("gravar_foto_estoque", { p_dia: dia, p_itens: [...m.values()] });
   checar(r.error);
   return r.data as "ok" | "ja";

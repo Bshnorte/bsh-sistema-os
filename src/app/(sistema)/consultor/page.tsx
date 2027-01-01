@@ -8,6 +8,7 @@ import { linkBling, motivoDevolverSugerido, SITUACAO_AGUARDANDO_CONSULTOR, SITUA
 import { Decisao, RevisarAgora } from "./Botoes";
 import { SeloCor } from "./SeloCor";
 import { BalaoCorrecao } from "../revisao-ia/[blingId]/Balao";
+import { Orcamentos } from "./Orcamentos";
 import { ligarDesligar } from "./acoes";
 
 // Fila do consultor (gestor, 17/12/2026): OS em "Aguardando consultor" com a cor e o resumo
@@ -131,6 +132,8 @@ export default async function PaginaConsultor({ searchParams }: { searchParams: 
           </div>
         )}
       </section>
+
+      <Orcamentos usuario={u} />
 
       {orcadasComErro.length > 0 && (
         <section className="cartao" data-teste="falhas">

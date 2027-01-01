@@ -1,5 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { comVez } from "@/lib/vez-da-os";
+import { anular, autorizar, bloqueiosDaLiberacao, podeLiberarOrc } from "@/lib/autorizacao-orcamento";
+import { impressao, lerConfigOrc, lerOrc } from "@/lib/orcamento-tecnico-servidor";
+import { canonicoDaOs, type OsDoBling } from "@/lib/orcamento-tecnico";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { limitesValidos, NOME_ESTADO, type EstadoAcao, type LimitesRisco } from "@/lib/riscos-revisao";
 import { pausa } from "@/lib/bling-importacao";
@@ -493,7 +497,7 @@ export async function calcularOs(admin: Admin, blingId: number): Promise<Calculo
 // ───────────────────────── escrita no Bling ─────────────────────────
 
 type OsBling = Record<string, unknown> & {
-  id?: number; numero?: string; total?: number; situacao?: { id?: number }; observacoesInternas?: string;
+  id?: number; numero?: string | number; total?: number; situacao?: { id?: number }; observacoesInternas?: string;
   pecas?: { produto?: { id?: number; codigo?: string }; quantidade?: number }[];
   servicos?: { produto?: { id?: number }; quantidade?: number; horas?: number }[];
 };
@@ -532,6 +536,10 @@ const assinaturaItens = (os: OsBling) => JSON.stringify({
  * `dataPrevista` (AAAA-MM-DD) muda junto a data de saída: usada só na data da remontagem.
  */
 export async function gravarObs(blingId: number, linha: (atual: string) => string, conferir: string, dataPrevista?: string): Promise<string | null> {
+  // Ler, mudar e gravar é uma coisa só: ninguém mais do sistema grava nesta OS enquanto isso (orçamento técnico, 01/01/2027).
+  try { return await comVez(blingId, () => gravarObsNaVez(blingId, linha, conferir, dataPrevista)); } catch (e) { return e instanceof Error ? e.message : "erro ao gravar a observação"; }
+}
+async function gravarObsNaVez(blingId: number, linha: (atual: string) => string, conferir: string, dataPrevista?: string): Promise<string | null> {
   try {
     const antes = await lerOsBling(blingId);
     const nova = linha(String(antes.observacoesInternas ?? ""));
@@ -555,8 +563,7 @@ export async function gravarObs(blingId: number, linha: (atual: string) => strin
 }
 
 async function mudarSituacao(blingId: number, situacaoId: number): Promise<void> {
-  await pausa();
-  await blingEscrever("PATCH", `/ordens/servico/${blingId}/situacoes/${situacaoId}`);
+  await comVez(blingId, async () => { await pausa(); await blingEscrever("PATCH", `/ordens/servico/${blingId}/situacoes/${situacaoId}`); });
 }
 
 // ───────────────────────── Chavinha ─────────────────────────
@@ -625,6 +632,9 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
     return falhar(`Não consegui ler a OS: ${e instanceof Error ? e.message : e}`);
   }
   await admin.from("revisoes_ia").update({ numero: calculo.os.numero, calculo }).eq("id", id);
+  // À parte: a coluna só existe depois do SQL do orçamento técnico (20270111010000).
+  const { data: copia } = await admin.from("os_bling").select("bruto").eq("bling_id", blingId).maybeSingle();
+  if (copia?.bruto) await admin.from("revisoes_ia").update({ impressao: impressao(canonicoDaOs(copia.bruto as OsDoBling)) }).eq("id", id);
 
   // Documento mestre do gestor: só quando ligado na tela IA. Falha ao ler = segue sem ele.
   const doc = config.documento_mestre ? (await lerDocumentoAtual().catch(() => ({ doc: null }))).doc : null;
@@ -690,7 +700,9 @@ export async function revisarOs(blingId: number, opcoes: { origem: "auto" | "man
   if (config.mover) {
     try {
       const atual = await lerOsBling(blingId);
-      if (Number(atual.situacao?.id) === SITUACAO_ORCADA) {
+      const falta = (await lerOrc(admin, blingId).catch(() => null))?.pendencias ?? 0;
+      if (falta) avisos.push(`A OS continua em Orçada: ${falta === 1 ? "falta resolver 1 peça pendente" : `faltam ${falta} pendências`} do orçamento técnico.`);
+      else if (Number(atual.situacao?.id) === SITUACAO_ORCADA) {
         await mudarSituacao(blingId, SITUACAO_AGUARDANDO_CONSULTOR);
         movida = true;
         await admin.from("revisoes_ia").update({ movida_em: new Date().toISOString(), mover_erro: null }).eq("id", id);
@@ -716,11 +728,14 @@ export async function rodadaAutomatica(): Promise<string> {
   // Revisão que travou no meio (servidor caiu) vira erro e pode ser tentada de novo.
   await admin.from("revisoes_ia").update({ situacao: "erro", erro: "Interrompida (passou de 10 minutos).", concluido_em: new Date().toISOString() })
     .eq("situacao", "rodando").lt("criado_em", new Date(Date.now() - 10 * 60_000).toISOString());
-  const { data, error } = await admin.rpc("revisao_ia_pendentes", { p_desde: config.desde, p_limite: 5 });
+  const { data, error } = await admin.rpc("revisao_ia_pendentes", { p_desde: config.desde, p_limite: 30 });
   if (error) return `erro: ${error.message}`;
+  // Com peça sem cadastro ou sem preço, a OS espera em Orçada: a IA só revisa o orçamento completo.
+  const { data: paradas } = await admin.from("orcamentos_tecnicos").select("bling_id").or("pendencias.gt.0,envio.neq.confirmado").limit(1000);
+  const esperam = new Set((paradas ?? []).map((x) => Number(x.bling_id)));
   const inicio = Date.now();
   const feitas: string[] = [];
-  for (const p of (data ?? []) as { bling_id: number; erros: number }[]) {
+  for (const p of ((data ?? []) as { bling_id: number; erros: number }[]).filter((x) => !esperam.has(Number(x.bling_id))).slice(0, 5)) {
     if (Date.now() - inicio > 150_000) break; // deixa folga para a última terminar dentro do limite
     const r = await revisarOs(Number(p.bling_id), { origem: "auto", erroAnterior: Number(p.erros) || 0 });
     feitas.push(r.ok ? `${p.bling_id}:${r.cor}${r.movida ? "→consultor" : ""}` : `${p.bling_id}:erro`);
@@ -733,9 +748,9 @@ export async function rodadaAutomatica(): Promise<string> {
 export type ResultadoDecisao = { ok: true; msg: string } | { ok: false; erro: string };
 
 async function ultimaRevisao(admin: Admin, blingId: number) {
-  const { data } = await admin.from("revisoes_ia").select("id, versao, numero, cor").eq("bling_id", blingId).eq("situacao", "ok")
+  const { data } = await admin.from("revisoes_ia").select("*").eq("bling_id", blingId).eq("situacao", "ok")
     .order("versao", { ascending: false }).limit(1).maybeSingle();
-  return data as { id: number; versao: number; numero: string | null; cor: Cor | null } | null;
+  return data as { id: number; versao: number; numero: string | null; cor: Cor | null; impressao?: string | null } | null;
 }
 
 type Usuario = { id: string; nome: string; perfil?: string };
@@ -752,10 +767,28 @@ async function lerJustificativa(admin: Admin, revId: number): Promise<{ colunaOk
 
 const SEM_SQL_TRAVA = "Falta rodar o SQL da trava do REPROVADO (20261217040000) no Supabase. Até lá, REPROVADO não é liberado pelo sistema.";
 
+/**
+ * Registra a autorização e só então muda a situação: o robô do Make pode ver a OS no mesmo segundo. Se a mudança
+ * falhar, a autorização cai. Sem a proteção ligada, não registrar não impede de liberar (é como era antes).
+ */
+async function liberarComAutorizacao(blingId: number, protegida: boolean, revisaoId: number | null, usuario: Usuario): Promise<void> {
+  const lida = (await lerOsBling(blingId)) as OsDoBling;
+  if (Number(lida.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) throw new Error("A OS mudou de situação no Bling agora. Atualize a tela.");
+  try { await autorizar(blingId, lida, revisaoId, usuario); } catch (e) { if (protegida) throw e; }
+  try { await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO); } catch (e) {
+    // Resposta que se perdeu: se o Bling mudou mesmo assim, a liberação vale.
+    const mudou = await lerOsBling(blingId).then((o) => Number(o.situacao?.id) === SITUACAO_LIBERADO_NEGOCIACAO).catch(() => false);
+    if (!mudou) { await anular(blingId, "A mudança para Liberado para negociação não foi confirmada."); throw e; }
+  }
+}
+const SO_CONSULTOR = "Só o gestor e o consultor liberam para negociação.";
+
 /** Liberar: Aguardando consultor → Liberado para negociação (o Make manda o orçamento ao cliente). */
 export async function liberarOs(blingId: number, usuario: Usuario, motivoGestor = ""): Promise<ResultadoDecisao> {
   const admin = clienteAdmin();
   try {
+    const configOrc = await lerConfigOrc(admin);
+    if (!podeLiberarOrc(configOrc, usuario)) return { ok: false, erro: SO_CONSULTOR };
     const rev = await ultimaRevisao(admin, blingId);
     // Trava do REPROVADO (Marcus, 17/12): só com justificativa ponto a ponto avaliada pela IA.
     let just: Justificativa | null = null;
@@ -774,6 +807,12 @@ export async function liberarOs(blingId: number, usuario: Usuario, motivoGestor 
       await relerUmaOs(blingId).catch(() => false);
       return { ok: false, erro: "A OS não está mais em Aguardando consultor no Bling (alguém já mudou). Atualizei a tela." };
     }
+    // Pendência, rascunho, soma errada ou mudança depois da revisão: a proposta não sai.
+    const tecnico = await lerOrc(admin, blingId).catch((e) => { if (configOrc.protecao) throw e; return null; });
+    if (configOrc.protecao || tecnico) {
+      const bloqueios = await bloqueiosDaLiberacao(blingId, os as OsDoBling, rev && { impressao: rev.impressao ?? null });
+      if (bloqueios.length) return { ok: false, erro: `Ainda não dá para liberar. ${bloqueios.join(" ")}` };
+    }
     const peloGestor = usuario.perfil === "gestor";
     let obsErro: string | null = null;
     if (rev?.cor === "vermelho" && just) {
@@ -787,7 +826,7 @@ export async function liberarOs(blingId: number, usuario: Usuario, motivoGestor 
       obsErro = await gravarObs(blingId, (atual) => (atual.trim() ? `${atual.replace(/\s+$/, "")}\n${linha}` : linha), linha);
       if (obsErro) return { ok: false, erro: `Não consegui gravar o motivo na OS (${obsErro}). Nada foi mandado ao cliente.` };
     }
-    await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
+    await liberarComAutorizacao(blingId, configOrc.protecao, rev?.id ?? null, usuario);
     if (rev) {
       await admin.from("revisoes_ia").update({
         decisao: "liberada", decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null,
@@ -795,7 +834,7 @@ export async function liberarOs(blingId: number, usuario: Usuario, motivoGestor 
       }).eq("id", rev.id);
     }
     if (rev?.cor === "vermelho" && !peloGestor) {
-      await avisar(`OS ${os.numero ?? blingId} (REPROVADO) foi liberada ao cliente por ${usuario.nome.split(" ")[0]}, com justificativa aceita pela IA. Confira: ${linkRelatorio(blingId)}`, os.numero ?? null, "normal");
+      await avisar(`OS ${os.numero ?? blingId} (REPROVADO) foi liberada ao cliente por ${usuario.nome.split(" ")[0]}, com justificativa aceita pela IA. Confira: ${linkRelatorio(blingId)}`, os.numero == null ? null : String(os.numero), "normal");
     }
     await relerUmaOs(blingId).catch(() => false);
     return { ok: true, msg: `OS ${os.numero ?? blingId} liberada para negociação: o robô do Make manda o orçamento ao cliente.` };
@@ -983,12 +1022,14 @@ export async function devolverOs(blingId: number, motivo: string, usuario: { id:
  * Orçamento do Make vê a marca e manda o aviso de conserto inviável (com a taxa de análise) no lugar do
  * orçamento, e leva a OS para Aguardando aprovação (no Painel: Manutenção inviável). Sucata só depois de falar com o cliente.
  */
-export async function inviavelOs(blingId: number, motivo: string, usuario: { id: string; nome: string }): Promise<ResultadoDecisao> {
+export async function inviavelOs(blingId: number, motivo: string, usuario: Usuario): Promise<ResultadoDecisao> {
   const admin = clienteAdmin();
   const texto = limparLinhaObs(motivo).slice(0, 200);
   if (texto.length < 3) return { ok: false, erro: "Escolha ou escreva o motivo (vai na mensagem ao cliente)." };
   try {
     const config = await lerConfigRevisao(admin);
+    const configOrc = await lerConfigOrc(admin);
+    if (!podeLiberarOrc(configOrc, usuario)) return { ok: false, erro: SO_CONSULTOR };
     if (!config.inviavel) return { ok: false, erro: "O robô do Make ainda não está pronto para o aviso de conserto inviável." };
     const os = await lerOsBling(blingId);
     if (Number(os.situacao?.id) !== SITUACAO_AGUARDANDO_CONSULTOR) {
@@ -1004,7 +1045,7 @@ export async function inviavelOs(blingId: number, motivo: string, usuario: { id:
     const linhas = linhasInviavel(texto, nova);
     const obsErro = await gravarObs(blingId, (atual) => obsComInviavel(atual, linhas), linhas[0]);
     if (obsErro) return { ok: false, erro: `Não consegui gravar o motivo na OS (${obsErro}). Nada foi mandado ao cliente.` };
-    await mudarSituacao(blingId, SITUACAO_LIBERADO_NEGOCIACAO);
+    await liberarComAutorizacao(blingId, configOrc.protecao, rev?.id ?? null, usuario);
     if (rev) await admin.from("revisoes_ia").update({ decisao: "liberada", decisao_motivo: `CONSERTO INVIÁVEL: ${texto}`, decidido_por: usuario.id, decidido_em: new Date().toISOString(), decisao_erro: null }).eq("id", rev.id);
     await relerUmaOs(blingId).catch(() => false);
     return { ok: true, msg: `OS ${os.numero ?? blingId}: o robô do Make avisa o cliente que a manutenção é inviável (com a taxa de análise). No Painel ela aparece em Manutenção inviável.` };

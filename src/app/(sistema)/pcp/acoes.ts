@@ -15,6 +15,7 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import { mudarLocal } from "@/lib/orcamento-tecnico-servidor";
 import type { SacolaDaOs } from "@/lib/pecas-da-os";
 import type { Reservas } from "@/lib/reservas";
 import { carregarReservas } from "@/lib/reservas-servidor";
@@ -723,6 +724,8 @@ export async function terminar(id: number, t: Tipo, pessoa: string, m: { testou?
     if (t === "r" && !local) throw new Aviso("Diga onde a máquina foi guardada.");
     await gravarOs(admin, id, { terminada_em: agora, terminada_por: p.nome, sacola: null, ...(t === "r" ? { local } : {}) });
     await registrar(admin, p.nome, t === "r" ? `Remontada, guardada em ${local}` : "Conserto pronto e testado", { id });
+    // O BSH Flow é a fonte do lugar da máquina (gestor, 01/01/2027).
+    if (t === "r") await mudarLocal(id, local, { id: eu.id, nome: p.nome }).catch((e) => console.error("local da máquina", e instanceof Error ? e.message : e));
     const nome = t === "r" ? "Remontado sem conserto" : "Serviço concluído";
     const bling = await trocarNoBling(of.entrada.regras, o, nome);
     if (t === "m") await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: está pronta e testada.${bling ? ` ${bling}` : ""} O cliente ainda não foi avisado.`, { os: o.n, id });
