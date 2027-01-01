@@ -56,7 +56,7 @@ ok("desligado: não abre", /ainda não está ligado/.test(await erroDe(() => T.a
 await config({});
 
 // 1. caminho normal
-let r = await fazer(a, [peca({ desc: 10 })], tec, "b-03");
+const r = await fazer(a, [peca({ desc: 10 })], tec, "b-03");
 ok("conclui sem depender do Bling", r.versao === 1 && r.pendencias === 0 && (await orc(a)).envio === "fila");
 ok("fila envia", (await T.processarFila(a)) === 2);
 let os = await noBling(a);

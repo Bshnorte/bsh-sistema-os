@@ -269,6 +269,20 @@ export async function resolverPendencia(blingId: number, uid: string, como: stri
   await admin.rpc("os_obs_na_fila", { p_bling: blingId });
 }
 
+/**
+ * Divergência: quem decide fica com o que está no Bling. O orçamento do técnico continua guardado como versão técnica,
+ * e o do Bling entra como versão comercial. Nada é gravado no Bling além das linhas do sistema.
+ */
+export async function ficarComOBling(blingId: number, quem: Pick<Quem, "nome">): Promise<void> {
+  const admin = clienteAdmin(), os = await lerOs(blingId), agora = new Date().toISOString();
+  const { data, error } = await admin.from("orcamentos_tecnicos").update({ envio: "confirmado", atualizado_em: agora }).eq("bling_id", blingId).eq("estado", "concluido").eq("envio", "divergente").select("bling_id");
+  if (error) throw new Error(error.message);
+  if (!data.length) throw new AvisoOrc("Este orçamento não está mais divergente. Atualize a tela.");
+  await admin.from("os_fila").update({ estado: "cancelado", erro: `Resolvido por ${quem.nome}: vale o que está no Bling`, atualizado_em: agora }).eq("bling_id", blingId).eq("estado", "divergente");
+  await conciliarOs(admin, (await lerOrc(admin, blingId))!, os);
+  await registrar(admin, quem.nome.split(" ")[0], "Divergência resolvida: vale o que está no Bling. O orçamento do técnico continua guardado", { id: blingId });
+}
+
 /** Sem pedido extra ao Bling: usa a cópia que a leitura de sempre já trouxe. */
 export async function conciliar(): Promise<number> {
   const admin = clienteAdmin();

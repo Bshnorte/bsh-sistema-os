@@ -14,7 +14,7 @@
 --     public.orc_concluir(bigint, text, uuid, text, int, jsonb, jsonb, text, numeric, jsonb),
 --     public.orc_reabrir(bigint, text, uuid, text, jsonb, jsonb), public.orc_versao_comercial(bigint, text, jsonb, jsonb, text, numeric),
 --     public.os_local_mudar(bigint, text, uuid, text, boolean), public.os_obs_na_fila(bigint), public.fila_pegar(text, bigint), public.fila_fechar(bigint, text, text, text, int, jsonb),
---     public.os_autorizar(bigint, bigint, text, numeric, jsonb, uuid, text), public.orc_nao_muda();
+--     public.os_autorizar(bigint, bigint, text, numeric, jsonb, uuid, text), public.orc_nao_muda(), public.pecas_base_gravar(jsonb, timestamptz, boolean);
 --   alter table public.revisoes_ia drop column if exists impressao;
 --   delete from public.parametros_loja where chave = 'orcamento_tecnico';
 
@@ -289,6 +289,30 @@ create table if not exists public.pecas_base (
   saldo_em timestamptz
 );
 create index if not exists pecas_base_chave on public.pecas_base (chave) where ativo;
+-- Grava o que o Bling contou às `p_em`. Campo ausente não apaga o que já havia, e dado mais velho nunca vence o mais novo.
+-- p_completa = passada por todos os produtos ativos: o que não veio nela saiu do cadastro.
+create or replace function public.pecas_base_gravar(p_itens jsonb, p_em timestamptz, p_completa boolean default false)
+returns int language plpgsql security definer set search_path = '' as $$
+declare n int;
+begin
+  insert into public.pecas_base as b (produto_id, codigo, chave, nome, preco, fisico, virtual, ativo, cadastro_em, saldo_em)
+  select (i->>'id')::bigint, coalesce(i->>'codigo', ''), coalesce(i->>'chave', ''), coalesce(i->>'nome', ''), (i->>'preco')::numeric, (i->>'fisico')::numeric, (i->>'virtual')::numeric,
+    coalesce((i->>'ativo')::boolean, true), case when i ? 'codigo' then p_em else '-infinity' end, case when i ? 'virtual' or i ? 'fisico' then p_em end
+  from jsonb_array_elements(p_itens) i
+  on conflict (produto_id) do update set
+    codigo = case when excluded.cadastro_em >= b.cadastro_em then excluded.codigo else b.codigo end,
+    chave = case when excluded.cadastro_em >= b.cadastro_em then excluded.chave else b.chave end,
+    nome = case when excluded.cadastro_em >= b.cadastro_em then excluded.nome else b.nome end,
+    preco = case when excluded.cadastro_em >= b.cadastro_em then coalesce(excluded.preco, b.preco) else b.preco end,
+    ativo = case when excluded.cadastro_em >= b.cadastro_em then excluded.ativo else b.ativo end,
+    cadastro_em = greatest(excluded.cadastro_em, b.cadastro_em),
+    fisico = case when excluded.saldo_em >= coalesce(b.saldo_em, '-infinity') then coalesce(excluded.fisico, b.fisico) else b.fisico end,
+    virtual = case when excluded.saldo_em >= coalesce(b.saldo_em, '-infinity') then coalesce(excluded.virtual, b.virtual) else b.virtual end,
+    saldo_em = greatest(excluded.saldo_em, b.saldo_em);
+  get diagnostics n = row_count;
+  if p_completa then update public.pecas_base set ativo = false where cadastro_em < p_em and ativo; end if;
+  return n;
+end $$;
 
 do $$
 declare t text; f text;
@@ -299,7 +323,7 @@ begin
     execute format('grant select, insert, update, delete on public.%I to service_role', t);
   end loop;
   for f in select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
-    and p.proname in ('os_trava_pegar', 'os_trava_soltar', 'orc_editar', 'orc_salvar', 'orc_concluir', 'orc_reabrir', 'orc_versao_comercial', 'os_local_mudar', 'os_obs_na_fila', 'fila_pegar', 'fila_fechar', 'os_autorizar') loop
+    and p.proname in ('os_trava_pegar', 'os_trava_soltar', 'orc_editar', 'orc_salvar', 'orc_concluir', 'orc_reabrir', 'orc_versao_comercial', 'os_local_mudar', 'os_obs_na_fila', 'fila_pegar', 'fila_fechar', 'os_autorizar', 'pecas_base_gravar') loop
     execute format('revoke all on function %s from anon, authenticated, public', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;

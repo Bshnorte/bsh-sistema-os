@@ -216,3 +216,12 @@ body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) 
 .of-dif { margin: 6px 0 2px; font-size: 13px; } .of-dif .of-veio { width: 92px; margin-left: 6px; }
 /* O que a IA leu com dúvida: o PCP confere antes de salvar. */
 .of-duvida { flex-basis: 100%; grid-column: 1 / -1; margin: 2px 0 0; }
+
+/* orçamento do técnico (01/01/2027): alvos grandes, para mão suja */
+.of .orc .of-b { min-height: 44px; } .of .orc input:not([type="radio"]):not([type="checkbox"]) { min-height: 44px; } .orc-largo { width: 100%; }
+.orc-peca { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-top: 1px solid var(--li); padding: 8px 0; } .orc-qtd { display: flex; gap: 8px; align-items: center; flex: none; } .orc-qtd .of-b { width: 44px; font-size: 20px; }
+.orc-total { border-top: 2px solid var(--az); padding-top: 8px; font-size: 17px; }
+.orc-busca { margin-top: 12px; } .orc-busca summary { padding: 10px 0; cursor: pointer; font-weight: 500; color: var(--ac); } .of .of-b.orc-achada { display: flex; width: 100%; justify-content: space-between; text-align: left; margin-top: 6px; }
+.orc-lista { max-height: 300px; overflow: auto; border: 1px solid var(--li); border-radius: 9px; margin-top: 6px; } .of .orc-lista button { display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--li); border-radius: 0; background: #fff; color: var(--ink); text-align: left; font-weight: 400; } .of .orc-lista button.sim { background: var(--ob); }
+.of .orc-ponto { position: absolute; padding: 0; min-height: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; } .of .orc-ponto:hover { border-color: var(--ac); background: #0b5cad22; } .of .orc-ponto.sim { border: 2px solid var(--ve); background: #b3261e22; }
+.orc-vista.grande { position: fixed; inset: 0; z-index: 60; background: #fff; padding: 12px; overflow: auto; }

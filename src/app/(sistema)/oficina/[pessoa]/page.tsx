@@ -7,8 +7,11 @@ import { maiuscula, textoFalta } from "@/lib/programacao";
 import { verOs } from "@/lib/oficina-visao";
 import { dadosDoSetor, Tela } from "../../pcp/comum";
 import { Sugere, Vivo } from "../../pcp/ui";
+import { orcamentosDaTela } from "../orcamento-acoes";
 import { Trabalho, type Bloco, type Fora, type Item } from "./Trabalho";
 
+/** Concluir o orçamento já manda para o Bling em seguida. */
+export const maxDuration = 120;
 export const metadata: Metadata = { title: "Oficina" };
 const BLOCO: Record<Tipo, string> = { o: "Orçamentos", m: "Montagens", l: "Lavagem", r: "Remontagem" };
 
@@ -25,16 +28,21 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
   // Onde a máquina está guardada (gestor, 26/12/2026: "o Gabriel olha e já pega"). Vale para todos, na montagem também: Marcus pediu no mesmo dia para o Adayan e o Janderson.
   const locais = await lerLocais(clienteAdmin(), x.os.map((o) => o.id));
   const fila = q.pl.por[p.id] ?? [], blocos: Bloco[] = [];
-  const itens = fila.flatMap((j): Item[] => {
+  const orcs = await orcamentosDaTela(x.os.filter((o) => o.st === "orcar").map((o) => ({ id: o.id, n: o.n })));
+  const todos = fila.flatMap((j): Item[] => {
     const o = x.os.find((y) => y.id === j.id);
     if (!o) return [];
     const chegou = o.entrada ? hoje - diaDe(Math.floor(Date.parse(`${o.entrada.slice(0, 10)}T12:00:00Z`) / 60000)) : null;
     return [{
       k: j.k, t: j.t, id: o.id, os: verOs(o, q), horario: `${hora(j.s)} às ${diaDe(j.e) === diaDe(j.s) ? "" : `${tituloDia(diaDe(j.e), hoje).split(" ")[0].toLowerCase()} `}${hora(j.e)}`, fazendo: j.fazendo, local: locais.get(o.id) ?? "",
       sub: j.t === "o" ? (chegou == null ? "" : chegou <= 0 ? "chegou hoje" : chegou === 1 ? "chegou ontem" : `chegou há ${chegou} dias`) : textoSaida(o, x.agora),
+      // Rascunho já começado continua aqui mesmo se o módulo for desligado no meio.
+      orc: j.t === "o" && orcs[o.id] && (orcs[o.id].ligado || orcs[o.id].estado !== "nada") ? orcs[o.id] : null,
       critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
     }];
   });
+  // Concluído aqui e ainda Em aberto no Bling: sai da sequência e fica à vista até o Bling confirmar.
+  const jaFoi = (i: Item) => Boolean(i.orc && ["fila", "confirmado", "divergente"].includes(i.orc.estado)), itens = todos.filter((i) => !jaFoi(i));
   for (const [i, it] of itens.entries()) {
     const j = fila.find((y) => y.k === it.k)!, dia = diaDe(j.s), ult = blocos.at(-1);
     if (ult && ult.t === it.t && ult.dia === dia) { ult.itens.push(it); ult.fim = hora(j.e); } else blocos.push({ chave: `${i}`, t: it.t, dia, titulo: `${tituloDia(dia, hoje)}: ${BLOCO[it.t]}`, ini: hora(j.s), fim: hora(j.e), itens: [it] });
@@ -46,17 +54,17 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     const partes = [v.sit.texto, o.st === "separar" || o.st === "oficina" ? (o.limpa ? "já está limpa" : v.lavagem === "–" ? "falta lavar" : `lavagem ${v.lavagem}`) : "", v.trabalho.texto !== "–" && !v.trabalho.prevista ? `${v.trabalho.rotulo.toLowerCase()} ${v.trabalho.texto}` : ""];
     return { id: o.id, n: o.n, maq: o.maq, marca: o.marca, onde: partes.filter(Boolean).join(" · "), lavar, local: locais.get(o.id) ?? "" };
   });
-  const orcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
+  const nOrcs = fila.filter((j) => j.t === "o" && diaDe(j.s) === hoje).length, monta = itens.find((i) => i.t === "m"), espera = itens.find((i) => i.os.esperaLavar), prim = itens[0];
   const atrasada = monta && prim?.k === monta.k && (limite(x.os.find((o) => o.id === monta.id)!, x.cal) ?? Infinity) <= x.agora;
   const frases = p.papel === "auxiliar"
     ? espera ? [`Lave primeiro a OS ${espera.os.n}. As peças já estão na oficina, só falta a máquina limpa.`] : prim?.t === "m" ? [`Sábado de manhã é montagem. Comece pela OS ${prim.os.n}.`] : prim ? [`Comece pela OS ${prim.os.n}.${prim.t === "l" ? " É a de saída mais próxima." : ""}`] : []
-    : orcs > 1 ? [`Faça os ${orcs} orçamentos em sequência, sem trocar para montagem no meio.${atrasada ? " Antes deles, só a máquina que já está atrasada." : ""}`]
-      : monta && !orcs ? ["Hoje você fica só na montagem, na ordem de saída."] : [];
+    : nOrcs > 1 ? [`Faça os ${nOrcs} orçamentos em sequência, sem trocar para montagem no meio.${atrasada ? " Antes deles, só a máquina que já está atrasada." : ""}`]
+      : monta && !nOrcs ? ["Hoje você fica só na montagem, na ordem de saída."] : [];
   return (
     <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : "O trabalho de hoje, em sequência"} dados={d}>
       <Vivo />
       <Sugere frases={frases} />
-      <Trabalho pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={faltaAgora(x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), x.agora - hoje * 1440)} />
+      <Trabalho enviados={todos.filter(jaFoi)} pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={faltaAgora(x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), x.agora - hoje * 1440)} />
     </Tela>
   );
 }
