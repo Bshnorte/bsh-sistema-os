@@ -251,7 +251,7 @@ async function criarContato(l: Linha): Promise<number> {
 }
 
 /** Maior número de OS conhecido: cópia local + as mais recentes do Bling agora. */
-async function proximoNumero(): Promise<{ numero: number; maior: number }> {
+export async function proximoNumero(): Promise<{ numero: number; maior: number }> {
   const { data } = await clienteAdmin().from("os_bling").select("numero").order("bling_id", { ascending: false }).limit(300);
   const nums = ((data ?? []) as { numero: string | null }[]).map((o) => Number(o.numero)).filter((n) => Number.isSafeInteger(n));
   const recentes = (await blingGet<Lista<{ numero?: string }>>("/ordens/servico", { pagina: 1, limite: 100 })).data ?? [];

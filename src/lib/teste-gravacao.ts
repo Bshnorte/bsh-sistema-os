@@ -1,0 +1,110 @@
+// Teste 1 de gravação no Bling (gestor, 01/01/2027: "autorizo fazer o teste 1 ja de imediato").
+// Parte pura: o que cada passo manda e a comparação com a OS relida. Só vale para a OS do teste.
+
+export type Peca = { id: number; codigo: string; nome: string; qtd: number; preco: number; desc?: number };
+export type Servico = { id: number; horas: number; preco: number };
+export type Estado = { pecas: Peca[]; servicos: Servico[]; desconto: { valor: number; unidade: "REAL" | "PERCENTUAL" }; laudo: string };
+
+export const CONTATO_TESTE = 18597773706; // "TESTE BSH"
+export const MARCA = "TESTE GRAVACAO 1 - 01/01/2027";
+
+const A = { id: 16066144678, codigo: "60002RSF", nome: "ROLAMENTO 6000 2RS (210059-1*)", preco: 22 };
+const B = { id: 14309856762, codigo: "60012RSF", nome: "ROLAMENTO 6001 2RSF (210107-6/211131-2*/1619P03727/F000615175)", preco: 25 };
+const C = { id: 16066144682, codigo: "6082RSF", nome: "ROLAMENTO 608 2RS (2609110153/1600905011/1619P13103)", preco: 20 };
+const D = { id: 16129846725, codigo: "62012RSF", nome: "ROLAMENTO 6201 2RS (211345-3*/211129-9*/1619PA3442/1619P07440)", preco: 25 };
+export const PRODUTOS = [A, B, C, D];
+const S1: Servico = { id: 14191029560, horas: 1, preco: 100 };
+const S2: Servico = { id: 14191029762, horas: 1, preco: 40 };
+
+export function laudoLongo(tamanho = 4000): string {
+  const linha = "Peça nº 10: rolamento com folga e ruído; induzido em ordem, coletor limpo. Não há trinca na carcaça (conferido à mão).\n";
+  return ("TESTE DE LAUDO LONGO\n" + linha.repeat(Math.ceil(tamanho / linha.length))).slice(0, tamanho - 4).trimEnd() + " FIM";
+}
+
+const zero = { valor: 0, unidade: "REAL" as const };
+const inicial: Estado = { pecas: [], servicos: [S1], desconto: zero, laudo: "" };
+const p = (x: typeof A, qtd = 1, preco = x.preco, desc = 0): Peca => ({ ...x, qtd, preco, desc });
+export const INICIAL = inicial;
+/** Cada passo é o estado COMPLETO esperado: a OS recebe sempre a lista inteira. */
+export const PASSOS: { nome: string; estado: Estado }[] = [
+  { nome: "Incluir 3 peças", estado: { ...inicial, pecas: [p(A), p(B), p(C)] } },
+  { nome: "Trocar uma peça por outra", estado: { ...inicial, pecas: [p(A), p(D), p(C)] } },
+  { nome: "Retirar uma peça", estado: { ...inicial, pecas: [p(A), p(D)] } },
+  { nome: "Mudar quantidade e preço", estado: { ...inicial, pecas: [p(A, 2), p(D, 1, 27.9)] } },
+  { nome: "Incluir serviço e mudar o valor do outro", estado: { ...inicial, pecas: [p(A, 2), p(D, 1, 27.9)], servicos: [{ ...S1, preco: 120 }, S2] } },
+  { nome: "Dar desconto de R$ 10 na OS", estado: { ...inicial, pecas: [p(A, 2), p(D, 1, 27.9)], servicos: [{ ...S1, preco: 120 }, S2], desconto: { valor: 10, unidade: "REAL" } } },
+  { nome: "Dar 10% de desconto em uma peça", estado: { ...inicial, pecas: [p(A, 2, 22, 10), p(D, 1, 27.9)], servicos: [{ ...S1, preco: 120 }, S2], desconto: { valor: 10, unidade: "REAL" } } },
+  { nome: "Escrever o laudo longo", estado: { ...inicial, pecas: [p(A, 2, 22, 10), p(D, 1, 27.9)], servicos: [{ ...S1, preco: 120 }, S2], desconto: { valor: 10, unidade: "REAL" }, laudo: laudoLongo() } },
+];
+
+const r2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+export function totais(e: Estado) {
+  const totalPecas = r2(e.pecas.reduce((s, x) => s + r2(x.qtd * x.preco * (1 - (x.desc ?? 0) / 100)), 0));
+  const totalServicos = r2(e.servicos.reduce((s, x) => s + r2(x.horas * x.preco), 0));
+  const bruto = totalPecas + totalServicos;
+  const d = e.desconto.unidade === "PERCENTUAL" ? bruto * e.desconto.valor / 100 : e.desconto.valor;
+  return { totalPecas, totalServicos, total: r2(bruto - d) };
+}
+
+export function campos(e: Estado): Record<string, unknown> {
+  return {
+    pecas: e.pecas.map((x) => ({ produto: { id: x.id, codigo: x.codigo, nome: x.nome }, quantidade: x.qtd, precoLista: x.preco, valorUnitario: x.preco, desconto: x.desc ?? 0 })),
+    servicos: e.servicos.map((x) => ({ produto: { id: x.id }, horas: x.horas, precoLista: x.preco, valorUnitario: x.preco, valorTotal: r2(x.horas * x.preco) })),
+    desconto: e.desconto, observacoesServico: e.laudo, ...totais(e),
+  };
+}
+
+export type Lida = Record<string, unknown> & {
+  numero?: string; total?: number; totalPecas?: number; totalServicos?: number; observacoesServico?: string; observacoesInternas?: string;
+  equipamento?: string; descricaoProblema?: string; contato?: { id?: number }; situacao?: { id?: number; nome?: string }; desconto?: { valor?: number; unidade?: string };
+  pecas?: { produto?: { id?: number }; quantidade?: number; valorUnitario?: number; desconto?: number }[];
+  servicos?: { produto?: { id?: number }; horas?: number; valorUnitario?: number }[];
+};
+export type Dif = { campo: string; enviado: string; noBling: string };
+
+export function comparar(e: Estado, antes: Lida | null, l: Lida): Dif[] {
+  const d: Dif[] = [];
+  const ig = (campo: string, a: unknown, b: unknown) => { if (String(a) !== String(b)) d.push({ campo, enviado: String(a).slice(0, 200), noBling: String(b).slice(0, 200) }); };
+  const n = (v: unknown) => r2(Number(v ?? 0));
+  const t = totais(e);
+  ig("linhas de peça", e.pecas.length, (l.pecas ?? []).length);
+  e.pecas.forEach((x, i) => {
+    const b = (l.pecas ?? []).find((y) => Number(y.produto?.id) === x.id), nome = `peça ${i + 1} (${x.codigo})`;
+    if (!b) { ig(nome, "na lista", "não está"); return; }
+    ig(`${nome} quantidade`, x.qtd, Number(b.quantidade)); ig(`${nome} preço`, n(x.preco), n(b.valorUnitario)); ig(`${nome} desconto`, n(x.desc), n(b.desconto));
+  });
+  ig("linhas de serviço", e.servicos.length, (l.servicos ?? []).length);
+  e.servicos.forEach((x, i) => {
+    const b = (l.servicos ?? []).find((y) => Number(y.produto?.id) === x.id), nome = `serviço ${i + 1}`;
+    if (!b) { ig(nome, "na lista", "não está"); return; }
+    ig(`${nome} horas`, x.horas, Number(b.horas)); ig(`${nome} valor`, n(x.preco), n(b.valorUnitario));
+  });
+  ig("desconto da OS", n(e.desconto.valor), n(l.desconto?.valor));
+  if (e.desconto.valor) ig("tipo do desconto", e.desconto.unidade, l.desconto?.unidade);
+  if (l.totalPecas !== undefined) ig("total das peças", t.totalPecas, n(l.totalPecas));
+  if (l.totalServicos !== undefined) ig("total dos serviços", t.totalServicos, n(l.totalServicos));
+  ig("total da OS", t.total, n(l.total));
+  const laudo = String(l.observacoesServico ?? "").replace(/\r\n/g, "\n").trim();
+  if (laudo !== e.laudo.trim()) ig("laudo", `${e.laudo.length} letras, fim "${e.laudo.slice(-20)}"`, `${laudo.length} letras, fim "${laudo.slice(-20)}"`);
+  if (antes) {
+    ig("número", antes.numero, l.numero); ig("cliente", antes.contato?.id, l.contato?.id); ig("situação", antes.situacao?.id, l.situacao?.id);
+    ig("equipamento", antes.equipamento, l.equipamento); ig("problema", antes.descricaoProblema, l.descricaoProblema); ig("observações internas", antes.observacoesInternas, l.observacoesInternas);
+  }
+  return d;
+}
+
+export type Transicao = { ativo?: boolean; acoes?: number[]; situacaoOrigem: { id: number }; situacaoDestino: { id: number } };
+/** Caminho mais curto entre situações, só por transições sem ação (estoque/contas) e só pelos meios permitidos. */
+export function caminho(ts: Transicao[], de: number, para: number, meios: number[]): number[] | null {
+  const fila: number[][] = [[de]], vistos = new Set([de]);
+  while (fila.length) {
+    const c = fila.shift()!, fim = c[c.length - 1];
+    if (fim === para) return c.slice(1);
+    for (const t of ts) {
+      const x = Number(t.situacaoDestino.id);
+      if (t.ativo === false || t.acoes?.length || Number(t.situacaoOrigem.id) !== fim || vistos.has(x) || (x !== para && !meios.includes(x))) continue;
+      vistos.add(x); fila.push([...c, x]);
+    }
+  }
+  return null;
+}
