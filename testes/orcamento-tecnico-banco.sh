@@ -19,6 +19,7 @@ do $$ begin
 end $$;
 create table public.usuarios (id uuid primary key);
 create table public.os_bling (bling_id bigint primary key);
+create table public.revisoes_ia (id bigint primary key);
 create table public.parametros_loja (chave text primary key, valor jsonb);
 insert into public.os_bling values (1), (2), (3);
 SQL

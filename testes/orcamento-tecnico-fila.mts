@@ -155,6 +155,28 @@ const rever = async (id: number) => { await relerUmaOs(id); falha(await sb.from(
 }
 await config({});
 ok("proteção desligada: PDF como hoje", (await A.travaDoEnvio(BASE + 3)) === null);
+{ // cópia das peças: aviso velho não vence o novo, e a busca usa a cópia
+  const P = await import("@/lib/pecas-base" as string), pid = BASE + 500, cod = `ZT-${pid}`, os = { id: a, n: String(a) };
+  const t0 = Date.now() - 60_000, em = (s: number) => new Date(t0 + s * 1000).toISOString(), ver = async () => (await sb.from("pecas_base").select("*").eq("produto_id", pid).single()).data!;
+  await P.avisoDoBling({ event: "product.created", date: em(10), data: { id: pid, codigo: cod, nome: `Bucha teste ${pid}`, preco: 30, situacao: "A" } });
+  await P.avisoDoBling({ event: "stock.updated", date: em(20), data: { produto: { id: pid }, saldoFisicoTotal: 7, saldoVirtualTotal: 6 } });
+  await P.avisoDoBling({ event: "stock.updated", date: em(5), data: { produto: { id: pid }, saldoFisicoTotal: 1, saldoVirtualTotal: 1 } });
+  await P.avisoDoBling({ event: "product.updated", date: em(1), data: { id: pid, codigo: cod, nome: "Nome velho", preco: 1, situacao: "A" } });
+  let b = await ver(); ok("aviso atrasado não vence o novo", b.nome.startsWith("Bucha") && Number(b.preco) === 30 && Number(b.fisico) === 7, b);
+  await P.avisoDoBling({ event: "product.updated", date: em(30), data: { id: pid, nome: 5 } }); await P.avisoDoBling({ event: "order.created", data: {} }); await P.avisoDoBling({});
+  b = await ver(); ok("aviso estranho não estraga a cópia", Number(b.preco) === 30);
+  const achou = await P.buscarPecas(`bucha ${pid}`, os); ok("busca por nome, com preço e saldo", achou.length === 1 && achou[0].preco === 30 && achou[0].disp, achou);
+  ok("busca por código", (await P.buscarPecas(cod.toLowerCase(), os))[0]?.produtoId === pid);
+  const pc = await P.pecasPorCodigo(["ZT-0001-1", "NAO-EXISTE-9"], os); ok("código fora da cópia vem do Bling; sem cadastro não vem", pc.get("ZT-0001-1")?.produtoId === 6002 && !pc.has("NAO-EXISTE-9"), [...pc]);
+  await P.avisoDoBling({ event: "product.deleted", date: em(40), data: { id: pid } }); ok("produto apagado some da busca", !(await P.buscarPecas(cod, os)).some((x: { produtoId: number }) => x.produtoId === pid));
+}
+{ // divergência resolvida pelo consultor: vale o Bling, e o do técnico fica guardado
+  const id = await nova(20); await fazer(id, [peca()]);
+  await posta("/__teste/os-campos", { id, pecas: [{ produto: { id: 6003, nome: "Escova", codigo: "ZT00022" }, quantidade: 1, precoLista: 10, valorUnitario: 10 }], total: 110, totalPecas: 10 });
+  await T.processarFila(id); const d = (await orc(id)).envio; await T.ficarComOBling(id, cons);
+  const v = (await sb.from("orcamento_versoes").select("tipo, total").eq("bling_id", id).order("versao")).data!;
+  ok("ficar com o Bling", d === "divergente" && (await orc(id)).envio === "confirmado" && v[0].tipo === "tecnica" && Number(v[0].total) === 200 && Number(v.at(-1)!.total) === 110 && (await noBling(id)).total === 110, { d, v });
+}
 ok("nenhuma escrita em estoque, pedido ou conta", (await escritas()).every((e) => /^\/ordens\/servico\/\d+(\/situacoes\/\d+)?$/.test(e.caminho)));
 await config({ modo: "desligado", consultores: [] });
 console.log(`\n${n - ruins} de ${n}`); sim.kill(); process.exit(ruins ? 1 : 0);

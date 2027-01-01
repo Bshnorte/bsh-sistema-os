@@ -68,6 +68,9 @@ export function Orcamento({ id, n, pessoa, fechar, pronto }: { id: number; n: st
   // Sem internet: tenta de novo sozinho até entrar.
   useEffect(() => { const t = setInterval(() => { if (sujo.current && !emVoo.current) void salvar(); }, 15_000); return () => clearInterval(t); }, [salvar]);
 
+  // Fechou a janela no meio: salva o que faltava.
+  useEffect(() => () => { if (sujo.current) void salvar(); }, [salvar]);
+
   // Estoque das peças que já estavam no rascunho.
   const codigos = useMemo(() => (c?.pecas ?? []).filter((p) => p.produtoId && p.codigo && !(p.codigo in disp)).map((p) => p.codigo), [c, disp]);
   useEffect(() => {
