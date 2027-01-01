@@ -165,7 +165,7 @@ ok("proteção desligada: PDF como hoje", (await A.travaDoEnvio(BASE + 3)) === n
   let b = await ver(); ok("aviso atrasado não vence o novo", b.nome.startsWith("Bucha") && Number(b.preco) === 30 && Number(b.fisico) === 7, b);
   await P.avisoDoBling({ event: "product.updated", date: em(30), data: { id: pid, nome: 5 } }); await P.avisoDoBling({ event: "order.created", data: {} }); await P.avisoDoBling({});
   b = await ver(); ok("aviso estranho não estraga a cópia", Number(b.preco) === 30);
-  const achou = await P.buscarPecas(`bucha ${pid}`, os); ok("busca por nome, com preço e saldo", achou.length === 1 && achou[0].preco === 30 && achou[0].disp, achou);
+  const achou = await P.buscarPecas(`bucha ${pid}`, os); ok("busca por nome, com preço e saldo, sem serviço", !achou.some((x: { nome: string }) => /mão de obra/i.test(x.nome)) && achou[0].preco === 30 && achou[0].disp, achou);
   ok("busca por código", (await P.buscarPecas(cod.toLowerCase(), os))[0]?.produtoId === pid);
   const pc = await P.pecasPorCodigo(["ZT-0001-1", "NAO-EXISTE-9"], os); ok("código fora da cópia vem do Bling; sem cadastro não vem", pc.get("ZT-0001-1")?.produtoId === 6002 && !pc.has("NAO-EXISTE-9"), [...pc]);
   await P.avisoDoBling({ event: "product.deleted", date: em(40), data: { id: pid } }); ok("produto apagado some da busca", !(await P.buscarPecas(cod, os)).some((x: { produtoId: number }) => x.produtoId === pid));

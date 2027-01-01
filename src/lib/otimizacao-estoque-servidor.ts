@@ -29,7 +29,7 @@ export async function lerGiro(): Promise<Giro> {
 
 /** Foto do saldo de hoje. O que baixou desde a foto anterior vira a saída do dia. */
 export async function fotografarEstoque(): Promise<"ok" | "ja"> {
-  type P = { id: number; codigo?: string; nome?: string; preco?: number; estoque?: { saldoVirtualTotal?: number } };
+  type P = { id: number; codigo?: string; nome?: string; tipo?: string; preco?: number; estoque?: { saldoVirtualTotal?: number } };
   const admin = clienteAdmin(), { dia } = manaus();
   const { data: ultima, error } = await admin.from("estoque_fotos").select("dia, produtos").order("dia", { ascending: false }).limit(1).maybeSingle();
   checar(error);
@@ -40,7 +40,7 @@ export async function fotografarEstoque(): Promise<"ok" | "ja"> {
     const l = (await blingGet<{ data?: P[] }>("/produtos", { criterio: 2, pagina, limite: 100 })).data ?? [];
     if (!l.length) break;
     // Sem o saldo na resposta não é zero: contaria o estoque inteiro como saída.
-    for (const p of l) pecas.push({ id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", preco: p.preco, virtual: p.estoque?.saldoVirtualTotal });
+    for (const p of l) if (p.tipo !== "S") pecas.push({ id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", preco: p.preco, virtual: p.estoque?.saldoVirtualTotal });
     for (const p of l) { const s = p.estoque?.saldoVirtualTotal; if (typeof s === "number" && Number.isFinite(s)) m.set(p.id, { id: p.id, codigo: p.codigo ?? "", nome: p.nome ?? "", saldo: s }); }
   }
   if (pagina > MAX_PAGINAS) throw new Error("produtos demais para uma foto");

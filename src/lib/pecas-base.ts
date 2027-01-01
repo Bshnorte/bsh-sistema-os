@@ -74,8 +74,8 @@ export async function pecasPorCodigo(codigos: string[], os: { id: number; n: str
   if (faltam.length) {
     try {
       const em = new Date(), r = await produtosPorCodigo(faltam);
-      for (const [k, p] of r) achadas.set(k, { produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo });
-      await gravarPecas([...r.values()].map((p) => ({ id: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco, virtual: p.saldo })), em).catch(() => {});
+      for (const [k, p] of r) if (!p.servico) achadas.set(k, { produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo });
+      await gravarPecas([...r.values()].filter((p) => !p.servico).map((p) => ({ id: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco, virtual: p.saldo })), em).catch(() => {});
     } catch { /* Bling fora do ar: fica como sem cadastro, e o consultor resolve */ }
   }
   const prontas = new Map((await completar([...new Map([...achadas.values()].map((p) => [p.produtoId, p])).values()], os, true)).map((p) => [chaveCodigo(p.codigo), p]));
@@ -100,7 +100,7 @@ export async function buscarPecas(texto: string, os: { id: number; n: string }):
   if (l.length < 20) {
     try {
       const r = temNumero ? [...(await produtosPorCodigo([t])).values()] : await produtosPorNome(t), ja = new Set(l.map((p) => p.produtoId));
-      l = [...l, ...r.filter((p) => !ja.has(p.id)).map((p) => ({ produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo }))].slice(0, 20);
+      l = [...l, ...r.filter((p) => !p.servico && !ja.has(p.id)).map((p) => ({ produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo }))].slice(0, 20);
     } catch (e) { if (!l.length) throw e; }
   }
   return completar(l, os, false);
@@ -115,7 +115,7 @@ export async function avisoDoBling(a: { event?: string; date?: string; data?: Re
     if (!id) return;
     if (acao === "deleted") return gravarPecas([{ id, codigo: "", nome: "", ativo: false }], quando);
     if (typeof d.codigo !== "string" && typeof d.nome !== "string") return;
-    return gravarPecas([{ id, codigo: String(d.codigo ?? ""), nome: String(d.nome ?? ""), ...(n(d.preco) == null ? {} : { preco: n(d.preco) }), ativo: d.situacao == null || d.situacao === "A" }], quando);
+    return gravarPecas([{ id, codigo: String(d.codigo ?? ""), nome: String(d.nome ?? ""), ...(n(d.preco) == null ? {} : { preco: n(d.preco) }), ativo: (d.situacao == null || d.situacao === "A") && d.tipo !== "S" }], quando);
   }
   if (recurso === "stock" || recurso === "virtual_stock") {
     const id = n((d.produto as { id?: unknown } | undefined)?.id), fisico = n(d.saldoFisicoTotal), virtual = n(d.saldoVirtualTotal);
