@@ -95,9 +95,13 @@ export async function buscarPecas(texto: string, os: { id: number; n: string }):
   if (temNumero && chave) q = q.like("chave", `${chave}%`); else for (const p of palavras) q = q.ilike("nome", `%${p}%`);
   const { data } = await q.order("nome");
   let l = ((data ?? []) as Linha[]).map(daBase);
-  if (!l.length) {
-    const r = temNumero ? [...(await produtosPorCodigo([t])).values()] : await produtosPorNome(t);
-    l = r.slice(0, 20).map((p) => ({ produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo }));
+  // A cópia pode não ter tudo (antes da primeira conferência do dia, ou cadastro novo): completa com o Bling.
+  // Sem o Bling, valem as que a cópia achou; sem nenhuma, a tela avisa.
+  if (l.length < 20) {
+    try {
+      const r = temNumero ? [...(await produtosPorCodigo([t])).values()] : await produtosPorNome(t), ja = new Set(l.map((p) => p.produtoId));
+      l = [...l, ...r.filter((p) => !ja.has(p.id)).map((p) => ({ produtoId: p.id, codigo: p.codigo, nome: p.nome, preco: p.preco > 0 ? p.preco : null, fisico: null, virtual: p.saldo }))].slice(0, 20);
+    } catch (e) { if (!l.length) throw e; }
   }
   return completar(l, os, false);
 }
