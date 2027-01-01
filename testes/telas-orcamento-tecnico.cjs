@@ -61,7 +61,7 @@ const LAUDO = 'Induzido em curto e escovas gastas. As peças listadas precisam s
     ok(dono, 'a OS de teste está na sequência de um técnico'); ok(!(await p.locator(t('orcar-79601')).count()), 'desligado: a tela continua como hoje');
 
     // liga pelo quadro do gestor, só numa OS
-    await g.goto(B + '/consultor'); await g.click(`${t('orc-config')} summary`); await g.selectOption('#orc-modo', 'escolhidas'); await g.fill('#orc-os', '79601 79602'); await g.click(t('orc-config-salvar')); await g.locator('.mensagem.ok', { hasText: 'Salvo' }).waitFor();
+    await g.goto(B + '/consultor'); await g.click(`${t('orc-config')} summary`); await g.selectOption('#orc-modo', 'escolhidas'); await g.fill('#orc-os', '79601 79602'); await g.click(t('orc-config-salvar')); await g.locator('.mensagem.ok', { hasText: 'Salvo' }).waitFor(); ok(await esperar(async () => await g.inputValue('#orc-modo') === 'escolhidas'), 'o quadro mostra o que ficou salvo');
     await p.goto(`${B}/oficina/${dono}`);
     const abrir = async (n, q = p) => { await q.locator(`${t('orcar-' + (79600 + n))}, ${t('abrir-orcamento')}`).first().waitFor(); const b = q.locator(t('orcar-' + (79600 + n))); await (await b.count() ? b.first() : q.locator(t('abrir-orcamento'))).click(); await q.locator(t('orc')).waitFor(); };
     ok(!(await p.locator(t('orcar-79603')).count()), 'só as OS escolhidas ganham o botão');

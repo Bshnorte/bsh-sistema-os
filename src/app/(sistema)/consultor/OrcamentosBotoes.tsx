@@ -19,11 +19,14 @@ export function Configurar({ c, pessoas, temChave }: { c: ConfigOrc; pessoas: { 
   return (
     <details data-teste="orc-config"><summary>Configurar o orçamento pelo BSH Flow (só o gestor)</summary>
       <form action={acao}>
+        {/* Depois de salvar, os campos nascem de novo com o que ficou guardado. */}
+        <div key={JSON.stringify(c)}>
         <label htmlFor="orc-modo">Onde o técnico lança o orçamento</label>
         <select id="orc-modo" name="modo" defaultValue={c.modo}><option value="desligado">Desligado: no Bling, como antes</option><option value="escolhidas">Só nas OS desta lista</option><option value="todas">Em todas as OS</option></select>
         <label htmlFor="orc-os">OS da lista, separadas por espaço</label><input id="orc-os" name="so_os" defaultValue={c.so_os.join(" ")} />
         <fieldset><legend>Quem libera para negociação, além do gestor</legend>{pessoas.map((p) => <label key={p.id}><input type="checkbox" name="consultor" value={p.id} defaultChecked={c.consultores.includes(p.id)} /> {p.nome}</label>)}</fieldset>
         <label><input type="checkbox" name="protecao" defaultChecked={c.protecao} /> Proteção ligada: nenhum orçamento sai por PDF, Pix ou pelo Make sem liberação feita aqui</label>
+        </div>
         {!temChave && <p className="suave pequeno">O Make ainda não consegue perguntar: falta a chave ORCAMENTO_AUTORIZACAO_CHAVE na Vercel.</p>}
         <button disabled={indo} data-teste="orc-config-salvar">Salvar</button><Recado r={r} />
       </form></details>
