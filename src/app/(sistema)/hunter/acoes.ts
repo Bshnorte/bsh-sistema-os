@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { exigirGestor } from "@/lib/usuario";
+import { exigirHunter } from "@/lib/hunter-acesso";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { anotarDoacao } from "@/lib/doadora-servidor";
 import { lerCopiaDeLocais } from "@/lib/hunter";
@@ -10,7 +11,7 @@ import { buscarOs, buscarPeca, detalharMaquina, type BuscaOs, type BuscaPeca, ty
 
 /** "Usei esta peça" (ou desfazer): marca no nosso banco e anota na OS doadora do Bling (ou devolve o texto para anotar à mão). Não dá baixa. */
 export async function marcarPecaUsada(os: number, codigo: string, usada: boolean, destino: number | null = null): Promise<{ erro?: string; anotar?: string }> {
-  const eu = await exigirGestor();
+  const eu = await exigirHunter();
   if (!Number.isSafeInteger(os) || !String(codigo ?? "").trim()) return { erro: "Peça inválida." };
   const supabase = await clienteDaSessao();
   // "Não serve" nunca foi anotado na OS doadora: desfazer também não anota.
@@ -27,19 +28,19 @@ export async function marcarPecaUsada(os: number, codigo: string, usada: boolean
 
 /** Máquinas da loja que usam a peça (só leitura). */
 export async function procurarPeca(codigo: string): Promise<BuscaPeca> {
-  await exigirGestor();
+  await exigirHunter();
   return buscarPeca(String(codigo ?? ""));
 }
 
 /** A máquina de uma OS, as peças que ela pede e as doadoras (só leitura). */
 export async function procurarOs(numero: string): Promise<BuscaOs | null> {
-  await exigirGestor();
+  await exigirHunter();
   return buscarOs(String(numero ?? ""));
 }
 
 /** Peças pedidas e boas prováveis de uma máquina (só leitura). */
 export async function verMaquina(os: number, modelo: string, tensao: string): Promise<DetalheMaquina | null> {
-  await exigirGestor();
+  await exigirHunter();
   return Number.isSafeInteger(os) ? detalharMaquina(os, String(modelo ?? "").slice(0, 80), String(tensao ?? "").slice(0, 20)) : null;
 }
 

@@ -12,7 +12,7 @@ import { chaveCodigo } from "@/lib/makita";
 import { procurarPeca, verMaquina } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
 import PelaOs from "./PelaOs";
-import { contar, dias, Opcao, situacao, situacoesDe, Local, Localizacao } from "./partes";
+import { contar, dias, Opcao, situacao, situacoesDe, Local, Localizacao, NomePadrao } from "./partes";
 
 // Busca de máquinas do Hunter (gestor, 21 e 22/12/2026; protótipo v5 aprovado): nº da OS que precisa
 // de peças (PelaOs), modelo + tensão, função + tensão ou código da peça. Modelo e função filtram na
@@ -25,7 +25,7 @@ const POR_VEZ = 10;
 const FUNCOES_VISIVEIS = 12;
 const rotuloTensao = (t: string) => TENSOES.find(([v]) => v === t)?.[1] ?? "";
 
-export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { paradas: Parada[]; inicio: Inicio; pecaInicial: BuscaPeca | null; osInicial: BuscaOs | null }) {
+export default function Busca({ paradas, inicio, pecaInicial, osInicial, gestor }: { paradas: Parada[]; inicio: Inicio; pecaInicial: BuscaPeca | null; osInicial: BuscaOs | null; gestor: boolean }) {
   const modelos = useMemo(() => contar(paradas.filter((m) => m.familia), (m) => m.familia, (m) => m.nomeModelo), [paradas]);
   const funcoes = useMemo(() => contar(paradas, (m) => m.tipo.chave, (m) => m.tipo.nome), [paradas]);
   // Situações com máquina na loja, na ordem das doadoras (Sucata e Teste separadas, como no Bling).
@@ -142,7 +142,7 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
         ))}
       </div>
 
-      {modo === "os" && <PelaOs porOs={porOs} inicio={inicio.os} achada={osInicial} />}
+      {modo === "os" && <PelaOs porOs={porOs} inicio={inicio.os} achada={osInicial} gestor={gestor} />}
       {modo !== "os" && <>
       <section className="cartao" data-teste="hunter-filtros">
         {modo === "modelo" && (
@@ -271,8 +271,8 @@ export default function Busca({ paradas, inicio, pecaInicial, osInicial }: { par
               {modo === "peca" && r && (pedidas.has(escolhida.os)
                 ? <p className="selo selo-laranja">Peça já pedida para troca nesta OS</p>
                 : <BotaoUsei os={escolhida.os} codigo={r.codigo} usada={false} aoMarcar={() => aoMarcar(escolhida.os)} />)}
-              {escolhida.semPadrao && <p className="suave pequeno">Nome lido da OS, ainda não conferido em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
-              {escolhida.conferir && <p className="suave pequeno">Na OS está escrito <strong>{escolhida.conferir}</strong>: confira em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
+              {escolhida.semPadrao && <p className="suave pequeno">Nome lido da OS, ainda não conferido em <NomePadrao gestor={gestor} />.</p>}
+              {escolhida.conferir && <p className="suave pequeno">Na OS está escrito <strong>{escolhida.conferir}</strong>: confira em <NomePadrao gestor={gestor} />.</p>}
               <Localizacao os={escolhida.os} local={escolhida.local} />
               <p><Link href={linkPlano(escolhida.os)} className={modo === "peca" ? "" : "botao"} data-teste="montar">Montar esta máquina</Link></p>
               {det === undefined && <p className="suave pequeno" role="status">Lendo as peças…</p>}

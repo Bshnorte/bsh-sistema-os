@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { exigirGestor, type Perfil } from "@/lib/usuario";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { liberarFinanceiro } from "@/lib/financeiro-acesso";
+import { liberarHunter } from "@/lib/hunter-acesso";
 import { ETAPAS, type Etapa } from "@/lib/lista-comercial";
 import { gravarEtapa } from "@/lib/lista-comercial-servidor";
 
@@ -126,6 +127,16 @@ export async function alternarFinanceiro(form: FormData) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) voltar("erro", "Pedido inválido.");
   try { await liberarFinanceiro(id, liberar, gestor.id); } catch { voltar("erro", "Não foi possível mudar quem vê o financeiro. Tente de novo."); }
   voltar("ok", liberar ? "Financeiro liberado." : "Financeiro fechado para esta pessoa.");
+}
+
+/** Hunter para um vendedor: liberado pessoa a pessoa (gestor, 29/12/2026). */
+export async function alternarHunter(form: FormData) {
+  const gestor = await exigirGestor();
+  const id = String(form.get("id") ?? "");
+  const liberar = form.get("liberar") === "sim";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) voltar("erro", "Pedido inválido.");
+  try { await liberarHunter(id, liberar, gestor.id); } catch { voltar("erro", "Não foi possível mudar quem usa o Hunter. Tente de novo."); }
+  voltar("ok", liberar ? "Hunter liberado. A pessoa já vê \"Hunter\" no menu quando abrir ou atualizar a tela." : "Hunter fechado para esta pessoa.");
 }
 
 /** Como a lista diária do Neto é enviada (gestor, 27/12/2026). */

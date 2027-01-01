@@ -3,9 +3,10 @@ import { exigirGestor, NOME_PERFIL, type Perfil } from "@/lib/usuario";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { chaveSecretaPresente } from "@/lib/supabase/admin";
 import { pessoasDoFinanceiro } from "@/lib/financeiro-acesso";
+import { pessoasDoHunter } from "@/lib/hunter-acesso";
 import { ETAPAS } from "@/lib/lista-comercial";
 import { etapaDaLista } from "@/lib/lista-comercial-servidor";
-import { alternarAtivo, alternarFinanceiro, mudarListaDiaria, mudarPerfil } from "./acoes";
+import { alternarAtivo, alternarFinanceiro, alternarHunter, mudarListaDiaria, mudarPerfil } from "./acoes";
 import { FormNovoUsuario, FormSenhaNova } from "./Formularios";
 import { ChavinhaAjustes } from "./ChavinhaAjustes";
 import type { Parametros } from "@/lib/chavinha";
@@ -50,6 +51,8 @@ export default async function PaginaUsuarios({
   const etapa = podeAlterar ? await etapaDaLista().catch(() => null) : null;
   const financeiro = new Set(podeAlterar ? await pessoasDoFinanceiro().catch(() => []) : []);
 
+  const hunter = new Set(podeAlterar ? await pessoasDoHunter().catch(() => []) : []);
+
   return (
     <>
       <h1>Usuários</h1>
@@ -72,7 +75,7 @@ export default async function PaginaUsuarios({
 
       <div className="cartao">
         <h2>Equipe ({lista.length})</h2>
-        <p className="suave pequeno">&quot;Vê o financeiro&quot; libera, na Chavinha, contas a pagar, contas a receber, vendas e caixa. Todo gestor vê.</p>
+        <p className="suave pequeno">&quot;Vê o financeiro&quot; libera, na Chavinha, contas a pagar, contas a receber, vendas e caixa. Todo gestor vê. &quot;Usa o Hunter&quot; libera a busca de peças nas máquinas paradas para um vendedor, sem mostrar custo nem margem.</p>
         <div className="tabela-rolagem">
           <table>
             <thead>
@@ -85,7 +88,7 @@ export default async function PaginaUsuarios({
                   <tr key={u.id}>
                     <td>{u.nome}{souEu && <span className="suave pequeno"> (você)</span>}</td>
                     <td className="pequeno">{u.email}</td>
-                    <td><span className="etiqueta">{NOME_PERFIL[u.perfil]}</span>{(u.perfil === "gestor" || financeiro.has(u.id)) && <> <span className="etiqueta sim">Vê o financeiro</span></>}</td>
+                    <td><span className="etiqueta">{NOME_PERFIL[u.perfil]}</span>{(u.perfil === "gestor" || financeiro.has(u.id)) && <> <span className="etiqueta sim">Vê o financeiro</span></>}{u.perfil === "vendedor" && hunter.has(u.id) && <> <span className="etiqueta sim">Usa o Hunter</span></>}</td>
                     <td>
                       <span className={`etiqueta ${u.ativo ? "sim" : "inativo"}`}>{u.ativo ? "Ativo" : "Desativado"}</span>
                     </td>
@@ -106,6 +109,13 @@ export default async function PaginaUsuarios({
                               <input type="hidden" name="id" value={u.id} />
                               <input type="hidden" name="liberar" value={financeiro.has(u.id) ? "nao" : "sim"} />
                               <button type="submit" className="secundario pequeno" data-teste="alternar-financeiro">{financeiro.has(u.id) ? "Fechar financeiro" : "Liberar financeiro"}</button>
+                            </form>
+                          )}
+                          {u.perfil === "vendedor" && (
+                            <form action={alternarHunter}>
+                              <input type="hidden" name="id" value={u.id} />
+                              <input type="hidden" name="liberar" value={hunter.has(u.id) ? "nao" : "sim"} />
+                              <button type="submit" className="secundario pequeno" data-teste="alternar-hunter">{hunter.has(u.id) ? "Fechar Hunter" : "Liberar Hunter"}</button>
                             </form>
                           )}
                           <form action={alternarAtivo}>

@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { chaveSituacao } from "@/lib/padronizacao";
 import { linkBling } from "@/lib/revisao-ia";
 import type { Parada } from "./dados";
+
+/** O nome padrão é do gestor: quem só usa o Hunter não recebe o link. */
+export const NomePadrao = ({ gestor }: { gestor: boolean }) => (gestor ? <Link href="/hunter/padronizar">Nome padrão</Link> : <>Nome padrão (com o gestor)</>);
 
 // Pedaços usados nos 4 jeitos de buscar do Hunter.
 export const situacao = (s: string) => { const t = s.trim().toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };

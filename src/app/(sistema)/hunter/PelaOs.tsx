@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { menorCombinacao, ordemDoadora } from "@/lib/hunter";
 import { chaveSituacao } from "@/lib/padronizacao";
 import type { BuscaOs, Parada, PecaDaOs } from "./dados";
 import { procurarOs } from "./acoes";
 import BotaoUsei from "./BotaoUsei";
-import { dias, Local, Localizacao, Opcao, situacao, situacoesDe } from "./partes";
+import { dias, Local, Localizacao, NomePadrao, Opcao, situacao, situacoesDe } from "./partes";
 
 // Nº da OS de uma máquina que precisa de peças → as doadoras do mesmo modelo (gestor, 22/12/2026).
 // O código de cada peça aparece sempre, com o código novo quando a peça foi substituída.
@@ -35,7 +34,7 @@ function Pecas({ lista, tem }: { lista: PecaDaOs[]; tem?: string[] }) {
   );
 }
 
-export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, Parada>; inicio: string; achada: BuscaOs | null }) {
+export default function PelaOs({ porOs, inicio, achada, gestor }: { porOs: Map<number, Parada>; inicio: string; achada: BuscaOs | null; gestor: boolean }) {
   const [texto, setTexto] = useState(inicio);
   const [r, setR] = useState<BuscaOs | null>(achada);
   const [procurada, setProcurada] = useState(inicio);
@@ -211,7 +210,7 @@ export default function PelaOs({ porOs, inicio, achada }: { porOs: Map<number, P
             <section className="cartao" data-teste="hunter-detalhe">
               <h2 className="htitulo">Doadora OS {escolhida.numero}</h2>
               <p className="suave pequeno">{[`${escolhida.tipo.nome} ${escolhida.modelo} ${escolhida.tensao}`.trim(), situacao(escolhida.situacao), escolhida.dias == null ? "" : `parada há ${dias(escolhida)}`].filter(Boolean).join(" · ")}</p>
-              {(escolhida.semPadrao || escolhida.conferir) && <p className="suave pequeno">Modelo a conferir em <Link href="/hunter/padronizar">Nome padrão</Link>.</p>}
+              {(escolhida.semPadrao || escolhida.conferir) && <p className="suave pequeno">Modelo a conferir em <NomePadrao gestor={gestor} />.</p>}
               <Localizacao os={escolhida.os} local={escolhida.local} />
               <h3>Serve para a OS {r.numero}</h3>
               {daEscolhida.map((p) => (
