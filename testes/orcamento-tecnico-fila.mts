@@ -170,6 +170,16 @@ ok("proteção desligada: PDF como hoje", (await A.travaDoEnvio(BASE + 3)) === n
   const pc = await P.pecasPorCodigo(["ZT-0001-1", "NAO-EXISTE-9"], os); ok("código fora da cópia vem do Bling; sem cadastro não vem", pc.get("ZT-0001-1")?.produtoId === 6002 && !pc.has("NAO-EXISTE-9"), [...pc]);
   await P.avisoDoBling({ event: "product.deleted", date: em(40), data: { id: pid } }); ok("produto apagado some da busca", !(await P.buscarPecas(cod, os)).some((x: { produtoId: number }) => x.produtoId === pid));
 }
+for (const [i, sit] of [[21, 635], [22, 968721]] as const) { // tela antiga salva no Bling apaga o orçamento (OS 95149)
+  const id = await nova(i); await fazer(id, [peca()]); await T.processarFila(id);
+  await T.conciliarOs(sb, await orc(id), { ...(await noBling(id)), pecas: [], observacoesServico: "", total: 100, totalPecas: 0 }); // cópia atrasada, o Bling está certo
+  const falso = (await orc(id)).envio;
+  await posta("/__teste/os-campos", { id, pecas: [], observacoesServico: "", total: 100, totalPecas: 0 }); await posta("/__teste/os-situacao", { id, situacao: { id: sit, nome: "x" } });
+  await T.conciliarOs(sb, await orc(id), await noBling(id)); const d = await orc(id);
+  const vs = (await sb.from("orcamento_versoes").select("tipo").eq("bling_id", id)).data!;
+  await T.gravarDeNovo(id, cons); await T.processarFila(id); os = await noBling(id);
+  ok(`tela antiga apagou (situação ${sit}): percebe, avisa e grava de novo`, falso === "confirmado" && d.envio === "divergente" && vs.length === 1 && os.total === 200 && os.pecas.length === 1 && os.observacoesServico === LAUDO && os.situacao.id === sit && (await orc(id)).envio === "confirmado", { falso, d: d.envio, vs, os });
+}
 { // divergência resolvida pelo consultor: vale o Bling, e o do técnico fica guardado
   const id = await nova(20); await fazer(id, [peca()]);
   await posta("/__teste/os-campos", { id, pecas: [{ produto: { id: 6003, nome: "Escova", codigo: "ZT00022" }, quantidade: 1, precoLista: 10, valorUnitario: 10 }], total: 110, totalPecas: 10 });

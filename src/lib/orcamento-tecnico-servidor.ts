@@ -5,7 +5,7 @@ import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { chaveCodigo } from "@/lib/makita";
 import { avisarEquipe, registrar } from "@/lib/oficina-servidor";
 import { corpoParaPut } from "@/lib/revisao-ia-servidor";
-import { SITUACAO_ORCADA } from "@/lib/revisao-ia";
+import { SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA } from "@/lib/revisao-ia";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import {
   camposDoOrcamento, canonicoDaOs, canonicoDoConteudo, comLocal, comOrcamento, diferencas, doBling, esperaMin, impedimentos, pendencias, perdidos, proximoPasso, somaConfere, totais,
@@ -52,7 +52,7 @@ export async function lerOs(blingId: number): Promise<OsDoBling> {
 export type Pendente = Pendencia & { codigo: string; nome: string; resolvida?: { em: string; por: string; como: string } };
 export type Orc = {
   bling_id: number; numero: string; estado: "rascunho" | "concluido"; envio: "nada" | "fila" | "confirmado" | "divergente"; conteudo: ConteudoOrc; base: Canonico;
-  revisao: number; versao: number; pendentes: Pendente[]; pendencias: number; editor: string | null; editor_usuario: string | null; editor_nome: string | null; editor_ate: string | null; concluido_em: string | null; atualizado_em: string;
+  revisao: number; versao: number; pendentes: Pendente[]; pendencias: number; editor: string | null; editor_usuario: string | null; editor_nome: string | null; editor_ate: string | null; conferido_em: string | null; concluido_em: string | null; atualizado_em: string;
 };
 export async function lerOrc(admin: Admin, blingId: number): Promise<Orc | null> {
   const { data, error } = await admin.from("orcamentos_tecnicos").select("*").eq("bling_id", blingId).maybeSingle();
@@ -175,7 +175,9 @@ async function enviarOrcamento(admin: Admin, f: Envio): Promise<Fim> {
   // Gravar, mudar a situação e conferir: no máximo três voltas, cada uma começando por reler a OS.
   for (let volta = 0; volta < 4; volta++) {
     const os = await lerOs(f.bling_id), obs = linhas(String(os.observacoesInternas ?? "")), agora = canonicoDaOs(os);
-    const passo = proximoPasso({ base: o.base, alvo, agora, obsCertas: semCR(obs) === semCR(os.observacoesInternas), situacao: Number(os.situacao?.id), emAberto: SITUACAO_EM_ABERTO, orcada: SITUACAO_ORCADA });
+    const passo = proximoPasso({ base: o.base, alvo, agora, obsCertas: semCR(obs) === semCR(os.observacoesInternas), situacao: Number(os.situacao?.id), emAberto: SITUACAO_EM_ABERTO,
+      // Gravar de novo o que já tinha entrado: a OS que a Revisão IA já levou ao consultor fica onde está.
+      orcada: o.conferido_em && Number(os.situacao?.id) === SITUACAO_AGUARDANDO_CONSULTOR ? SITUACAO_AGUARDANDO_CONSULTOR : SITUACAO_ORCADA });
     if (passo === "pronto") return somaConfere(os) ? { estado: "feito", detalhe: antes ? { antes } : undefined } : { estado: "divergente", erro: "A soma das linhas não bate com o total no Bling.", detalhe: { antes } };
     if (passo === "divergente") {
       const difs = diferencas(o.base, agora), nome = os.situacao?.nome ?? os.situacao?.id;
@@ -239,9 +241,34 @@ const mesmaPeca = (p: Pendente, x: NonNullable<OsDoBling["pecas"]>[number]) => {
   const cod = chaveCodigo(p.codigo), dele = chaveCodigo(String(x.produto?.codigo ?? x.codigo ?? "")), nome = (s: string) => s.replace(/\s+/g, " ").trim().toUpperCase();
   return cod && dele ? cod === dele : nome(p.nome) !== "" && nome(p.nome) === nome(String(x.produto?.nome ?? x.nome ?? x.descricao ?? ""));
 };
-/** Compara a OS do Bling com a última versão. Mudou depois de Orçada: vira versão comercial e anula a autorização. */
-export async function conciliarOs(admin: Admin, o: Orc, os: OsDoBling): Promise<void> {
+const APAGADO = "Uma tela antiga da OS foi salva no Bling e apagou o orçamento que já estava gravado.";
+/** A OS voltou a ser o que era antes do orçamento? (Teste da OS 95149, 01/01/2027: salvar no Bling uma tela aberta antes apaga tudo, sem aviso.) */
+async function foiApagado(admin: Admin, o: Orc, agora: Canonico): Promise<boolean> {
+  if (diferencas(o.base, agora).length) return false;
+  const { data, error } = await admin.from("orcamento_versoes").select("canonico").eq("bling_id", o.bling_id).order("versao", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
+  return Boolean(data && diferencas(data.canonico as Canonico, agora).length);
+}
+/**
+ * Compara a OS do Bling com a última versão. Mudou depois de Orçada: vira versão comercial e anula a autorização.
+ * Voltou ao que era antes do orçamento: não é decisão de ninguém, para e chama o consultor.
+ */
+export async function conciliarOs(admin: Admin, o: Orc, os: OsDoBling, aceito = false): Promise<void> {
   if (o.estado !== "concluido" || o.envio !== "confirmado") return;
+  if (!aceito && (await foiApagado(admin, o, canonicoDaOs(os)))) {
+    os = await lerOs(o.bling_id); // a cópia pode ser de antes da gravação: confirma no Bling
+    if (await foiApagado(admin, o, canonicoDaOs(os))) {
+      const em = new Date().toISOString();
+      const { data, error } = await admin.from("orcamentos_tecnicos").update({ envio: "divergente", conferido_em: em, atualizado_em: em }).eq("bling_id", o.bling_id).eq("estado", "concluido").eq("envio", "confirmado").select("bling_id");
+      if (error) throw new Error(error.message);
+      if (!data.length) return;
+      const { data: f } = await admin.from("os_fila").select("id").eq("bling_id", o.bling_id).eq("tipo", "orcamento").eq("estado", "feito").order("id", { ascending: false }).limit(1).maybeSingle();
+      if (f) await admin.from("os_fila").update({ estado: "divergente", erro: APAGADO, atualizado_em: em }).eq("id", f.id);
+      await admin.from("os_autorizacoes").update({ anulada_em: em, anulada_motivo: APAGADO }).eq("bling_id", o.bling_id).is("anulada_em", null);
+      await registrar(admin, "BSH Flow", APAGADO, { id: o.bling_id });
+      return avisarResponsaveis(`OS ${o.numero}: ${APAGADO} Ele continua guardado aqui. Abra a tela Consultor e toque em Gravar de novo.`, o.numero, o.bling_id);
+    }
+  }
   const canonico = canonicoDaOs(os);
   const { error } = await admin.rpc("orc_versao_comercial", { p_bling: o.bling_id, p_autor: "Alterado no Bling", p_conteudo: { ...o.conteudo, ...doBling(os, () => randomUUID()), respostas: o.conteudo.respostas, observacao: o.conteudo.observacao, local: o.conteudo.local }, p_canonico: canonico, p_impressao: impressao(canonico), p_total: Number(os.total ?? 0) });
   if (error) throw new Error(error.message);
@@ -279,8 +306,25 @@ export async function ficarComOBling(blingId: number, quem: Pick<Quem, "nome">):
   if (error) throw new Error(error.message);
   if (!data.length) throw new AvisoOrc("Este orçamento não está mais divergente. Atualize a tela.");
   await admin.from("os_fila").update({ estado: "cancelado", erro: `Resolvido por ${quem.nome}: vale o que está no Bling`, atualizado_em: agora }).eq("bling_id", blingId).eq("estado", "divergente");
-  await conciliarOs(admin, (await lerOrc(admin, blingId))!, os);
+  await conciliarOs(admin, (await lerOrc(admin, blingId))!, os, true);
   await registrar(admin, quem.nome.split(" ")[0], "Divergência resolvida: vale o que está no Bling. O orçamento do técnico continua guardado", { id: blingId });
+}
+
+/** Repõe no Bling a última versão guardada, depois que uma tela antiga a apagou. Vai pela mesma fila, que relê a OS antes. */
+export async function gravarDeNovo(blingId: number, quem: Pick<Quem, "nome">): Promise<void> {
+  const admin = clienteAdmin(), o = await lerOrc(admin, blingId), em = new Date().toISOString();
+  if (!o || o.estado !== "concluido" || o.envio !== "divergente" || !o.conferido_em) throw new AvisoOrc("Este orçamento não está mais esperando. Atualize a tela.");
+  const os = await lerOs(blingId);
+  if (![SITUACAO_EM_ABERTO, SITUACAO_ORCADA, SITUACAO_AGUARDANDO_CONSULTOR].includes(Number(os.situacao?.id))) throw new AvisoOrc(`A OS está em "${os.situacao?.nome}" no Bling. Volte para Aguardando consultor antes de gravar de novo.`);
+  const { data: v, error } = await admin.from("orcamento_versoes").select("id").eq("bling_id", blingId).order("versao", { ascending: false }).limit(1).single();
+  if (error) throw new Error(error.message);
+  const { data: pegou } = await admin.from("orcamentos_tecnicos").update({ envio: "fila", atualizado_em: em }).eq("bling_id", blingId).eq("envio", "divergente").select("bling_id");
+  if (!pegou?.length) throw new AvisoOrc("Alguém já resolveu este orçamento. Atualize a tela.");
+  const f1 = await admin.from("os_fila").update({ estado: "cancelado", atualizado_em: em }).eq("bling_id", blingId).eq("tipo", "orcamento").eq("estado", "divergente");
+  const f2 = f1.error ? f1 : await admin.from("os_fila").update({ estado: "cancelado", atualizado_em: em }).eq("versao_id", v.id).eq("estado", "feito");
+  const f3 = f2.error ? f2 : await admin.from("os_fila").insert({ bling_id: blingId, tipo: "orcamento", versao_id: v.id });
+  if (f3.error) { await admin.from("orcamentos_tecnicos").update({ envio: "divergente" }).eq("bling_id", blingId); throw new Error(f3.error.message); }
+  await registrar(admin, quem.nome.split(" ")[0], "Mandou gravar de novo no Bling o orçamento que tinha sido apagado", { id: blingId });
 }
 
 /** Sem pedido extra ao Bling: usa a cópia que a leitura de sempre já trouxe. */

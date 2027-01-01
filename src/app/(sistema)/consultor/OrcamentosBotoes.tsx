@@ -2,13 +2,17 @@
 
 import { useActionState } from "react";
 import type { ConfigOrc } from "@/lib/orcamento-tecnico-servidor";
-import { configurarOrcamento, ficarComBling, resolver, type RetornoOrc } from "./orcamento-acoes";
+import { configurarOrcamento, ficarComBling, gravarDeNovoNoBling, resolver, type RetornoOrc } from "./orcamento-acoes";
 
 const Recado = ({ r }: { r: RetornoOrc }) => (r.erro ? <p className="mensagem erro" role="alert">{r.erro}</p> : r.ok ? <p className="mensagem ok" role="status">{r.ok}</p> : null);
 
 export function Resolver({ id, uid }: { id: number; uid: string }) {
   const [r, acao, indo] = useActionState<RetornoOrc, FormData>(resolver, {});
   return <form action={acao} className="linha-botoes"><input type="hidden" name="bling_id" value={id} /><input type="hidden" name="uid" value={uid} /><input name="como" aria-label="O que foi feito com esta peça" placeholder="Ex.: entrou com o código 1607000ABC" maxLength={300} required minLength={5} style={{ flex: "1 1 16rem" }} /><button className="secundario" disabled={indo} data-teste="resolver">Resolvida</button><Recado r={r} /></form>;
+}
+export function GravarDeNovo({ id }: { id: number }) {
+  const [r, acao, indo] = useActionState<RetornoOrc, FormData>(gravarDeNovoNoBling, {});
+  return <form action={acao}><input type="hidden" name="bling_id" value={id} /><p className="suave pequeno">O orçamento continua guardado aqui. Antes, feche a aba antiga desta OS no Bling.</p><button disabled={indo} data-teste="gravar-de-novo">Gravar de novo no Bling</button><Recado r={r} /></form>;
 }
 export function FicarComOBling({ id }: { id: number }) {
   const [r, acao, indo] = useActionState<RetornoOrc, FormData>(ficarComBling, {});
