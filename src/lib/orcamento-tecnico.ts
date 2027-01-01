@@ -1,0 +1,223 @@
+// Orçamento técnico no BSH Flow, de "Em aberto" até "Orçada" (diretrizes do gestor, 01/01/2027).
+// Regras puras: cálculo único, pendências, corpo que vai ao Bling e comparação. Sem servidor, testado em
+// testes/orcamento-tecnico.mts. Regras provadas nos testes 1 a 4 em OS TESTE BSH:
+//  - o desconto da peça vai DENTRO do preço unitário (o campo de desconto por item a tela do Bling ignora);
+//  - o desconto geral fica no campo da OS; o total é calculado aqui, porque a API aceita qualquer total;
+//  - uma OS tem um serviço só, e a mão de obra vem da entrada;
+//  - peça sem cadastro ou sem preço NÃO vai à OS com valor inventado: vira pendência nas observações internas.
+
+const emCentavos = (v: number) => Math.round((v + Number.EPSILON * Math.sign(v)) * 100);
+export const r2 = (v: number) => emCentavos(Number(v.toFixed(6))) / 100;
+
+export type PecaOrc = {
+  /** Identidade da linha no rascunho. */
+  uid: string;
+  /** Produto do Bling; null = sem cadastro. */
+  produtoId: number | null;
+  codigo: string; nome: string; qtd: number;
+  /** Preço de tabela; null = sem preço. */
+  lista: number | null;
+  /** Desconto individual em %, guardado para o histórico. */
+  desc?: number;
+  /** O consultor definiu o preço: destrava peça de outra marca sem cadastro (gestor, 01/01/2027). */
+  precoDoConsultor?: boolean;
+  posicao?: string;
+};
+export type ServicoOrc = { id: number | null; codigo: string; nome: string; preco: number; horas: number };
+export type DescontoGeral = { valor: number; unidade: "REAL" | "PERCENTUAL" };
+export type Resposta = { pergunta: string; resposta: string };
+export type ConteudoOrc = {
+  pecas: PecaOrc[]; servicos: ServicoOrc[]; desconto: DescontoGeral; laudo: string;
+  laudoOrigem: "manual" | "ia"; respostas: Resposta[]; observacao: string; local: string;
+};
+export const VAZIO: ConteudoOrc = { pecas: [], servicos: [], desconto: { valor: 0, unidade: "REAL" }, laudo: "", laudoOrigem: "manual", respostas: [], observacao: "", local: "" };
+
+/** A OS como a API do Bling devolve (só o que interessa aqui). */
+export type OsDoBling = Record<string, unknown> & {
+  id?: number; numero?: string | number; total?: number; situacao?: { id?: number; nome?: string }; desconto?: { valor?: number; unidade?: string } | number;
+  observacoesInternas?: string; observacoesServico?: string;
+  pecas?: { produto?: { id?: number; codigo?: string; nome?: string }; codigo?: string; nome?: string; descricao?: string; quantidade?: number; valorUnitario?: number; precoLista?: number; desconto?: number }[];
+  servicos?: { produto?: { id?: number; codigo?: string; nome?: string }; codigo?: string; nome?: string; descricao?: string; horas?: number; quantidade?: number; valorUnitario?: number; precoLista?: number; desconto?: number }[];
+};
+
+// ───────────── cálculo único ─────────────
+
+/** Preço unitário que vai ao Bling: já com o desconto da peça, em centavos. */
+export const precoFinal = (p: Pick<PecaOrc, "lista" | "desc">): number | null => (p.lista == null ? null : r2(p.lista * (1 - (p.desc ?? 0) / 100)));
+
+export type Pendencia = { uid: string; tipo: "sem_cadastro" | "sem_preco" | "sem_servico"; texto: string };
+const qt = (v: number) => String(v).replace(".", ",");
+const nomeDa = (p: PecaOrc) => [p.codigo, p.nome].filter(Boolean).join(" ").trim();
+
+export function pendencias(c: Pick<ConteudoOrc, "pecas" | "servicos">): Pendencia[] {
+  const l: Pendencia[] = [];
+  for (const p of c.pecas) {
+    if (p.produtoId == null && !(p.precoDoConsultor && (p.lista ?? 0) > 0)) l.push({ uid: p.uid, tipo: "sem_cadastro", texto: `${qt(p.qtd)}x ${nomeDa(p)} (sem cadastro)` });
+    else if (!p.precoDoConsultor && !((precoFinal(p) ?? 0) > 0)) l.push({ uid: p.uid, tipo: "sem_preco", texto: `${qt(p.qtd)}x ${nomeDa(p)} (sem preço)` });
+  }
+  if (!c.servicos.length) l.push({ uid: "servico", tipo: "sem_servico", texto: "OS sem mão de obra definida na entrada" });
+  return l;
+}
+
+/** As peças que entram na OS: as pendentes ficam de fora, para não virar valor zero nem fictício. */
+export function pecasProntas(c: Pick<ConteudoOrc, "pecas" | "servicos">): PecaOrc[] {
+  const fora = new Set(pendencias(c).map((p) => p.uid));
+  return c.pecas.filter((p) => !fora.has(p.uid));
+}
+
+export type Totais = { pecas: number; servicos: number; desconto: number; total: number };
+export function totais(c: Pick<ConteudoOrc, "pecas" | "servicos" | "desconto">): Totais {
+  const pecas = r2(pecasProntas(c).reduce((s, p) => s + r2((precoFinal(p) ?? 0) * p.qtd), 0));
+  const servicos = r2(c.servicos.reduce((s, x) => s + r2(x.preco * x.horas), 0));
+  const bruto = r2(pecas + servicos);
+  // A conta é a do Bling: bruto menos o desconto, e só então arredonda (conferido na tela em 01/01/2027).
+  const total = r2(c.desconto.unidade === "PERCENTUAL" ? bruto * (1 - c.desconto.valor / 100) : bruto - c.desconto.valor);
+  return { pecas, servicos, desconto: r2(bruto - total), total };
+}
+
+// ───────────── validação ─────────────
+
+/** O Make interpreta estas palavras e troca a mensagem ao cliente. */
+const GATILHO = /garantia|conserto\s+invi[aá]vel/i;
+export const LAUDO_MINIMO = 15, LAUDO_MAXIMO = 4000;
+
+/** O que impede de concluir. Peça sem cadastro, sem preço ou sem estoque NÃO impede. */
+export function impedimentos(c: ConteudoOrc): string[] {
+  const e: string[] = [];
+  if (c.servicos.length > 1) e.push("Esta OS tem mais de um serviço. A loja usa um só: peça ao consultor para corrigir na entrada.");
+  for (const p of c.pecas) {
+    if (!nomeDa(p)) e.push("Há uma peça sem código e sem nome.");
+    if (!(p.qtd > 0) || p.qtd > 999) e.push(`Confira a quantidade de ${nomeDa(p) || "uma peça"}.`);
+    if (p.lista != null && !(p.lista >= 0 && p.lista < 100000)) e.push(`Confira o preço de ${nomeDa(p)}.`);
+    if ((p.desc ?? 0) < 0 || (p.desc ?? 0) > 100) e.push(`Confira o desconto de ${nomeDa(p)}.`);
+  }
+  const ids = c.pecas.map((p) => (p.produtoId ? `#${p.produtoId}` : nomeDa(p).toUpperCase()));
+  if (new Set(ids).size !== ids.length) e.push("Há peça repetida. Junte as quantidades em uma linha só.");
+  const laudo = c.laudo.trim();
+  if (laudo.length < LAUDO_MINIMO) e.push("Falta o laudo.");
+  if (laudo.length > LAUDO_MAXIMO) e.push(`O laudo passou de ${LAUDO_MAXIMO} letras.`);
+  if (GATILHO.test(laudo)) e.push("Tire do laudo a palavra “garantia” e a expressão “conserto inviável”: elas mudam a mensagem ao cliente.");
+  if (c.desconto.valor < 0 || (c.desconto.unidade === "PERCENTUAL" && c.desconto.valor > 100) || totais(c).total < 0) e.push("Confira o desconto da OS.");
+  if (c.local.length > 20) e.push("O lugar da máquina é comprido demais.");
+  return [...new Set(e)];
+}
+
+// ───────────── leitura do Bling ─────────────
+
+const num = (v: unknown) => { const n = Number(v ?? 0); return Number.isFinite(n) ? n : 0; };
+const texto = (v: unknown) => String(v ?? "").replace(/\r\n/g, "\n").trim();
+export function lerDesconto(d: OsDoBling["desconto"]): DescontoGeral {
+  if (d && typeof d === "object") return { valor: num(d.valor), unidade: /PERC/i.test(String(d.unidade ?? "")) ? "PERCENTUAL" : "REAL" };
+  return { valor: num(d), unidade: "REAL" };
+}
+const servicoDe = (s: NonNullable<OsDoBling["servicos"]>[number]): ServicoOrc => ({
+  id: num(s.produto?.id) || null, codigo: texto(s.produto?.codigo ?? s.codigo), nome: texto(s.produto?.nome ?? s.nome ?? s.descricao), preco: r2(num(s.valorUnitario)), horas: num(s.horas ?? s.quantidade) || 1,
+});
+
+/** Rascunho inicial a partir da OS: o que já estiver lá (peças, laudo, desconto) é aproveitado. */
+export function doBling(os: OsDoBling, uid: (i: number) => string): ConteudoOrc {
+  return {
+    ...VAZIO,
+    pecas: (os.pecas ?? []).map((p, i) => ({
+      uid: uid(i), produtoId: num(p.produto?.id) || null, codigo: texto(p.produto?.codigo ?? p.codigo), nome: texto(p.produto?.nome ?? p.nome ?? p.descricao), qtd: num(p.quantidade),
+      // Desconto por item antigo, que a tela do Bling ignora, não é aplicado: vale o preço unitário.
+      lista: r2(num(p.valorUnitario)), ...(num(p.produto?.id) ? {} : { precoDoConsultor: num(p.valorUnitario) > 0 }),
+    })),
+    servicos: (os.servicos ?? []).map(servicoDe), desconto: lerDesconto(os.desconto), laudo: texto(os.observacoesServico),
+  };
+}
+
+// ───────────── observações internas ─────────────
+
+const PREFIXO = "BSHFLOW | ";
+const LINHA_LOCAL = /^BSHFLOW \| LOCALIZAÇÃO ATUAL:/, LINHA_ORC = /^BSHFLOW \| (ORÇAMENTO|PENDENTE)/;
+const limpo = (s: string) => s.replace(/[\r\n|]+/g, " ").replace(/garantia/gi, "gar.").replace(/\s+/g, " ").trim();
+
+/** Troca as linhas que casam com `velhas` pelas novas, no lugar da primeira. O resto fica como está. */
+function trocarLinhas(obs: string, velhas: RegExp, novas: string[]): string {
+  const l = obs.split(/\r?\n/), i = l.findIndex((x) => velhas.test(x.trim()));
+  if (i < 0) return !novas.length ? obs : obs.trim() ? `${obs.replace(/\s+$/, "")}\n${novas.join("\n")}` : novas.join("\n");
+  return l.flatMap((x, n) => (n === i ? novas : velhas.test(x.trim()) ? [] : [x])).join("\n");
+}
+export const comLocal = (obs: string, local: string): string => trocarLinhas(obs, LINHA_LOCAL, local.trim() ? [`${PREFIXO}LOCALIZAÇÃO ATUAL: ${limpo(local).toUpperCase()}`] : []);
+export function comOrcamento(obs: string, versao: number, pend: Pendencia[]): string {
+  return trocarLinhas(obs, LINHA_ORC, [
+    `${PREFIXO}ORÇAMENTO V${versao}${pend.length ? ` PARCIAL, ${pend.length} ${pend.length === 1 ? "pendência" : "pendências"}` : ""}`,
+    ...pend.map((p) => `${PREFIXO}PENDENTE: ${limpo(p.texto)}`),
+  ]);
+}
+
+// ───────────── o que vai ao Bling ─────────────
+
+/** Campos do PUT que o orçamento muda. O resto da OS é reenviado como foi lido. */
+export function camposDoOrcamento(c: ConteudoOrc): Record<string, unknown> {
+  const t = totais(c);
+  return {
+    pecas: pecasProntas(c).map((p) => {
+      const v = precoFinal(p) ?? 0;
+      return { produto: p.produtoId ? { id: p.produtoId, codigo: p.codigo, nome: p.nome } : { codigo: p.codigo, nome: p.nome }, quantidade: p.qtd, precoLista: p.lista ?? v, valorUnitario: v, desconto: 0 };
+    }),
+    desconto: c.desconto, observacoesServico: c.laudo.trim(), totalPecas: t.pecas, totalServicos: t.servicos, total: t.total,
+  };
+}
+
+/** O mesmo conteúdo, escrito sempre igual: serve para comparar e para a impressão da versão autorizada. */
+export type Canonico = { pecas: string[]; servicos: string[]; desconto: string; total: string; laudo: string };
+const c2 = (v: number) => r2(v).toFixed(2), q4 = (v: number) => Number(v.toFixed(4)).toString();
+const chaveItem = (id: number | null, codigo: string, nome: string) => (id ? `#${id}` : `${codigo} ${nome}`.replace(/\s+/g, " ").trim().toUpperCase());
+// O Bling pode devolver espaços e fins de linha diferentes: não é mudança de conteúdo.
+const laudoIgual = (s: unknown) => texto(s).replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n");
+export function canonicoDaOs(os: OsDoBling): Canonico {
+  const d = lerDesconto(os.desconto);
+  return {
+    // O desconto antigo por item entra na comparação: se alguém preencher, mudou.
+    pecas: (os.pecas ?? []).map((p) => `${chaveItem(num(p.produto?.id) || null, texto(p.produto?.codigo ?? p.codigo), texto(p.produto?.nome ?? p.nome ?? p.descricao))}|${q4(num(p.quantidade))}|${c2(num(p.valorUnitario))}|${c2(num(p.desconto))}`).sort(),
+    servicos: (os.servicos ?? []).map((s) => { const x = servicoDe(s); return `${chaveItem(x.id, x.codigo, x.nome)}|${q4(x.horas)}|${c2(x.preco)}|${c2(num(s.desconto))}`; }).sort(),
+    desconto: d.valor ? `${c2(d.valor)} ${d.unidade}` : "0", total: c2(num(os.total)), laudo: laudoIgual(os.observacoesServico),
+  };
+}
+export function canonicoDoConteudo(c: ConteudoOrc): Canonico {
+  return {
+    pecas: pecasProntas(c).map((p) => `${chaveItem(p.produtoId, p.codigo, p.nome)}|${q4(p.qtd)}|${c2(precoFinal(p) ?? 0)}|0.00`).sort(),
+    servicos: c.servicos.map((x) => `${chaveItem(x.id, x.codigo, x.nome)}|${q4(x.horas)}|${c2(x.preco)}|0.00`).sort(),
+    desconto: c.desconto.valor ? `${c2(c.desconto.valor)} ${c.desconto.unidade}` : "0", total: c2(totais(c).total), laudo: laudoIgual(c.laudo),
+  };
+}
+const NOMES: Record<keyof Canonico, string> = { pecas: "peças", servicos: "serviço", desconto: "desconto", total: "total", laudo: "laudo" };
+export type Dif = { campo: string; esperado: string; noBling: string };
+export function diferencas(esperado: Canonico, noBling: Canonico): Dif[] {
+  return (Object.keys(NOMES) as (keyof Canonico)[]).filter((k) => JSON.stringify(esperado[k]) !== JSON.stringify(noBling[k]))
+    .map((k) => ({ campo: NOMES[k], esperado: String(esperado[k]).slice(0, 600), noBling: String(noBling[k]).slice(0, 600) }));
+}
+
+/** A soma das linhas bate com o total que está na OS? A API guarda qualquer total, por isso se refaz a conta. */
+export function somaConfere(os: OsDoBling): boolean {
+  const pecas = (os.pecas ?? []).reduce((s, p) => s + r2(num(p.valorUnitario) * num(p.quantidade)), 0);
+  const servicos = (os.servicos ?? []).reduce((s, x) => s + r2(num(x.valorUnitario) * (num(x.horas ?? x.quantidade) || 1)), 0), d = lerDesconto(os.desconto), b = r2(pecas + servicos);
+  return Math.abs(r2(d.unidade === "PERCENTUAL" ? b * (1 - d.valor / 100) : b - d.valor) - num(os.total)) < 0.011;
+}
+
+/** Campos da OS que o envio não podia mudar e mudaram. */
+const DO_ENVIO = new Set(["pecas", "desconto", "observacoesServico", "observacoesInternas", "total", "totalPecas", "totalServicos", "situacao"]);
+const ordenado = (v: unknown) => JSON.stringify(v ?? null, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+export function perdidos(antes: OsDoBling, depois: OsDoBling, mudam: Set<string> = DO_ENVIO): Dif[] {
+  return [...new Set([...Object.keys(antes), ...Object.keys(depois)])].filter((k) => !mudam.has(k) && ordenado(antes[k]) !== ordenado(depois[k]))
+    .map((k) => ({ campo: k, esperado: ordenado(antes[k]).slice(0, 300), noBling: ordenado(depois[k]).slice(0, 300) }));
+}
+
+/**
+ * Decide o passo seguinte de um envio, olhando só para a OS relida. É o que faz a retomada depois de uma queda
+ * não duplicar nada: se o Bling já tem o conteúdo, não envia de novo.
+ */
+export type Passo = "gravar" | "situacao" | "pronto" | "divergente";
+export function proximoPasso(a: { base: Canonico; alvo: Canonico; agora: Canonico; obsCertas: boolean; situacao: number; emAberto: number; orcada: number }): Passo {
+  const ja = !diferencas(a.alvo, a.agora).length;
+  if (a.situacao !== a.emAberto && a.situacao !== a.orcada) return "divergente";
+  if (ja && a.obsCertas) return a.situacao === a.orcada ? "pronto" : "situacao";
+  if (ja) return "gravar";
+  // Alguém mexeu na OS pelo Bling desde que o orçamento começou: não grava por cima.
+  return diferencas(a.base, a.agora).length ? "divergente" : "gravar";
+}
+
+/** Espera antes de tentar de novo: 1, 2, 5, 10, 20 e depois 30 minutos. */
+export const esperaMin = (tentativa: number): number => [1, 2, 5, 10, 20][Math.max(0, tentativa - 1)] ?? 30;
