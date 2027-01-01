@@ -74,6 +74,7 @@ const LAUDO = 'Induzido em curto e escovas gastas. As peças listadas precisam s
     ok(/Total R\$\s170,00/.test(txt), 'soma: 50 + 2 x 10 + 100', txt.match(/Total.*/)?.[0]); await p.waitForFunction(() => /livres?/.test(document.querySelector('[data-teste="orc-peca"]').textContent)); ok(true, 'mostra o disponível de cada peça');
     await p.click('button[aria-label="Peça 3, Rotor"]'); await p.waitForFunction(() => document.querySelectorAll('[data-teste="orc-peca"]').length === 1); ok(true, 'tocar de novo tira a peça');
     await p.fill(t('orc-busca'), 'rotor'); await p.keyboard.press('Enter'); await p.locator(t('orc-achada')).first().click(); await p.locator(t('orc-peca')).nth(1).waitFor(); ok(true, 'busca por nome inclui a peça');
+    await p.click('button[aria-label="Peça 3, Rotor"]'); await p.locator('button[aria-label="Peça 3, Rotor"][aria-pressed=true]').waitFor(); ok(await p.locator(t('orc-peca')).count() === 2 && await p.locator('button[aria-label="Mais uma: Rotor teste"]').locator('xpath=preceding-sibling::b').innerText() === '1', 'tocar no desenho a peça que veio da busca não soma outra');
     await p.click(t('orc-pos-5')); await p.locator('text=Sem cadastro, o consultor resolve').waitFor(); ok(true, 'peça do desenho sem cadastro entra como pendência');
 
     // IA

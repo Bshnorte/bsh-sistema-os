@@ -79,23 +79,25 @@ export function Orcamento({ id, n, pessoa, fechar, pronto }: { id: number; n: st
     return () => clearTimeout(t);
   }, [codigos, id]);
 
-  const por = useCallback((a: PecaAchada | null, pedido: { codigo: string; nome: string; posicao?: string }) => {
+  const por = useCallback((a: PecaAchada | null, pedido: { codigo: string; nome: string; posicao?: string; desenho?: string }) => {
     if (a) setDisp((d) => ({ ...d, [a.codigo]: a.disp }));
     mudar((x) => {
       const ja = x.pecas.find((p) => (a ? p.produtoId === a.produtoId : p.produtoId == null && p.codigo === pedido.codigo && p.nome === pedido.nome));
+      // Já estava pela busca: o toque no desenho só marca, não soma outra.
+      if (ja && pedido.desenho && !ja.desenho) return { ...x, pecas: x.pecas.map((p) => (p === ja ? { ...p, posicao: pedido.posicao, desenho: pedido.desenho } : p)) };
       if (ja) return { ...x, pecas: x.pecas.map((p) => (p === ja ? { ...p, qtd: p.qtd + 1 } : p)) };
-      const nova: PecaOrc = { uid: novoId(), produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? pedido.codigo, nome: a?.nome || pedido.nome, qtd: 1, lista: a?.preco ?? null, ...(pedido.posicao ? { posicao: pedido.posicao } : {}) };
+      const nova: PecaOrc = { uid: novoId(), produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? pedido.codigo, nome: a?.nome || pedido.nome, qtd: 1, lista: a?.preco ?? null, ...(pedido.posicao ? { posicao: pedido.posicao } : {}), ...(pedido.desenho ? { desenho: pedido.desenho } : {}) };
       return { ...x, pecas: [...x.pecas, nova] };
     });
   }, [mudar]);
   const doDesenho = useCallback(async (p: PecaDoDesenho) => {
-    const ja = atual.current?.pecas.find((x) => x.posicao === p.posicao);
+    const ja = atual.current?.pecas.find((x) => x.desenho === p.codigo);
     if (ja) return mudar((x) => ({ ...x, pecas: x.pecas.filter((y) => y.uid !== ja.uid) }));
     setAviso("");
     const r = await verPecas(id, [p.codigo, ...(p.substituto ? [p.substituto] : [])]).catch(() => null);
     const a = r && "pecas" in r ? r.pecas[p.codigo] ?? (p.substituto ? r.pecas[p.substituto] : undefined) ?? null : null;
     if (!r || "erro" in r) setAviso(`Não consegui ler o cadastro de ${p.nome}. Ela entrou como pendente para o consultor.`);
-    por(a, { codigo: p.codigo, nome: p.nome, posicao: p.posicao });
+    por(a, { codigo: p.codigo, nome: p.nome, posicao: p.posicao, desenho: p.codigo });
   }, [id, mudar, por]);
 
   if (estado.tipo === "abrindo") return <p className="of-s">Abrindo o orçamento…</p>;
@@ -130,7 +132,7 @@ export function Orcamento({ id, n, pessoa, fechar, pronto }: { id: number; n: st
       <div className="of-duo">
         <div>
           <h3>Toque nas peças que precisam ser trocadas</h3>
-          {detalhe ? detalhe.versoes.length ? <EscolherNoDesenho versoes={detalhe.versoes} certeza={detalhe.certeza} marcadas={c.pecas.flatMap((p) => (p.posicao ? [p.posicao] : []))} escolher={doDesenho} /> : <p className="of-s">Ainda não temos o desenho desta máquina. Procure a peça pelo nome ou código.</p> : <p className="of-s">Abrindo o desenho…</p>}
+          {detalhe ? detalhe.versoes.length ? <EscolherNoDesenho versoes={detalhe.versoes} certeza={detalhe.certeza} marcadas={c.pecas.flatMap((p) => (p.desenho ? [p.desenho] : []))} escolher={doDesenho} /> : <p className="of-s">Ainda não temos o desenho desta máquina. Procure a peça pelo nome ou código.</p> : <p className="of-s">Abrindo o desenho…</p>}
           <Busca id={id} por={por} />
         </div>
         <div>

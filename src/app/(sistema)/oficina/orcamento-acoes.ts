@@ -38,7 +38,7 @@ function limpar(c: ConteudoOrc): ConteudoOrc {
   return {
     pecas: (Array.isArray(c.pecas) ? c.pecas : []).slice(0, 150).map((p) => ({
       uid: t(p.uid, 60), produtoId: p.produtoId == null ? null : num(p.produtoId), codigo: t(p.codigo, 60).trim(), nome: t(p.nome, 200).trim(), qtd: num(p.qtd), lista: p.lista == null ? null : num(p.lista),
-      ...(p.desc ? { desc: num(p.desc) } : {}), ...(p.precoDoConsultor ? { precoDoConsultor: true } : {}), ...(p.posicao ? { posicao: t(p.posicao, 30) } : {}),
+      ...(p.desc ? { desc: num(p.desc) } : {}), ...(p.precoDoConsultor ? { precoDoConsultor: true } : {}), ...(p.posicao ? { posicao: t(p.posicao, 30) } : {}), ...(p.desenho ? { desenho: t(p.desenho, 60) } : {}),
     })),
     servicos: c.servicos, desconto: c.desconto, laudo: t(c.laudo, 6000), laudoOrigem: c.laudoOrigem === "ia" ? "ia" : "manual",
     respostas: (Array.isArray(c.respostas) ? c.respostas : []).slice(0, 20).map((r) => ({ pergunta: t(r.pergunta, 200), resposta: t(r.resposta, 300) })), observacao: t(c.observacao, 2000), local: t(c.local, 20),
