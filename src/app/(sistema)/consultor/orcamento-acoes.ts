@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { autorizarJaLiberadas, podeLiberarOrc } from "@/lib/autorizacao-orcamento";
-import { AvisoOrc, ficarComOBling, lerConfigOrc, resolverPendencia, type ConfigOrc } from "@/lib/orcamento-tecnico-servidor";
+import { AvisoOrc, ficarComOBling, lerConfigOrc, processarFila, resolverPendencia, type ConfigOrc } from "@/lib/orcamento-tecnico-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { exigirGestor, usuarioAtual } from "@/lib/usuario";
 
@@ -22,7 +23,7 @@ async function decidir(form: FormData, fn: (id: number, nome: string) => Promise
   }
 }
 export async function resolver(_: RetornoOrc, form: FormData): Promise<RetornoOrc> {
-  return decidir(form, async (id, nome) => { await resolverPendencia(id, String(form.get("uid") ?? ""), String(form.get("como") ?? ""), { nome }); return "Pendência resolvida."; });
+  return decidir(form, async (id, nome) => { await resolverPendencia(id, String(form.get("uid") ?? ""), String(form.get("como") ?? ""), { nome }); after(() => processarFila(id).catch((e) => console.error("fila das OS", e instanceof Error ? e.message : e))); return "Pendência resolvida."; });
 }
 export async function ficarComBling(_: RetornoOrc, form: FormData): Promise<RetornoOrc> {
   return decidir(form, async (id, nome) => { await ficarComOBling(id, { nome }); return "Vale o que está no Bling. O orçamento do técnico continua guardado."; });
