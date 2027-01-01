@@ -2,6 +2,7 @@ import "server-only";
 import { mensagemErroBling } from "@/lib/bling-leitura";
 import { orcamentoMudou, valorCombinado, type Combinado } from "@/lib/desconto";
 import { momentoDa } from "@/lib/fechamento";
+import { travaDoEnvio } from "@/lib/autorizacao-orcamento";
 import { gerarPdfOrcamento, nomeDoArquivo } from "@/lib/orcamento";
 import { LOJA_PADRAO, lerDadosOrcamento, logoDaLoja } from "@/lib/orcamento-servidor";
 import { lerPagamento, situacaoDoPainel } from "@/lib/painel";
@@ -33,6 +34,8 @@ export async function lerNegociavel(blingId: number) {
     if (nossa.error || !nossa.data) return { ok: false as const, erro: "Não consegui ler a OS agora. Tente de novo." };
     const situacao = d.situacao || String(nossa.data.situacao_nome ?? "");
     if (momentoDa({ chave: situacaoDoPainel(situacao).chave, situacao }) !== "negociar") return { ok: false as const, erro: "Só dá para mandar valor de OS liberada para negociação." };
+    const trava = await travaDoEnvio(blingId);
+    if (trava) return { ok: false as const, erro: trava };
     return { ok: true as const, d, obs: String(nossa.data.observacoes_internas ?? "") };
   } catch (e) { return { ok: false as const, erro: `Não consegui ler a OS no Bling: ${mensagemErroBling(e)}` }; }
 }

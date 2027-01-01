@@ -36,7 +36,7 @@ V "update public.orcamentos_tecnicos set editor_ate = now() - interval '1 minute
 c "edição vencida passa para B" "B" "$(V "select editor from public.orc_editar(1, 'B', null, 'Beto')")"
 c "A perdeu a edição" "ORC_OUTRO_EDITOR" "$(E "select public.orc_salvar(1, 'A', 1, '{\"x\":2}')")"
 c "gestor assume à força" "G" "$(V "select editor from public.orc_editar(1, 'G', null, 'Gestor', true)")"
-concluir() { V "select public.orc_concluir($1, '$2', null, 'Técnico', $3, '{\"x\":$4}', '{}', 'imp$4', 100, 1)"; }
+concluir() { V "select public.orc_concluir($1, '$2', null, 'Técnico', $3, '{\"x\":$4}', '{}', 'imp$4', 100, '[{\"uid\":\"a\"}]')"; }
 v1=$(concluir 1 G 1 9)
 c "concluir cria versão, fila e estado" "concluido|fila|1|1" "$(V "select estado, envio, versao, pendencias from public.orcamentos_tecnicos where bling_id = 1")"
 c "concluído não salva mais" "ORC_CONCLUIDO" "$(E "select public.orc_salvar(1, 'G', 2, '{}')")"
@@ -65,7 +65,7 @@ c "reabrir e concluir de novo" "3|fila" "$(V "select versao, envio from public.o
 c "posição nova entra na fila" "t" "$(V "select public.os_local_mudar(1, 'Ana', null, ' b-03 ', true)")"
 c "posição igual não repete" "f" "$(V "select public.os_local_mudar(1, 'Ana', null, 'B-03', true)")"
 V "select public.os_local_mudar(1, 'Ana', null, 'C-07', true)" >/dev/null
-c "histórico da posição, um envio só" "B-03,C-07|1" "$(V "select string_agg(local, ',' order by id), (select count(*) from public.os_fila where tipo = 'local') from public.os_localizacoes")"
+c "histórico da posição, um envio só" "B-03,C-07|1" "$(V "select string_agg(local, ',' order by id), (select count(*) from public.os_fila where tipo = 'obs') from public.os_localizacoes")"
 c "na mesma OS, o orçamento vai antes da posição" "orcamento" "$(V "select tipo from public.fila_pegar('w4')")"
 # dez programas ao mesmo tempo: cada OS é entregue uma vez só
 V "delete from public.os_travas; update public.os_fila set estado = 'cancelado'" ; for i in 2 3; do V "select public.os_local_mudar($i, 'x', null, 'A-01', true)" >/dev/null; done

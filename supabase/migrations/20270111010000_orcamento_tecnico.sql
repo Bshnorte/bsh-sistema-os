@@ -3,7 +3,7 @@
 -- Cria rascunhos, versões que nunca são apagadas, a vez exclusiva de gravação por OS, a fila de envio ao Bling,
 -- a localização da máquina com histórico, as autorizações de envio ao cliente e a cópia local de peças.
 -- Tabelas novas, todas com RLS ligado e SEM política: só o servidor lê e grava, depois de conferir quem está logado.
--- Nenhuma tabela atual muda, e nada é ligado: o módulo começa DESLIGADO (parametros_loja.orcamento_tecnico).
+-- Das tabelas atuais só revisoes_ia ganha uma coluna (o conteúdo que a IA revisou), e nada é ligado: o módulo começa DESLIGADO (parametros_loja.orcamento_tecnico).
 -- Não há reserva, baixa nem compra de peça. Pode rodar de novo sem problema.
 --
 -- Desfazer (apaga os orçamentos técnicos feitos no sistema):
@@ -11,10 +11,11 @@
 --     public.os_travas, public.os_localizacoes, public.pecas_base cascade;
 --   drop function if exists public.os_trava_pegar(bigint, text, int), public.os_trava_soltar(bigint, text),
 --     public.orc_editar(bigint, text, uuid, text, boolean), public.orc_salvar(bigint, text, int, jsonb),
---     public.orc_concluir(bigint, text, uuid, text, int, jsonb, jsonb, text, numeric, int),
+--     public.orc_concluir(bigint, text, uuid, text, int, jsonb, jsonb, text, numeric, jsonb),
 --     public.orc_reabrir(bigint, text, uuid, text, jsonb, jsonb), public.orc_versao_comercial(bigint, text, jsonb, jsonb, text, numeric),
---     public.os_local_mudar(bigint, text, uuid, text, boolean), public.fila_pegar(text, bigint), public.fila_fechar(bigint, text, text, text, int, jsonb),
+--     public.os_local_mudar(bigint, text, uuid, text, boolean), public.os_obs_na_fila(bigint), public.fila_pegar(text, bigint), public.fila_fechar(bigint, text, text, text, int, jsonb),
 --     public.os_autorizar(bigint, bigint, text, numeric, jsonb, uuid, text), public.orc_nao_muda();
+--   alter table public.revisoes_ia drop column if exists impressao;
 --   delete from public.parametros_loja where chave = 'orcamento_tecnico';
 
 begin;
@@ -51,7 +52,10 @@ create table if not exists public.orcamentos_tecnicos (
   base jsonb not null,
   revisao int not null default 0,
   versao int not null default 0,
+  -- Peças sem cadastro ou sem preço: [{uid, tipo, texto, codigo, nome, resolvida?}]. pendencias = quantas faltam.
+  pendentes jsonb not null default '[]'::jsonb,
   pendencias int not null default 0,
+  conferido_em timestamptz,
   editor text, editor_usuario uuid references public.usuarios (id), editor_nome text, editor_ate timestamptz,
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now(),
@@ -81,7 +85,7 @@ create trigger orcamento_versoes_fixa before update or delete on public.orcament
 create table if not exists public.os_fila (
   id bigint generated always as identity primary key,
   bling_id bigint not null,
-  tipo text not null check (tipo in ('orcamento', 'local')),
+  tipo text not null check (tipo in ('orcamento', 'obs')),
   versao_id bigint references public.orcamento_versoes (id),
   estado text not null default 'pendente' check (estado in ('pendente', 'enviando', 'feito', 'divergente', 'cancelado')),
   tentativas int not null default 0,
@@ -126,16 +130,16 @@ begin
 end $$;
 
 -- Conclui: versão técnica, fila e estado na mesma transação. Ou grava tudo, ou nada.
-create or replace function public.orc_concluir(p_bling bigint, p_editor text, p_usuario uuid, p_autor text, p_revisao int, p_conteudo jsonb, p_canonico jsonb, p_impressao text, p_total numeric, p_pendencias int)
+create or replace function public.orc_concluir(p_bling bigint, p_editor text, p_usuario uuid, p_autor text, p_revisao int, p_conteudo jsonb, p_canonico jsonb, p_impressao text, p_total numeric, p_pendentes jsonb)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare r public.orcamentos_tecnicos; v bigint;
 begin
   perform public.orc_salvar(p_bling, p_editor, p_revisao, p_conteudo);
   select * into r from public.orcamentos_tecnicos where bling_id = p_bling;
   insert into public.orcamento_versoes (bling_id, versao, tipo, conteudo, canonico, impressao, total, pendencias, autor, usuario_id)
-  values (p_bling, r.versao + 1, 'tecnica', p_conteudo, p_canonico, p_impressao, p_total, p_pendencias, p_autor, p_usuario) returning id into v;
+  values (p_bling, r.versao + 1, 'tecnica', p_conteudo, p_canonico, p_impressao, p_total, jsonb_array_length(p_pendentes), p_autor, p_usuario) returning id into v;
   insert into public.os_fila (bling_id, tipo, versao_id) values (p_bling, 'orcamento', v);
-  update public.orcamentos_tecnicos set estado = 'concluido', envio = 'fila', versao = r.versao + 1, pendencias = p_pendencias, concluido_em = now(), atualizado_em = now(),
+  update public.orcamentos_tecnicos set estado = 'concluido', envio = 'fila', versao = r.versao + 1, pendentes = p_pendentes, pendencias = jsonb_array_length(p_pendentes), conferido_em = null, concluido_em = now(), atualizado_em = now(),
     editor = null, editor_usuario = null, editor_nome = null, editor_ate = null where bling_id = p_bling;
   return v;
 end $$;
@@ -180,6 +184,14 @@ create table if not exists public.os_localizacoes (
 );
 create unique index if not exists os_localizacoes_atual on public.os_localizacoes (bling_id) where saiu_em is null;
 create index if not exists os_localizacoes_os on public.os_localizacoes (bling_id, em desc);
+-- Pede que as linhas do sistema nas observações internas sejam escritas de novo. Um pedido só por OS.
+create or replace function public.os_obs_na_fila(p_bling bigint)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- Um envio que já saiu pode não levar a novidade: volta para pendente e vai de novo.
+  update public.os_fila set estado = 'pendente', proxima_em = now() where bling_id = p_bling and tipo = 'obs' and estado in ('pendente', 'enviando');
+  if not found then insert into public.os_fila (bling_id, tipo) values (p_bling, 'obs'); end if;
+end $$;
 -- Guarda a posição nova com histórico e, com o módulo ligado para a OS, põe a linha das observações na fila.
 create or replace function public.os_local_mudar(p_bling bigint, p_autor text, p_usuario uuid, p_local text, p_fila boolean)
 returns boolean language plpgsql security definer set search_path = '' as $$
@@ -189,11 +201,7 @@ begin
   if exists (select 1 from public.os_localizacoes where bling_id = p_bling and saiu_em is null and local = l) then return false; end if;
   update public.os_localizacoes set saiu_em = now() where bling_id = p_bling and saiu_em is null;
   insert into public.os_localizacoes (bling_id, local, autor, usuario_id) values (p_bling, l, p_autor, p_usuario);
-  -- Um envio que já saiu não leva a posição nova: fica outro esperando depois dele.
-  if p_fila and not exists (select 1 from public.os_fila where bling_id = p_bling and tipo = 'local' and estado = 'pendente') then
-    update public.os_fila set estado = 'pendente', proxima_em = now() where bling_id = p_bling and tipo = 'local' and estado = 'enviando';
-    if not found then insert into public.os_fila (bling_id, tipo) values (p_bling, 'local'); end if;
-  end if;
+  if p_fila then perform public.os_obs_na_fila(p_bling); end if;
   return true;
 end $$;
 
@@ -263,6 +271,9 @@ begin
   return v;
 end $$;
 
+-- O conteúdo que a Revisão IA analisou: se mudar depois, a liberação pede nova revisão.
+alter table public.revisoes_ia add column if not exists impressao text;
+
 -- ───────────── cópia local das peças do Bling ─────────────
 create table if not exists public.pecas_base (
   produto_id bigint primary key,
@@ -288,7 +299,7 @@ begin
     execute format('grant select, insert, update, delete on public.%I to service_role', t);
   end loop;
   for f in select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
-    and p.proname in ('os_trava_pegar', 'os_trava_soltar', 'orc_editar', 'orc_salvar', 'orc_concluir', 'orc_reabrir', 'orc_versao_comercial', 'os_local_mudar', 'fila_pegar', 'fila_fechar', 'os_autorizar') loop
+    and p.proname in ('os_trava_pegar', 'os_trava_soltar', 'orc_editar', 'orc_salvar', 'orc_concluir', 'orc_reabrir', 'orc_versao_comercial', 'os_local_mudar', 'os_obs_na_fila', 'fila_pegar', 'fila_fechar', 'os_autorizar') loop
     execute format('revoke all on function %s from anon, authenticated, public', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;

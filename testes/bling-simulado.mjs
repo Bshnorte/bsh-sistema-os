@@ -15,6 +15,8 @@ let semEscopoContatos = false;
 // Estoque (26/12/2026): "alerta" = aviso que a troca de situação devolve; "falha" = status com que POST /estoques responde.
 // Contas a pagar (28/12/2026): começam vazias; o teste põe as dele em /__teste/contas, com { falha } para o erro.
 let CONTAS = [], falhaContas = 0;
+// Quedas na gravação da OS (01/01/2027): "antes" = não grava e corta; "depois" = grava e corta; "fora" = erro 500 em tudo.
+let queda = { modo: "", vezes: 0 };
 let alerta = "", falhaEstoque = 0;
 
 const hoje = new Date();
@@ -54,7 +56,7 @@ const PRODUTOS = [
 ];
 // Pedidos de venda (Cotação rápida e Central de Fechamento). O 88001 é uma compra antiga do cliente 9001.
 const PEDIDOS = [{ id: 88001, numero: 301, data: diasAtras(90), total: 230, contato: { id: 9001 }, observacoesInternas: "" }];
-const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }];
+const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 635, nome: "Orçada" }, { id: 968721, nome: "Aguardando consultor" }, { id: 449531, nome: "Liberado p/ Negociação" }, { id: 42609, nome: "Aguardando aprovação" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }];
 const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1, padrao: true }, { id: 2, descricao: "Oficina", situacao: 1 }];
 
 function json(res, status, corpo) {
@@ -107,6 +109,7 @@ const servidor = http.createServer((req, res) => {
       for (const c of b.contatos ?? []) if (!CONTATOS.some((x) => x.id === c.id)) CONTATOS.push({ fantasia: "", tipo: "J", telefone: "", celular: "", situacao: "A", ...c });
       return json(res, 200, { ok: true });
     }
+    if (req.method === "POST" && u.pathname === "/__teste/queda") { queda = { vezes: 1, ...JSON.parse(corpo) }; return json(res, 200, { ok: true }); }
     if (u.pathname === "/__expirar") { tokens.access = `vencido-${tokens.n}`; return json(res, 200, { ok: true }); }
     if (req.method === "POST" && u.pathname === "/oauth/token") {
       if (req.headers.authorization !== BASIC) return json(res, 401, { error: "invalid_client" });
@@ -130,6 +133,12 @@ const servidor = http.createServer((req, res) => {
     if (u.pathname.startsWith("/__teste/os/")) return json(res, 200, OS.find((o) => o.id === Number(u.pathname.split("/").pop())) ?? {});
     if (req.method !== "GET" && !["POST", "PATCH", "PUT"].includes(req.method)) return json(res, 405, {});
     if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
+    if (queda.modo === "fora") return json(res, 500, {});
+    if (queda.modo && queda.vezes > 0 && ["PUT", "PATCH"].includes(req.method)) {
+      queda.vezes--;
+      if (queda.modo === "antes") return req.socket.destroy();
+      res.writeHead = () => res; res.end = () => { req.socket.destroy(); return res; };
+    }
     // Escrita de OS (pedaço 5), como a API v3: POST /ordens/servico e PATCH .../situacoes/{id}.
     if (req.method === "POST" && u.pathname === "/ordens/servico") {
       if (semEscopo) return json(res, 403, { error: { type: "FORBIDDEN", message: "insufficient scope" } });
