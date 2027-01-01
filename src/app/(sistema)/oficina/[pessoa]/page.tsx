@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { critica, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo } from "@/lib/oficina";
+import { critica, ddmm, diaDe, diaIso, hora, limite, textoSaida, tituloDia, type Tipo } from "@/lib/oficina";
+import { limiteOrcamento } from "@/lib/oficina-setor";
+import { PESSOA_TESTE } from "@/lib/os-teste";
+import { exigirOficina } from "@/lib/usuario";
 import { lerLocais } from "@/lib/local-maquina";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { maiuscula, textoFalta } from "@/lib/programacao";
@@ -19,7 +22,10 @@ const BLOCO: Record<Tipo, string> = { o: "Orçamentos", m: "Montagens", l: "Lava
 const faltaAgora = (f: string | readonly [number, number] | undefined, m: number): string | null => (f == null ? null : typeof f === "string" ? f : m >= f[0] && m < f[1] ? maiuscula(`${textoFalta(f)}.`) : null);
 
 export default async function PaginaPessoa({ params }: { params: Promise<{ pessoa: string }> }) {
-  const { pessoa } = await params, d = await dadosDoSetor(), { q } = d, { x } = q, hoje = diaDe(x.agora);
+  const { pessoa } = await params, teste = pessoa === PESSOA_TESTE;
+  // OS TESTE BSH, só para o gestor: a programação real não vê nada daqui.
+  if (teste && (await exigirOficina()).perfil !== "gestor") notFound();
+  const d = await (teste ? dadosDoSetor(true) : dadosDoSetor()), { q } = d, { x } = q, hoje = diaDe(x.agora);
   const p = x.equipe.find((y) => y.id === pessoa);
   if (!p) {
     if (d.of.semSql || d.of.erro) return <Tela setor="oficina" titulo="Oficina" dados={d}>{null}</Tela>;
@@ -29,6 +35,7 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
   const locais = await lerLocais(clienteAdmin(), x.os.map((o) => o.id));
   const fila = q.pl.por[p.id] ?? [], blocos: Bloco[] = [];
   const orcs = await orcamentosDaTela(x.os.filter((o) => o.st === "orcar").map((o) => ({ id: o.id, n: o.n })));
+  const prazoDe = (entrada: string | null) => { const l = limiteOrcamento(entrada, x.cal); return { prazo: l == null ? "" : `${ddmm(diaDe(l))}, ${hora(l)}`, atrasado: l != null && l < x.agora }; };
   const todos = fila.flatMap((j): Item[] => {
     const o = x.os.find((y) => y.id === j.id);
     if (!o) return [];
@@ -38,11 +45,14 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
       sub: j.t === "o" ? (chegou == null ? "" : chegou <= 0 ? "chegou hoje" : chegou === 1 ? "chegou ontem" : `chegou há ${chegou} dias`) : textoSaida(o, x.agora),
       // Rascunho já começado continua aqui mesmo se o módulo for desligado no meio.
       orc: j.t === "o" && orcs[o.id] && (orcs[o.id].ligado || orcs[o.id].estado !== "nada") ? orcs[o.id] : null,
-      critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
+      ...prazoDe(o.entrada), critica: critica(o, q), falta: j.t === "m" ? o.pecas.filter((y) => y.sit !== "ok" && y.sit !== "").map((y) => ({ chave: y.chave, nome: y.nome, chega: y.chega })) : [],
     }];
   });
   // Concluído aqui e ainda Em aberto no Bling: sai da sequência e fica à vista até o Bling confirmar.
   const jaFoi = (i: Item) => Boolean(i.orc && ["fila", "confirmado", "divergente"].includes(i.orc.estado)), itens = todos.filter((i) => !jaFoi(i));
+  // Começado e parado: fica à vista mesmo que o PCP tenha passado a OS para outra pessoa ou para outro dia.
+  const comecados = x.os.filter((o) => o.st === "orcar" && orcs[o.id]?.estado !== "fila" && orcs[o.id]?.relogio && !orcs[o.id].relogio!.desde && ["nada", "rascunho"].includes(orcs[o.id].estado) && orcs[o.id].relogio!.pessoa === p.id)
+    .map((o): Item => todos.find((i) => i.id === o.id) ?? { k: `c${o.id}`, t: "o", id: o.id, os: verOs(o, q), horario: "", fazendo: false, local: locais.get(o.id) ?? "", sub: "", ...prazoDe(o.entrada), critica: "", falta: [], orc: orcs[o.id] });
   for (const [i, it] of itens.entries()) {
     const j = fila.find((y) => y.k === it.k)!, dia = diaDe(j.s), ult = blocos.at(-1);
     if (ult && ult.t === it.t && ult.dia === dia) { ult.itens.push(it); ult.fim = hora(j.e); } else blocos.push({ chave: `${i}`, t: it.t, dia, titulo: `${tituloDia(dia, hoje)}: ${BLOCO[it.t]}`, ini: hora(j.s), fim: hora(j.e), itens: [it] });
@@ -61,10 +71,10 @@ export default async function PaginaPessoa({ params }: { params: Promise<{ pesso
     : nOrcs > 1 ? [`Faça os ${nOrcs} orçamentos em sequência, sem trocar para montagem no meio.${atrasada ? " Antes deles, só a máquina que já está atrasada." : ""}`]
       : monta && !nOrcs ? ["Hoje você fica só na montagem, na ordem de saída."] : [];
   return (
-    <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : "O trabalho de hoje, em sequência"} dados={d}>
+    <Tela setor="oficina" titulo={p.nome} sub={p.papel === "auxiliar" ? "Limpeza e remontagem, em sequência, e montagem no sábado de manhã" : teste ? "OS TESTE BSH, fora da programação da oficina. Só você vê esta tela" : "O trabalho de hoje, em sequência"} dados={d}>
       <Vivo />
       <Sugere frases={frases} />
-      <Trabalho enviados={todos.filter(jaFoi)} pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={faltaAgora(x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), x.agora - hoje * 1440)} />
+      <Trabalho comecados={comecados} enviados={todos.filter(jaFoi)} pessoa={{ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }} blocos={blocos} fora={fora} atual={itens.find((i) => i.fazendo) ?? null} hojeIso={diaIso(hoje)} falta={faltaAgora(x.cal.ausencias.get(`${p.id}|${diaIso(hoje)}`), x.agora - hoje * 1440)} />
     </Tela>
   );
 }

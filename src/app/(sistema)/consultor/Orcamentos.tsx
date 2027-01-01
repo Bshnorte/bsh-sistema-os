@@ -28,7 +28,7 @@ export async function Orcamentos({ usuario }: { usuario: UsuarioAtual }) {
           {o.envio === "fila" && <p className="mensagem aviso">Guardado, ainda entrando no Bling. {erros.get(o.bling_id)}</p>}
           {o.envio === "divergente" && <><p className="mensagem erro">O orçamento do técnico e o Bling estão diferentes. {erros.get(o.bling_id)}</p>{decide && o.conferido_em && <GravarDeNovo id={o.bling_id} />}{decide && <FicarComOBling id={o.bling_id} />}</>}
           {o.pendentes.filter((p) => !p.resolvida).map((p) => <div key={p.uid}><p>{p.texto}</p>{decide && o.envio === "confirmado" && <Resolver id={o.bling_id} uid={p.uid} />}</div>)}
-          {o.pendencias > 0 && <p className="suave pequeno">Ponha a peça na OS pelo Bling, com preço: a pendência sai sozinha em poucos minutos. Se entrou com outro código, ou não é mais necessária, resolva aqui.</p>}
+          {o.pendencias > 0 && <p className="suave pequeno">Ponha a peça na OS pelo Bling, com preço: a pendência sai sozinha em poucos minutos. Se entrou com outro código, ou não é mais necessária, resolva aqui. Se uma peça do técnico foi tirada, escreva o nome do técnico que confirmou.</p>}
         </div>
       ))}
       {gestor && <Configurar c={c} pessoas={(pessoas ?? []) as { id: string; nome: string }[]} temChave={(process.env.ORCAMENTO_AUTORIZACAO_CHAVE ?? "").trim().length >= 24} />}

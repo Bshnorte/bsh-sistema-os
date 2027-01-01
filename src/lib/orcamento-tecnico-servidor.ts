@@ -4,11 +4,12 @@ import { blingEscrever, blingGet, ErroBling } from "@/lib/bling";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { chaveCodigo } from "@/lib/makita";
 import { avisarEquipe, registrar } from "@/lib/oficina-servidor";
+import { naoServem } from "@/lib/pecas-base";
 import { corpoParaPut } from "@/lib/revisao-ia-servidor";
 import { SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA } from "@/lib/revisao-ia";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import {
-  camposDoOrcamento, canonicoDaOs, canonicoDoConteudo, comLocal, comOrcamento, diferencas, doBling, esperaMin, impedimentos, pendencias, perdidos, proximoPasso, somaConfere, totais,
+  camposDoOrcamento, canonicoDaOs, canonicoDoConteudo, comLocal, comOrcamento, diferencas, doBling, esperaMin, impedimentos, lerLocal, pecasProntas, pendencias, perdidos, proximoPasso, somaConfere, totais,
   type Canonico, type ConteudoOrc, type Dif, type OsDoBling, type Pendencia,
 } from "@/lib/orcamento-tecnico";
 
@@ -104,13 +105,15 @@ export async function concluirOrc(blingId: number, editor: string, revisao: numb
   const admin = clienteAdmin(), atual = await lerOrc(admin, blingId);
   if (!atual) throw new AvisoOrc("Este orçamento ainda não foi começado.");
   // Mão de obra e desconto da OS vêm da entrada: o que a tela mandar nesses campos é ignorado.
-  const c: ConteudoOrc = { ...conteudo, servicos: atual.conteudo.servicos, desconto: atual.conteudo.desconto };
-  const erros = impedimentos(c);
+  const c: ConteudoOrc = { ...conteudo, servicos: atual.conteudo.servicos, desconto: atual.conteudo.desconto, local: lerLocal(conteudo.local) };
+  const erros = impedimentos(c), ruins = await naoServem(c.pecas.flatMap((p) => (p.original ? [{ original: p.original.codigo, usada: p.codigo }] : [])));
+  for (const r of ruins) erros.push(`A loja já decidiu que ${r} não serve no lugar da peça original. Troque a peça.`);
   if (erros.length) throw new AvisoOrc(erros.join(" "));
   const canonico = canonicoDoConteudo(c), pend: Pendente[] = pendencias(c).map((p) => { const x = c.pecas.find((y) => y.uid === p.uid); return { ...p, codigo: x?.codigo ?? "", nome: x?.nome ?? "" }; });
   const { error } = await admin.rpc("orc_concluir", { p_bling: blingId, p_editor: editor, p_usuario: quem.id, p_autor: quem.nome, p_revisao: revisao, p_conteudo: c, p_canonico: canonico, p_impressao: impressao(canonico), p_total: totais(c).total, p_pendentes: pend });
   checar(error);
-  if (c.local.trim()) await mudarLocal(blingId, c.local, quem);
+  // O orçamento já está concluído: um tropeço aqui não pode virar erro na tela, e a posição também está guardada nele.
+  await mudarLocal(blingId, c.local, quem).catch(() => mudarLocal(blingId, c.local, quem)).catch((e) => console.error("local da máquina", blingId, e instanceof Error ? e.message : e));
   await registrar(admin, quem.nome.split(" ")[0], `Orçamento técnico concluído${pend.length ? `, com ${pend.length} pendência(s)` : ""}`, { id: blingId });
   return { versao: atual.versao + 1, pendencias: pend.length };
 }
@@ -237,7 +240,7 @@ export async function processarFila(blingId: number | null = null, limiteMs = 60
 
 // ───────────── conciliação ─────────────
 
-const mesmaPeca = (p: Pendente, x: NonNullable<OsDoBling["pecas"]>[number]) => {
+const mesmaPeca = (p: Pick<Pendente, "codigo" | "nome">, x: NonNullable<OsDoBling["pecas"]>[number]) => {
   const cod = chaveCodigo(p.codigo), dele = chaveCodigo(String(x.produto?.codigo ?? x.codigo ?? "")), nome = (s: string) => s.replace(/\s+/g, " ").trim().toUpperCase();
   return cod && dele ? cod === dele : nome(p.nome) !== "" && nome(p.nome) === nome(String(x.produto?.nome ?? x.nome ?? x.descricao ?? ""));
 };
@@ -279,6 +282,13 @@ export async function conciliarOs(admin: Admin, o: Orc, os: OsDoBling, aceito = 
     if (ok) mudou = true;
     return ok ? { ...p, resolvida: { em: agora, por: "Bling", como: "Está na OS com preço" } } : p;
   });
+  // Tirou no Bling uma peça do técnico: a proposta espera alguém confirmar com ele (gestor, 01/01/2027, item 16).
+  const { data: tec } = await admin.from("orcamento_versoes").select("conteudo").eq("bling_id", o.bling_id).eq("tipo", "tecnica").order("versao", { ascending: false }).limit(1).maybeSingle();
+  for (const p of tec ? pecasProntas(tec.conteudo as ConteudoOrc) : []) {
+    const uid = `retirada-${p.uid}`;
+    if (pend.some((x) => x.uid === uid) || (os.pecas ?? []).some((x) => (p.produtoId != null && Number(x.produto?.id) === p.produtoId) || mesmaPeca(p, x))) continue;
+    pend.push({ uid, tipo: "retirada", codigo: p.codigo, nome: p.nome, texto: `${p.qtd}x ${[p.codigo, p.nome].filter(Boolean).join(" ")} foi tirada do orçamento técnico: confirmar com o técnico` }); mudou = true;
+  }
   await admin.from("orcamentos_tecnicos").update({ conferido_em: agora, ...(mudou ? { pendentes: pend, pendencias: pend.filter((p) => !p.resolvida).length } : {}) }).eq("bling_id", o.bling_id);
   if (mudou) await admin.rpc("os_obs_na_fila", { p_bling: o.bling_id });
 }

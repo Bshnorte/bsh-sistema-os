@@ -3,6 +3,8 @@
 import { exigirOficina } from "@/lib/usuario";
 import { estadoDoTrabalho, type EstadoEtiqueta } from "@/lib/etiqueta";
 import { impressoraErrada, PAPEL_TESTE, PAPEL_TESTE_10, pickingBase64, type PapelTermica, type TipoPapel } from "@/lib/picking-termica";
+import { orcamentoBase64 } from "@/lib/orcamento-papel";
+import { papelDoOrcamento } from "@/lib/orcamento-papel-servidor";
 import { retiradaBase64 } from "@/lib/retirada-papel";
 import { enviarCru, estadoImpressora, estadoNoPrintnode, impressoraPicking, printnodeConfigurado } from "@/lib/printnode";
 
@@ -26,6 +28,13 @@ export async function imprimirNaTermica(d: PapelTermica, tipo: TipoPapel): Promi
   await exigirOficina();
   if (!Array.isArray(d?.folhas) || !d.folhas.length || d.folhas.length > 30 || d.folhas.some((f) => !Array.isArray(f?.pecas) || f.pecas.length > 200)) return falhou("Não entendi o que imprimir. Feche e abra de novo.");
   return mandar(d.lote ? `Picking lote ${d.lote}` : `Picking OS ${d.folhas[0].n}`, pickingBase64(d, tipo));
+}
+
+/** Orçamento técnico em 80 mm, sem valores. Lê o que está guardado; não finaliza nem muda a OS. */
+export async function imprimirOrcamento(id: number): Promise<Impressao> {
+  await exigirOficina();
+  const p = Number.isSafeInteger(id) ? await papelDoOrcamento(id).catch(() => null) : null;
+  return p ? mandar(`Orçamento OS ${p.n}`, orcamentoBase64(p)) : falhou("Não achei este orçamento. Atualize a tela.");
 }
 
 export async function testarTermica(dez = false): Promise<Impressao> {

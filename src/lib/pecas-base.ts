@@ -4,7 +4,7 @@ import { codigosAtuais, produtosPorCodigo, produtosPorNome } from "@/lib/cotacao
 import { chaveDePara } from "@/lib/de-para";
 import { chaveCodigo } from "@/lib/makita";
 import { chaveDaPeca } from "@/lib/oficina-servidor";
-import { disponivel, type Disponivel } from "@/lib/orcamento-tecnico";
+import { disponivel, rolamento, type Disponivel } from "@/lib/orcamento-tecnico";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
@@ -56,9 +56,9 @@ async function comprometidas(codigos: string[], destaOs: number): Promise<Map<st
 }
 
 async function completar(l: Crua[], os: { id: number; n: string }, aoVivo: boolean): Promise<PecaAchada[]> {
-  if (aoVivo) await saldosDeAgora(l).catch(() => {});
+  const velho = !aoVivo || !(await saldosDeAgora(l).then(() => true, () => false));
   const [reservas, comp] = await Promise.all([carregarReservas().catch(() => null), comprometidas(l.map((p) => p.codigo), os.id).catch(() => null)]);
-  return l.map(({ fisico, virtual, ...p }) => ({ ...p, disp: reservas && comp ? disponivel({ fisico, virtual, reservas: reservas[chaveCodigo(p.codigo)], comprometidas: comp.get(chaveCodigo(p.codigo)) ?? 0, n: os.n }) : null }));
+  return l.map(({ fisico, virtual, ...p }) => ({ ...p, disp: reservas && comp ? disponivel({ fisico, virtual, reservas: reservas[chaveCodigo(p.codigo)], comprometidas: comp.get(chaveCodigo(p.codigo)) ?? 0, n: os.n }) : null })).map((p) => (velho && p.disp ? { ...p, disp: { ...p.disp, velho } } : p));
 }
 
 /** Procura pelos códigos exatos, com o de/para. Devolve só o que tem cadastro. */
@@ -104,6 +104,31 @@ export async function buscarPecas(texto: string, os: { id: number; n: string }):
     } catch (e) { if (!l.length) throw e; }
   }
   return completar(l, os, false);
+}
+
+export type Equivalente = PecaAchada & { motivo: string };
+/** O que pode entrar no lugar da peça original. Só sugere: quem confirma é o técnico (gestor, 01/01/2027). */
+export async function equivalentes(original: { codigo: string; nome: string }, os: { id: number; n: string }): Promise<Equivalente[]> {
+  const admin = clienteAdmin(), chave = chaveCodigo(original.codigo), achadas = new Map<string, { p: Crua; motivo: string; peso: number }>();
+  const { data: comp } = chave ? await admin.from("pecas_compativeis").select("compativel_chave, situacao").eq("original_chave", chave) : { data: [] };
+  const fora = new Set((comp ?? []).filter((c) => c.situacao === "nao_serve").map((c) => c.compativel_chave as string)), aprovadas = (comp ?? []).filter((c) => c.situacao === "aprovada").map((c) => c.compativel_chave as string);
+  const por = (l: unknown, motivo: string, peso: number) => { for (const x of (l ?? []) as Linha[]) if (x.chave !== chave && !fora.has(x.chave) && !achadas.has(x.chave)) achadas.set(x.chave, { p: daBase(x), motivo, peso: peso + (/2RS/i.test(x.nome) ? 0 : 0.5) }); };
+  const base = () => admin.from("pecas_base").select(COLUNAS).eq("ativo", true).limit(8);
+  if (aprovadas.length) por((await base().in("chave", aprovadas)).data, "Aprovada pela loja", 0);
+  // O cadastro da loja escreve no nome os códigos que a peça substitui: "ROLAMENTO 629 2RS (210125-4*/F000615004)".
+  const escritas = [...new Set([chave, original.codigo.replace(/[%_,()\\"]/g, "").trim()])].filter((c) => c.length >= 5);
+  for (const c of escritas) por((await base().ilike("nome", `%${c}%`)).data, "O cadastro da loja diz que substitui esta", 1);
+  const n = rolamento(original.nome);
+  if (n) por((await base().ilike("nome", "%rolamento%").ilike("nome", `%${n}%`).ilike("nome", "%2rs%")).data, `Rolamento ${n} 2RS, mesma medida`, 2);
+  const l = [...achadas.values()].sort((a, b) => a.peso - b.peso).slice(0, 6), prontas = await completar(l.map((x) => x.p), os, true);
+  return prontas.map((p) => ({ ...p, motivo: l.find((x) => x.p.produtoId === p.produtoId)!.motivo }));
+}
+/** Pares que a loja já decidiu que não servem. */
+export async function naoServem(pares: { original: string; usada: string }[]): Promise<string[]> {
+  if (!pares.length) return [];
+  const { data, error } = await clienteAdmin().from("pecas_compativeis").select("original_chave, compativel_chave").eq("situacao", "nao_serve").in("original_chave", pares.map((p) => chaveCodigo(p.original)));
+  if (error) throw new Error(error.message);
+  return pares.filter((p) => data.some((d) => d.original_chave === chaveCodigo(p.original) && d.compativel_chave === chaveCodigo(p.usada))).map((p) => p.usada);
 }
 
 /** Aviso do Bling (produto ou estoque). Sem o valor no aviso, a conferência do dia acerta. */

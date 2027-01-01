@@ -86,7 +86,7 @@ export function lerEntendida(bruto: string, citado: string): Entendida {
 
 // ───────────── os registros que a IA lê ─────────────
 
-export function registros(q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMap<number, string>; ordem: string[]; mudou: string[] }): string {
+export function registros(q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMap<number, string>; ordem: string[]; mudou: string[]; /** Tempo de cada orçamento técnico. */ orcamentos?: string[] }): string {
   const { x } = q, { agora } = x, hoje = diaDe(agora), num = new Map(x.os.map((o) => [o.id, o.n]));
   const vivas = x.os.filter((o) => o.st !== "pronta" && o.st !== "impedida").sort(porSaida);
   // A remontar sem data e sem horário marcado: só os números. São a maioria e quase nunca respondem à pergunta.
@@ -113,7 +113,7 @@ export function registros(q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMa
   return [
     `Agora: ${quando(agora, agora)}. Meta: pronta até as 17h do dia de trabalho antes de o cliente vir. "Sem folga" = perde a meta. "Cliente vai esperar" = pronta menos de 2 horas antes dele.`,
     `Equipe:\n${equipe.join("\n")}`, faltas.length ? `Faltas: ${faltas.join("; ")}.` : "",
-    ex.ordem.length ? `Tarefas do Henrique, na ordem do sistema:\n${ex.ordem.slice(0, 15).map((t, i) => `${i + 1}. ${t}`).join("\n")}` : "", ex.mudou.length ? `O que mudou há pouco:\n${ex.mudou.slice(0, 12).join("\n")}` : "",
+    ex.ordem.length ? `Tarefas do Henrique, na ordem do sistema:\n${ex.ordem.slice(0, 15).map((t, i) => `${i + 1}. ${t}`).join("\n")}` : "", ex.orcamentos?.length ? `Tempo dos orçamentos técnicos (em andamento e dos últimos 7 dias):\n${ex.orcamentos.join("\n")}` : "", ex.mudou.length ? `O que mudou há pouco:\n${ex.mudou.slice(0, 12).join("\n")}` : "",
     `Totais: ${totais.join("; ")}.`,
     `OS na programação (${os.length}):\n${os.join("\n")}`,
     montes.length ? `Máquinas recusadas, a remontar, sem data (${montes.length}), só o número: ${montes.map((o) => o.n).join(", ")}.` : "",
