@@ -14,14 +14,16 @@ export const ler = async (id: number): Promise<Lida> => {
 /** Trava: qualquer OS que não seja a deste teste é recusada. */
 export const daqui = (o: Lida, marca = MARCA) => Number(o.contato?.id) === CONTATO_TESTE && String(o.observacoesInternas ?? "").includes(marca);
 
-export async function procurar(marca = MARCA): Promise<{ id: number; os: Lida } | null> {
-  const hoje = hojeManaus();
-  const l = (await blingGet<{ data?: { id: number; contato?: { id?: number } }[] }>("/ordens/servico", { idContato: CONTATO_TESTE, dataInicial: hoje, dataFinal: hoje, limite: 100, pagina: 1 })).data ?? [];
-  for (const o of l.filter((x) => Number(x.contato?.id) === CONTATO_TESTE).slice(0, 10)) {
+/** `dias`: até quantos dias atrás a OS do teste pode ter nascido (0 = só hoje). */
+export async function procurar(marca = MARCA, dias = 0): Promise<{ id: number; os: Lida; quantas: number } | null> {
+  const hoje = hojeManaus(), desde = new Date(Date.parse(`${hoje}T12:00:00Z`) - dias * 86400e3).toISOString().slice(0, 10);
+  const l = (await blingGet<{ data?: { id: number; contato?: { id?: number } }[] }>("/ordens/servico", { idContato: CONTATO_TESTE, dataInicial: desde, dataFinal: hoje, limite: 100, pagina: 1 })).data ?? [];
+  let achada: { id: number; os: Lida } | null = null, quantas = 0;
+  for (const o of l.filter((x) => Number(x.contato?.id) === CONTATO_TESTE).slice(0, 20)) {
     const os = await ler(o.id);
-    if (daqui(os, marca)) return { id: o.id, os };
+    if (daqui(os, marca)) { achada ??= { id: o.id, os }; quantas++; }
   }
-  return null;
+  return achada && { ...achada, quantas };
 }
 
 export async function saldos() {

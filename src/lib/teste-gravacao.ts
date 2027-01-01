@@ -152,3 +152,38 @@ export const retrato = (l: Lida) => JSON.stringify([
   (l.servicos ?? []).map((x) => [x.produto?.id, Number(x.horas), Number(x.valorUnitario)]),
   Number(l.desconto?.valor ?? 0), l.desconto?.unidade ?? "", r2(Number(l.total)), String(l.observacoesServico ?? ""), String(l.observacoesInternas ?? ""), l.situacao?.id, l.dataPrevista ?? "",
 ]);
+
+// ───────────── teste 4 (gestor, 01/01/2027: "Autorizo os testes complementares de preservação de dados") ─────────────
+export const MARCA4 = { A: "TESTE GRAVACAO 4A - 01/2027", B: "TESTE GRAVACAO 4B - 01/2027", C: "TESTE GRAVACAO 4C - 01/2027" };
+export type Os4 = keyof typeof MARCA4;
+const laudo4 = (t: string) => `[LAUDO BSH FLOW]\n${t}\n[FIM DO LAUDO]`;
+export const T4 = {
+  inicial: INICIAL,
+  /** A: orçamento comum gravado por cima de uma OS preenchida à mão. */
+  preservar: { pecas: [{ ...A, qtd: 2, preco: 19.8, lista: 22 }, p(B)], servicos: [S1], desconto: zero, laudo: laudo4("Rolamentos 6000 e 6001 com folga.") } as Estado,
+  /** B: só mão de obra; depois centavos quebrados com desconto percentual na OS. */
+  soServico: { ...INICIAL, laudo: laudo4("Limpeza e regulagem, sem troca de peças.") } as Estado,
+  centavos: { pecas: [{ ...A, qtd: 3, preco: 30, lista: 33.33 }, { ...B, qtd: 7, preco: 19.99, lista: 19.99 }], servicos: [S1], desconto: { valor: 5, unidade: "PERCENTUAL" }, laudo: laudo4("Três rolamentos 6000 e sete 6001.") } as Estado,
+  /** C: envio que não chega, e itens cobertos a zero. */
+  reenvio: { pecas: [p(C, 2)], servicos: [S1], desconto: zero, laudo: laudo4("Rolamento 608 com folga.") } as Estado,
+  zerados: { pecas: [p(C, 2, 0), p(D, 1, 0.01), p(B)], servicos: [{ ...S1, preco: 0 }], desconto: zero, laudo: laudo4("Dois itens cobertos e um cobrado.") } as Estado,
+};
+
+const LOCAL = /^BSHFLOW \| LOCALIZAÇÃO ATUAL:.*$/;
+/** Troca (ou acrescenta) a única linha de localização. As outras linhas ficam como estão. */
+export function comLocalizacao(obs: string, local: string): string {
+  const nova = `BSHFLOW | LOCALIZAÇÃO ATUAL: ${local}`, linhas = obs.split(/\r?\n/);
+  const i = linhas.findIndex((l) => LOCAL.test(l.trim()));
+  if (i < 0) return obs.trim() ? `${obs.replace(/\s+$/, "")}\n${nova}` : nova;
+  return linhas.filter((l, n) => n === i || !LOCAL.test(l.trim())).map((l) => (LOCAL.test(l.trim()) ? nova : l)).join("\n");
+}
+
+/** Compara TUDO que a API devolve, menos os campos que o envio tinha que mudar. */
+export function difsGerais(antes: Record<string, unknown>, depois: Record<string, unknown>, esperados: string[]): Dif[] {
+  const txt = (v: unknown) => JSON.stringify(v ?? null, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+  return [...new Set([...Object.keys(antes), ...Object.keys(depois)])].filter((k) => !esperados.includes(k) && txt(antes[k]) !== txt(depois[k]))
+    .map((k) => ({ campo: k, enviado: txt(antes[k]).slice(0, 300), noBling: txt(depois[k]).slice(0, 300) }));
+}
+/** Campos que um orçamento muda de propósito. Parcelas ficam de fora: são mostradas à parte. */
+export const MUDAM = ["pecas", "servicos", "desconto", "observacoesServico", "total", "totalPecas", "totalServicos", "parcelas"];
+export const somaParcelas = (l: Record<string, unknown>) => r2(((l.parcelas as { valor?: number }[] | undefined) ?? []).reduce((s, x) => s + Number(x.valor ?? 0), 0));

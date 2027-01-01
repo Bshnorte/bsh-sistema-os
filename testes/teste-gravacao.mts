@@ -16,3 +16,17 @@ for (const e of Object.values(T3)) assert.deepEqual(conferir2(e, campos(e), MARC
 assert.equal(new Set([T3.base, T3.um, T3.dois, T3.ambos].map((e) => retrato(campos(e)))).size, 4);
 assert.notEqual(retrato({ ...campos(T3.base), situacao: { id: 1 } }), retrato({ ...campos(T3.base), situacao: { id: 2 } }));
 console.log("ok");
+// teste 4
+import { T4, MARCA4, comLocalizacao, difsGerais, somaParcelas } from "../src/lib/teste-gravacao.ts";
+for (const e of Object.values(T4)) { assert.deepEqual(conferir2(e, campos(e), MARCA4.A), []); assert.equal(/garantia/i.test(e.laudo), false); }
+assert.equal(totais(T4.centavos).total, 313.43); // (90 + 139,93 + 100) - 5% = 313,4335
+assert.equal(totais(T4.soServico).total, 100);
+assert.equal(totais(T4.zerados).total, 25.01);
+const obs = "linha 1\nBSHFLOW | LOCALIZAÇÃO ATUAL: A-01\nlinha 2\nBSHFLOW | LOCALIZAÇÃO ATUAL: A-02";
+assert.equal(comLocalizacao(obs, "B-03"), "linha 1\nBSHFLOW | LOCALIZAÇÃO ATUAL: B-03\nlinha 2");
+assert.equal(comLocalizacao("linha 1\n", "B-03"), "linha 1\nBSHFLOW | LOCALIZAÇÃO ATUAL: B-03");
+assert.equal(comLocalizacao("", "B-03"), "BSHFLOW | LOCALIZAÇÃO ATUAL: B-03");
+assert.deepEqual(difsGerais({ a: { x: 1, y: 2 }, t: 1 }, { a: { y: 2, x: 1 }, t: 2 }, ["t"]), []);
+assert.deepEqual(difsGerais({ tecnico: "J" }, {}, []).map((d) => d.campo), ["tecnico"]);
+assert.equal(somaParcelas({ parcelas: [{ valor: 10.1 }, { valor: 5.2 }] }), 15.3);
+console.log("ok 4");
