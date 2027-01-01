@@ -16,7 +16,7 @@ export async function Orcamentos({ usuario }: { usuario: UsuarioAtual }) {
   const c = await lerConfigOrc(admin), l = data as unknown as Linha[], gestor = usuario.perfil === "gestor", decide = podeLiberarOrc({ ...c, protecao: true }, usuario);
   const erros = new Map<number, string>();
   if (l.length) for (const f of (await admin.from("os_fila").select("bling_id, erro").eq("tipo", "orcamento").in("estado", ["pendente", "divergente"]).in("bling_id", l.map((x) => x.bling_id)).order("id")).data ?? []) if (f.erro) erros.set(Number(f.bling_id), String(f.erro));
-  const { data: pessoas } = gestor ? await admin.from("usuarios").select("id, nome").eq("ativo", true).eq("perfil", "vendedor").order("nome") : { data: [] };
+  const { data: pessoas } = gestor ? await admin.from("usuarios").select("id, nome").eq("ativo", true).eq("perfil", "vendedor").not("nome", "ilike", "robo%").order("nome") : { data: [] };
   if (!l.length && !gestor) return null;
   return (
     <section className="cartao" data-teste="orcamentos-tecnicos">
