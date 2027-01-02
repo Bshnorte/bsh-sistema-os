@@ -237,6 +237,7 @@ export async function blingGet<T = unknown>(caminho: string, params?: Record<str
     if (!r.ok) throw new ErroBling("HTTP", `O Bling respondeu HTTP ${r.status}.`, r.status);
     return (await r.json()) as T;
   }
+  await anotarOcupado("GET", caminho);
   throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Tente de novo em instantes.");
 }
 
@@ -306,7 +307,18 @@ export async function blingEscrever<T = unknown>(metodo: "POST" | "PATCH" | "PUT
     await anotarEscrita(metodo, caminho, r.status, json);
     return { status: r.status, json };
   }
+  await anotarOcupado(metodo, caminho);
   throw new ErroBling("LIMITE", "O Bling está ocupado (limite de pedidos). Nada foi gravado. Tente de novo em instantes.");
+}
+
+/** Anota com a hora cada "Bling ocupado" (gestor, 01/01/2027). Só o caminho, sem os filtros (podem ter celular ou nome). */
+async function anotarOcupado(metodo: string, caminho: string): Promise<void> {
+  try {
+    const { error } = await clienteAdmin().from("bling_ocupado").insert({ metodo, caminho: caminho.split("?")[0].slice(0, 200) });
+    if (error) console.error("bling_ocupado", metodo, error.message);
+  } catch (e) {
+    console.error("bling_ocupado", e instanceof Error ? e.message : e);
+  }
 }
 
 /**
