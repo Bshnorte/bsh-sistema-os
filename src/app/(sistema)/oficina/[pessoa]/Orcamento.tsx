@@ -10,7 +10,7 @@ import { Imprimir } from "./Imprimir";
 import { Laudo } from "./OrcLaudo";
 import { Lancar, Peca, type Pedido } from "./OrcPecas";
 import { VistaTecnica } from "./OrcVista";
-import { Cronometro } from "./Cronometro";
+import { Cronometro, insistir } from "./Cronometro";
 
 // Orçamento do técnico (especificação do gestor, 01/01/2027): uma tela só, da análise ao laudo. Começar, Pausar/Retomar e
 // Finalizar orçamento. Salva sozinho no sistema e, antes disso, neste computador: internet ou Bling fora não perdem o trabalho.
@@ -37,7 +37,7 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
 
   const receber = useCallback((conteudo: ConteudoOrc, revisao: number, mudou = false) => { rev.current = revisao; atual.current = conteudo; sujo.current = mudou; setC(conteudo); setEstado({ tipo: "edita" }); }, []);
   const abrir = useCallback(async (forcar = false) => {
-    const aba = estaAba(), r = await abrirOrcamento(id, aba, pessoa.id, forcar).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e abra de novo." }));
+    const aba = estaAba(), r = await insistir(() => abrirOrcamento(id, aba, pessoa.id, forcar)).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e abra de novo." }));
     if ("erro" in r) return setEstado({ tipo: "erro", texto: r.erro });
     setCab(r.cab); setVistas(r.vistas); setRelogio(r.relogio);
     if (r.orc.estado === "concluido") return setEstado({ tipo: "concluido", sincronizado: r.orc.envio === "confirmado" });
@@ -126,7 +126,7 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
   }, [id, por]);
   const marcadas = useMemo(() => (c?.pecas ?? []).flatMap((p) => (p.desenho ? [p.desenho] : [])), [c]);
 
-  const ligar = async () => { setOcupado(true); const r = await comecarOrcamento(id, pessoa.id).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e tente de novo." })); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setAviso(""); setRelogio(r.relogio); };
+  const ligar = async () => { setOcupado(true); const r = await insistir(() => comecarOrcamento(id, pessoa.id)).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e tente de novo." })); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setAviso(""); setRelogio(r.relogio); };
   const parar = async (motivo: string) => { setOcupado(true); await salvar(); const r = await pausarOrcamento(id, pessoa.id, motivo).catch(() => ({ erro: "Sem resposta do sistema. O cronômetro continua ligado." })); setOcupado(false); setPausando(false); if ("erro" in r) return setAviso(r.erro); setRelogio(r.relogio); pronto(`OS ${n}: ${r.ok}`); };
   const moldura = (corpo: React.ReactNode) => <div className="orc-tela of-janela" role="dialog" aria-modal="true" aria-label={`Orçamento da OS ${n}`} tabIndex={-1} ref={caixa}>{corpo}</div>;
   const simples = (corpo: React.ReactNode) => moldura(<div className="orc-simples"><h2>OS {n}</h2>{corpo}<div className="of-acoes"><button type="button" className="of-b gd" onClick={fechar}>Voltar à programação</button></div></div>);

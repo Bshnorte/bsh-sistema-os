@@ -7,7 +7,7 @@ import type { OsVista } from "@/lib/oficina-visao";
 import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorida";
 import { comecarOrcamento, pausarOrcamento, type NaTela } from "../orcamento-acoes";
 import { PESSOA_TESTE } from "@/lib/os-teste";
-import { Cronometro } from "./Cronometro";
+import { Cronometro, insistir } from "./Cronometro";
 import { Orcamento } from "./Orcamento";
 import { Janela, Maquina, useAcao } from "../../pcp/ui";
 import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalta, parar, terminar, type Detalhe } from "../../pcp/acoes";
@@ -32,7 +32,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
   const itens = blocos.flatMap((b) => b.itens), proxima = atual ? null : itens.find((i) => i.orc?.estado !== "rascunho") ?? itens[0] ?? null;
   const abrirOrc = (item: Item) => setJanela({ tipo: "orcamento", item });
   // Começar ou retomar liga o cronômetro e já abre a tela; a máquina anterior pausa sozinha.
-  const orcar = (item: Item) => (["nada", "rascunho"].includes(item.orc!.estado) ? rodar(() => comecarOrcamento(item.id, pessoa.id), () => abrirOrc(item)) : abrirOrc(item));
+  const orcar = (item: Item) => (["nada", "rascunho"].includes(item.orc!.estado) ? rodar(() => insistir(() => comecarOrcamento(item.id, pessoa.id)), () => abrirOrc(item)) : abrirOrc(item));
   const verbo = (i: Item) => (i.orc!.estado === "rascunho" || i.orc!.relogio ? "Retomar" : "Começar");
   // Sábado de manhã o Gabriel monta: a máquina dele abre como a dos técnicos.
   const tec = !pessoa.auxiliar, monta = tec || (atual ?? proxima)?.t === "m";
