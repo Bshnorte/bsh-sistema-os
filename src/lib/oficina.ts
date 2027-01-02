@@ -82,6 +82,8 @@ export const saiuSemUsar = (situacao: string) => /impedid|montar|remontad|n[ãa]
 export const sacolaADesfazer = (o: { ativa: boolean; situacao: string; sacola: number | null; naSacola: number }) =>
   !o.ativa && o.naSacola > 0 && (o.sacola != null || saiuSemUsar(o.situacao));
 export const ATIVA_NA_OFICINA: ReadonlySet<Estado> = new Set(["separar", "oficina", "parada"]);
+/** A fase da OS, também quando ela está congelada: a sacola e as peças continuam dela. */
+export const fase = (o: Pick<Os, "st" | "gelo">): Estado => o.gelo?.st ?? o.st;
 
 export const podeImpedir = (st: Estado) => st === "orcar" || st === "separar" || st === "oficina" || st === "parada";
 export const IMPEDIDA = "Impedida";
@@ -242,7 +244,10 @@ export type Peca = {
   /** Comprada em partes: uma parte já chegou ou já foi comprada, e o resto ainda não. */
   dividida?: boolean;
 };
-export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida";
+export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida" | "congelada";
+export type PrioridadeOrc = { nivel: 0 | 2 | 3; pontos: number; porque: string[] };
+/** Congelada no PCP (congelamento.ts). `st` = a fase em que ela estava e para onde volta. `ate` vazio = liberação manual. */
+export type Gelo = { st: Estado; ate: string | null; motivo: string; por: string; em: string };
 export type Os = {
   id: number; n: string; maq: string; cli: string; marca: string; modelo: string; tensao: string; bling: string;
   st: Estado;
@@ -263,6 +268,9 @@ export type Os = {
   mudou?: { tipo: "venda" | "data"; em: string; de: string | null } | null;
   /** Data vencida há mais de 5 dias: a nova data já pedida ao consultor, até ela mudar no Bling. */
   novaData?: string | null;
+  gelo?: Gelo | null;
+  /** Só no orçamento: a ordem e o porquê (prioridade-orcamento.ts). */
+  orc?: PrioridadeOrc;
   /** O PCP pediu para lavar esta primeiro. */
   lavarAntes?: boolean;
 };
@@ -484,6 +492,10 @@ export function cadeados(x: Entrada): { ativos: Record<string, { q: string; s: n
   return { ativos, suspensos };
 }
 
+/** O PCP passou na frente = 1, logo depois do cliente que espera na loja. */
+const ordemOrc = (o: Os) => (o.orc?.nivel === 0 ? 0 : o.prioridade ? 1 : o.orc?.nivel ?? 3);
+/** O outro técnico só assume um orçamento comum se ele sair pelo menos isto antes: a agenda não fica trocando à toa. */
+const GANHO_ORC = 60;
 export function programar(x: Entrada): Plano {
   const mapa = new Map(x.os.map((o) => [o.id, o]));
   const tec = x.equipe.filter((p) => p.papel === "tecnico"), aux = x.equipe.filter((p) => p.papel === "auxiliar");
@@ -529,7 +541,7 @@ export function programar(x: Entrada): Plano {
   const livre = (t: Tipo) => (o: Os) => !ocupadas.has(chaveTrab(t, o.id));
 
   const orcs = x.os.filter((o) => o.st === "orcar").filter(livre("o"))
-    .sort((a, b) => Number(b.prioridade) - Number(a.prioridade) || chaveFila(a) - chaveFila(b) || (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id)
+    .sort((a, b) => ordemOrc(a) - ordemOrc(b) || (ordemOrc(a) === 3 ? (b.orc?.pontos ?? 0) - (a.orc?.pontos ?? 0) : 0) || chaveFila(a) - chaveFila(b) || (a.entrada ?? "").localeCompare(b.entrada ?? "") || a.id - b.id)
     .map((o) => trab("o", o.id));
   const montar = x.os.filter((o) => o.st === "oficina" || (x.prever && o.st === "separar")).filter(livre("m")).sort(pri);
   const lavar = x.os.filter((o) => o.st === "separar" && !o.limpa).filter(livre("l"))
@@ -539,7 +551,7 @@ export function programar(x: Entrada): Plano {
   const fila: Record<string, Trabalho[]> = {};
   const emCursoDe = (q: string) => { const c = cur.get(q); return c ? [trab(c.t, c.id)] : []; };
   const hoje = diaDe(x.agora);
-  // Orçamentos num bloco só, com um técnico: quem já começou a orçar continua.
+  // Janderson é o primeiro da equipe: a preferência é dele. Orçamentos num bloco só, com um técnico: quem já começou a orçar continua.
   const donoOrc = tec.find((p) => cur.get(p.id)?.t === "o") ?? tec.find((p) => janelas(p, hoje, x.cal).some(([, b]) => b > x.agora)) ?? tec[0];
 
   const somaAtraso = (l: Slot[]) => l.reduce((s, j) => s + atraso(j, x, mapa), 0);
@@ -560,7 +572,13 @@ export function programar(x: Entrada): Plano {
     if (x.prever) for (const s of correr(p.id, fila[p.id])) if (s.t === "l") libera.set(s.id, s.e);
   }
   const f = new Map(tec.map((p) => [p.id, { a: [] as Trabalho[], d: [] as Trabalho[] }]));
-  const seq = (q: string) => [...emCursoDe(q), ...f.get(q)!.a, ...(q === donoOrc?.id ? orcs : []), ...f.get(q)!.d];
+  // Cliente esperando na loja: prioridade zero, antes até da montagem. Nunca tira ninguém do que já começou.
+  const naLoja = new Set(orcs.filter((j) => mapa.get(j.id)!.orc?.nivel === 0).map((j) => j.k));
+  const ajuda = new Map(tec.map((p) => [p.id, { a: [] as Trabalho[], d: [] as Trabalho[] }]));
+  const seq = (q: string) => {
+    const meus = q === donoOrc?.id ? orcs : [], m = f.get(q)!, y = ajuda.get(q)!;
+    return [...emCursoDe(q), ...meus.filter((j) => naLoja.has(j.k)), ...y.a, ...m.a, ...meus.filter((j) => !naLoja.has(j.k)), ...m.d, ...y.d];
+  };
   const custoDe = new Map(tec.map((p) => [p.id, somaAtraso(correr(p.id, seq(p.id)))]));
   for (const o of montar) {
     const j = trab("m", o.id), lim = limite(o, x.cal);
@@ -581,6 +599,21 @@ export function programar(x: Entrada): Plano {
       }
     }
     if (m) { f.get(m.q)![m.b].push(j); custoDe.set(m.q, m.custo); }
+  }
+  // O outro técnico ajuda nos orçamentos (gestor, 01/01/2027, itens 4 e 5) se nenhuma entrega atrasa por isso. Passa na
+  // frente da montagem só pelo cliente na loja ou pela resposta prometida; os outros entram depois do que ele já tem.
+  if (donoOrc) for (const j of [...orcs]) {
+    const o = mapa.get(j.id)!, fim = (q: string) => correr(q, seq(q)).find((s) => s.k === j.k)!.e, aqui = fim(donoOrc.id);
+    const frente = naLoja.has(j.k) || vaiEsperar(o, aqui, hoje), i = orcs.indexOf(j);
+    let m: { q: string; b: "a" | "d"; e: number } | null = null;
+    for (const p of tec) if (p !== donoOrc) for (const b of frente ? ["a", "d"] as const : ["d"] as const) {
+      const lado = ajuda.get(p.id)![b];
+      lado.push(j);
+      const l = correr(p.id, seq(p.id)), e = l.find((s) => s.k === j.k)!.e;
+      lado.pop();
+      if (somaAtraso(l) <= somaAtraso(correr(p.id, seq(p.id))) && e + (frente ? 1 : GANHO_ORC) <= (m?.e ?? aqui)) m = { q: p.id, b, e };
+    }
+    if (m) { orcs.splice(i, 1); ajuda.get(m.q)![m.b].push(j); }
   }
   for (const p of tec) fila[p.id] = seq(p.id);
 
@@ -619,7 +652,7 @@ export function montarQuadro(x: Entrada): Quadro {
 
 /** Por que a OS está crítica; "" = não está. */
 export function critica(o: Os, q: Quadro): string {
-  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || esperaRemontar(o, q.x.agora)) return "";
+  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || o.st === "congelada" || esperaRemontar(o, q.x.agora)) return "";
   if (o.st === "parada") return "conserto parado";
   const lim = limite(o, q.x.cal);
   if (lim == null) return "";
@@ -647,7 +680,7 @@ export const chaveAviso = (id: number, saida: string | null | undefined): string
 export type Nivel = "" | "n1" | "n2" | "cr";
 export function nivel(o: Os, q: Quadro): Nivel {
   const lim = limite(o, q.x.cal);
-  if (lim == null) return "";
+  if (lim == null || o.st === "congelada") return "";
   if (critica(o, q)) return "cr";
   const p: Pessoa = { id: "", nome: "", papel: "tecnico", coordenador: false };
   let m = 0;
@@ -663,6 +696,7 @@ export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?:
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };
+  if (o.st === "congelada") return { texto: "Congelada", tom: "", detalhe: o.gelo?.ate ? `volta ${nomeDia(diaDoIso(o.gelo.ate), diaDe(q.x.agora))}` : "até liberação manual" };
   if (o.st === "impedida") return { texto: "Impedida", tom: "r", detalhe: "não dá para executar" };
   if (o.st === "parada") return { texto: "Conserto parado", tom: "r" };
   if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };

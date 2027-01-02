@@ -65,7 +65,7 @@ main:has(.of) { max-width: 1380px; }
 .of-sit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; } .of-sit button { min-height: 32px; padding: 3px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 400; display: inline-flex; gap: 6px; align-items: center; border: 1px solid #0b25403a; background: #fff; color: var(--ink); } .of-sit button[aria-pressed="true"] { background: #0b2540; border-color: #0b2540; color: #fff; }
 .of h2.of-dia { font-size: 14.5px; color: var(--az); margin: 16px 0 6px; } .of-dia small { margin-left: 6px; }
 .of-tab { background: #fff; border: 1px solid #dbe4ee; border-radius: 12px; overflow: hidden; }
-.of-po { display: grid; grid-template-columns: 18px 104px 40px minmax(0, 1.1fr) minmax(0, 1.3fr) 32px 254px; gap: 4px 12px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--li); } .of-po:first-child { border-top: 0; } .of-po.cr { background: #fff3f1; }
+.of-po { display: grid; grid-template-columns: 56px 104px 40px minmax(0, 1.1fr) minmax(0, 1.3fr) 32px 254px; gap: 4px 12px; align-items: center; padding: 7px 14px; border-top: 1px solid var(--li); } .of-po:first-child { border-top: 0; } .of-po.cr { background: #fff3f1; }
 .of-hh { font-size: 15px; } .of-hh small, .of-mc small, .of-hrs small { display: block; } .of-po.cr .of-hh button, .of-po.cr .of-hh small { color: var(--ve); } .of-mc { overflow-wrap: anywhere; line-height: 1.35; font-size: 13.5px; }
 .of-hrs { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 10px; font-size: 13px; font-weight: 500; } .of-hrs small { font-size: 11.5px; } .of-hrs .prev { font-weight: 400; color: var(--su); }
 .of button.of-ob { border: 0; background: none; color: #8797a7; width: 32px; height: 32px; padding: 6px; border-radius: 8px; } .of-ob svg { display: block; width: 20px; height: 20px; } .of button.of-ob:hover { background: var(--bg); color: var(--ac); } .of button.of-ob.on { color: #a86200; background: #fff0cf; }
@@ -113,9 +113,9 @@ main:has(.of) { max-width: 1380px; }
   .of-papel .of-picks { display: block; } .of-papel .of-pick { border: 0; padding: 0; max-width: 76mm; break-inside: avoid; }
   .of-papel .of-a4 + .of-picks, .of-papel .of-pick + .of-pick { break-before: page; }
 }
-@media (max-width: 1240px) { .of-po { grid-template-columns: 18px 104px 40px minmax(0, 1fr) 32px 250px; } .of-po > .of-hrs { grid-column: 2 / 7; grid-row: 2; grid-template-columns: 150px 1fr; } .of-po > .of-ob { grid-column: 5; grid-row: 1; } .of-po > .of-q1 { grid-column: 6; grid-row: 1; } }
+@media (max-width: 1240px) { .of-po { grid-template-columns: 56px 104px 40px minmax(0, 1fr) 32px 250px; } .of-po > .of-hrs { grid-column: 2 / 7; grid-row: 2; grid-template-columns: 150px 1fr; } .of-po > .of-ob { grid-column: 5; grid-row: 1; } .of-po > .of-q1 { grid-column: 6; grid-row: 1; } }
 @media (max-width: 720px) {
-  .of-po { grid-template-columns: 18px 92px minmax(0, 1fr) 32px; padding: 9px 11px; } .of-po > .of-maq { display: none; } .of-po > .of-mc { grid-column: 3; } .of-po > .of-ob { grid-column: 4; } .of-po > .of-hrs { grid-column: 2 / 5; grid-template-columns: 1fr 1.3fr; } .of-po > .of-q1 { grid-column: 2 / 5; grid-row: 3; }
+  .of-po { grid-template-columns: 34px 82px minmax(0, 1fr) 32px; padding: 9px 11px; } .of-po > .of-maq { display: none; } .of-po > .of-mc { grid-column: 3; } .of-po > .of-ob { grid-column: 4; } .of-po > .of-hrs { grid-column: 2 / 5; grid-template-columns: 1fr 1.3fr; } .of-po > .of-q1 { grid-column: 2 / 5; grid-row: 3; }
   .of-fl { grid-template-columns: auto 1fr 88px; } .of-fl > :nth-child(3) { grid-column: 1 / 3; } .of-fl > :nth-child(4) { grid-column: 3; grid-row: 1 / 3; }
   .of-sep-p { grid-template-columns: 60px minmax(0, 1fr); } .of-sep-p > .of-acoes { grid-column: 1 / 3; } .of-outra { grid-column: 1 / 3; } .of-pecas li { grid-template-columns: 1fr auto; } .of-mandar input { flex: 1 1 120px; } .of-relogio { margin-left: 0 !important; }
 }
@@ -228,3 +228,18 @@ body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) 
 
 .of-baixa { padding: 8px 0; border-top: 1px solid var(--of-linha, #e3e7ec); }
 .of-baixa p { margin: 0 0 4px; }
+
+/* chave Congelada (01/01/2027) */
+.of-pri { display: inline-flex; align-items: center; gap: 6px; }
+.of button.of-gelo { width: 32px; height: 18px; min-height: 0; padding: 0; border: 1px solid #8fa1b3; border-radius: 9px; background: #dfe6ed; position: relative; flex: none; } .of-gelo i { position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0005; }
+.of button.of-gelo::after { content: ""; position: absolute; inset: -9px -5px; } .of button.of-gelo[aria-checked="true"] { background: #1687a7; border-color: #0f6a84; } .of-gelo[aria-checked="true"] i { left: 15px; }
+.of-gelo-ate { border: 0; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; } .of-gelo-ate legend { float: left; font-size: 13px; font-weight: 500; } .of-gelo-ate label { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; } .of input.of-gelo-m { width: 100%; }
+.of-q1.gl { flex-wrap: wrap; } .of-q1.gl .of-st { flex: 1 1 170px; } .of-q1.gl > .of-b { flex: 1 1 100%; }
+.of-gelada { background: #e6f4f8; border-radius: 9px; padding: 7px 10px; } .of .of-st small.of-r { color: var(--ve); display: block; }
+@media (max-width: 720px) { .of-po > .of-pri { flex-direction: column; } }
+.of-kp button.g-congeladas { background: #e0f2f8; border-color: #b3d9e6; color: #0f5468; }
+
+/* busca lado a lado (01/01/2027) */
+.of-passo b { font-weight: 600; } .of-passo small { display: block; } .of-passo.feito b { color: var(--ok); } .of-passo.agora b, .of-passo.programado b { color: var(--mon); } .of-passo.previsto b { color: var(--am); } .of-passo.sem { color: var(--su); font-weight: 400; }
+.of .of-tb.of-lado td { vertical-align: top; text-align: left; } .of .of-tb.of-lado td:nth-child(5) { white-space: normal; }
+@media (max-width: 720px) { .of .of-tb.of-lado td { flex: 1 1 100%; } .of-lado .of-passo small { display: inline; margin-left: 6px; } }

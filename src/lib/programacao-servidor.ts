@@ -1,4 +1,5 @@
 import "server-only";
+import type { Feito } from "@/lib/andamento";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
@@ -31,6 +32,15 @@ export async function feitasHoje(agora: number): Promise<FeitaHoje[]> {
   return ((data ?? []) as unknown as { bling_id: number; tipo: Tipo; pessoa: string; inicio: string; fim: string; os_bling: { numero: string } | null }[])
     .map((t) => ({ n: String(t.os_bling?.numero ?? ""), t: t.tipo, q: t.pessoa, de: Math.max(minutoManaus(t.inicio), diaDe(agora) * 1440), ate: minutoManaus(t.fim) }));
 }
+
+/** O que já foi terminado nas OS da oficina, para a busca separar o feito do programado. */
+export const feitosDaOficina = cache(async (): Promise<Feito[]> => {
+  const ids = (await quadroDaOficina()).q.x.os.map((o) => o.id);
+  if (!ids.length) return [];
+  const { data, error } = await clienteAdmin().from("oficina_trabalhos").select("bling_id, tipo, pessoa, fim").in("bling_id", ids).eq("resultado", "terminou").not("fim", "is", null).order("fim", { ascending: false }).limit(1000);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((t) => ({ id: Number(t.bling_id), t: t.tipo as Tipo, q: String(t.pessoa), fim: String(t.fim) }));
+});
 
 /** Serviço concluído no Bling: pronta, esperando o cliente retirar. */
 export async function prontasNaLoja(agora: number): Promise<Pronta[]> {

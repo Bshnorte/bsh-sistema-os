@@ -48,6 +48,7 @@ function limpar(c: ConteudoOrc): ConteudoOrc {
 export async function abrirOrcamento(id: number, aba: string, pessoa: string, forcar = false): Promise<{ orc: Orc; maquina: string; problema: string; numero: string } | Falha> {
   return agir(async (eu) => {
     conferir(id, aba);
+    if ((await clienteAdmin().rpc("oficina_congelada", { p_os: id })).data === true) throw new AvisoOrc("Esta OS está congelada no PCP. Não comece o orçamento.");
     const orc = await abrirOrc(id, aba, await quem(eu, pessoa), forcar), admin = clienteAdmin();
     const [os, local] = await Promise.all([admin.from("os_bling").select("numero, equipamento, problema").eq("bling_id", id).maybeSingle(), admin.from("os_localizacoes").select("local").eq("bling_id", id).is("saiu_em", null).maybeSingle()]);
     if (!orc.conteudo.local && local.data) orc.conteudo.local = String(local.data.local);

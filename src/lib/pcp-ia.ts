@@ -3,6 +3,7 @@
 //   1. entender: chamada barata, sem dado nenhum. Se for uma pergunta conhecida dita de outro jeito, as regras respondem.
 //   2. investigar: a IA recebe os registros e responde só com eles. Número que não está nos registros é apagado.
 // Nunca vão valores, nome de cliente, telefone ou documento. A IA não muda nada. Puro, para testar (testes/programacao.mts).
+import { textoAte } from "./congelamento.ts";
 import { travarNumeros } from "./assistente-gerencia.ts";
 import type { ItemResposta, Pronta, Resposta } from "./busca-pcp.ts";
 import { semDadosPessoais } from "./ia-precos.ts";
@@ -94,7 +95,7 @@ export function registros(q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMa
   const os = vivas.filter((o) => !resumida(o)).map((o) => {
     const l = linhaOs(o, q, ex.locais.get(o.id) ?? null), g = segura(o, q), f = o.st === "separar" ? faltam(o) : [];
     return [
-      `OS ${o.n}: ${o.maq}`, l.situacao, l.velha ? `data vencida há ${l.velha.dias} dias (era ${l.velha.era})${l.velha.proposta ? `, proposta ${l.velha.proposta}` : ""}` : l.vem ? `cliente vem ${l.vem}` : "sem data combinada",
+      `OS ${o.n}: ${o.maq}`, l.situacao, o.gelo ? `congelada por ${o.gelo.por || "PCP"}, fora da programação, separação e compra, ${textoAte(o.gelo.ate, agora)}` : "", l.velha ? `data vencida há ${l.velha.dias} dias (era ${l.velha.era})${l.velha.proposta ? `, proposta ${l.velha.proposta}` : ""}` : l.vem ? `cliente vem ${l.vem}` : "sem data combinada",
       l.pronta ? `fica pronta ${l.pronta}` : "sem previsão", l.sinal ? NOME_SINAL[l.sinal] : "", l.servicos.join("; "), l.slot?.preso ? "com cadeado" : "", o.prioridade ? "já passada na frente" : "",
       l.lavada === false ? "não lavada" : "", o.st === "separar" && l.pecas?.[1] ? `peças na sacola ${l.pecas[0]} de ${l.pecas[1]}` : o.st === "oficina" ? "já está com a oficina, separação encerrada" : "",
       f.length ? `faltam: ${f.map((p) => `${p.nome.toLowerCase()} (${textoSit(p)}${p.previsto ? `, chega ${quando(p.previsto, agora)}` : ""})`).join(", ")}` : "",

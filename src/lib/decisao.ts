@@ -1,6 +1,7 @@
 // Aprovação comercial na Central de Fechamento (gestor, 01/01/2027): as regras do "Serviço aprovado" e o que a fila
 // escreve no Bling. Só contas e texto: sem banco e sem tela. Não mexe em peça, serviço, laudo nem estoque.
 // Testes: npm run teste:fechamento
+import type { DiaEntrega } from "./recomendacao-entrega.ts";
 import { anotacaoDoBrinde, orcamentoMudou, valorCombinado, type Combinado } from "./desconto.ts";
 import { canonicoDaOs, diferencas, lerDesconto, somaConfere, type Canonico, type OsDoBling } from "./orcamento-tecnico.ts";
 import { lojaAberta } from "./painel.ts";
@@ -71,6 +72,7 @@ export const CONDICOES = ["Na retirada", "Pix", "Cartão", "Dinheiro", "Faturado
 export type PedidoAprovacao = {
   /** Impressão do orçamento que a pessoa viu: se mudou, para. */ impressao: string;
   opcao: string; condicao: string; /** Dinheiro que entrou agora, conferido por quem registra. */ recebido: number; receberEm?: string | null; dia: string; obs?: string | null;
+  /** Como a oficina estava para este dia quando a pessoa confirmou. */ visto?: DiaEntrega["estado"] | null;
 };
 export type Aprovacao = { valor: number; desconto: number; cheio: number; brinde: string | null; condicao: string; jaPago: number; recebido: number; aReceber: number; receberEm: string | null; dia: string; obs: string | null };
 const DIA = /^\d{4}-\d{2}-\d{2}$/;

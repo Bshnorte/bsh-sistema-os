@@ -7,6 +7,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { noPainel } from "@/lib/oficina-visao";
 import { ddmm, diaDe, hora, semana, sugerir } from "@/lib/oficina";
 import { Abas, type Aba } from "./Abas";
+import { BuscaTopo } from "./BuscaTopo";
 
 // Cabeçalho comum das telas do PCP e da Oficina: confere o perfil, mostra as abas do setor e o que
 // falta quando o SQL ainda não foi rodado.
@@ -26,9 +27,9 @@ async function abasDoPcp(d: Dados): Promise<Aba[]> {
     clienteAdmin().from("pecas_compativeis").select("id", { count: "exact", head: true }).in("situacao", ["janderson", "marcus"]),
   ]);
   const urgentes = sugerir(d.q, new Set(d.of.avisadas)).filter((s) => s.urgente).length;
-  const comprar = d.of.entrada.os.filter((o) => noPainel(o) && o.st !== "impedida").flatMap((o) => o.pecas).filter((p) => p.sit === "falta").length + lotes.filter((l) => l.situacao === "cotando").reduce((s, l) => s + l.itens.length, 0);
+  const comprar = d.of.entrada.os.filter((o) => noPainel(o) && o.st !== "impedida" && o.st !== "congelada").flatMap((o) => o.pecas).filter((p) => p.sit === "falta").length + lotes.filter((l) => l.situacao === "cotando").reduce((s, l) => s + l.itens.length, 0);
   return [
-    { href: "/pcp", nome: "Painel de OS", n: urgentes }, { href: "/pcp/programacao", nome: "Programação" }, { href: "/pcp/compra", nome: "Lista de compra", n: comprar },
+    { href: "/pcp", nome: "Operação", n: urgentes }, { href: "/pcp/programacao", nome: "Programação" }, { href: "/pcp/compra", nome: "Lista de compra", n: comprar },
     { href: "/pcp/compativeis", nome: "Peças compatíveis", n: comp.count ?? 0 }, { href: "/pcp/parados", nome: "Consertos parados", n: d.of.entrada.os.filter((o) => o.st === "parada").length },
     { href: "/pcp/sacolas", nome: "Sacolas a desfazer", n: sacolas.length }, { href: "/pcp/otimizacao", nome: "Otimização de estoque" },
   ];
@@ -42,6 +43,7 @@ export async function Tela({ setor, titulo, sub, dados, children }: { setor: "pc
   return (
     <div className="of" data-teste={`tela-${setor}`}>
       <Abas abas={abas} />
+      {setor === "pcp" && !falta && <BuscaTopo />}
       <div className="of-tit"><h1>{titulo}</h1>{sub && <p>{sub}</p>}<p className="of-relogio">{relogio}</p></div>
       {of.semSql ? (
         <section className="of-cx" data-teste="falta-sql"><h2>Falta um passo para ligar esta tela</h2><p>O SQL da Oficina e do PCP ainda não foi rodado no Supabase. Depois de rodar, atualize esta página.</p></section>

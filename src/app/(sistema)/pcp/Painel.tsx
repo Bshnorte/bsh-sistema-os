@@ -6,16 +6,17 @@ import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVi
 import type { Tarefa } from "@/lib/conducao";
 import type { Conducao } from "@/lib/conducao-servidor";
 import type { Sugestao } from "@/lib/oficina";
-import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
 import { Conduz } from "./Conduz";
-import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
+import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar, useMandar } from "./Partes";
 import { Baixas, type BaixaVista } from "./Baixas";
 import { BotaoSacola } from "./BotaoSacola";
+import { ChaveGelo, DadosGelo, JanelaGelo } from "./Gelo";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; motivo: string; espera: boolean; dia: string };
-export type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
+export type Aberta = { tipo: "os" | "obs" | "gelo"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
 export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir, conducao, baixas }: {
   baixas: BaixaVista[];
@@ -23,7 +24,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   /** null = o SQL do passo 2 ainda não foi rodado: vale o quadro de sugestões. */
   conducao: Conducao | null;
 }) {
-  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao, entrega = useMandar(acao);
   const [filtro, setFiltro] = useState<Grupo>("todas");
   const [situacao, setSituacao] = useState<string | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
@@ -47,7 +48,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   const atender = (s: Pick<Sugestao, "acao" | "id" | "n" | "lote">) => {
     if (s.acao === "separar") setAberta({ tipo: "separar", ids: [s.id] });
     else if (s.acao === "resolver") router.push("/pcp/parados");
-    else if (s.acao === "mandar") rodar(() => mandarParaOficina(s.n));
+    else if (s.acao === "mandar") entrega.mandar(s.n);
     else if (s.acao === "comprar") rodar(() => compraUrgente(s.id), irCompra);
     else if (s.acao === "lembrar") rodar(() => lembrarMarcus(s.lote!));
     else if (s.acao === "liberar") rodar(() => liberarSemPeca(s.id));
@@ -70,6 +71,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   return (
     <>
       <Vivo aoAtualizar={vigiarSugestoes} />
+      {entrega.janela}
       {conducao && <Conduz d={conducao} gestor={gestor} acao={acao} atender={fazer} separar={(ids) => setAberta({ tipo: "separar", ids })} />}
       {(!conducao || gestor) && sugestoes.length > 0 && (
         <section className="of-fx" data-teste="ia-sugere">
@@ -127,21 +129,21 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
           <div className="of-tab">
             {g.l.map((l) => (
               <div key={l.id} className={`of-po${l.critica ? " cr" : ""}`} data-teste={`os-${l.n}`}>
-                <span>{(l.aSeparar || l.temCompra || (l.st === "separar" && !l.esperaLavar && !l.completa)) && <input type="checkbox" aria-label={`Marcar a OS ${l.n}`} checked={marcadas.has(l.id)}
+                <span className="of-pri"><ChaveGelo os={l} congela={l.congela} acao={acao} abrir={() => setAberta({ tipo: "gelo", id: l.id })} />{(l.aSeparar || l.temCompra || (l.st === "separar" && !l.esperaLavar && !l.completa)) && <input type="checkbox" aria-label={`Marcar a OS ${l.n}`} checked={marcadas.has(l.id)}
                   onChange={(e) => setMarcadas((m) => { const n = new Set(m); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n; })} />}</span>
                 <span className="of-hh"><button type="button" onClick={() => setAberta({ tipo: "os", id: l.id })}>{l.n}</button>{l.semData ? <small className="of-tg r">sem data prevista</small> : <small>{l.saida}</small>}</span>
                 <Maquina maq={l.maq} marca={l.marca} />
                 <span className="of-mc">{l.maq}<small>{l.cli}</small></span>
                 <span className="of-hrs"><span><small>Lavagem</small>{l.lavagem}</span><span className={l.trabalho.prevista ? "prev" : ""}><small>{l.trabalho.rotulo}</small>{l.trabalho.texto}</span></span>
                 <button type="button" className={`of-ob${l.obs ? " on" : ""}`} aria-label={`Observações do PCP na OS ${l.n}${l.obs ? `: ${l.obs}` : ""}`} title="Observações do PCP" onClick={() => setAberta({ tipo: "obs", id: l.id })}><Papel /></button>
-                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}${l.sacolaVazia ? " vz" : ""}`}>
+                <span className={`of-q1${l.acao ? "" : ` si ${l.sit.tom}`}${l.sacolaVazia ? " vz" : ""}${l.gelo ? " gl" : ""}`}>
                   {l.sacola != null && l.st === "separar" && <button type="button" className="of-sq" aria-label={`Abrir a sacola S${l.sacola}: ${l.naSacola} de ${l.total} peças`} onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}><Bolsa n={l.sacola} cheia={l.completa} /><small>{l.naSacola} de {l.total}</small></button>}
                   {l.st !== "separar" && (l.sacola != null || l.naSacola > 0) && <BotaoSacola id={l.id} os={l.n} n={l.sacola} cheia={l.completa} />}
                   {filtro === "criticas" && l.sacola == null && temPicking(l) && <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })} data-teste="critica-separar">{l.acao === "conferir" ? "Conferir peças" : "Separar"}</button>}
-                  {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
+                  {l.gelo ? <><DadosGelo gelo={l.gelo} /><button type="button" className="of-b" onClick={() => setAberta({ tipo: "gelo", id: l.id })} data-teste={`gelo-mudar-${l.n}`}>Mudar o prazo</button></> : filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
                     : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)
                     : l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
-                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Entregar à oficina</button>
+                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => entrega.mandar(l.n)}>Entregar à oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
                   {l.sacolaVazia && <button type="button" className="of-b of-lib" disabled={ocupado} onClick={() => rodar(() => liberarSacola(l.id))} data-teste="lista-liberar">Liberar a sacola S{l.sacola}, vazia</button>}
@@ -151,7 +153,8 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
           </div>
         </section>
       ))}
-      {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} separar={() => setAberta({ tipo: "separar", ids: [osAberta.id] })} />}
+      {osAberta && aberta?.tipo === "os" && <JanelaOs os={osAberta} acao={acao} fechar={() => setAberta(null)} congelar={() => setAberta({ tipo: "gelo", id: osAberta.id })} separar={() => setAberta({ tipo: "separar", ids: [osAberta.id] })} />}
+      {osAberta && aberta?.tipo === "gelo" && <JanelaGelo os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
       {osAberta && aberta?.tipo === "obs" && <JanelaObs os={osAberta} acao={acao} fechar={() => setAberta(null)} />}
       {aberta?.tipo === "separar" && <JanelaSeparar ids={aberta.ids} acao={acao} fechar={() => { const ids = aberta.ids; setAberta(null); setMarcadas(new Set()); router.refresh(); acao.rodar(() => fecharSeparacao(ids)); }} />}
       {acao.balao}

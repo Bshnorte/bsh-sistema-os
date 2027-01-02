@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { atualizacaoPelaRotina } from "@/lib/bling-situacoes";
 import { avisarAprovadasSemData, avisarEstoqueNaoBate } from "@/lib/oficina-servidor";
 import { zelarBaixas } from "@/lib/baixa-nativa-servidor";
+import { rodadaDoGelo } from "@/lib/congelamento-servidor";
 import { rodadaDaConducao } from "@/lib/conducao-servidor";
 import { rodadaDoComercial } from "@/lib/lista-comercial-servidor";
 import { avisarChegadas } from "@/lib/novidades-servidor";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
     // OS aprovada sem data prevista: avisa o consultor na Chavinha, uma vez por OS.
     // Peça comprada sem entrada: vê a entrada pelo saldo e cobra do PCP a nota que não vem.
     // Retirada parada há mais de 2 horas: avisa quem pediu e o gestor, uma vez.
-    if (r.status === 200) after(async () => { await rodadaDasRetiradas(); await avisarAprovadasSemData(); await avisarChegadas(); await rodadaDaConducao(); await rodadaDoComercial(); await avisarEstoqueNaoBate(); await zelarBaixas(); await rodadaDasEntradas(); await rodadaAutomatica().catch(() => "erro"); await rodadaDoEstoque(); });
+    if (r.status === 200) after(async () => { await rodadaDoGelo(); await rodadaDasRetiradas(); await avisarAprovadasSemData(); await avisarChegadas(); await rodadaDaConducao(); await rodadaDoComercial(); await avisarEstoqueNaoBate(); await zelarBaixas(); await rodadaDasEntradas(); await rodadaAutomatica().catch(() => "erro"); await rodadaDoEstoque(); });
     return Response.json({ msg: r.msg }, { status: r.status });
   } catch {
     return Response.json({ msg: "erro" }, { status: 500 });

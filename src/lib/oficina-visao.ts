@@ -1,6 +1,8 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
+import { porqueDaOrdem } from "./programacao.ts";
+import { podeCongelar, riscoDoGelo, textoAte } from "./congelamento.ts";
 import {
-  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, naSacola, nivel, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, situacaoDaPeca, textoParcial, textoSaida, travas,
+  aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, minutoManaus, naSacola, nivel, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, situacaoDaPeca, textoParcial, textoSaida, travas,
   type Nivel, type Os, type Quadro, type Tom,
 } from "./oficina.ts";
 
@@ -11,10 +13,14 @@ export type OsVista = {
   obs: number; sacola: number | null; sacolaVazia: boolean; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
   acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; semData: boolean; corte: boolean; temCompra: boolean; travas: string[];
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
+  /** Orçamento: o cliente espera na loja, e o porquê da ordem. */
+  naLoja: boolean; porque: string;
+  /** Dá para ligar a chave "Congelada". */
+  congela: boolean; gelo: { ate: string | null; volta: string; motivo: string; por: string; em: string; risco: string } | null;
 };
 export const GRUPOS = [
   ["todas", "Todas"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"],
-  ["montagem", "Montagem programada"], ["paradas", "Pausada"], ["remontar", "Remontar"], ["impedidas", "Impedida"], ["criticas", "Críticas"],
+  ["montagem", "Montagem programada"], ["paradas", "Pausada"], ["remontar", "Remontar"], ["impedidas", "Impedida"], ["congeladas", "Congeladas"], ["criticas", "Críticas"],
 ] as const;
 export type Grupo = (typeof GRUPOS)[number][0];
 
@@ -24,7 +30,8 @@ export function verOs(o: Os, q: Quadro): OsVista {
   const cr = critica(o, q), aberta = o.st === "separar" && !o.esperaLavar, aSeparar = aberta && semVer(o) > 0;
   const comQuem = (s: { s: number; q: string }) => `${quando(s.s, agora)}, ${nome(s.q)}`;
   const montagem = pl?.m ? comQuem(pl.m) : o.st === "parada" ? "parada" : pj?.m ? `prevista ${quando(pj.m.s, agora)}` : "–";
-  const grupos: Grupo[] = ["todas"];
+  // Congelada sai de todas as listas de trabalho e fica só na dela.
+  const grupos: Grupo[] = [o.st === "congelada" ? "congeladas" : "todas"];
   // Pode estar nas duas listas: a separar (o que ninguém conferiu) e esperando peça.
   // Sacola gerada e não completa, ou "Aguardando componentes" no Bling (mesmo sem sacola) = esperando peça.
   const aprovada = aberta && /^aprovad/i.test(o.bling.trim()), semSacola = aSeparar && o.sacola == null && !aguardaNoBling(o);
@@ -47,6 +54,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
     acao: aSeparar ? (aguardaNoBling(o) ? "conferir" : o.sacola == null ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
     aSeparar, semData: aprovada && !o.saida, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
+    naLoja: o.orc?.nivel === 0, porque: porqueDaOrdem(o, agora), congela: podeCongelar(o.st), gelo: o.gelo && o.st === "congelada" ? { ate: o.gelo.ate, volta: textoAte(o.gelo.ate, agora), motivo: o.gelo.motivo, por: o.gelo.por, em: quando(minutoManaus(o.gelo.em), agora), risco: riscoDoGelo(o, o.gelo, q.x) } : null,
     pecas: o.pecas.map((p) => ({
       chave: p.chave, codigo: p.usado || p.codigo, nome: p.nome, qtd: p.qtd,
       texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${textoParcial(p)}${situacaoDaPeca(p, agora)}`,

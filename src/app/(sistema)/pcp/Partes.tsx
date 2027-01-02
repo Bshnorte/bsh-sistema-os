@@ -1,5 +1,6 @@
 "use client";
 
+import { ChaveGelo, DadosGelo } from "./Gelo";
 import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
@@ -9,7 +10,7 @@ import { passarDeSacola, porNaSacola, type Reserva, sacolasDaPeca, textoLivres, 
 import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra, voltarParaOrcada,
+  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarNaLoja, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra, voltarParaOrcada,
   type Detalhe, type Divergente, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { useMudar } from "./Efeito";
@@ -18,23 +19,23 @@ import { Janela, PecasDaOs, useAcao } from "./ui";
 type Acao = ReturnType<typeof useAcao>;
 const emHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Henrique digita o número da OS com a sacola pronta; o sistema confere peças e lavagem. */
-export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: { n: string; sacola: number | null }[]; inicial?: string }) {
-  const [n, setN] = useState(inicial ?? "");
-  const [falta, setFalta] = useState<{ n: string; l: NonNullable<RMandar["faltando"]> } | null>(null);
-  const mandar = (num: string, liberar = false) => acao.rodar(() => mandarParaOficina(num, liberar), (r: RMandar) => {
-    if (r.faltando) setFalta({ n: num, l: r.faltando });
-    else { setN(""); setFalta(null); }
+/** Entregar à oficina, com o que a pessoa precisa decidir antes: máquina fora da vez ou com peça faltando. */
+export function useMandar(acao: Acao, depois?: () => void) {
+  const [falta, setFalta] = useState<{ n: string; l: NonNullable<RMandar["faltando"]> } | null>(null), [fora, setFora] = useState<{ n: string; texto: string } | null>(null);
+  const mandar = (num: string, liberar = false, mesmoFora = liberar) => acao.rodar(() => mandarParaOficina(num, liberar, mesmoFora), (r: RMandar) => {
+    setFora(r.foraDaVez ? { n: num, texto: r.foraDaVez } : null); setFalta(r.faltando ? { n: num, l: r.faltando } : null);
+    if (!r.foraDaVez && !r.faltando) depois?.();
   });
-  return (
-    <section className="of-mandar">
-      <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
-        <label htmlFor="of-num">OS pronta para a oficina</label>
-        <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
-        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Entregar à oficina</button>
-      </form>
-      {prontas && prontas.length > 0 && (
-        <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
+  const janela = (
+    <>
+      {fora && (
+        <Janela titulo={`OS ${fora.n}: não é a vez dela`} fechar={() => setFora(null)}>
+          <p data-teste="fora-da-vez">{fora.texto}</p>
+          <div className="of-acoes">
+            <button type="button" className="of-b p" onClick={() => setFora(null)}>Entregar a outra primeiro</button>
+            <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mandar(fora.n, false, true)} data-teste="entregar-fora">Entregar assim mesmo</button>
+          </div>
+        </Janela>
       )}
       {falta && (
         <Janela titulo={`OS ${falta.n}: ainda falta peça`} fechar={() => setFalta(null)}>
@@ -46,6 +47,24 @@ export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: 
           </div>
         </Janela>
       )}
+    </>
+  );
+  return { mandar, janela };
+}
+/** Henrique digita o número da OS com a sacola pronta; o sistema confere peças, lavagem e a vez na programação. */
+export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: { n: string; sacola: number | null }[]; inicial?: string }) {
+  const [n, setN] = useState(inicial ?? ""), { mandar, janela } = useMandar(acao, () => setN(""));
+  return (
+    <section className="of-mandar">
+      <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
+        <label htmlFor="of-num">OS pronta para a oficina</label>
+        <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
+        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Entregar à oficina</button>
+      </form>
+      {prontas && prontas.length > 0 && (
+        <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
+      )}
+      {janela}
     </section>
   );
 }
@@ -86,8 +105,8 @@ function VoltarParaOrcada({ id, pecas, acao, fechar }: { id: number; pecas: NonN
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar, mud, extra }: {
-  os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void;
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar, congelar, mud, extra }: {
+  os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void; /** Abre a janela da chave Congelada. */ congelar?: () => void;
   /** Na Programação: a mesma janela do efeito da tela, e o horário com cadeado. */
   mud?: ReturnType<typeof useMudar>; extra?: React.ReactNode;
 }) {
@@ -108,6 +127,8 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
     <Janela titulo={`OS ${os.n}, ${os.maq}`} fechar={fechar}>
       <p>{os.cli}. <b>{os.saida[0].toUpperCase()}{os.saida.slice(1)}</b>{os.critica && <span className="of-r"> · {os.critica}</span>}</p>
       <p className="of-s">{os.sit.texto}. Lavagem: {os.lavagem}. {os.trabalho.rotulo}: {os.trabalho.texto}.</p>
+      {congelar && (os.gelo || os.congela) && <div className="of-acoes of-gelada"><ChaveGelo os={os} congela={os.congela} acao={acao} abrir={congelar} />{os.gelo ? <><DadosGelo gelo={os.gelo} /><button type="button" className="of-b" onClick={congelar}>Mudar o prazo</button></> : <span>Congelada</span>}</div>}
+      {os.st === "orcar" && congelar && <div className="of-acoes">{os.porque && <span className="of-s">{os.porque}.</span>}<button type="button" className={`of-b${os.naLoja ? " on" : ""}`} aria-pressed={os.naLoja} disabled={acao.ocupado} onClick={() => acao.rodar(() => marcarNaLoja(os.id, !os.naLoja), fechar)} data-teste="na-loja">Cliente esperando na loja</button></div>}
       {mudar && (
         <div className="of-acoes">
           {separar && temPicking(os) && <button type="button" className="of-b p" onClick={separar} data-teste="os-picking">{os.sacola == null ? "Separar e imprimir o picking" : `Abrir a sacola S${os.sacola} e o picking`}</button>}
@@ -115,7 +136,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
             <label htmlFor="of-hora">Hora de saída</label><input id="of-hora" placeholder="10:30" value={hora} onChange={(e) => setHora(e.target.value)} />
             <button className="of-b" disabled={acao.ocupado}>Salvar</button>
           </form>
-          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => pedir({ tipo: "frente", id: os.id, sim: !os.prioridade }, fechar)} data-teste="os-frente">{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
+          {!os.gelo && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => pedir({ tipo: "frente", id: os.id, sim: !os.prioridade }, fechar)} data-teste="os-frente">{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>}
           {os.sacolaVazia && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSacola(os.id), fechar)} data-teste="os-liberar">Liberar a sacola S{os.sacola}</button>}
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>

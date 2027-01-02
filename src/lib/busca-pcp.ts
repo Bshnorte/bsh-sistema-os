@@ -2,9 +2,10 @@
 // escolhe a consulta, sem IA e sem custo. "E se" é simulação e não muda nada. Valores nunca aparecem no PCP.
 // Teste: npm run teste:programacao
 import {
-  cadeados, chaveTrab, clienteVem, completa, dataVelha, diaDe, diaDoIso, duracao, encaixa, faltam, FOLGA_MIN, hora, naSacola, NOME_TIPO, porSaida, prontaParaOficina, quando, semVer, tempoDe, tipoNaJanela, atrasoDias,
+  cadeados, chaveTrab, clienteVem, completa, dataVelha, diaDe, diaDoIso, duracao, encaixa, faltam, FOLGA_MIN, hora, minutoManaus, naSacola, NOME_TIPO, porSaida, prontaParaOficina, quando, semVer, tempoDe, tipoNaJanela, atrasoDias,
   type Os, type Quadro,
 } from "./oficina.ts";
+import { textoAte } from "./congelamento.ts";
 import { aplicar, carga, dependePeca, efeito, ficaLivre, ficaPronta, maiuscula, NOME_SINAL, plural, segura, semAcento, sinal, situacaoCurta, slotDe, slotsDe, textoPronta, textoSlot, vemTx, type LinhaOs } from "./programacao.ts";
 
 export type ItemResposta = { id: number | null; n: string; titulo: string; texto: string; /** Pergunta pronta deste item. */ pergunta?: string; mandar?: boolean };
@@ -60,7 +61,7 @@ const chegada = (f: string, agora: number, padrao: number) => {
 
 /** Lê a frase e escolhe a consulta. null = não é uma pergunta conhecida. */
 export function responder(texto: string, q: Quadro, ex: { prontas: Pronta[]; locais: ReadonlyMap<number, string>; ordem: string[] }): Resposta | null {
-  const { x } = q, { agora } = x, hoje = diaDe(agora), f = semAcento(texto).slice(0, 300), viva = x.os.filter((o) => o.st !== "pronta" && o.st !== "impedida");
+  const { x } = q, { agora } = x, hoje = diaDe(agora), f = semAcento(texto).slice(0, 300), viva = x.os.filter((o) => o.st !== "pronta" && o.st !== "impedida" && o.st !== "congelada");
   const num = f.match(/\b\d{4,6}\b/)?.[0], o = num ? x.os.find((y) => y.n === num) : undefined, pr = num ? ex.prontas.find((y) => y.n === num) : undefined;
   const p = x.equipe.find((y) => new RegExp(`\\b${semAcento(y.nome)}\\b`).test(f)), g = (y: Os) => segura(y, q), prev = (y: Os) => textoPronta(y, q) || "sem previsão";
   const espPeca = (y: Os) => ["Fornecedor", "Compra", "Marcus"].includes(g(y)?.quem ?? "") && dependePeca(y);
@@ -94,6 +95,7 @@ export function responder(texto: string, q: Quadro, ex: { prontas: Pronta[]; loc
     const l = x.equipe.flatMap((y) => { const t = ficaLivre(q, y); return t == null ? [] : [{ y, t }]; }).sort((a, b) => a.t - b.t);
     return r(l[0] ? `${l[0].y.nome} é quem fica sem serviço primeiro: ${quando(l[0].t, agora)}` : "", l.map(({ y, t }) => { const c = carga(q, y, d); return solto(y.nome, `livre ${quando(t, agora)}${c.cap ? `. ${d === hoje + 1 ? "Amanhã" : "No próximo dia"}: ${duracao(Math.max(0, c.cap - c.usado))} livres de ${duracao(c.cap)}` : ""}`); }), "Ninguém fica sem serviço nos próximos dias.", "Conta só o que já está pronto para fazer.");
   }
+  if (/congelad|descongel/.test(f)) { const l = x.os.filter((y) => y.st === "congelada").sort((a, b) => (a.gelo!.ate ?? "9").localeCompare(b.gelo!.ate ?? "9")); return r(`${plural(l.length, "OS congelada", "OS congeladas")}, a que volta primeiro na frente`, l.map((y) => it(y, `${textoAte(y.gelo!.ate, agora)}. ${y.gelo!.motivo}. ${y.gelo!.por}, ${quando(minutoManaus(y.gelo!.em), agora)}`)), "Nenhuma OS congelada."); }
   if (/separ(ar|o|a)\b/.test(f) && !/por ?que/.test(f)) {
     const peso = (y: Os) => (dataVelha(y, agora) ? 3 : { espera: 0, folga: 1 }[sinal(y, q) as string] ?? 2), l = viva.filter((y) => y.st === "separar" && !y.semPecaOk && semVer(y) > 0).sort((a, b) => peso(a) - peso(b) || porSaida(a, b));
     return r(`${l.length} para separar, a mais urgente primeiro`, l.map((y) => it(y, [dataVelha(y, agora) ? "data vencida, espera nova data" : y.saida ? `cliente vem ${vemTx(y, agora)}` : "sem data combinada", `${semVer(y) === 1 ? "falta" : "faltam"} ${plural(semVer(y), "peça", "peças")}`].join(", "))), "Nenhuma OS para separar.");

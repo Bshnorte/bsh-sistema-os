@@ -47,7 +47,7 @@ const a = await nova(1);
 ok("fora da lista: não aprova", /ainda não está ligada/.test((await pedir(a)).erro));
 await config({ modo: "escolhidas", so_os: [String(a)] });
 const j = await D.abrirAprovacao(a);
-ok("janela: valores, dias e sugestão do PCP", j.ok && j.opcoes.map((o: { id: string; valor: number }) => `${o.id}${o.valor}`).join() === "bling200,pix190" && j.dias?.length >= 8 && Array.isArray(j.faltam), j);
+ok("janela: valores, dias e sugestão do PCP", j.ok && j.opcoes.map((o: { id: string; valor: number }) => `${o.id}${o.valor}`).join() === "bling200,pix190" && j.data.entrega?.dias.length >= 8 && Array.isArray(j.data.faltam), j);
 // Duas pessoas ao mesmo tempo
 const [r1, r2] = await Promise.all([pedir(a, { opcao: "pix", condicao: "Pix", recebido: 190, obs: "Ligou às 10h" }), pedir(a, { opcao: "pix", condicao: "Pix", recebido: 190 })]);
 ok("duas ao mesmo tempo: uma só", [r1, r2].filter((r) => r.ok).length === 1 && /já aprovou|já foi aprovada|acabou de aprovar/.test((r1.ok ? r2 : r1).erro), [r1, r2]);

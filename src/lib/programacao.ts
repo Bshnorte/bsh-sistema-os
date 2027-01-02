@@ -2,10 +2,12 @@
 // valer, o cadeado por OS e a nova data da que venceu há mais de 5 dias. Só contas, sem banco e sem tela.
 // Teste: npm run teste:programacao
 import {
-  cadeados, completa, clienteVem, dataNaFila, dataVelha, daTempo, ddmm, diaDe, diaDoIso, diaIso, duracao, encaixa, esperaRemontar, faltam, FIM, FOLGA_MIN, hora, INICIO, janelas, janelasCheias, limite, lojaAbre, montarQuadro, naSacola,
+  cadeados, completa, clienteVem, dataNaFila, dataVelha, daTempo, ddmm, diaDe, diaDoIso, diaIso, duracao, encaixa, esperaRemontar, faltam, fase, FIM, FOLGA_MIN, hora, INICIO, janelas, janelasCheias, limite, lojaAbre, montarQuadro, naSacola,
   nomeDia, textoSit, NOME_TIPO, paraSeparar, porSaida, primeiraSaida, prontaParaOficina, quando, salvaNoSabado, semana, semVer, tempoDe, tempoMontar, textoSaida, tipoNaJanela, atrasoDias, vaiEsperar,
   type Entrada, type Os, type Pessoa, type Quadro, type Slot, type Tipo, type Trava, type Travas,
 } from "./oficina.ts";
+
+import { textoAte } from "./congelamento.ts";
 
 const DIA = 1440;
 export const plural = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`;
@@ -75,6 +77,18 @@ export const slotsDe = (q: Quadro): Slot[] => Object.values(q.pl.por).flat();
 export const slotDe = (q: Quadro, id: number): Slot | undefined => slotsDe(q).filter((s) => s.id === id).sort((a, b) => a.s - b.s)[0];
 /** Falta peça e ninguém liberou começar sem ela. */
 export const dependePeca = (o: Os) => o.st === "separar" && !completa(o) && !o.semPecaOk;
+
+/**
+ * Entregar agora foge da programação? Só quando a montagem dela é em outro dia e há máquina pronta, ainda com o PCP, que
+ * começa antes. "" = pode entregar. Não impede: quem entrega decide sabendo.
+ */
+export function foraDaVez(o: Os, q: Quadro): string {
+  const ini = (id: number) => (q.pl.os.get(id)?.m ?? q.pj.os.get(id)?.m)?.s, dela = ini(o.id), hoje = diaDe(q.x.agora);
+  if (dela == null || diaDe(dela) <= hoje) return "";
+  const antes = q.x.os.flatMap((y) => { const s = y.id !== o.id && prontaParaOficina(y) ? ini(y.id) : undefined; return s != null && diaDe(s) < diaDe(dela) ? [{ n: y.n, s }] : []; }).sort((a, b) => a.s - b.s);
+  if (!antes.length) return "";
+  return `Na programação, a montagem da OS ${o.n} é ${quando(dela, q.x.agora)}. Antes dela ${antes.length === 1 ? `vem a ${antes[0].n}, que já está pronta` : `vêm ${antes.slice(0, 4).map((y) => y.n).join(", ")}${antes.length > 4 ? ` e mais ${antes.length - 4}` : ""}, que já estão prontas`} para entregar.`;
+}
 
 /** Quando fica pronta: no plano, ou prevista enquanto falta lavar ou peça. No orçamento, quando ele termina. */
 export function ficaPronta(o: Os, q: Quadro): { t: number; prev: boolean } | null {
@@ -258,6 +272,7 @@ export const textoFalta = ([de, ate]: readonly [number, number]) => (de <= INICI
 export function segura(o: Os, q: Quadro): { que: string; quem: string } | null {
   const { agora } = q.x, r = (que: string, quem: string) => ({ que, quem });
   if (o.st === "pronta" || q.x.emCurso.some((c) => c.id === o.id && c.t !== "l")) return null;
+  if (o.st === "congelada") return r(`Congelada, ${textoAte(o.gelo?.ate ?? null, agora)}: ${o.gelo?.motivo ?? ""}`, "PCP");
   if (o.st === "impedida") return r("Impedida, não dá para executar", "Consultor");
   if (o.st === "parada") return r(`Conserto parado${o.parou ? `: ${o.parou.motivo.toLowerCase()}` : ""}`, "PCP");
   const esp = esperaRemontar(o, agora);
@@ -278,6 +293,7 @@ export function situacaoCurta(o: Os, q: Quadro): string {
   const c = q.x.emCurso.find((y) => y.id === o.id), g = segura(o, q);
   if (c) return `${FAZENDO[c.t]} agora, ${nomeDe(q, c.pessoa)}`;
   if (o.st === "pronta") return "Pronta";
+  if (o.st === "congelada") return "Congelada";
   if (o.st === "orcar") return "Aguardando orçamento";
   if (o.st === "oficina") return "Aguardando montagem";
   if (g && ["Fornecedor", "Compra", "Marcus"].includes(g.quem)) return "Aguardando peça";
@@ -287,7 +303,7 @@ export function situacaoCurta(o: Os, q: Quadro): string {
 // ───────────── a lista da tela ─────────────
 
 export const FILTROS = [
-  ["todas", "Todas"], ["espera", "Cliente vai esperar"], ["folga", "Sem folga"], ["velha", "Vencidas há mais de 5 dias"], ["orcar", "A orçar"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"], ["oficina", "Na oficina"], ["remontar", "Remontar"],
+  ["todas", "Todas"], ["espera", "Cliente vai esperar"], ["folga", "Sem folga"], ["velha", "Vencidas há mais de 5 dias"], ["orcar", "A orçar"], ["separar", "A separar"], ["peca", "Esperando peça"], ["lavar", "Falta lavar"], ["prontas", "Prontas para a oficina"], ["oficina", "Na oficina"], ["remontar", "Remontar"], ["congeladas", "Congeladas"],
 ] as const;
 export type Filtro = (typeof FILTROS)[number][0];
 export type AcaoLinha = "mandar" | "separar" | "liberar" | "frente" | "datas";
@@ -299,13 +315,15 @@ export type LinhaOs = {
   pronta: string; prevista: boolean; acao: { tipo: AcaoLinha; texto: string } | null; sit: string; situacao: string; segura: { que: string; quem: string } | null;
   /** O próximo trabalho dela, se dá para mexer. */
   slot: { k: string; q: string; dia: number; texto: string; preso: boolean; ate: string | null } | null; servicos: string[];
+  /** Por que está nesta posição, sem valores. */
+  porque: string; inicio: number | null;
   busca: string; ordem: number;
 };
 export const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 function acaoDe(o: Os, q: Quadro, s: Slot | undefined): LinhaOs["acao"] {
   const { agora } = q.x;
-  if (q.x.emCurso.some((c) => c.id === o.id && c.t !== "l") || o.st === "pronta" || o.st === "impedida" || o.st === "parada") return null;
+  if (q.x.emCurso.some((c) => c.id === o.id && c.t !== "l") || o.st === "pronta" || o.st === "impedida" || o.st === "parada" || o.st === "congelada") return null;
   if (dataVelha(o, agora) && !o.novaData) return { tipo: "datas", texto: "Propor nova data" };
   if (esperaRemontar(o, agora)) return null;
   if (o.st === "separar" && !o.esperaLavar && semVer(o)) return { tipo: "separar", texto: "Separar" };
@@ -313,10 +331,16 @@ function acaoDe(o: Os, q: Quadro, s: Slot | undefined): LinhaOs["acao"] {
   if (o.st === "separar" && !o.esperaLavar && dependePeca(o)) return { tipo: "liberar", texto: "Liberar sem a peça" };
   return s && !s.fazendo && !o.prioridade ? { tipo: "frente", texto: "Passar na frente" } : null;
 }
+/** A justificativa da prioridade, com o que o sistema sabe. */
+export function porqueDaOrdem(o: Os, agora: number): string {
+  if (o.st === "congelada" || o.st === "pronta" || o.st === "impedida") return "";
+  const l = [...(o.orc?.nivel === 0 ? [] : o.prioridade ? ["passada na frente pelo PCP"] : []), ...(o.st === "orcar" ? o.orc?.porque ?? [] : [dataVelha(o, agora) ? "data vencida, no fim da fila até ter nova data" : o.saida ? `entrega combinada ${vemTx(o, agora)}` : "sem data combinada, no fim da fila"])];
+  return maiuscula(l.join(", "));
+}
 export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
-  const { agora } = q.x, hoje = diaDe(agora), velha = dataVelha(o, agora), sn = sinal(o, q), f = ficaPronta(o, q), semPeca = o.st === "orcar" || o.st === "remontar", s = slotDe(q, o.id), g = segura(o, q);
-  const pl = q.pl.os.get(o.id) ?? {}, trava = s && q.x.travas?.[s.k], filtros: Filtro[] = ["todas"];
-  const por = (c: boolean, x: Filtro) => { if (c) filtros.push(x); };
+  const { agora } = q.x, hoje = diaDe(agora), velha = dataVelha(o, agora), sn = sinal(o, q), f = ficaPronta(o, q), semPeca = fase(o) === "orcar" || fase(o) === "remontar", s = slotDe(q, o.id), g = segura(o, q);
+  const pl = q.pl.os.get(o.id) ?? {}, trava = s && q.x.travas?.[s.k], filtros: Filtro[] = [o.st === "congelada" ? "congeladas" : "todas"];
+  const por = (c: boolean, x: Filtro) => { if (c && o.st !== "congelada") filtros.push(x); };
   por(sn === "espera", "espera"); por(sn === "folga", "folga"); por(velha, "velha"); por(o.st === "orcar", "orcar");
   por(paraSeparar(o), "separar"); por(o.st === "separar" && !semVer(o) && !completa(o), "peca"); por(o.st === "separar" && !o.limpa, "lavar"); por(prontaParaOficina(o), "prontas"); por(o.st === "oficina", "oficina"); por(o.st === "remontar", "remontar");
   const falta = dependePeca(o) && !semVer(o) ? faltam(o)[0] : undefined;
@@ -327,13 +351,14 @@ export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
     sit: falta ? `falta ${falta.nome.toLowerCase()}, ${falta.previsto ? `chega ${quando(falta.previsto, agora)}` : textoSit(falta).replace(/^falta, /, "")}` : s && !s.fazendo ? `${NOME_TIPO[s.t]} ${quando(s.s, agora)}` : g ? g.que.toLowerCase() : "",
     slot: s && !s.fazendo ? { k: s.k, q: s.q, dia: diaDe(s.s), texto: `${maiuscula(NOME_TIPO[s.t])} ${textoSlot(q, s)}`, preso: Boolean(s.preso), ate: s.preso && trava?.ate != null ? nomeDia(trava.ate, hoje) : null } : null,
     servicos: (["l", "o", "m", "r"] as Tipo[]).flatMap((t) => { const y = pl[t] ?? (t === "m" ? q.pj.os.get(o.id)?.m : undefined); return y ? [`${maiuscula(NOME_TIPO[t])}: ${pl[t] ? "" : "prevista "}${y.fazendo ? `agora, até ${hora(y.e)}` : quando(y.s, agora)}, ${nomeDe(q, y.q)}`] : []; }),
+    porque: porqueDaOrdem(o, agora), inicio: s?.s ?? null,
     busca: semAcento([o.n, o.maq, o.cli, local ?? "", ...o.pecas.flatMap((p) => [p.nome, p.codigo])].join(" ")), ordem: (velha ? 3 : sn === "espera" ? 0 : sn === "folga" ? 1 : 2) * 1e9 + (o.saida ? diaDoIso(o.saida) * DIA + (o.minuto ?? FIM) : 9e8),
   };
 }
 /** As que venceram há mais de 5 dias, com a data que a oficina consegue. */
 export type Vencida = { id: number; n: string; maq: string; cli: string; dias: number; sugerida: string | null; nota: string; semPrevisao: boolean; esperaPeca: boolean };
 export function vencidas(q: Quadro): Vencida[] {
-  return q.x.os.filter((o) => dataVelha(o, q.x.agora) && !o.novaData).sort(porSaida).map((o) => {
+  return q.x.os.filter((o) => o.st !== "congelada" && dataVelha(o, q.x.agora) && !o.novaData).sort(porSaida).map((o) => {
     const d = sugerida(o, q), f = faltam(o).filter((p) => p.sit !== ""), sem = f.find((p) => p.previsto == null);
     return {
       id: o.id, n: o.n, maq: o.maq, cli: o.cli, dias: atrasoDias(o, q.x.agora), sugerida: d == null ? null : diaIso(d), semPrevisao: d == null, esperaPeca: dependePeca(o) && f.length > 0,

@@ -4,7 +4,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { primeiraLinha } from "@/lib/padronizacao";
 import { chaveDaPeca, type Oficina } from "@/lib/oficina-servidor";
-import { ATIVA_NA_OFICINA, sacolaADesfazer, saiuSemUsar, unidadesNaSacola } from "@/lib/oficina";
+import { ATIVA_NA_OFICINA, fase, sacolaADesfazer, saiuSemUsar, unidadesNaSacola } from "@/lib/oficina";
 
 // Sacolas a desfazer (gestor, 25/12/2026): a sacola é um segundo estoque físico. Quando a OS sai da fila,
 // as peças voltam ao estoque principal e o PCP confirma uma por uma. Nada é liberado sozinho.
@@ -24,7 +24,7 @@ type LinhaOs = { bling_id: number; numero: string; situacao_nome: string | null;
 
 export const carregarSacolas = cache(async (of: Oficina): Promise<SacolaParada[]> => {
   if (of.semSql || of.erro) return [];
-  const admin = clienteAdmin(), ativas = new Set(of.entrada.os.filter((o) => ATIVA_NA_OFICINA.has(o.st)).map((o) => o.id));
+  const admin = clienteAdmin(), ativas = new Set(of.entrada.os.filter((o) => ATIVA_NA_OFICINA.has(fase(o))).map((o) => o.id));
   const colunas = "bling_id, numero, situacao_nome, equipamento, cliente_id, contato_bling_id";
   const [presas, paradas] = await Promise.all([
     admin.from("oficina_os").select(`bling_id, sacola, atualizado_em, os_bling!inner(${colunas})`).not("sacola", "is", null).limit(999),

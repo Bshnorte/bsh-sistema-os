@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { andamento } from "@/lib/andamento";
 import { lerNovidades } from "@/lib/novidades-servidor";
-import { diaDe, diaIso, porSaida, prontaParaOficina, completa, hora, janelas, nomeDia, quando, type Tipo } from "@/lib/oficina";
+import { diaDe, diaIso, porSaida, prontaParaOficina, completa, hora, janelas, nomeDia, quando, type Os, type Tipo } from "@/lib/oficina";
 import { verOs } from "@/lib/oficina-visao";
 import { cadeadosSoltos, diasDaTela, ficaLivre, linhaDoTempo, linhaOs, prontasParaMontar, slotsDe, vencidas, type Intencao } from "@/lib/programacao";
-import { feitasHoje, lerPedidos, locaisDaOficina, quadroProgramacao } from "@/lib/programacao-servidor";
+import { feitasHoje, feitosDaOficina, lerPedidos, locaisDaOficina, quadroProgramacao } from "@/lib/programacao-servidor";
 import { dadosDoSetor, Tela } from "../comum";
 import { OQueMudou } from "../OQueMudou";
 import { Programacao, type AgoraPessoa, type Pendencia } from "./Programacao";
@@ -16,9 +17,10 @@ export default async function PaginaProgramacao({ searchParams }: { searchParams
   const d = await dadosDoSetor(), { of } = d, titulo = "Programação";
   if (of.semSql || of.erro) return <Tela setor="pcp" titulo={titulo} dados={d}>{null}</Tela>;
   const { q } = await quadroProgramacao(), { x } = q, { agora } = x, hoje = diaDe(agora), gestor = d.eu.perfil === "gestor";
-  const [{ abrir }, mudou, pedidos, feitas, locais] = await Promise.all([searchParams, lerNovidades(of, q, d.eu.id), lerPedidos(d.eu), feitasHoje(agora), locaisDaOficina()]);
+  const [{ abrir }, mudou, pedidos, feitas, locais, feitos] = await Promise.all([searchParams, lerNovidades(of, q, d.eu.id), lerPedidos(d.eu), feitasHoje(agora), locaisDaOficina(), feitosDaOficina()]);
   const vivas = x.os.filter((o) => o.st !== "pronta" && o.st !== "impedida"), num = new Map(x.os.map((o) => [o.id, o.n]));
-  const linhas = vivas.map((o) => linhaOs(o, q, locais.get(o.id) ?? null)).sort((a, b) => a.ordem - b.ordem || a.id - b.id);
+  const ler = (o: Os) => linhaOs(o, q, locais.get(o.id) ?? null), foraDoQuadro = x.os.filter((o) => o.st === "pronta" || o.st === "impedida").map(ler);
+  const linhas = vivas.map(ler).sort((a, b) => a.ordem - b.ordem || a.id - b.id);
 
   const agoraP: AgoraPessoa[] = x.equipe.map((p) => {
     const l = q.pl.por[p.id] ?? [], s = l.find((y) => y.fazendo), o = s && x.os.find((y) => y.id === s.id), prox = l.find((y) => !y.fazendo), livre = p.papel === "tecnico" ? ficaLivre(q, p) : null;
@@ -52,7 +54,7 @@ export default async function PaginaProgramacao({ searchParams }: { searchParams
     <Tela setor="pcp" titulo={titulo} dados={d}>
       <OQueMudou {...mudou} />
       {of.semProgramacao && <section className="of-cx" data-teste="falta-sql-programacao"><p><b>Falta rodar o SQL da Programação nova no Supabase.</b> Até lá dá para ver tudo, mas o cadeado, a falta de parte do dia e o pedido ao Marcus não gravam.</p></section>}
-      <Programacao linhas={linhas} vistas={Object.fromEntries(vivas.map((o) => [o.id, verOs(o, q)]))} agoraPessoas={agoraP} prontas={prontas} pendencias={pend.sort((a, b) => Number(b.urgente) - Number(a.urgente))}
+      <Programacao linhas={linhas} soNaBusca={foraDoQuadro} andamentos={Object.fromEntries(x.os.map((o) => [o.id, andamento(o, q, feitos)]))} vistas={Object.fromEntries(x.os.map((o) => [o.id, verOs(o, q)]))} agoraPessoas={agoraP} prontas={prontas} pendencias={pend.sort((a, b) => Number(b.urgente) - Number(a.urgente))}
         tempo={linhaDoTempo(q, feitas)} dias={dias.map((n) => ({ dia: n, iso: diaIso(n), nome: nomeDia(n, hoje) }))} hoje={hoje} agora={agora - hoje * 1440} vencidas={velhas} cadeados={slotsDe(q).filter((s) => s.preso).map((s) => s.k)} abrirDatas={abrir === "datas" && velhas.length > 0} />
     </Tela>
   );
