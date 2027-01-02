@@ -1,7 +1,7 @@
 // Retirada de máquinas: quem pode sair, saldo e papel. Nada é impresso.
 // Uso: node --experimental-strip-types testes/retirada.mts
 import { ESTADIA_INICIAL } from "../src/lib/painel.ts";
-import { prontaParaSair, saldoDaRetirada, somarSaldos, textoDoTotal, type ContaDaRetirada } from "../src/lib/retirada.ts";
+import { atrasada, horaDeUrgencia, prontaParaSair, saldoDaRetirada, somarSaldos, tempoDaRetirada, textoDaUrgencia, textoDoTotal, type ContaDaRetirada } from "../src/lib/retirada.ts";
 import { comandosRetirada, quandoNoPapel } from "../src/lib/retirada-papel.ts";
 
 let falhas = 0;
@@ -57,6 +57,12 @@ ok(/^Taxa de armazenagem +CONFERIR$/m.test(parte) && parte.includes("TOTAL SEM A
 const cru = comandosRetirada(papel);
 ok(cru.split("\x1bi").length === 2 && cru.endsWith("\x1d\xf9\x1f1") && !cru.includes("\x1d\xf95"), "um corte, devolve o modo e não grava nada na impressora");
 ok(comandosRetirada({ ...papel, maquina: "M".repeat(90), cliente: "c".repeat(90) }).split("\n").every((x) => limpo(x).length <= 40), "nada passa da largura da bobina");
+
+const q = "2027-01-04T12:00:00Z", mais = (m: number) => Date.parse(q) + m * 60000;
+ok(!atrasada(q, mais(9.9)) && atrasada(q, mais(10)) && !horaDeUrgencia(q, mais(119), new Set()) && horaDeUrgencia(q, mais(120), new Set()), "10 minutos e 2 horas, nos limites");
+ok([5, 60, 130, 1500, 5000, -3].map((m) => tempoDaRetirada(q, mais(m))).join() === "5 min,1 h,2 h 10 min,1 dia,3 dias,0 min", "tempo por extenso; relógio atrasado não fica negativo");
+const muitas = Array.from({ length: 20 }, (_, i) => ({ numero: `9${i}000`, maquina: "M".repeat(90), cliente: "c".repeat(90), atendente: "Neto", pedida_em: q }));
+ok(textoDaUrgencia(muitas, mais(130)).length <= 1000 && textoDaUrgencia(muitas, mais(130)).includes("e mais 10") && textoDaUrgencia(muitas, mais(130)).endsWith("no Painel."), "lote cheio cabe na mensagem");
 
 console.log(falhas ? `${falhas} FALHA(S)` : "Tudo certo");
 process.exit(falhas ? 1 : 0);

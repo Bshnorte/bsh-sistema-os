@@ -7,7 +7,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { carregarPainel, contarEncerradas, MAX_ENCERRADAS, preferenciasDoUsuario, usuariosDoSistema } from "./dados";
 import { carregarResultado } from "./resultado";
 import { carregarContatos } from "./contatos";
-import { carregarRetiradas, saldosDasProntas } from "./retiradas";
+import { carregarRetiradas, saldosDasProntas, semUrgencia } from "./retiradas";
 import { salvarVendedor } from "./acoes";
 import PainelNovo from "./PainelNovo";
 
@@ -25,7 +25,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const p = await searchParams;
   const hoje = hojeManaus();
   const painel = carregarPainel();
-  const [dados, pref, encerradas, resultado, contatos, locais, usuarios, retiradas, saldos, decisao] = await Promise.all([
+  const [dados, pref, encerradas, resultado, contatos, locais, usuarios, retiradas, saldos, decisao, faltaUrgencia] = await Promise.all([
     painel, preferenciasDoUsuario(usuario.id), contarEncerradas(),
     carregarResultado(hoje).catch((e) => { console.error("[painel] metas:", e instanceof Error ? e.message : e); return null; }),
     carregarContatos(painel.then((d) => new Set(d.lista.map((o) => o.bling_id))), hoje).catch(() => null),
@@ -35,6 +35,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     // Sem conseguir calcular, a OS pronta sai como "conferir valor".
     painel.then((d) => saldosDasProntas(d.lista, d.estadia, hoje)).catch((e) => { console.error("[painel] saldos:", e instanceof Error ? e.message : e); return null; }),
     lerConfigDecisoes().catch(() => null),
+    gestor ? semUrgencia().catch(() => false) : false,
   ]);
   const { vendedores } = dados;
   // Nenhum local lido = a leitura falhou: não escreve "sem local" em todas.
@@ -58,6 +59,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
       )}
       {gestor && !contatos && <p className="mensagem aviso pequeno" data-teste="sem-contatos">O botão Registrar aparece depois de rodar no banco o SQL dos contatos (painel_contatos).</p>}
       {gestor && !retiradas && <p className="mensagem aviso pequeno" data-teste="sem-retiradas">O botão Retirar aparece depois de rodar no banco o SQL das retiradas.</p>}
+      {gestor && retiradas && faltaUrgencia && <p className="mensagem aviso pequeno" data-teste="sem-urgencia">O aviso da Chavinha para retirada parada há mais de 2 horas começa depois de rodar no banco o SQL da urgência das retiradas.</p>}
       {p.ok === "vendedor" && <p className="mensagem ok pequeno">Vendedor salvo.</p>}
       {p.ok === "visao" && <p className="mensagem ok pequeno">Visão salva.</p>}
       {(p.erro === "vendedor" || p.erro === "visao") && <p className="mensagem erro pequeno" role="alert">Não consegui salvar.</p>}
@@ -80,6 +82,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
           Falta receber = total da OS menos o que está escrito como &quot;PG R$&quot; ou &quot;PAGOU R$&quot; nas Observações internas; na recusada, só a taxa de análise.
           Registrar = anota o que o cliente respondeu; a OS sai do &quot;Fazer hoje&quot; e volta no dia indicado. Se a situação mudar no Bling, vale a nova situação.
           Retirar = registra que o cliente veio buscar e imprime um papel por máquina na térmica; não muda o Bling, não dá baixa e não avisa o cliente. &quot;Conferir valor&quot; = o sistema não tem certeza do saldo.
+          Retirada com mais de 10 minutos sem encerrar fica vermelha e conta no botão do alto; com mais de 2 horas de loja aberta, a Chavinha avisa quem pediu e o gestor. Ela se encerra quando a OS passa para Finalizada no Bling ou quando é cancelada.
           Chance = aprovação de OS parecidas nos últimos 2 anos.
         </p>
       </details>

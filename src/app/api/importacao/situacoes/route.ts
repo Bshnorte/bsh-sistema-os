@@ -8,6 +8,7 @@ import { rodadaDoComercial } from "@/lib/lista-comercial-servidor";
 import { avisarChegadas } from "@/lib/novidades-servidor";
 import { rodadaDasEntradas } from "@/lib/entradas-servidor";
 import { rodadaDoEstoque } from "@/lib/otimizacao-estoque-servidor";
+import { rodadaDasRetiradas } from "@/lib/retirada-servidor";
 import { rodadaAutomatica } from "@/lib/revisao-ia-servidor";
 
 // Atualização da situação das OS do Bling (só leitura no Bling).
@@ -27,7 +28,8 @@ export async function POST(req: Request) {
     // Por último, saldo e localização das peças para o mapa de calor do estoque.
     // OS aprovada sem data prevista: avisa o consultor na Chavinha, uma vez por OS.
     // Peça comprada sem entrada: vê a entrada pelo saldo e cobra do PCP a nota que não vem.
-    if (r.status === 200) after(async () => { await rodadaDoGelo(); await avisarAprovadasSemData(); await avisarChegadas(); await rodadaDaConducao(); await rodadaDoComercial(); await avisarEstoqueNaoBate(); await zelarBaixas(); await rodadaDasEntradas(); await rodadaAutomatica().catch(() => "erro"); await rodadaDoEstoque(); });
+    // Retirada parada há mais de 2 horas: avisa quem pediu e o gestor, uma vez.
+    if (r.status === 200) after(async () => { await rodadaDoGelo(); await rodadaDasRetiradas(); await avisarAprovadasSemData(); await avisarChegadas(); await rodadaDaConducao(); await rodadaDoComercial(); await avisarEstoqueNaoBate(); await zelarBaixas(); await rodadaDasEntradas(); await rodadaAutomatica().catch(() => "erro"); await rodadaDoEstoque(); });
     return Response.json({ msg: r.msg }, { status: r.status });
   } catch {
     return Response.json({ msg: "erro" }, { status: 500 });

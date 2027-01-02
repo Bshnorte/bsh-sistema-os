@@ -10,7 +10,7 @@ import type { OsPainel } from "./dados";
 
 // Retiradas pedidas no Painel (tabelas retiradas e retirada_papeis, sem acesso pelo navegador) e o saldo de cada OS pronta.
 export type Retirada = {
-  id: string; bling_id: number; numero: string; saldo: number | null; /** O que se sabe quando só a taxa de armazenagem está a conferir. */ parcial: number | null; conferir: string | null; atendente: string; /** Instante do pedido. */ quando: string; lote: string | null;
+  id: string; bling_id: number; numero: string; cliente: string; maquina: string; /** A OS já está encerrada no Bling: a retirada acabou. */ saiu?: boolean; saldo: number | null; /** O que se sabe quando só a taxa de armazenagem está a conferir. */ parcial: number | null; conferir: string | null; atendente: string; /** Instante do pedido. */ quando: string; lote: string | null;
   papel: { estado: EstadoEtiqueta; detalhe: string | null; em: string; /** Quantos papéis saíram. */ vezes: number } | null;
 };
 type LinhaPapel = { id: number; estado: string; detalhe: string | null; pedido_em: string; trabalho_id: number | null };
@@ -24,7 +24,7 @@ export const ultimoPapel = (l: LinhaRetirada): LinhaPapel | undefined => [...l.r
 export function retiradaParaTela(l: LinhaRetirada): Retirada {
   const p = ultimoPapel(l);
   return {
-    id: l.id, bling_id: Number(l.bling_id), numero: l.numero, saldo: l.saldo == null ? null : Number(l.saldo), parcial: l.saldo == null ? conhecidoDe({ valor: null, linhas: l.linhas }) : null, conferir: l.conferir, atendente: l.atendente, quando: l.pedida_em, lote: l.lote,
+    id: l.id, bling_id: Number(l.bling_id), numero: l.numero, cliente: l.cliente, maquina: l.maquina, saldo: l.saldo == null ? null : Number(l.saldo), parcial: l.saldo == null ? conhecidoDe({ valor: null, linhas: l.linhas }) : null, conferir: l.conferir, atendente: l.atendente, quando: l.pedida_em, lote: l.lote,
     papel: p ? { estado: p.estado as EstadoEtiqueta, detalhe: p.detalhe, em: p.pedido_em, vezes: l.retirada_papeis.filter((x) => x.estado === "impressa").length } : null,
   };
 }
@@ -38,6 +38,11 @@ export async function carregarRetiradas(ids: number[]): Promise<Retirada[] | nul
     linhas.push(...((data ?? []) as unknown as LinhaRetirada[]));
   }
   return linhas.map(retiradaParaTela);
+}
+
+/** Falta o SQL do aviso das 2 horas? Só para avisar o gestor na tela. */
+export async function semUrgencia(): Promise<boolean> {
+  return Boolean((await clienteAdmin().from("retiradas").select("urgencia_em").limit(1)).error);
 }
 
 /** Saldo de cada OS que pode sair. Leitura que falha não derruba a tela nem vira zero: a OS sai como "conferir". `comItens` separa serviço, peças e desconto para o papel. */
