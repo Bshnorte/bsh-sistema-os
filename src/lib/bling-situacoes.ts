@@ -1,6 +1,7 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling, medidorBling } from "@/lib/bling";
-import { completarOs, importarUmaOs, pausa, type OsLista } from "@/lib/bling-importacao";
+import { completarOs, importarUmaOs, type OsLista } from "@/lib/bling-importacao";
+import { pausaDaRotina as pausa } from "@/lib/bling-prioridade";
 import { paraLinha, type ContatoApi } from "@/lib/bling-leitura";
 
 // Atualização automática da situação das OS do Bling (gestor, 09/12/2026).

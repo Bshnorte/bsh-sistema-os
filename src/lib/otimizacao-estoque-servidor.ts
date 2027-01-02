@@ -1,6 +1,7 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { gravarPecas, type PecaLida } from "@/lib/pecas-base";
+import { esperarQuemSalva, pausaDaRotina } from "@/lib/bling-prioridade";
 import { locaisPorId } from "@/lib/cotacao-servidor";
 import type { Giro } from "@/lib/otimizacao-estoque";
 
@@ -37,6 +38,7 @@ export async function fotografarEstoque(): Promise<"ok" | "ja"> {
   const m = new Map<number, { id: number; codigo: string; nome: string; saldo: number }>(), inicio = new Date(), pecas: PecaLida[] = [];
   let pagina = 1;
   for (; pagina <= MAX_PAGINAS; pagina++) {
+    await esperarQuemSalva();
     const l = (await blingGet<{ data?: P[] }>("/produtos", { criterio: 2, pagina, limite: 100 })).data ?? [];
     if (!l.length) break;
     // Sem o saldo na resposta não é zero: contaria o estoque inteiro como saída.
@@ -68,12 +70,13 @@ export async function rodadaDoEstoque(): Promise<void> {
     const { data, error } = await clienteAdmin().from("estoque_pecas").select("produto_id").order("local_lido_em", { ascending: true, nullsFirst: true }).limit(LOCAIS_POR_RODADA);
     checar(error);
     const ids = (data ?? []).map((x) => Number(x.produto_id));
-    // De 6 em 6: um produto apagado no Bling não perde a rodada inteira.
-    for (let i = 0; i < ids.length; i += 6) {
-      const seis = ids.slice(i, i + 6);
-      await relerLocais(seis).catch(async (e: unknown) => {
+    // Um por vez, ~1 por segundo (gestor, 01/01/2027): sem pausa, os 24 pedidos saíam juntos e podiam estourar
+    // o limite do Bling de quem salva. Um produto apagado no Bling não perde a rodada inteira.
+    for (const id of ids) {
+      await pausaDaRotina();
+      await relerLocais([id]).catch(async (e: unknown) => {
         if (!(e instanceof ErroBling && e.codigo === "NAO_ENCONTRADO")) throw e;
-        for (const id of seis) await relerLocais([id]).catch(async () => { await clienteAdmin().from("estoque_pecas").update({ local_lido_em: new Date().toISOString() }).eq("produto_id", id); });
+        await clienteAdmin().from("estoque_pecas").update({ local_lido_em: new Date().toISOString() }).eq("produto_id", id);
       });
     }
   } catch (e) {

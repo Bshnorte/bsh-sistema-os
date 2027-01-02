@@ -136,6 +136,7 @@ export default async function Diagnostico({
   let atualizacao: Atualizacao | null = null;
   let osAbertas: number | null = null;
   let historico: HistoricoSituacoes | null = null;
+  let ocupado: { hoje: number; total: number; ultima: { em: string; metodo: string; caminho: string } | null } | null = null;
   if (chaveSecretaPresente()) {
     const { data: at } = await clienteAdmin().from("atualizacao_os_bling")
       .select("ligada, em_execucao_desde, ultima_em, ultima_ok_em, ultimo_resultado, ultimo_erro, rodadas, chamadas").eq("id", 1).maybeSingle();
@@ -145,6 +146,13 @@ export default async function Diagnostico({
       osAbertas = Array.isArray(ab) ? ab.length : null;
     }
     historico = await lerHistoricoSituacoes();
+    // Vezes em que o Bling recusou por limite de pedidos (SQL 20270114010000; sem ele a linha não aparece).
+    const meiaNoite = `${new Date().toLocaleDateString("en-CA", { timeZone: "America/Manaus" })}T00:00:00-04:00`;
+    const [oc, ocHoje] = await Promise.all([
+      clienteAdmin().from("bling_ocupado").select("em, metodo, caminho", { count: "exact" }).order("em", { ascending: false }).limit(1),
+      clienteAdmin().from("bling_ocupado").select("id", { count: "exact", head: true }).gte("em", meiaNoite),
+    ]);
+    if (!oc.error && !ocHoje.error) ocupado = { hoje: ocHoje.count ?? 0, total: oc.count ?? 0, ultima: oc.data?.[0] ?? null };
   }
   const NOME_SITUACAO: Record<string, string> = {
     rodando: "Rodando", pausada: "Pausada", concluida: "Concluída", erro: "Parada por erro",
@@ -300,6 +308,12 @@ export default async function Diagnostico({
                       <strong data-teste="mudancas-hoje">{num(historico.hoje)}</strong> hoje · {num(historico.total)} desde {historico.inicio ? dataHora(historico.inicio) : "o início"}
                       {historico.ultima && <div className="suave">Última: OS {historico.ultima.numero}, {historico.ultima.de ?? "?"} → {historico.ultima.para ?? "?"} ({dataHora(historico.ultima.em)})</div>}
                     </td>
+                  </tr>
+                )}
+                {ocupado && (
+                  <tr data-teste="bling-ocupado">
+                    <td>Bling ocupado (limite de pedidos)</td>
+                    <td><strong>{num(ocupado.hoje)}</strong> hoje · {num(ocupado.total)} no total{ocupado.ultima && <div className="suave">Última: {dataHora(ocupado.ultima.em)}, {ocupado.ultima.metodo === "GET" ? "lendo" : "gravando"} {ocupado.ultima.caminho}</div>}</td>
                   </tr>
                 )}
                 {a.ultimo_erro && <tr><td>Último erro</td><td>{a.ultimo_erro}{a.ultima_em ? ` (${dataHora(a.ultima_em)})` : ""}</td></tr>}
