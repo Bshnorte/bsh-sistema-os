@@ -173,3 +173,6 @@ main:has(.fc) { padding: 10px 14px; }
 .fc-aviso-data { background: #fff6da; border-radius: 8px; padding: 8px 10px; }
 .fc-decisao { font-size: 13.5px; margin: 6px 0; } .fc-decisao summary { cursor: pointer; }
 .fc .fc-sugerir { margin-top: 8px; }
+.fc-entrega p { margin: 0 0 4px; }
+.fc-entrega .fc-op { margin: 6px 0; }
+div.fc-entrega[data-teste=entrega-janela] { margin-bottom: 14px; }

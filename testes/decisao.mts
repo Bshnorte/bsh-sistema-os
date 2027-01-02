@@ -1,6 +1,7 @@
 // Aprovação comercial: regras e textos, sem banco. node --experimental-strip-types testes/decisao.mts
 import { alvoDaAprovacao, camposDoValor, comLinhas, conferirAprovacao, decisaoLigada, lerConfigDecisao, linhasDaAprovacao, opcoesDeValor, passoDaDecisao, pendenciasParaAprovar, valoresDaOs, type PedidoAprovacao } from "../src/lib/decisao.ts";
-import { diasDaEntrega } from "../src/lib/data-entrega.ts";
+import { chegadaDaPeca, diasDaEntrega } from "../src/lib/data-entrega.ts";
+import { piorou, recomendar, type EntregaDaOs } from "../src/lib/recomendacao-entrega.ts";
 import { minutoManaus, montarQuadro, REGRAS_INICIAIS, type Calendario, type Os, type Pessoa } from "../src/lib/oficina.ts";
 import { canonicoDaOs, type OsDoBling } from "../src/lib/orcamento-tecnico.ts";
 import { conferirContato } from "../src/lib/painel-contatos.ts";
@@ -80,6 +81,17 @@ ok(livre.dias.length === 8 && livre.sugerida === "2027-01-15" && !livre.dias.som
 const t0 = performance.now(), cheia = diasDaEntrega(quadro(Array.from({ length: 150 }, (_, i) => outra(["2027-01-13", "2027-01-15", "2027-01-18"][i % 3]))), nova), ms = performance.now() - t0;
 ok(cheia.sugerida !== "2027-01-15" && cheia.dias.some((d) => d.estado !== "cabe"), "oficina cheia: não sugere o dia que não cabe", cheia);
 ok(ms < 4000, "conta rápida", ms);
+// Recomendação pela condição do cliente, sem nova conta
+const de = (entrega: EntregaDaOs["entrega"], faltam: EntregaDaOs["faltam"] = []): EntregaDaOs => ({ entrega, faltam, adianta: false }), iso = (d: string) => d;
+ok(livre.primeira! < livre.sugerida! && recomendar(de(livre), "normal", iso).dia === livre.sugerida && recomendar(de(livre), "pressa", iso).dia === livre.primeira, "sem pressa, o prazo da loja; com pressa, o primeiro possível", livre);
+ok(/prazo da loja/.test(recomendar(de(livre), "normal", iso).porque) && /Antes disso/.test(recomendar(de(cheia), "normal", iso).porque), "o porquê diz se foi o prazo ou a oficina cheia", recomendar(de(cheia), "normal", iso));
+const meia = diasDaEntrega(quadro(Array.from({ length: 14 }, () => outra("2027-02-10"))), nova), adi = recomendar(de(meia), "adiantado", iso);
+ok(meia.folgada!.uso <= 1 && adi.dia === meia.folgada!.iso && adi.dia! >= meia.sugerida! && /% ocupada|quase não há/.test(adi.porque), "adiantado: dia de oficina mais livre, nunca antes do prazo", { meia, adi });
+const q0 = quadro([]), ch = chegadaDaPeca(q0, 12 * 1440), tarde = diasDaEntrega(q0, nova, { chegada: ch });
+ok(tarde.chegada === "2027-01-24" && tarde.primeira! > tarde.chegada && tarde.dias[0].estado === "nao", "peça que demora: nenhuma data antes dela", tarde);
+ok(/sem confirmação/.test(recomendar(de(tarde, [{ nome: "x", confirmada: false }]), "normal", iso).porque) && !/sem confirmação/.test(recomendar(de(tarde, [{ nome: "x", confirmada: true }]), "normal", iso).porque), "diz quando o fornecedor ainda não confirmou");
+ok(diasDaEntrega(q0, nova, { incluir: "2027-02-12" }).dias.at(-1)!.iso === "2027-02-12", "dia fora da lista também é conferido");
+ok(piorou("cabe", "aperta") && piorou(null, "nao") && !piorou("nao", "nao") && !piorou("aperta", "cabe") && recomendar(de(null), "normal", iso).dia === null, "só avisa se piorou; sem programação não inventa data");
 console.log(`datas: ${Math.round(ms)} ms com 150 máquinas`);
 
 console.log(ruins ? `${ruins} de ${n} com falha` : `${n} testes certos.`);

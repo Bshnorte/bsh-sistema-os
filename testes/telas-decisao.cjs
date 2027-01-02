@@ -50,9 +50,12 @@ const limpar = () => psql("delete from public.os_fila where bling_id between 764
 
   // Serviço aprovado
   await abrir(1); ok(await rodape() === 'Serviço não aprovado|Em negociação|Serviço aprovado', 'três ações', await rodape()); await foto('decisao-mesa');
+  // Data recomendada já ao abrir a OS, sem outra tela
+  await p.waitForSelector(t('recomendada')); const rec = await txt(t('recomendada')); ok(/Entrega recomendada: /.test(rec) && /prazo da loja|Antes disso/.test(await txt(t('porque'))), 'data recomendada ao abrir, com o porquê', rec);
+  const primeira = await txt(t('primeira')); await p.click('[data-teste=entrega] [data-val=pressa]'); ok((await txt(t('recomendada'))).endsWith(primeira), 'com pressa: a primeira possível', primeira); await p.click('[data-teste=entrega] [data-val=adiantado]'); ok(/Pagando adiantado/.test(await txt(t('porque'))), 'adiantado: dia mais livre'); await foto('decisao-entrega');
   await p.click(t('aprovar')); await p.waitForSelector('.pn-jan [aria-label="Valor final"]'); await foto('decisao-aprovar');
   ok(/R\$ 424,00.*R\$ 402,80.*Pago agora no Pix/.test(await txt('.pn-jan [aria-label="Valor final"]')) && await p.locator('.pn-jan [aria-label="Dia da retirada"] button').count() >= 8, 'valores do Bling e dias da oficina');
-  ok(!await p.locator(t('faltam')).count() && /sugerido/.test(await txt('.pn-jan [aria-label="Dia da retirada"] .on')), 'peça com saldo: dia sugerido já marcado');
+  ok(!await p.locator(t('faltam')).count() && /recomendado/.test(await txt('.pn-jan [aria-label="Dia da retirada"] .on')), 'peça com saldo: dia sugerido já marcado');
   await p.click(t('confirmar-aprovacao')); ok(/como o cliente paga/.test(await txt('.pn-jan [role=alert]')), 'sem condição não registra');
   await p.click('.pn-jan [data-val="Parte agora, parte na retirada"]'); await p.click(t('confirmar-aprovacao')); ok(/já entrou/.test(await txt('.pn-jan [role=alert]')), 'pergunta se o dinheiro entrou');
   await p.click('.pn-jan [data-val=parte]'); await p.fill(t('parte'), '1.100,50'); if (!await p.locator('.pn-jan [aria-label="Dia da retirada"] .on').count()) await p.locator('.pn-jan [aria-label="Dia da retirada"] button').nth(5).click();

@@ -2,9 +2,10 @@
 
 import { hojeManaus } from "@/lib/atendimento";
 import { lerConfigDecisao, type PedidoAprovacao } from "@/lib/decisao";
-import { abrirAprovacao, aprovar, fraseDoErro, impedeDesfazer, lerConfigDecisoes, tentarDeNovo, type Falha, type ParaAprovar } from "@/lib/decisao-servidor";
+import { abrirAprovacao, aprovar, entregaDaOs, fraseDoErro, impedeDesfazer, lerConfigDecisoes, tentarDeNovo, type Falha, type ParaAprovar } from "@/lib/decisao-servidor";
 import { lerServico } from "@/lib/catalogo-maquinas";
 import { semDadosPessoais } from "@/lib/ia-precos";
+import type { EntregaDaOs } from "@/lib/recomendacao-entrega";
 import { perguntarIA } from "@/lib/ia-porta";
 import { OBJECOES } from "@/lib/painel-contatos";
 import { processarFila } from "@/lib/orcamento-tecnico-servidor";
@@ -22,6 +23,11 @@ export async function abrirJanelaAprovar(blingId: number): Promise<ParaAprovar |
   await exigirComercial();
   if (!valida(blingId)) return { ok: false, erro: "OS inválida." };
   return abrirAprovacao(blingId).catch((e) => { console.error("[aprovação] abrir:", e instanceof Error ? e.message : e); return { ok: false, erro: SEM_BLING }; });
+}
+/** A data a propor, ao abrir a OS. Só lê a programação e o estoque; nada é reservado. */
+export async function recomendarData(blingId: number): Promise<EntregaDaOs | null> {
+  await exigirComercial();
+  return valida(blingId) ? entregaDaOs(blingId).catch((e) => { console.error("[data de entrega]", e instanceof Error ? e.message : e); return null; }) : null;
 }
 export async function aprovarServico(blingId: number, p: PedidoAprovacao): Promise<{ ok: true; a: AprovacaoFeita } | Falha> {
   const eu = await exigirComercial();

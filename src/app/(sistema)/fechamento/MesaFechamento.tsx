@@ -21,6 +21,7 @@ import { ComArranjo, Mesa, Modos, MostrarFila, RecolherFila } from "./Arranjo";
 import type { AprovacaoFeita, Envio, RecusaFeita } from "./dados";
 import { desfazerAprovacao, sugerirAlternativas } from "./decisao-acoes";
 import { MioloDaOs } from "./MioloDaOs";
+import { EntregaDaOsAberta } from "./Entrega";
 import { CabConversa, ComConversa, PainelConversa } from "./Conversa";
 import { FichaCliente } from "./FichaCliente";
 import { MesaVenda } from "./MesaVenda";
@@ -303,6 +304,7 @@ export default function MesaFechamento(x: Props) {
               {recusa?.destino === "fica" && <p className="fc-nota">Para passar a máquina à BSH, abra o resumo da OS (📋) e registre com a foto da conversa em que o cliente confirma.</p>}
               {m === "recusada" && !recusa && <p className="fc-faixa vm"><strong>Recusada no Bling.</strong> {combinado > 0 ? `Taxa de análise a receber: ${reais(combinado)}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}.` : conta ? `${conta.aviso}.` : ""}</p>}
 
+              {m === "negociar" && !aprovada && !aceitou && dados?.ok && <EntregaDaOsAberta key={`e${o.bling_id}`} blingId={o.bling_id} hoje={hoje} />}
               <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} reler={() => setVez((v) => v + 1)}
                 contatos={destaOs.length > 0 && <><h3>Contatos desta OS</h3><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa || aprovada ? () => setAviso(`Para desfazer, use o Desfazer da ${recusa ? "recusa" : "aprovação"}.`) : desfazer} /><h3>Andamento</h3></>} />
 
