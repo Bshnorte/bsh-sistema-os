@@ -675,6 +675,7 @@ function AcaoDoPcp({ c }: { c: Conversa }) {
   // A aprovação da compra é na Gerência: a Chavinha só avisa (gestor, 26/12/2026). O aviso antigo leva para lá também.
   const lote = c.para_mim ? c.tela?.match(/^\/(?:gerencia\/compras\?lote=(\d+)$|pcp\/compra\?lote=(\d+)&aprovar)/) : null;
   if (lote) return <Link href={`/gerencia/compras?lote=${lote[1] ?? lote[2]}`} className="botao" data-teste="chavinha-abrir-compra">Abrir na Gerência</Link>;
+  if (c.para_mim && !c.resolvido_em && /^\/painel\?q=\d+$/.test(c.tela ?? "")) return <Link href={c.tela!} data-teste="chavinha-abrir-painel">Abrir no Painel</Link>;
   if (!c.para_mim || !c.tela?.startsWith("/pcp")) return null;
   return c.resolvido_em ? null : <Link href={c.tela} data-teste="chavinha-abrir-pcp">Abrir no PCP</Link>;
 }
