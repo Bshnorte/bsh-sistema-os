@@ -7,9 +7,9 @@ import { achar, acharOs } from "@/lib/busca-pcp";
 import { duracao, hora, NOME_TIPO, type Tipo } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
 import { FILTROS, type Barra, type DiaPessoa, type Filtro, type Intencao, type LinhaOs, type LinhaPessoa, type Sinal, type Vencida } from "@/lib/programacao";
-import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "../acoes";
+import { fecharSeparacao, liberarSemPeca } from "../acoes";
 import { Cadeado, CorpoEfeito, useMudar } from "../Efeito";
-import { JanelaOs, JanelaSeparar } from "../Partes";
+import { JanelaOs, JanelaSeparar, useMandar } from "../Partes";
 import { BotaoSacola } from "../BotaoSacola";
 import { ChaveGelo, DadosGelo, JanelaGelo } from "../Gelo";
 import { Janela, useAcao, Vivo } from "../ui";
@@ -37,7 +37,7 @@ const TIPOS: Tipo[] = ["m", "o", "l", "r"];
 export function Programacao({ linhas, soNaBusca, andamentos, vistas, agoraPessoas, prontas, pendencias, tempo, dias, hoje, agora, vencidas, cadeados, abrirDatas }: {
   linhas: LinhaOs[]; /** Impedida e pronta: só a busca acha. */ soNaBusca: LinhaOs[]; andamentos: Record<number, Etapa[]>; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
 }) {
-  const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao);
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao), entrega = useMandar(acao);
   const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null), [gelando, setGelando] = useState<number | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
   const [dia, setDia] = useState<number | "semana">(dias[0]?.dia ?? hoje), [filtro, setFiltro] = useState<Filtro>("todas"), [texto, setTexto] = useState(""), [tudo, setTudo] = useState(false), [todasPend, setTodasPend] = useState(false);
   // "A separar": o PCP marca as que quer separar agora (gestor, 28/12/2026). A busca só esconde linhas: as marcas ficam.
@@ -59,7 +59,7 @@ export function Programacao({ linhas, soNaBusca, andamentos, vistas, agoraPessoa
   const diaAtual = dia === "semana" || dias.some((d) => d.dia === dia) ? dia : dias[0]?.dia ?? hoje;
 
   const irLista = (f: Filtro) => { setFiltro(f); setTexto(""); setQual(""); setTudo(false); lista.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
-  const mandar = (id: number) => { const l = linhas.find((x) => x.id === id); if (l) rodar(() => mandarParaOficina(l.n)); };
+  const mandar = (id: number) => { const l = linhas.find((x) => x.id === id); if (l) entrega.mandar(l.n); };
   const fazer = (l: LinhaOs) => {
     if (l.acao?.tipo === "mandar") mandar(l.id);
     else if (l.acao?.tipo === "separar") setSeparando([l.id]);
@@ -83,6 +83,7 @@ export function Programacao({ linhas, soNaBusca, andamentos, vistas, agoraPessoa
   return (
     <>
       <Vivo />
+      {entrega.janela}
       <Busca chave={chave} linhas={[...linhas, ...soNaBusca]} andamentos={andamentos} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
       <section className="of-cx of-ago" aria-label="Oficina agora" data-teste="agora">
         {agoraPessoas.map((a) => (

@@ -4,7 +4,7 @@ import { CONHECIDAS, lerEntendida, lerInvestigada, registros, semCliente, semNom
 import { verOs } from "../src/lib/oficina-visao.ts";
 import { achar, acharOs, ehPergunta, responder, SUGESTOES } from "../src/lib/busca-pcp.ts";
 import { cadeados, diaDoIso, minutoManaus, montarQuadro, REGRAS_INICIAIS, type Calendario, type Entrada, type Os, type Peca, type Pessoa } from "../src/lib/oficina.ts";
-import { aplicar, cadeadosSoltos, diasDaTela, efeito, fixarEm, inversa, lerIntencao, lerMudanca, linhaDoTempo, linhaOs, melhorHorario, montar, naoPode, recusaData, resumir, sinal, slotDe, slotsDe, textoFalta, vencidas, type Montada } from "../src/lib/programacao.ts";
+import { aplicar, cadeadosSoltos, diasDaTela, efeito, fixarEm, foraDaVez, inversa, lerIntencao, lerMudanca, linhaDoTempo, linhaOs, melhorHorario, montar, naoPode, recusaData, resumir, sinal, slotDe, slotsDe, textoFalta, vencidas, type Montada } from "../src/lib/programacao.ts";
 
 let falhas = 0;
 const ok = (c: boolean, t: string, x?: unknown) => { console.log((c ? "OK    " : "FALHA ") + t + (c || x === undefined ? "" : ` → ${JSON.stringify(x)}`)); if (!c) falhas++; };
@@ -127,6 +127,13 @@ const certo = (r: Montada | string): Montada => { if (typeof r === "string") thr
 ok(diasDaTela(agora).length === 6 && !diasDaTela(agora).includes(D("2027-01-17")), "seis dias, sem domingo");
 { // Oficina cheia: a conta cabe na tela sem travar.
   const l = Array.from({ length: 140 }, (_, i) => os(i % 4 === 0 ? "orcar" : i % 4 === 1 ? "separar" : "oficina", i % 3 ? null : `2027-01-${14 + (i % 12)}`)), t0 = Date.now(), q = montarQuadro(ent(l)); linhaDoTempo(q); l.map((o) => linhaOs(o, q, null)); const ms = Date.now() - t0; ok(ms < 1500, `140 OS em ${ms} ms`);
+}
+{ // ── entregar à oficina fora da vez ──
+  const pronta = (saida: string) => os("separar", saida, { limpa: true, sacola: 1, pecas: [peca("ok", "Rotor")] });
+  const perto = Array.from({ length: 24 }, () => pronta("2027-01-15")), longe = pronta("2027-02-10"), q = montarQuadro(ent([...perto, longe])), q1 = montarQuadro(ent([perto[0], longe]));
+  ok(/não|montagem da OS/.test(foraDaVez(longe, q)) && /já estão prontas/.test(foraDaVez(longe, q)), "a de outro dia, com prontas na frente: avisa", foraDaVez(longe, q));
+  ok(foraDaVez(perto[0], q) === "" && foraDaVez(longe, q1) === "", "a da vez e a do mesmo dia entregam direto", foraDaVez(longe, q1));
+  ok(foraDaVez(longe, montarQuadro(ent([...perto.map((o) => ({ ...o, st: "oficina" as const })), longe]))) === "", "as da frente já entregues: nada a avisar");
 }
 console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo");
 process.exit(falhas ? 1 : 0);

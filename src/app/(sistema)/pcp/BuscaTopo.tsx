@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { LinhaOs } from "@/lib/programacao";
-import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "./acoes";
+import { fecharSeparacao, liberarSemPeca } from "./acoes";
 import { useMudar } from "./Efeito";
 import { ChaveGelo, JanelaGelo } from "./Gelo";
-import { JanelaOs, JanelaSeparar } from "./Partes";
+import { JanelaOs, JanelaSeparar, useMandar } from "./Partes";
 import { Busca } from "./programacao/Busca";
 import { dadosDaBusca, type DadosBusca } from "./programacao/acoes";
 import { useAcao } from "./ui";
@@ -22,7 +22,7 @@ export function BuscaTopo() {
 }
 
 function Topo() {
-  const router = useRouter(), acao = useAcao(), mud = useMudar(acao), { rodar, ocupado } = acao;
+  const router = useRouter(), acao = useAcao(), mud = useMudar(acao), { rodar, ocupado } = acao, entrega = useMandar(acao);
   const [dados, setDados] = useState<DadosBusca | null>(null), [texto, setTexto] = useState(""), [erro, setErro] = useState("");
   const [aberta, setAberta] = useState<number | null>(null), [gelando, setGelando] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null);
   const lido = useRef(0), lendo = useRef(false);
@@ -35,7 +35,7 @@ function Topo() {
   const antes = useRef(false);
   useEffect(() => { if (antes.current && !ocupado && lido.current) void ler(); antes.current = ocupado; }, [ocupado, ler]);
   const fazer = (l: LinhaOs) => {
-    if (l.acao?.tipo === "mandar") rodar(() => mandarParaOficina(l.n));
+    if (l.acao?.tipo === "mandar") entrega.mandar(l.n);
     else if (l.acao?.tipo === "separar") setSeparando([l.id]);
     else if (l.acao?.tipo === "liberar") rodar(() => liberarSemPeca(l.id));
     else if (l.acao?.tipo === "datas") router.push("/pcp/programacao?abrir=datas");
@@ -45,11 +45,12 @@ function Topo() {
   return (
     <>
       <Busca linhas={linhas} andamentos={dados?.andamentos ?? {}} carregando={!dados && !erro} erro={erro} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} ocupado={ocupado}
-        aoEntrar={() => { if (Date.now() - lido.current > VALE) void ler(); }} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={(id) => { const l = linhas.find((x) => x.id === id); if (l) rodar(() => mandarParaOficina(l.n)); }}
+        aoEntrar={() => { if (Date.now() - lido.current > VALE) void ler(); }} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={(id) => { const l = linhas.find((x) => x.id === id); if (l) entrega.mandar(l.n); }}
         chave={(id) => vistas[id] && <ChaveGelo os={vistas[id]} congela={vistas[id].congela} acao={acao} abrir={() => setGelando(id)} />} />
       {gelando != null && vistas[gelando] && <JanelaGelo key={gelando} os={vistas[gelando]} acao={acao} fechar={() => setGelando(null)} />}
       {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir congelar={() => { setGelando(vista.id); setAberta(null); }} separar={() => { setSeparando([vista.id]); setAberta(null); }} /> : mud.janela}
       {separando && <JanelaSeparar ids={separando} acao={acao} fechar={() => { const ids = separando; setSeparando(null); router.refresh(); rodar(() => fecharSeparacao(ids)); }} />}
+      {entrega.janela}
       {acao.balao}
     </>
   );

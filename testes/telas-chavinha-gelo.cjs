@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-// Congelar pela Chavinha (gestor, 01/01/2027). Dados FICTÍCIOS (OS 7960xx), só banco local.
+// Congelar pela Chavinha e entregar à oficina fora da vez (gestor, 01/01/2027). Dados FICTÍCIOS (OS 793xx), só banco local.
 // Uso: node --env-file=.env.local testes/telas-chavinha-gelo.cjs [pasta-prints]
 const B = process.env.BASE_URL || 'http://127.0.0.1:3000', DB = process.env.DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', S = process.env.BLING_API_SIMULADO_LOCAL || 'http://127.0.0.1:3999', shots = process.argv[2];
 if (!/127\.0\.0\.1/.test(process.env.NEXT_PUBLIC_SUPABASE_URL)) throw new Error('só no banco local');
@@ -18,8 +18,8 @@ const dia = (n) => new Date(Date.now() - 4 * 3600e3 + n * 864e5).toISOString().s
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { nome }, app_metadata: { perfil } }); if (error) throw error;
     await dorme(500); await admin.from('usuarios').update({ perfil, nome }).eq('id', data.user.id);
   }
-  const limpar = () => psql("delete from public.compras_itens where bling_id between 796000 and 796999; delete from public.oficina_sugestoes; update public.leitura_rapida set em_execucao_desde = null; delete from public.os_bling where bling_id between 796000 and 796999;");
-  const x = async (p) => { const r = await p; if (r.error) throw r.error; return r.data; }, id = (n) => 796000 + n, num = (n) => String(79600 + n);
+  const limpar = () => psql("delete from public.compras_itens where bling_id between 793000 and 793999; delete from public.oficina_sugestoes; update public.leitura_rapida set em_execucao_desde = null; delete from public.os_bling where bling_id between 793000 and 793999;");
+  const x = async (p) => { const r = await p; if (r.error) throw r.error; return r.data; }, id = (n) => 793000 + n, num = (n) => String(79300 + n);
   limpar();
   const os = (n, sit, sitId, saida, eq) => ({ bling_id: id(n), numero: num(n), situacao_nome: sit, situacao_id: sitId, data: dia(-3), data_prevista: saida, total: 500, equipamento: eq, bruto: {}, origem: 'importacao' });
   const L = [os(1, 'Aprovada', 9002, dia(30), 'ESMERILHADEIRA 9557HN 220V MAKITA'), os(2, 'Consertar equipamento', 9003, dia(30), 'FURADEIRA GSB 13 RE 220V BOSCH'), os(3, 'Aprovada', 9002, dia(3), 'MARTELO GSH 11 E 220V BOSCH'), os(4, 'Em aberto', 9007, null, 'FURADEIRA GSB 13 RE 220V BOSCH')];
@@ -51,9 +51,15 @@ const dia = (n) => new Date(Date.now() - 4 * 3600e3 + n * 864e5).toISOString().s
     await diz(h, `descongele a ${num(1)}`); await h.click(t('chavinha-gelo-confirmar')); await some(1); ok(gelo(1).endsWith('|manual'), 'descongelou', gelo(1));
     await h.setViewportSize({ width: 390, height: 844 }); await diz(h, `congele a ${num(2)}`); await foto(h, 'c4-celular'); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'celular sem rolagem lateral');
     await h.reload(); await h.click(t('chavinha-botao')); await h.waitForSelector(t('chavinha-fala-dela')); ok(await h.locator(t(`chavinha-gelo-${num(2)}`)).count() === 0, 'pedido sem resposta não volta ao recarregar');
+    // ── entregar à oficina fora da vez ──
+    const P = [...Array.from({ length: 70 }, (_, i) => os(20 + i, 'Aprovada', 9002, dia(5), 'FURADEIRA GSB 13 RE 220V BOSCH')), os(95, 'Aprovada', 9002, dia(40), 'SERRA CIRCULAR 5007 220V MAKITA')];
+    await x(admin.from('os_bling').insert(P)); await x(admin.from('oficina_os').upsert(P.map((o) => ({ bling_id: o.bling_id, lavada_em: new Date().toISOString() })), { onConflict: 'bling_id' }));
+    await h.setViewportSize({ width: 1366, height: 900 }); await h.goto(B + '/pcp'); await h.fill(t('mandar-numero'), num(95)); await h.click(t('mandar')); await h.waitForSelector(t('fora-da-vez')); const fv = await h.locator(t('fora-da-vez')).innerText();
+    const naOficina = () => psql(`select na_oficina_em is not null from public.oficina_os where bling_id = ${id(95)}`); ok(/já estão prontas/.test(fv) && naOficina() === 'f', 'não é a vez dela: pergunta antes, sem entregar', fv); await foto(h, 'c5-fora-da-vez');
+    await h.click(t('entregar-fora')); await h.waitForSelector(t('of-aviso')); ok(naOficina() === 't', 'entregou porque a pessoa quis', await h.locator(t('of-aviso')).innerText());
     const c = await entrar(contas.consultor); await c.click(t('chavinha-botao')); await c.waitForSelector(t('chavinha-texto'));
     ok(/é com o PCP ou o gestor/.test(await diz(c, `congele a ${num(2)} até amanhã, aguardando pagamento`)) && await c.locator(t('chavinha-gelo-confirmar')).count() === 0, 'consultor não congela'); ok(/1 OS congelada/.test(await diz(c, 'quais OS estão congeladas?')), 'consultor consulta');
     ok(!erros.length, 'sem erro no navegador', erros);
-  } catch (e) { ok(false, 'parou: ' + e.message.split('\n')[0]); } finally { limpar(); await browser.close(); }
+  } catch (e) { ok(false, 'parou: ' + e.message.split('\n').slice(0, 4).join(' ')); } finally { limpar(); await browser.close(); }
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo certo.'); process.exit(falhas ? 1 : 0);
 })();

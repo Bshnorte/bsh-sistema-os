@@ -20,6 +20,7 @@ import type { SacolaDaOs } from "@/lib/pecas-da-os";
 import type { Reservas } from "@/lib/reservas";
 import { baixaNativa } from "@/lib/baixa-nativa";
 import { AvisoBaixa, type Baixa, baixaValendo, decidirDevolucao, exigirSemPedido, olharDeNovo, pedirDevolucao, pedirEntrega, resolverNaMao } from "@/lib/baixa-nativa-servidor";
+import { foraDaVez } from "@/lib/programacao";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { lerSacolaDaOs } from "@/lib/sacola-da-os";
@@ -372,9 +373,9 @@ export async function fecharSeparacao(ids: number[]): Promise<R> {
 
 // ───────────── mandar para a oficina ─────────────
 
-export type RMandar = R & { faltando?: { nome: string; texto: string }[]; id?: number };
+export type RMandar = R & { faltando?: { nome: string; texto: string }[]; /** Não é a vez dela: a pessoa confirma ou entrega a outra. */ foraDaVez?: string; id?: number };
 /** O PCP digita o número da OS com a sacola pronta. Falta peça = mostra qual; liberar é decisão do PCP ou do gestor. */
-export async function mandarParaOficina(numero: string, liberar = false): Promise<RMandar> {
+export async function mandarParaOficina(numero: string, liberar = false, mesmoFora = false): Promise<RMandar> {
   return agir<RMandar>(async ({ eu, admin, of }) => {
     const n = numero.replace(/\D/g, "");
     if (!n) throw new Aviso("Digite o número da OS.");
@@ -384,6 +385,8 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     if (o.st === "oficina") throw new Aviso(`A OS ${n} já está na oficina.`);
     if (o.st !== "separar") throw new Aviso(`A OS ${n} não está esperando ir para a oficina.`);
     if (o.esperaLavar) throw new Aviso(`A OS ${n} já foi mandada. Só falta lavar.`);
+    const fora = mesmoFora || liberar ? "" : foraDaVez(o, montarQuadro(of.entrada));
+    if (fora) return { id: o.id, foraDaVez: fora };
     if (baixaNativa(of.entrada.regras, n)) {
       // Com a baixa nativa, a sacola e a situação só andam depois de o estoque ser conferido no Bling.
       await avisarDivergencias(admin, primeiro(eu.nome), of, [o]).catch((e) => console.error("oficina divergência", e instanceof Error ? e.message : e));

@@ -6,10 +6,10 @@ import { chaveBling, GRUPOS, situacoesDoBling, temPicking, type Grupo, type OsVi
 import type { Tarefa } from "@/lib/conducao";
 import type { Conducao } from "@/lib/conducao-servidor";
 import type { Sugestao } from "@/lib/oficina";
-import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, mandarParaOficina, vigiarSugestoes } from "./acoes";
+import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarMarcus, liberarSacola, liberarSemPeca, vigiarSugestoes } from "./acoes";
 import { comprarDasOs } from "./compra/acoes";
 import { Conduz } from "./Conduz";
-import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
+import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar, useMandar } from "./Partes";
 import { Baixas, type BaixaVista } from "./Baixas";
 import { BotaoSacola } from "./BotaoSacola";
 import { ChaveGelo, DadosGelo, JanelaGelo } from "./Gelo";
@@ -24,7 +24,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   /** null = o SQL do passo 2 ainda não foi rodado: vale o quadro de sugestões. */
   conducao: Conducao | null;
 }) {
-  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao, entrega = useMandar(acao);
   const [filtro, setFiltro] = useState<Grupo>("todas");
   const [situacao, setSituacao] = useState<string | null>(null);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
@@ -48,7 +48,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   const atender = (s: Pick<Sugestao, "acao" | "id" | "n" | "lote">) => {
     if (s.acao === "separar") setAberta({ tipo: "separar", ids: [s.id] });
     else if (s.acao === "resolver") router.push("/pcp/parados");
-    else if (s.acao === "mandar") rodar(() => mandarParaOficina(s.n));
+    else if (s.acao === "mandar") entrega.mandar(s.n);
     else if (s.acao === "comprar") rodar(() => compraUrgente(s.id), irCompra);
     else if (s.acao === "lembrar") rodar(() => lembrarMarcus(s.lote!));
     else if (s.acao === "liberar") rodar(() => liberarSemPeca(s.id));
@@ -71,6 +71,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
   return (
     <>
       <Vivo aoAtualizar={vigiarSugestoes} />
+      {entrega.janela}
       {conducao && <Conduz d={conducao} gestor={gestor} acao={acao} atender={fazer} separar={(ids) => setAberta({ tipo: "separar", ids })} />}
       {(!conducao || gestor) && sugestoes.length > 0 && (
         <section className="of-fx" data-teste="ia-sugere">
@@ -142,7 +143,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                   {l.gelo ? <><DadosGelo gelo={l.gelo} /><button type="button" className="of-b" onClick={() => setAberta({ tipo: "gelo", id: l.id })} data-teste={`gelo-mudar-${l.n}`}>Mudar o prazo</button></> : filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
                     : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)
                     : l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
-                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Entregar à oficina</button>
+                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => entrega.mandar(l.n)}>Entregar à oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
                   {l.sacolaVazia && <button type="button" className="of-b of-lib" disabled={ocupado} onClick={() => rodar(() => liberarSacola(l.id))} data-teste="lista-liberar">Liberar a sacola S{l.sacola}, vazia</button>}

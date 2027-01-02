@@ -78,6 +78,18 @@ export const slotDe = (q: Quadro, id: number): Slot | undefined => slotsDe(q).fi
 /** Falta peça e ninguém liberou começar sem ela. */
 export const dependePeca = (o: Os) => o.st === "separar" && !completa(o) && !o.semPecaOk;
 
+/**
+ * Entregar agora foge da programação? Só quando a montagem dela é em outro dia e há máquina pronta, ainda com o PCP, que
+ * começa antes. "" = pode entregar. Não impede: quem entrega decide sabendo.
+ */
+export function foraDaVez(o: Os, q: Quadro): string {
+  const ini = (id: number) => (q.pl.os.get(id)?.m ?? q.pj.os.get(id)?.m)?.s, dela = ini(o.id), hoje = diaDe(q.x.agora);
+  if (dela == null || diaDe(dela) <= hoje) return "";
+  const antes = q.x.os.flatMap((y) => { const s = y.id !== o.id && prontaParaOficina(y) ? ini(y.id) : undefined; return s != null && diaDe(s) < diaDe(dela) ? [{ n: y.n, s }] : []; }).sort((a, b) => a.s - b.s);
+  if (!antes.length) return "";
+  return `Na programação, a montagem da OS ${o.n} é ${quando(dela, q.x.agora)}. Antes dela ${antes.length === 1 ? `vem a ${antes[0].n}, que já está pronta` : `vêm ${antes.slice(0, 4).map((y) => y.n).join(", ")}${antes.length > 4 ? ` e mais ${antes.length - 4}` : ""}, que já estão prontas`} para entregar.`;
+}
+
 /** Quando fica pronta: no plano, ou prevista enquanto falta lavar ou peça. No orçamento, quando ele termina. */
 export function ficaPronta(o: Os, q: Quadro): { t: number; prev: boolean } | null {
   const pl = q.pl.os.get(o.id), pj = q.pj.os.get(o.id);

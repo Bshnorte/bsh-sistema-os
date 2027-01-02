@@ -19,23 +19,23 @@ import { Janela, PecasDaOs, useAcao } from "./ui";
 type Acao = ReturnType<typeof useAcao>;
 const emHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Manaus", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Henrique digita o número da OS com a sacola pronta; o sistema confere peças e lavagem. */
-export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: { n: string; sacola: number | null }[]; inicial?: string }) {
-  const [n, setN] = useState(inicial ?? "");
-  const [falta, setFalta] = useState<{ n: string; l: NonNullable<RMandar["faltando"]> } | null>(null);
-  const mandar = (num: string, liberar = false) => acao.rodar(() => mandarParaOficina(num, liberar), (r: RMandar) => {
-    if (r.faltando) setFalta({ n: num, l: r.faltando });
-    else { setN(""); setFalta(null); }
+/** Entregar à oficina, com o que a pessoa precisa decidir antes: máquina fora da vez ou com peça faltando. */
+export function useMandar(acao: Acao, depois?: () => void) {
+  const [falta, setFalta] = useState<{ n: string; l: NonNullable<RMandar["faltando"]> } | null>(null), [fora, setFora] = useState<{ n: string; texto: string } | null>(null);
+  const mandar = (num: string, liberar = false, mesmoFora = liberar) => acao.rodar(() => mandarParaOficina(num, liberar, mesmoFora), (r: RMandar) => {
+    setFora(r.foraDaVez ? { n: num, texto: r.foraDaVez } : null); setFalta(r.faltando ? { n: num, l: r.faltando } : null);
+    if (!r.foraDaVez && !r.faltando) depois?.();
   });
-  return (
-    <section className="of-mandar">
-      <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
-        <label htmlFor="of-num">OS pronta para a oficina</label>
-        <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
-        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Entregar à oficina</button>
-      </form>
-      {prontas && prontas.length > 0 && (
-        <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
+  const janela = (
+    <>
+      {fora && (
+        <Janela titulo={`OS ${fora.n}: não é a vez dela`} fechar={() => setFora(null)}>
+          <p data-teste="fora-da-vez">{fora.texto}</p>
+          <div className="of-acoes">
+            <button type="button" className="of-b p" onClick={() => setFora(null)}>Entregar a outra primeiro</button>
+            <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => mandar(fora.n, false, true)} data-teste="entregar-fora">Entregar assim mesmo</button>
+          </div>
+        </Janela>
       )}
       {falta && (
         <Janela titulo={`OS ${falta.n}: ainda falta peça`} fechar={() => setFalta(null)}>
@@ -47,6 +47,24 @@ export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: 
           </div>
         </Janela>
       )}
+    </>
+  );
+  return { mandar, janela };
+}
+/** Henrique digita o número da OS com a sacola pronta; o sistema confere peças, lavagem e a vez na programação. */
+export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: { n: string; sacola: number | null }[]; inicial?: string }) {
+  const [n, setN] = useState(inicial ?? ""), { mandar, janela } = useMandar(acao, () => setN(""));
+  return (
+    <section className="of-mandar">
+      <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
+        <label htmlFor="of-num">OS pronta para a oficina</label>
+        <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
+        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Entregar à oficina</button>
+      </form>
+      {prontas && prontas.length > 0 && (
+        <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
+      )}
+      {janela}
     </section>
   );
 }
