@@ -237,3 +237,8 @@ body:has(.of-janela) .chv-lembretes, body:has(.of) .chv-lembrete:nth-child(n+2) 
 .of-gelada { background: #e6f4f8; border-radius: 9px; padding: 7px 10px; } .of .of-st small.of-r { color: var(--ve); display: block; }
 @media (max-width: 720px) { .of-po > .of-pri { flex-direction: column; } }
 .of-kp button.g-congeladas { background: #e0f2f8; border-color: #b3d9e6; color: #0f5468; }
+
+/* busca lado a lado (01/01/2027) */
+.of-passo b { font-weight: 600; } .of-passo small { display: block; } .of-passo.feito b { color: var(--ok); } .of-passo.agora b, .of-passo.programado b { color: var(--mon); } .of-passo.previsto b { color: var(--am); } .of-passo.sem { color: var(--su); font-weight: 400; }
+.of .of-tb.of-lado td { vertical-align: top; text-align: left; } .of .of-tb.of-lado td:nth-child(5) { white-space: normal; }
+@media (max-width: 720px) { .of .of-tb.of-lado td { flex: 1 1 100%; } .of-lado .of-passo small { display: inline; margin-left: 6px; } }

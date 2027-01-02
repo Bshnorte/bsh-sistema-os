@@ -94,7 +94,7 @@ const ok = (c, x, d) => { console.log((c ? 'OK    ' : 'FALHA ') + x + (c || d ==
 
     // ── busca ──
     await h.fill(t('busca-campo'), '79601'); await h.waitForSelector(t('ficha')); ok(/B-04/i.test(await h.locator(t('ficha')).innerText()), 'número abre a ficha, sem apertar nada'); await foto(h, 'busca-ficha', false);
-    await h.fill(t('busca-campo'), 'furadeira'); ok(await h.locator('.of-rl li').count() >= 3 && await h.locator(`${t('lista')} tbody tr`).count() >= 3, 'máquina: acha na busca e filtra a lista');
+    await h.fill(t('busca-campo'), 'furadeira'); ok(await h.locator(`${t('lado-a-lado')} tbody tr`).count() >= 3 && await h.locator(`${t('lista')} tbody tr`).count() >= 3, 'máquina: acha na busca e filtra a lista');
     await h.fill(t('busca-campo'), 'S17'); ok(/79607/.test(await h.locator(t('resposta')).innerText()), 'sacola S17');
     await h.fill(t('busca-campo'), 'o que posso mandar para a oficina?'); await h.keyboard.press('Enter'); await h.waitForSelector('.of-fr'); ok(/79607/.test(await h.locator(t('resposta')).innerText()) && await h.locator(`${t('resposta')} button:has-text("Entregar")`).count() === 1, 'pergunta respondida com o botão ao lado'); await foto(h, 'busca-pergunta', false);
     // ── o que as regras não entendem vai para a IA ──

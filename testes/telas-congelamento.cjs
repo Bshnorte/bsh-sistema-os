@@ -75,8 +75,14 @@ const dia = (n) => new Date(Date.now() - 4 * 3600e3 + n * 864e5).toISOString().s
     await h.locator(`${t('ficha')} ${t(`gelo-${num(1)}`)}`).click(); ok(/descongelada/.test(await aviso(h)) && gelo(1).endsWith('|manual'), 'a chave na ficha descongela', gelo(1));
     await h.fill(t('busca-campo'), num(4)); await h.locator(`${t('ficha')} ${t(`gelo-${num(4)}`)}`).click(); await h.click(t('gelo-manual')); await h.fill(t('gelo-motivo'), 'Orçamento suspenso'); await h.click(t('gelo-confirmar')); ok(/79504 congelada/.test(await aviso(h)), 'congela também o orçamento');
     await h.goto(B + '/pcp'); await h.waitForSelector(t(`os-${num(1)}`)); ok(true, 'a descongelada voltou ao Painel');
+    // ── a busca no topo das outras abas ──
+    for (const aba of ['/pcp', '/pcp/compra', '/pcp/sacolas', '/pcp/parados', '/pcp/compativeis', '/pcp/otimizacao', '/pcp/programacao']) { await h.goto(B + aba); await h.waitForSelector(t('busca-campo')); ok(await h.locator(t('busca-campo')).count() === 1, `${aba}: uma busca no topo`); }
+    await h.goto(B + '/pcp/sacolas'); await h.fill(t('busca-campo'), num(3)); await h.waitForSelector(t('ficha')); ok(/Congelada/.test(await h.locator(t('ficha')).innerText()), 'outra aba acha a congelada');
+    await h.fill(t('busca-campo'), 'bosch'); await h.waitForSelector(t('lado-a-lado')); const ll = await h.locator(t('lado-a-lado')).innerText(); ok(/79502/.test(ll) && /Agora/.test(ll) && /79504/.test(ll), 'lado a lado, com o que está em andamento', ll); await foto(h, '7-lado-a-lado');
+    await h.fill(t('busca-campo'), num(3)); await h.locator(`${t('ficha')} .of-num`).click(); await h.waitForSelector(t('of-janela')); ok(true, 'abre a OS sem sair da aba'); await h.keyboard.press('Escape');
+    await h.goto(B + '/pcp'); await h.waitForSelector(t(`os-${num(1)}`));
     // ── celular ──
-    await h.setViewportSize({ width: 390, height: 844 }); await h.click(t('filtro-congeladas')); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'celular sem rolagem lateral'); await h.locator(t(`os-${num(3)}`)).scrollIntoViewIfNeeded(); await foto(h, '6-celular');
+    await h.setViewportSize({ width: 390, height: 844 }); await h.click(t('filtro-congeladas')); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'celular sem rolagem lateral'); await h.locator(t(`os-${num(3)}`)).scrollIntoViewIfNeeded(); await foto(h, '6-celular'); await h.fill(t('busca-campo'), 'bosch'); await h.waitForSelector(t('lado-a-lado')); await h.evaluate(() => scrollTo(0, 0)); ok(await h.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'busca no celular sem rolagem lateral'); await foto(h, '8-busca-celular');
     // ── a rotina descongela no dia, e encerra a que saiu ──
     psql(`update public.oficina_congelamentos set ate = '${dia(0)}' where bling_id = ${id(3)} and liberada_em is null; update public.os_bling set situacao_nome = 'Orçada', situacao_id = 9001 where bling_id = ${id(4)}`);
     await fetch(S + '/__teste/os-situacao', { method: 'POST', body: JSON.stringify({ id: id(4), situacao: { id: 9001, valor: 0, nome: 'Orçada' } }) });

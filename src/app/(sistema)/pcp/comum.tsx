@@ -7,6 +7,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { noPainel } from "@/lib/oficina-visao";
 import { ddmm, diaDe, hora, semana, sugerir } from "@/lib/oficina";
 import { Abas, type Aba } from "./Abas";
+import { BuscaTopo } from "./BuscaTopo";
 
 // Cabeçalho comum das telas do PCP e da Oficina: confere o perfil, mostra as abas do setor e o que
 // falta quando o SQL ainda não foi rodado.
@@ -42,6 +43,7 @@ export async function Tela({ setor, titulo, sub, dados, children }: { setor: "pc
   return (
     <div className="of" data-teste={`tela-${setor}`}>
       <Abas abas={abas} />
+      {setor === "pcp" && !falta && <BuscaTopo />}
       <div className="of-tit"><h1>{titulo}</h1>{sub && <p>{sub}</p>}<p className="of-relogio">{relogio}</p></div>
       {of.semSql ? (
         <section className="of-cx" data-teste="falta-sql"><h2>Falta um passo para ligar esta tela</h2><p>O SQL da Oficina e do PCP ainda não foi rodado no Supabase. Depois de rodar, atualize esta página.</p></section>

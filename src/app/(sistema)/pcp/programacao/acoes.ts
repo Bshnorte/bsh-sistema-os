@@ -1,11 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { andamento, type Etapa } from "@/lib/andamento";
 import { responder, type Resposta } from "@/lib/busca-pcp";
+import { verOs, type OsVista } from "@/lib/oficina-visao";
 import { ddmm, diaDe, diaDoIso, diaIso, nomeDia, paraIso, textoSaida, type Quadro } from "@/lib/oficina";
 import { avisarEquipe, gravarOs, registrar, type Admin, type Oficina } from "@/lib/oficina-servidor";
-import { aplicar, diaTodo, efeito, inversa, lerIntencao, maiuscula, melhorHorario, montar, plural, recusaData, resumir, slotsDe, textoSlot, vencidas, type Efeito, type Intencao, type Montada, type Mudanca, type Resumo } from "@/lib/programacao";
-import { locaisDaOficina, ordemDoDia, prontasNaLoja, quadroProgramacao } from "@/lib/programacao-servidor";
+import { aplicar, diaTodo, efeito, inversa, lerIntencao, linhaOs, maiuscula, melhorHorario, montar, plural, recusaData, resumir, slotsDe, textoSlot, vencidas, type Efeito, type Intencao, type LinhaOs, type Montada, type Mudanca, type Resumo } from "@/lib/programacao";
+import { feitosDaOficina, locaisDaOficina, ordemDoDia, prontasNaLoja, quadroProgramacao } from "@/lib/programacao-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { exigirOficina, type UsuarioAtual } from "@/lib/usuario";
 import type { R } from "../acoes";
@@ -145,6 +147,17 @@ export async function encerrarPedido(id: number): Promise<R> {
     if (!data.length) checar(await c.admin.from("programacao_pedidos").update(visto).eq("id", id).eq("por", c.eu.id));
     atualizar();
     return data.length ? { ok: "Pedido cancelado. Nada mudou." } : {};
+  });
+}
+
+// ───────────── a busca das outras abas ─────────────
+
+export type DadosBusca = { linhas: LinhaOs[]; vistas: Record<number, OsVista>; andamentos: Record<number, Etapa[]> };
+/** Todas as OS da oficina, também congelada, impedida e de outro dia. Só lê. */
+export async function dadosDaBusca(): Promise<R & { dados?: DadosBusca }> {
+  return agir<R & { dados?: DadosBusca }>(async ({ q }) => {
+    const [locais, feitos] = await Promise.all([locaisDaOficina(), feitosDaOficina()]), { os } = q.x;
+    return { dados: { linhas: os.map((o) => linhaOs(o, q, locais.get(o.id) ?? null)), vistas: Object.fromEntries(os.map((o) => [o.id, verOs(o, q)])), andamentos: Object.fromEntries(os.map((o) => [o.id, andamento(o, q, feitos)])) } };
   });
 }
 

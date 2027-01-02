@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { Etapa } from "@/lib/andamento";
 import { achar, acharOs } from "@/lib/busca-pcp";
 import { duracao, hora, NOME_TIPO, type Tipo } from "@/lib/oficina";
 import { temPicking, type OsVista } from "@/lib/oficina-visao";
@@ -33,8 +34,8 @@ const mai = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
 const MAX_LOTE = 30;
 const TIPOS: Tipo[] = ["m", "o", "l", "r"];
 
-export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias, tempo, dias, hoje, agora, vencidas, cadeados, abrirDatas }: {
-  linhas: LinhaOs[]; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
+export function Programacao({ linhas, soNaBusca, andamentos, vistas, agoraPessoas, prontas, pendencias, tempo, dias, hoje, agora, vencidas, cadeados, abrirDatas }: {
+  linhas: LinhaOs[]; /** Impedida e pronta: só a busca acha. */ soNaBusca: LinhaOs[]; andamentos: Record<number, Etapa[]>; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao);
   const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null), [gelando, setGelando] = useState<number | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
@@ -82,7 +83,7 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
   return (
     <>
       <Vivo />
-      <Busca chave={chave} linhas={linhas} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
+      <Busca chave={chave} linhas={[...linhas, ...soNaBusca]} andamentos={andamentos} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
       <section className="of-cx of-ago" aria-label="Oficina agora" data-teste="agora">
         {agoraPessoas.map((a) => (
           <div key={a.id}><small>{a.nome}, {a.faz}</small>
