@@ -18,9 +18,12 @@ import {
 import { mudarLocal } from "@/lib/orcamento-tecnico-servidor";
 import type { SacolaDaOs } from "@/lib/pecas-da-os";
 import type { Reservas } from "@/lib/reservas";
+import { baixaNativa } from "@/lib/baixa-nativa";
+import { AvisoBaixa, type Baixa, baixaValendo, decidirDevolucao, exigirSemPedido, olharDeNovo, pedirDevolucao, pedirEntrega, resolverNaMao } from "@/lib/baixa-nativa-servidor";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { lerSacolaDaOs } from "@/lib/sacola-da-os";
+import { resumoParaPatricia } from "@/lib/resumo-patricia";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote } from "@/lib/compras-servidor";
 import {
@@ -53,7 +56,7 @@ async function agir<T extends R>(fn: (c: Ctx) => Promise<T>): Promise<T | { erro
     revalidatePath("/oficina", "layout");
     return r;
   } catch (e) {
-    if (e instanceof Aviso) return { erro: e.message };
+    if (e instanceof Aviso || e instanceof AvisoBaixa) return { erro: e.message };
     console.error("oficina acao", e instanceof Error ? e.message : e);
     return { erro: "Não consegui salvar agora. Tente de novo." };
   }
@@ -68,6 +71,8 @@ export type Detalhe = {
   /** Número no desenho de cada peça da OS, pela chave da peça. */
   posicoes: Record<string, string>;
   anotacoes: { id: number; posicao: string; texto: string; autor: string; em: string }[]; aviso: string | null;
+  /** Baixa nativa valendo: o que precisa voltar, peça por peça, para a OS voltar a Orçada. */
+  baixa: { produto: number; codigo: string; nome: string; qtd: number }[] | null;
 };
 /** Só consulta: não reserva número nem mexe na sacola. */
 export async function verSacola(id: number): Promise<{ dados?: SacolaDaOs; erro?: string }> {
@@ -116,7 +121,7 @@ export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: s
         ...(o?.acessorios_obs ? [o.acessorios_obs] : []),
       ],
       eventos: (ev.data ?? []) as Detalhe["eventos"], versoes, posicoes, certeza: v.certas.length > 0,
-      anotacoes: (notas ?? []) as Detalhe["anotacoes"], aviso: relida.erro,
+      anotacoes: (notas ?? []) as Detalhe["anotacoes"], aviso: relida.erro, baixa: (await baixaValendo(admin, id))?.itens.map(({ produto, codigo, nome, qtd }) => ({ produto, codigo, nome, qtd })) ?? null,
     },
   };
 }
@@ -276,6 +281,7 @@ export async function marcarPeca(id: number, chave: string, pedido: "tem" | "nao
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), p = o.pecas.find((x) => x.chave === chave);
     if (!p) throw new Aviso("Esta peça saiu da OS no Bling. Atualize a tela.");
+    await exigirSemPedido(admin, id);
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}. Resolva pela Lista de compra.`);
     if (p.dividida) throw new Aviso("Parte desta peça já foi comprada. O resto vem pela Lista de compra.");
     if (typeof pedido === "number" && !(pedido >= 0 && pedido <= p.qtd)) throw new Aviso(`Diga uma quantidade de 0 a ${numero(p.qtd)}.`);
@@ -311,6 +317,7 @@ export async function usarDeOutra(id: number, chave: string, outraId: number): P
     const o = os(id), outra = os(outraId), p = o.pecas.find((x) => x.chave === chave), q = outra.pecas.find((x) => x.chave === chave && x.sit === "ok");
     if (!p || !q || q.qtd < falta(p) || outra.st !== "separar" || p.sit === "ok") throw new Aviso("Essa peça não está mais livre. Atualize a tela.");
     if (p.sit === "marcus" || p.sit === "comprada") throw new Aviso(`Esta peça já está no lote ${p.lote}.`);
+    await exigirSemPedido(admin, id); await exigirSemPedido(admin, outraId);
     if (p.dividida) throw new Aviso("Parte desta peça já foi comprada. O resto vem pela Lista de compra.");
     if (p.sit === "cotando") await admin.from("compras_itens").update({ situacao: "tirada" }).eq("bling_id", id).eq("chave", chave).eq("situacao", "cotando");
     if (o.sacola == null) await darSacola(admin, id);
@@ -359,55 +366,6 @@ export async function fecharSeparacao(ids: number[]): Promise<R> {
 
 // ───────────── mandar para a oficina ─────────────
 
-/** Resumo para a Patricia: tudo o que foi na sacola, valor e onde comprou; o que não tem saldo em destaque. */
-async function resumoParaPatricia(o: Os): Promise<void> {
-  if (!o.pecas.length) return;
-  const admin = clienteAdmin();
-  const { data } = await admin.from("oficina_pecas").select("*").eq("bling_id", o.id).eq("situacao", "ok");
-  const m = new Map((data ?? []).map((x) => [x.chave as string, x]));
-  const { data: compradas } = await admin.from("compras_itens").select("chave, qtd, preco, fornecedor, compras_entradas!inner(situacao)").eq("bling_id", o.id).eq("situacao", "chegou").order("chegou_em", { ascending: false });
-type Comprada = { chave: string; qtd: number; preco: number | null; fornecedor: string | null; compras_entradas: { situacao: string } | { situacao: string }[] };
-  const compras = new Map<string, Comprada[]>();
-  for (const c of (compradas ?? []) as unknown as Comprada[]) compras.set(c.chave, [...(compras.get(c.chave) ?? []), c]);
-  const entradaDe = (c: Comprada | undefined) => c && [c.compras_entradas].flat()[0]?.situacao;
-  const prod = await produtosPorCodigo([...new Set(o.pecas.flatMap((p) => [p.usado, p.codigo]).filter((c): c is string => Boolean(c)))]).catch(() => null);
-  let total = 0;
-  // Parte do estoque e parte comprada: uma linha para cada origem.
-  const partes = o.pecas.filter((p) => m.has(p.chave)).flatMap((p) => {
-    const x = m.get(p.chave)!, estoque = x.guardada == null ? 0 : Math.min(p.qtd, Number(x.guardada));
-    // Comprada em mais de um fornecedor: uma linha para cada um.
-    const deCompra = (qtd: number) => {
-      const l = String(x.origem ?? "").startsWith("Compra") ? compras.get(p.chave) ?? [] : [];
-      if (l.length < 2) return [{ p, x, qtd, saldo: p.qtd, e: entradaDe(l[0]) }];
-      let resto = qtd;
-      return l.flatMap((c) => { const q = Math.min(resto, Number(c.qtd)); resto = falta({ qtd: resto, tem: q }); return q > 0 ? [{ p, x: { ...x, origem: `Compra ${c.fornecedor}`, preco: c.preco }, qtd: q, saldo: p.qtd, e: entradaDe(c) }] : []; });
-    };
-    if (!estoque) return deCompra(p.tem);
-    const doEstoque = { p: { ...p, usado: null }, x: { ...x, origem: "Estoque", preco: null }, qtd: estoque, saldo: estoque, e: undefined }, resto = falta({ qtd: p.tem, tem: estoque });
-    return x.origem === "Estoque" || !resto ? [doEstoque] : [doEstoque, ...deCompra(resto)];
-  });
-  const linhas = partes.map(({ p, x, qtd, saldo, e }) => {
-    const b = prod?.get(chaveCodigo(p.usado || p.codigo)), hunter = String(x.origem ?? "").startsWith("Hunter");
-    const unit = hunter ? 0 : x.preco != null ? Number(x.preco) : b?.custo ?? null;
-    total += (unit ?? 0) * qtd;
-    // Código que o Bling não tem: primeiro o cadastro, depois a entrada (gestor, 25/12).
-    // A entrada da compra tem aviso próprio, que se encerra sozinho: aqui só informa (gestor, 26/12).
-    if (e) return `${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem}${e === "sem_nota" ? ": sem nota, o PCP está cobrando" : e === "falta" ? ": nota na loja, falta a entrada" : ""}`;
-    const aviso = hunter ? "USADA, SEM NOTA" : prod && !b ? "CADASTRAR NO BLING" : prod && (b?.saldo ?? 0) < saldo ? (String(x.origem ?? "").startsWith("Compra") ? "DAR ENTRADA" : "ACERTAR SALDO") : "";
-    return `${aviso ? "⚠ " : ""}${p.usado || p.codigo || p.nome}, ${numero(qtd)} un., ${unit == null ? "sem custo no Bling" : reais(unit)}, ${x.origem ?? "Estoque"}${aviso ? `: ${aviso}` : ""}`;
-  });
-  const chega = faltam(o);
-  if (chega.length) linhas.push(`Ainda vai chegar: ${chega.map((p) => `${p.codigo || p.nome}, ${numero(falta(p))} un.`).join("; ")}`);
-  linhas.push(`Total ${reais(total)}`);
-  // A Chavinha aceita até 1000 letras por mensagem: lista grande vai em partes.
-  let parte = `OS ${o.n} foi para a oficina. Peças:`;
-  for (const l of linhas) {
-    if (parte.length + l.length > 950) { await avisarEquipe("patricia", parte, { os: o.n }); parte = `OS ${o.n}, continuação:`; }
-    parte += `\n${l}`;
-  }
-  await avisarEquipe("patricia", parte, { os: o.n });
-}
-
 export type RMandar = R & { faltando?: { nome: string; texto: string }[]; id?: number };
 /** O PCP digita o número da OS com a sacola pronta. Falta peça = mostra qual; liberar é decisão do PCP ou do gestor. */
 export async function mandarParaOficina(numero: string, liberar = false): Promise<RMandar> {
@@ -419,6 +377,11 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     if (o.st === "oficina") throw new Aviso(`A OS ${n} já está na oficina.`);
     if (o.st !== "separar") throw new Aviso(`A OS ${n} não está esperando ir para a oficina.`);
     if (o.esperaLavar) throw new Aviso(`A OS ${n} já foi mandada. Só falta lavar.`);
+    if (baixaNativa(of.entrada.regras, n)) {
+      // Com a baixa nativa, a sacola e a situação só andam depois de o estoque ser conferido no Bling.
+      await avisarDivergencias(admin, primeiro(eu.nome), of, [o]).catch((e) => console.error("oficina divergência", e instanceof Error ? e.message : e));
+      if (await pedirEntrega(admin, o, eu) === "pedida") return { ok: `OS ${n}: pedi a baixa do estoque no Bling. Ela vai para a oficina quando a baixa for conferida, em cerca de 1 minuto.` };
+    }
     const f = faltam(o);
     if (f.length && !o.semPecaOk && !liberar) return { id: o.id, faltando: f.map((p) => ({ nome: p.nome, texto: situacaoDaPeca(p, of.entrada.agora) })) };
     // Mandar também fecha a sacola: divergência que ficou anotada vai agora. Falha do Bling não prende a máquina.
@@ -449,6 +412,7 @@ export async function marcarImpedida(id: number, motivo: string, texto: string):
     if (!podeImpedir(o.st)) throw new Aviso(`A OS ${o.n} já foi concluída, é de remontagem ou já está impedida.`);
     if (!m) throw new Aviso("Escolha o motivo.");
     if (!t) throw new Aviso("Escreva em uma frase o que aconteceu. O comercial vai ler.");
+    await exigirSemPedido(admin, id);
     const agora = new Date().toISOString(), compradas = o.pecas.filter((p) => p.sit === "comprada").map((p) => p.nome);
     const soltas = (await pecasGuardadas(admin, id)).map((g) => o.pecas.find((p) => p.chave === g)?.nome ?? g);
     const checar = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
@@ -465,6 +429,42 @@ export async function marcarImpedida(id: number, motivo: string, texto: string):
     const bling = await trocarNoBling(of.entrada.regras, o, IMPEDIDA);
     await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: IMPEDIDA, não dá para executar. ${m}: ${t} Fale com o cliente.`, { os: o.n, id });
     return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " A sacola foi para \"Sacolas a desfazer\": confirme lá a volta das peças." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
+  });
+}
+
+// ───────────── baixa nativa no Bling ─────────────
+
+/** O conserto não vai mais acontecer assim: as peças voltaram da oficina, todas conferidas, e a OS volta para Orçada. */
+export async function voltarParaOrcada(id: number, conferidas: number[], motivo: string): Promise<R> {
+  return agir(async ({ eu, admin, of, os }) => {
+    const o = os(id), t = motivo.trim().slice(0, 300), b = await baixaValendo(admin, id);
+    if (!b) throw new Aviso(`A OS ${o.n} não tem baixa feita pelo sistema. Devolva pela tela do Bling.`);
+    if (o.st !== "oficina" && o.st !== "parada") throw new Aviso(`A OS ${o.n} está em "${o.bling}". Só volta para Orçada antes de Serviço concluído.`);
+    if (of.entrada.emCurso.some((c) => c.id === id)) throw new Aviso(`O técnico está com a OS ${o.n} aberta. Pare o trabalho antes de devolver as peças.`);
+    const faltou = b.itens.filter((i) => !conferidas.includes(i.produto));
+    if (faltou.length) throw new Aviso(`Confira todas as peças na mão. Falta: ${faltou.map((i) => i.codigo || i.nome).join(", ")}. O Bling só devolve a lista inteira.`);
+    if (!t) throw new Aviso("Escreva em uma frase por que a OS volta para Orçada.");
+    await exigirSemPedido(admin, id);
+    const r = await pedirDevolucao(admin, o, eu, t, true);
+    return { ok: r === "pedida" ? `OS ${o.n}: pedi a devolução no Bling. Ela volta para Orçada quando o estoque for conferido.` : `OS ${o.n}: pedido enviado ao gestor. Nada muda até ele autorizar.` };
+  });
+}
+const feito = (b: Baixa, t: string): R => ({ ok: `OS ${b.numero}: ${t}` });
+/** Só o gestor autoriza devolver ao estoque. */
+export async function autorizarDevolucao(pedido: number, sim: boolean): Promise<R> {
+  return agir(async ({ eu, admin }) => {
+    if (eu.perfil !== "gestor") throw new Aviso("Só o gestor autoriza a devolução.");
+    return feito(await decidirDevolucao(admin, pedido, sim, primeiro(eu.nome)), sim ? "autorizada, o robô já vai devolver." : "não autorizada. Nada mudou.");
+  });
+}
+export async function conferirBaixaDeNovo(pedido: number): Promise<R> {
+  return agir(async ({ eu, admin }) => feito(await olharDeNovo(admin, pedido, primeiro(eu.nome)), "o robô vai só olhar a OS no Bling, sem lançar nada."));
+}
+export async function resolverBaixa(pedido: number, aconteceu: boolean, nota: string): Promise<R> {
+  return agir(async ({ eu, admin }) => {
+    const t = nota.trim().slice(0, 300);
+    if (!t) throw new Aviso("Escreva o que você viu no Bling.");
+    return feito(await resolverNaMao(admin, pedido, aconteceu, primeiro(eu.nome), t), "anotado com o seu nome.");
   });
 }
 
@@ -486,6 +486,7 @@ export async function desfazerSacola(id: number, voltaram: string[], nota: strin
     const s = await acharSacola(of, id), t = nota.trim().slice(0, 300), nome = s.sacola != null ? `Sacola S${s.sacola}` : "Peças que estavam na oficina";
     const ok = s.pecas.filter((p) => voltaram.includes(p.chave)), nao = s.pecas.filter((p) => !voltaram.includes(p.chave));
     if (nao.length && !t) throw new Aviso(`Marque ${nao.map((p) => p.nome).join(", ")} ou conte o que houve.`);
+    await exigirSemPedido(admin, id);
     const lista = (l: typeof ok) => l.map((p) => `${p.codigo} ${p.nome}`).join(", ");
     // Primeiro a peça, depois o número: se algo falhar no meio, a sacola continua na lista ou vazia, nunca some com peça.
     const { error } = await admin.from("oficina_pecas").delete().eq("bling_id", id).in("chave", s.pecas.map((p) => p.chave));
@@ -493,7 +494,13 @@ export async function desfazerSacola(id: number, voltaram: string[], nota: strin
     await gravarOs(admin, id, { sacola: null });
     await registrar(admin, primeiro(eu.nome), `${nome}: desfeita.${ok.length ? ` De volta ao estoque: ${lista(ok)}.` : ""}${nao.length ? ` Não voltou: ${lista(nao)}. ${t}` : ""}`, { id });
     if (nao.length) await avisarEquipe("patricia", `OS ${s.n}: ao desfazer a sacola, não voltou ao estoque: ${lista(nao)}. ${primeiro(eu.nome)} disse: ${t} Confira o saldo.`, { os: s.n, id });
-    return { ok: `OS ${s.n}: ${s.sacola != null ? `sacola S${s.sacola} desfeita e livre.` : "peças de volta ao estoque."}${nao.length ? " A Patricia foi avisada do que faltou." : ""}` };
+    // O estoque desta OS foi baixado pelo robô: peça de volta na prateleira também precisa voltar ao saldo do Bling.
+    let bling = "";
+    if (await baixaValendo(admin, id)) {
+      if (nao.length) { bling = " No Bling o estoque continua baixado, porque ele só devolve a lista inteira."; await avisarEquipe("patricia", `OS ${s.n}: voltaram ao estoque ${lista(ok) || "nenhuma peça"}, mas no Bling a baixa da OS continua inteira. Acerte o saldo.`, { os: s.n, id }); }
+      else bling = await pedirDevolucao(admin, { id, n: s.n }, eu, `Sacola desfeita, OS em ${s.situacao}`, false).then((r) => (r === "pedida" ? " Pedi a devolução ao estoque do Bling." : " A devolução ao estoque do Bling espera o gestor autorizar.")).catch((e) => ` ${e instanceof AvisoBaixa ? e.message : "Não consegui pedir a devolução no Bling."} O estoque continua baixado no Bling.`);
+    }
+    return { ok: `OS ${s.n}: ${s.sacola != null ? `sacola S${s.sacola} desfeita e livre.` : "peças de volta ao estoque."}${nao.length ? " A Patricia foi avisada do que faltou." : ""}${bling}` };
   });
 }
 /** A OS andou direto no Bling e as peças foram para a máquina: só o número da sacola fica livre. */
@@ -683,6 +690,7 @@ export async function desfazerFalta(pessoa: string, dia: string): Promise<R> {
 export async function comecar(id: number, t: Tipo, pessoa: string): Promise<R> {
   return agir(async ({ eu, admin, of, os }) => {
     const o = os(id), p = of.entrada.equipe.find((x) => x.id === pessoa), st = { o: "orcar", m: "oficina", l: "separar", r: "remontar" }[t];
+    if (t === "m") await exigirSemPedido(admin, id);
     if (!p || o.st !== st || (t === "l" && o.limpa)) throw new Aviso(`A OS ${o.n} não está liberada para isso agora. Atualize a tela.`);
     if (t === "r" && !o.taxaOk) throw new Aviso(`A OS ${o.n} está sem a taxa de análise no Bling. Não remonte: o consultor registra o pagamento ou libera sem pagamento no Resumo da OS.`);
     if (t === "r" && esperaRemontar(o, of.entrada.agora)) throw new Aviso(`A OS ${o.n} está sem data para o cliente buscar. Não remonte: o consultor coloca a data primeiro.`);
@@ -701,6 +709,7 @@ export async function terminar(id: number, t: Tipo, pessoa: string, m: { testou?
     if (!p) throw new Aviso("Pessoa inválida.");
     if (o.st !== { o: "orcar", m: "oficina", l: "separar", r: "remontar" }[t]) throw new Aviso(`A OS ${o.n} já mudou de fase. Atualize a tela.`);
     if (t === "m") {
+      await exigirSemPedido(admin, id);
       const f = o.pecas.filter((x) => x.sit !== "ok" && x.sit !== "");
       if (f.length) throw new Aviso(`Ainda falta ${f.map((x) => x.nome).join(", ")}. Só dá para terminar com a peça.`);
       if (!m.testou) throw new Aviso("Marque que a máquina foi testada.");

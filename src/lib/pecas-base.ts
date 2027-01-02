@@ -120,5 +120,7 @@ export async function avisoDoBling(a: { event?: string; date?: string; data?: Re
   if (recurso === "stock" || recurso === "virtual_stock") {
     const id = n((d.produto as { id?: unknown } | undefined)?.id), fisico = n(d.saldoFisicoTotal), virtual = n(d.saldoVirtualTotal);
     if (id && (fisico != null || virtual != null)) await gravarPecas([{ id, ...(fisico == null ? {} : { fisico }), ...(virtual == null ? {} : { virtual }) }], quando);
+    // Prova a mais da baixa nativa da OS. Sem a tabela (SQL não rodado), segue como antes.
+    if (id && fisico != null && recurso === "stock") await clienteAdmin().rpc("baixa_aviso", { p_produto: id, p_saldo: fisico, p_em: quando.toISOString() });
   }
 }

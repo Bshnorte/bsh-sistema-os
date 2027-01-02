@@ -267,7 +267,7 @@ export function segura(o: Os, q: Quadro): { que: string; quem: string } | null {
     const f = o.semPecaOk ? undefined : faltam(o)[0];
     if (f) return f.sit === "comprada" ? r(`Peça ainda não chegou: ${f.nome.toLowerCase()}${f.previsto ? `, prevista ${quando(f.previsto, agora)}` : ""}`, "Fornecedor") : f.sit === "marcus" ? r(`Compra esperando aprovação: ${f.nome.toLowerCase()}`, "Marcus") : r(`Falta comprar: ${f.nome.toLowerCase()}`, "Compra");
     if (!o.limpa) { const g = q.x.equipe.find((p) => p.papel === "auxiliar"); return r("Falta lavar", g?.nome ?? "Lavagem"); }
-    return r("Falta mandar para a oficina", "PCP");
+    return r("Falta entregar à oficina", "PCP");
   }
   if (o.saida && o.dataFila === null && !dataVelha(o, agora)) return r("O prazo prometido não cabe, falta decidir", "Marcus");
   if (dataVelha(o, agora)) return o.novaData ? r("Esperando o cliente aceitar a nova data", "Consultor") : r("Data vencida, falta propor outra", "PCP");
@@ -309,7 +309,7 @@ function acaoDe(o: Os, q: Quadro, s: Slot | undefined): LinhaOs["acao"] {
   if (dataVelha(o, agora) && !o.novaData) return { tipo: "datas", texto: "Propor nova data" };
   if (esperaRemontar(o, agora)) return null;
   if (o.st === "separar" && !o.esperaLavar && semVer(o)) return { tipo: "separar", texto: "Separar" };
-  if (prontaParaOficina(o)) return { tipo: "mandar", texto: "Mandar para a oficina" };
+  if (prontaParaOficina(o)) return { tipo: "mandar", texto: "Entregar à oficina" };
   if (o.st === "separar" && !o.esperaLavar && dependePeca(o)) return { tipo: "liberar", texto: "Liberar sem a peça" };
   return s && !s.fazendo && !o.prioridade ? { tipo: "frente", texto: "Passar na frente" } : null;
 }

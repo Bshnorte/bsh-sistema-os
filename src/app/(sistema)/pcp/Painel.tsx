@@ -10,13 +10,15 @@ import { avisarConsultor, compraUrgente, decidirPrazo, fecharSeparacao, lembrarM
 import { comprarDasOs } from "./compra/acoes";
 import { Conduz } from "./Conduz";
 import { CampoMandar, JanelaObs, JanelaOs, JanelaSeparar } from "./Partes";
+import { Baixas, type BaixaVista } from "./Baixas";
 import { BotaoSacola } from "./BotaoSacola";
 import { Bolsa, Chave, Maquina, Papel, useAcao, Vivo } from "./ui";
 
 export type PrazoVista = { id: number; n: string; maq: string; marca: string; quer: string; motivo: string; espera: boolean; dia: string };
 export type Aberta = { tipo: "os" | "obs"; id: number } | { tipo: "separar"; ids: number[] } | null;
 
-export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir, conducao }: {
+export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, avisadas, gestor, abrir, conducao, baixas }: {
+  baixas: BaixaVista[];
   linhas: OsVista[]; dias: Record<string, string>; prazos: PrazoVista[]; sugestoes: (Sugestao & { saida: string })[]; maisSugestoes: number; mudar: { id: number; n: string; para: string }[]; avisadas: number[]; gestor: boolean; abrir: Aberta;
   /** null = o SQL do passo 2 ainda não foi rodado: vale o quadro de sugestões. */
   conducao: Conducao | null;
@@ -80,6 +82,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
           ))}
         </section>
       )}
+      <Baixas lista={baixas} gestor={gestor} acao={acao} />
       <CampoMandar acao={acao} />
       {mudar.length > 0 && (
         <section className="of-bling" data-teste="mudar-bling"><b>Falta mudar no Bling</b> {mudar.slice(0, 20).map((m) => <span key={m.id}>OS {m.n} para <b>{m.para}</b></span>)}{mudar.length > 20 && <span>e mais {mudar.length - 20}</span>}</section>
@@ -138,7 +141,7 @@ export function Painel({ linhas, dias, prazos, sugestoes, maisSugestoes, mudar, 
                   {filtro === "criticas" ? (avisadas.includes(l.id) ? <span className="of-st">Nova data pedida<small>o comercial combina com o cliente</small></span>
                     : <button type="button" className="of-b v" disabled={ocupado} onClick={() => rodar(() => avisarConsultor(l.id))} data-teste="nova-data">Pedir nova data ao comercial</button>)
                     : l.acao === "separar" || l.acao === "continuar" || l.acao === "conferir" ? <button type="button" className="of-b p" onClick={() => setAberta({ tipo: "separar", ids: [l.id] })}>{l.acao === "separar" ? "Separar" : l.acao === "conferir" ? "Conferir peças" : "Continuar a separar"}</button>
-                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Mandar para a oficina</button>
+                    : l.acao === "mandar" ? <button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => mandarParaOficina(l.n))}>Entregar à oficina</button>
                     : l.acao === "resolver" ? <button type="button" className="of-b v" onClick={() => router.push("/pcp/parados")}>Resolver o conserto parado</button>
                     : <span className="of-st">{l.sit.texto}{l.sit.detalhe && <small>{l.sit.detalhe}</small>}</span>}
                   {l.sacolaVazia && <button type="button" className="of-b of-lib" disabled={ocupado} onClick={() => rodar(() => liberarSacola(l.id))} data-teste="lista-liberar">Liberar a sacola S{l.sacola}, vazia</button>}

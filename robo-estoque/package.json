@@ -1,0 +1,7 @@
+{
+  "name": "robo-estoque-bsh",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node robo.mjs", "chave": "node robo.mjs --chave" },
+  "dependencies": { "playwright": "1.63.0" }
+}

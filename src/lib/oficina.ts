@@ -28,9 +28,11 @@ export type RegrasOficina = {
   bling_obs: string[];
   /** O sistema lança a saída das peças quando o Bling muda a OS sem baixar o estoque (estoque-os.ts). Só com OK do gestor, depois do teste controlado. */
   bling_estoque: boolean;
+  /** "Entregar à oficina" com a baixa nativa da OS, pelo robô (baixa-nativa.ts). "teste" = só as OS de bling_so_os; "todas" = todas. */
+  bling_baixa_nativa: "" | "teste" | "todas";
 };
 export const REGRAS_INICIAIS: RegrasOficina = {
-  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_obs: [], bling_estoque: false,
+  montar_pequena_min: 30, montar_media_min: 40, montar_maior_min: 60, remontar_min: 30, remontar_demolidor_min: 60, orcar_pequena_min: 30, orcar_media_min: 45, orcar_demolidor_min: 90, lavagem_min: 30, lavagem_grande_min: 50, bling_situacao: [], bling_so_os: [], bling_obs: [], bling_estoque: false, bling_baixa_nativa: "",
 };
 export function lerRegras(v: unknown): RegrasOficina {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
@@ -44,6 +46,7 @@ export function lerRegras(v: unknown): RegrasOficina {
     remontar_min: n("remontar_min"), remontar_demolidor_min: n("remontar_demolidor_min"),
     orcar_pequena_min: n("orcar_pequena_min"), orcar_media_min: n("orcar_media_min"), orcar_demolidor_min: n("orcar_demolidor_min"),
     lavagem_min: n("lavagem_min"), lavagem_grande_min: n("lavagem_grande_min"), bling_situacao: lista(o.bling_situacao), bling_so_os: lista(o.bling_so_os), bling_obs: lista(o.bling_obs), bling_estoque: o.bling_estoque === true,
+    bling_baixa_nativa: o.bling_baixa_nativa === "teste" || o.bling_baixa_nativa === "todas" ? o.bling_baixa_nativa : "",
   };
 }
 const semAcento = (a: string) => a.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -64,7 +67,7 @@ export function alertasDoBling(json: unknown): string {
 export const escreveObs = (r: RegrasOficina, assunto: "doadora" | "remontar" | "bsh", n: string): boolean =>
   r.bling_obs.includes(assunto) && (!r.bling_so_os.length || r.bling_so_os.includes(n));
 /** Situações do Bling que a separação e o envio para a oficina trocam. */
-export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento";
+export const AGUARDANDO = "Aguardando componentes", CONSERTAR = "Consertar equipamento", APROVADA = "Aprovada", ORCADA = "Orçada";
 /**
  * Não dá para executar (gestor, 25/12). Quem manda é a situação do Bling. Recebe OS de qualquer situação,
  * menos concluída, finalizada, a remontar e remontada sem conserto.
@@ -277,7 +280,7 @@ export const numero = (q: number) => String(Math.round(q * 1000) / 1000).replace
 export const falta = (p: Pick<Peca, "qtd" | "tem">) => Math.round((p.qtd - p.tem) * 1000) / 1000;
 export const textoParcial = (p: Pick<Peca, "qtd" | "tem" | "sit">) => (p.sit !== "ok" && p.tem > 0 ? `${numero(p.tem)} de ${numero(p.qtd)} na sacola, ` : "");
 export const naSacola = (o: Os) => o.pecas.filter((p) => p.sit === "ok").length;
-export const faltam = (o: Os) => o.pecas.filter((p) => p.sit !== "ok");
+export const faltam = (o: Pick<Os, "pecas">) => o.pecas.filter((p) => p.sit !== "ok");
 export const semVer = (o: Os) => o.pecas.filter((p) => p.sit === "").length;
 export const completa = (o: Os) => o.pecas.every((p) => p.sit === "ok");
 /** "A separar", igual no Painel de OS e na Programação (gestor, 28/12/2026): toda aprovada no Bling (regra de 25/12) e toda OS com peça que ninguém marcou se tem ou falta, mesmo "Aguardando" no Bling. Até ir para a oficina. */
@@ -723,7 +726,7 @@ export function sugerir(q: Quadro, avisadas: ReadonlySet<number> = new Set()): S
     const por = (acao: AcaoSugerida, texto: string, botao: string, folgaMin: number, lote: number | null = null) =>
       l.push({ id: o.id, n: o.n, o, ordem: lim - folgaMin, acao, texto, botao, urgente: hojeMesmo || Boolean(critica(o, q)), lote });
     const f = faltam(o);
-    if (prontaParaOficina(o)) { por("mandar", "já está pronta. Falta mandar para a oficina.", "Mandar", 30); continue; }
+    if (prontaParaOficina(o)) { por("mandar", "já está pronta. Falta entregar à oficina.", "Entregar", 30); continue; }
     if (o.st === "parada") { if (amanha) por("resolver", "está com o conserto parado.", "Resolver", 20); continue; }
     // Perder a meta das 17h sem o cliente esperar é problema do PCP, não do consultor (gestor, 26/12).
     if (!avisadas.has(o.id) && vaiEsperar(o, fimDe(q.pj, o.id) ?? fimDe(q.pl, o.id), hoje) && (o.st !== "separar" || diaDoIso(o.saida!) >= hoje)) { por("avisar", "não fica pronta antes de o cliente chegar. O consultor precisa falar com ele.", "Avisar", 60); continue; }

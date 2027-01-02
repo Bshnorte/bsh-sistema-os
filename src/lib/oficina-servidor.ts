@@ -9,6 +9,7 @@ import { chaveDaPeca, montarPecas } from "@/lib/pecas-da-os";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { blingEscrever } from "@/lib/bling";
+import { baixaNativa } from "@/lib/baixa-nativa";
 import { baixaRecusada, lancaEstoque } from "@/lib/estoque-os";
 import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor";
 import { taxaNoBling } from "@/lib/painel";
@@ -202,25 +203,33 @@ export async function registrar(admin: Admin, autor: string, texto: string, m: {
   await admin.from("oficina_eventos").insert({ bling_id: m.id ?? null, chave: m.chave ?? null, lote_id: m.lote ?? null, texto: texto.slice(0, 1000), autor });
 }
 
+/** A troca em si, sem perguntar se pode: quem chama já conferiu. `erro` vazio = mudou; `alertas` = o que o Bling não fez. */
+export async function mudarSituacao(o: Pick<Os, "id">, nome: string): Promise<{ erro: string; alertas: string }> {
+  let alertas = "";
+  try {
+    const s = (await situacoesOs()).find((x) => mesmaSituacao(x.nome, nome));
+    if (!s) return { erro: `Não achei a situação "${nome}" no Bling. Mude à mão.`, alertas };
+    alertas = alertasDoBling((await comVez(o.id, () => blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`))).json);
+  } catch (e) {
+    console.error("oficina situacao", o.id, e instanceof Error ? e.message : e);
+    return { erro: `Não tive a confirmação de "${nome}" no Bling. Confira lá e, se precisar, mude à mão.`, alertas };
+  }
+  // Traz a situação nova para o nosso banco na hora; se falhar, a releitura de sempre traz.
+  await relerUmaOs(o.id).catch(() => false);
+  return { erro: "", alertas };
+}
+
 /**
  * Troca a situação no Bling pelo nome. Só as situações liberadas pelo gestor, uma a uma, em
  * parametros_loja.oficina.bling_situacao (nenhuma até o teste controlado). Devolve o recado para a tela:
  * vazio quando mudou, o pedido de mudar à mão, ou o motivo quando mudou sem a ação automática (a baixa do estoque).
  */
 export async function trocarNoBling(regras: RegrasOficina, o: Pick<Os, "id" | "n">, nome: string): Promise<string> {
-  let alertas = "";
   if (!mudaNoBling(regras, o.n, nome)) return `No Bling, mude para "${nome}".`;
-  try {
-    const s = (await situacoesOs()).find((x) => mesmaSituacao(x.nome, nome));
-    if (!s) return `Não achei a situação "${nome}" no Bling. Mude à mão.`;
-    alertas = alertasDoBling((await comVez(o.id, () => blingEscrever("PATCH", `/ordens/servico/${o.id}/situacoes/${s.id}`))).json);
-  } catch (e) {
-    console.error("oficina situacao", o.id, e instanceof Error ? e.message : e);
-    return `Não tive a confirmação de "${nome}" no Bling. Confira lá e, se precisar, mude à mão.`;
-  }
-  // Traz a situação nova para o nosso banco na hora; se falhar, a releitura de sempre traz.
-  await relerUmaOs(o.id).catch(() => false);
-  if (lancaEstoque(regras, o.n)) {
+  const { erro, alertas } = await mudarSituacao(o, nome);
+  if (erro) return erro;
+  // Com a baixa nativa, quem mexe no estoque é o robô: nunca os dois na mesma OS.
+  if (lancaEstoque(regras, o.n) && !baixaNativa(regras, o.n)) {
     const doSistema = mesmaSituacao(nome, CONSERTAR) && baixaRecusada(alertas) ? "saida" : mesmaSituacao(nome, IMPEDIDA) ? "volta" : null;
     const recado = doSistema ? await moverEstoque(o, doSistema) : null;
     if (recado != null) return recado;

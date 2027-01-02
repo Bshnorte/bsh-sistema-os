@@ -9,7 +9,7 @@ import { passarDeSacola, porNaSacola, type Reserva, sacolasDaPeca, textoLivres, 
 import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra,
+  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra, voltarParaOrcada,
   type Detalhe, type Divergente, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { useMudar } from "./Efeito";
@@ -31,7 +31,7 @@ export function CampoMandar({ acao, prontas, inicial }: { acao: Acao; prontas?: 
       <form onSubmit={(e) => { e.preventDefault(); if (n.trim()) mandar(n); }}>
         <label htmlFor="of-num">OS pronta para a oficina</label>
         <input id="of-num" inputMode="numeric" autoComplete="off" placeholder="Digite o número" value={n} onChange={(e) => setN(e.target.value)} data-teste="mandar-numero" />
-        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Mandar para a oficina</button>
+        <button className="of-b ok" disabled={acao.ocupado || !n.trim()} data-teste="mandar">Entregar à oficina</button>
       </form>
       {prontas && prontas.length > 0 && (
         <p>A IA lembra que já {prontas.length > 1 ? "estão prontas" : "está pronta"}: {prontas.slice(0, 12).map((p) => <button key={p.n} type="button" className="of-ln" onClick={() => setN(p.n)}>{p.n}{p.sacola ? `, S${p.sacola}` : ""}</button>)}</p>
@@ -66,6 +66,22 @@ export function JanelaObs({ os, fechar, acao }: { os: { id: number; n: string };
         {l?.map((o) => <li key={o.id}><span>{o.texto}<small>{o.autor}, {emHora(o.em)}</small></span><button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => apagarObs(o.id), ler)}>Apagar</button></li>)}
       </ul>
     </Janela>
+  );
+}
+
+/** As peças voltaram da oficina: conferidas na mão, uma por uma, e só então o pedido de devolução no Bling. */
+function VoltarParaOrcada({ id, pecas, acao, fechar }: { id: number; pecas: NonNullable<Detalhe["baixa"]>; acao: Acao; fechar: () => void }) {
+  const [volta, setVolta] = useState<Set<number>>(new Set()), [motivo, setMotivo] = useState("");
+  const marcar = (k: number) => setVolta((v) => { const n = new Set(v); if (!n.delete(k)) n.add(k); return n; });
+  return (
+    <details data-teste="voltar-orcada"><summary>Devolver as peças e voltar para Orçada</summary>
+      <p className="of-s">Confira cada peça na mão. O Bling devolve a lista inteira de uma vez, e o gestor autoriza antes.</p>
+      <ul className="of-lista">{pecas.map((p) => <li key={p.produto}><label className="of-volta"><input type="checkbox" checked={volta.has(p.produto)} onChange={() => marcar(p.produto)} /><b>{p.codigo}</b><span>{p.nome}</span><span>{un(p.qtd)}</span></label></li>)}</ul>
+      <form className="of-acoes" onSubmit={(e) => { e.preventDefault(); acao.rodar(() => voltarParaOrcada(id, [...volta], motivo), fechar); }}>
+        <input aria-label="Por que volta para Orçada" placeholder="Por que volta para Orçada?" maxLength={300} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+        <button className="of-b v" disabled={acao.ocupado || volta.size < pecas.length || !motivo.trim()} data-teste="pedir-volta">Conferi todas, pedir a devolução</button>
+      </form>
+    </details>
   );
 }
 
@@ -115,6 +131,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
           <p className="of-s">A sacola vai para <b>Sacolas a desfazer</b>, até alguém confirmar a volta das peças ao estoque. O comercial é avisado na Chavinha.</p>
         </details>
       )}
+      {mudar && d?.baixa && (os.st === "oficina" || os.st === "parada") && <VoltarParaOrcada id={os.id} pecas={d.baixa} acao={acao} fechar={fechar} />}
       {erro && <p className="of-r">{erro}</p>}
       {!d && !erro && <p className="of-s">Abrindo…</p>}
       {d?.aviso && <p className="of-s">{d.aviso}</p>}

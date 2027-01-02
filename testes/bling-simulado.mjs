@@ -18,7 +18,37 @@ let CONTAS = [], falhaContas = 0;
 // Quedas na gravação da OS (01/01/2027): "antes" = não grava e corta; "depois" = grava e corta; "fora" = erro 500 em tudo.
 let queda = { modo: "", vezes: 0 };
 let alerta = "", falhaEstoque = 0;
+// Tela de OS do Bling (02/01/2027), para o robô do estoque: "login" = pede senha; "cai" = grava e a resposta não chega; "fora" = a página não abre.
+let tela = { modo: "", cliques: 0 };
 
+// A lista de OS do Bling com as mesmas classes, títulos e textos da tela real, lida em 01/01/2027 (só o que o robô usa).
+const TELA_OS = `<!doctype html><meta charset="utf-8"><title>Ordens de serviço - Bling</title>
+<div class="clear-all" id="filtro"><span>Situação: Em aberto</span> <a class="clr action-link">Limpar</a></div>
+<input id="pesquisa-mini" class="search-input-action" placeholder="Pesquisar por nome, e-mail, CEP, CPF/CNPJ ou n° da ordem">
+<table><tbody id="corpo"></tbody></table><div id="janela"></div>
+<script>
+let aberto = true; const $ = (s, p = document) => p.querySelector(s);
+const ajax = (c, b) => fetch(c, b && { method: "POST", body: JSON.stringify(b) }).then((r) => r.json());
+const fechar = () => { $("#janela").innerHTML = ""; };
+async function listar() {
+  const n = $("#pesquisa-mini").value.trim(), l = await ajax("/__tela/lista?n=" + n + (aberto ? "&aberto=1" : ""));
+  $("#corpo").innerHTML = (aberto && n ? [] : l).map((o) => '<tr class="linhaItem" id="' + o.id + '"><td><input type="checkbox"></td><td><span class="visible-xs table-label" style="display:none">Número:</span><span>' + o.numero + '</span></td><td><span class="marcadores"><span class="fas fa-circle" title="' + o.situacao + '"></span>' + (o.lancado ? '<span class="bli bling-e-darkblue" title="Estoque lançado">E</span>' : '') + '</span></td><td class="context-menu-item"><div class="btn-group"><button class="btn-invisible dropdown-toggle">⋮</button><ul class="dropdown-menu" hidden><li><a>Lançar contas</a></li><li><a>' + (o.lancado ? "Estornar" : "Lançar") + ' estoque</a></li><li><a>Gerar nota fiscal</a></li></ul></div></td></tr>').join("");
+}
+$("#filtro a").onclick = () => { aberto = false; $("#filtro").remove(); listar(); };
+$("#pesquisa-mini").onkeydown = (e) => { if (e.key === "Enter") listar(); };
+$("#corpo").onclick = (e) => {
+  const tr = e.target.closest("tr"), id = Number(tr.id);
+  if (e.target.closest("button")) $("ul", tr).hidden = false;
+  if (e.target.tagName !== "A") return;
+  $("ul", tr).hidden = true;
+  const ir = async (sinal) => { fechar(); const r = await ajax("/__tela/estoque", { id, sinal }); if (r.erro) $("#janela").innerHTML = '<div class="ui-dialog"><h3>Erro</h3><p>' + r.erro + '</p><button>Ok</button></div>'; else listar(); };
+  if (e.target.textContent === "Estornar estoque") return ir(1);
+  if (e.target.textContent !== "Lançar estoque") { document.title = "CLIQUE ERRADO"; return; }
+  $("#janela").innerHTML = '<div class="ui-dialog"><h3>Depósitos</h3><select><option selected>Geral</option><option>Loja</option></select><button>Cancelar</button><button id="ok">Lançar</button></div>';
+  $("#ok").onclick = () => ir(-1);
+};
+listar();
+</script>`;
 const hoje = new Date();
 const diasAtras = (d) => new Date(hoje.getTime() - d * 86400e3).toISOString().slice(0, 10);
 
@@ -130,6 +160,26 @@ const servidor = http.createServer((req, res) => {
     }
     // OS posta pelo teste (telas-setor.cjs) e lida de volta depois da gravação.
     if (req.method === "POST" && u.pathname === "/__teste/os") { const b = JSON.parse(corpo); OS.splice(0, OS.length, b, ...OS.filter((o) => o.id !== b.id)); return json(res, 200, { ok: true }); }
+    if (u.pathname === "/__teste/tela") { if (corpo) Object.assign(tela, JSON.parse(corpo)); return json(res, 200, tela); }
+    if (u.pathname === "/ordem.servicos.php") {
+      if (tela.modo === "fora") return req.socket.destroy();
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(tela.modo === "login" ? '<form><input id="username"><input type="password"></form>' : TELA_OS);
+    }
+    if (u.pathname === "/__tela/lista") { const n = u.searchParams.get("n"); return json(res, 200, OS.filter((o) => (n ? String(o.numero).includes(n) : !u.searchParams.get("aberto") || o.situacao?.id === 632)).slice(0, 15).map((o) => ({ id: o.id, numero: o.numero, situacao: o.situacao?.nome ?? "", lancado: Boolean(o.lancado) }))); }
+    if (req.method === "POST" && u.pathname === "/__tela/estoque") {
+      const { id, sinal } = JSON.parse(corpo), o = OS.find((x) => x.id === id), dep = (p) => PRODUTOS.find((x) => x.id === p.produto.id)?.depositos[0];
+      tela.cliques++;
+      const falta = sinal < 0 ? o.pecas.find((p) => (dep(p)?.saldoFisico ?? 0) < p.quantidade) : null;
+      // Como na tela real (teste de 01/01/2027): uma peça sem saldo recusa tudo e diz qual.
+      if (falta) return json(res, 200, { erro: `Não foi possível lançar estoque da ordem de serviço pois há produtos com saldo insuficiente: ${falta.produto.nome}` });
+      if (o.lancado !== (sinal > 0)) return json(res, 200, { erro: "Nada a fazer" });
+      for (const p of o.pecas) { const d = dep(p); d.saldoFisico += sinal * p.quantidade; d.saldoVirtual = d.saldoFisico; }
+      o.lancado = sinal < 0;
+      // A resposta começa e é cortada: se só fechasse a ligação, o navegador reenviaria o pedido por conta própria.
+      if (tela.modo === "cai") { tela.modo = ""; res.writeHead(200, { "Content-Type": "application/json", "Content-Length": 99 }); res.write("{"); return setTimeout(() => req.socket.destroy(), 100); }
+      return json(res, 200, { ok: true });
+    }
     if (u.pathname.startsWith("/__teste/os/")) return json(res, 200, OS.find((o) => o.id === Number(u.pathname.split("/").pop())) ?? {});
     if (req.method !== "GET" && !["POST", "PATCH", "PUT"].includes(req.method)) return json(res, 405, {});
     if (req.headers.authorization !== `Bearer ${tokens.access}`) return json(res, 401, { error: { type: "invalid_token" } });
