@@ -33,11 +33,15 @@ export const OPCOES: Record<string, string[]> = {
 };
 export const MOTIVOS = ["Preço", "Comprou outra", "Não precisa agora", "Outro"];
 export const MAX_OBS = 300;
+/** O que o cliente achou, marcado na negociação: serve para a IA sugerir e para saber por que se perde. */
+export const OBJECOES = ["Achou caro", "Demora demais", "Sem dinheiro agora", "Quer parcelar", "Prefere comprar outra", "Não confia no conserto", "Depende de outra pessoa"];
+/** Decisões que, com a aprovação comercial ligada, só valem pela Central de Fechamento. */
+export const DECISOES = ["aceitou", "nao_vai"];
 
 /** Contato como vai para a tela. `quando`: dia de Manaus; `hora`: "14:05". */
 export type Contato = {
   id: number; bling_id: number; numero: string; fila: string; resultado: string; dia: string | null; motivo: string | null; obs: string | null;
-  volta: string | null; por: string; quem: string; quando: string; hora: string;
+  volta: string | null; objecoes?: string[]; por: string; quem: string; quando: string; hora: string;
 };
 
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -59,8 +63,8 @@ export function diasSugeridos(resultado: string, hoje: string, feriados: Readonl
   return l;
 }
 
-export type Pedido = { fila: string; resultado: string; dia?: string | null; motivo?: string | null; obs?: string | null };
-export type Conferido = { ok: true; dia: string | null; motivo: string | null; obs: string | null; volta: string | null } | { ok: false; erro: string };
+export type Pedido = { fila: string; resultado: string; dia?: string | null; motivo?: string | null; obs?: string | null; objecoes?: string[]; /** Dia do próximo contato, quando a pessoa escolhe outro. */ proximo?: string | null };
+export type Conferido = { ok: true; objecoes: string[]; dia: string | null; motivo: string | null; obs: string | null; volta: string | null } | { ok: false; erro: string };
 /** Confere o que veio da tela e diz quando a OS volta. Vale no servidor; a tela usa a mesma para avisar antes. */
 export function conferirContato(p: Pedido, hoje: string, feriados: ReadonlySet<string>): Conferido {
   const r = Object.hasOwn(OPCOES, p.fila) && OPCOES[p.fila].includes(p.resultado) ? RESPOSTAS[p.resultado] : null;
@@ -80,8 +84,14 @@ export function conferirContato(p: Pedido, hoje: string, feriados: ReadonlySet<s
     if (!MOTIVOS.includes(motivo)) return { ok: false, erro: "Escolha o motivo." };
   }
   const amanha = proximoAberto(hoje, feriados);
+  const objecoes = OBJECOES.filter((o) => p.objecoes?.includes(o));
+  if (p.proximo && r.volta !== "nunca" && r.pede === "") {
+    if (!diaExiste(p.proximo) || p.proximo <= hoje || p.proximo > somarDias(hoje, 180)) return { ok: false, erro: "Confira o dia do próximo contato." };
+    if (!lojaAberta(p.proximo, feriados)) return { ok: false, erro: "A loja não abre no dia do próximo contato. Escolha outro." };
+    return { ok: true, dia, motivo, obs, volta: p.proximo, objecoes };
+  }
   const volta = r.volta === "nunca" ? null : r.volta === "amanha" ? amanha : r.volta === "dia" ? (dia === hoje ? amanha : dia) : diaUtil(hoje, r.volta, feriados);
-  return { ok: true, dia, motivo, obs, volta };
+  return { ok: true, dia, motivo, obs, volta, objecoes };
 }
 
 /** Uma linha para a lista e para o histórico. */

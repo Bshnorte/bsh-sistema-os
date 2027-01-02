@@ -12,6 +12,7 @@ import {
   limitesDaMeta, metaDoPeriodo, norm, notaDoPainel, ordemDoCaminho, ordenarPainel, paraConsulta, periodoEntrada, proximoAberto, realizado, rotuloEntrada, seloDoRitmo,
   situacoesDoCartao, FILA_MAX_DIAS, VOLTAM, type Datas, type FiltroLista, type FiltrosPainel, type Ordem, type Padrao, type PeriodoMeta,
 } from "@/lib/painel-filtros";
+import { decisaoLigada, type ConfigDecisao } from "@/lib/decisao";
 import { acaoDoContato, contatosPorOs, diaAnotado, faltaNoBling, textoDoContato, type Contato } from "@/lib/painel-contatos";
 import type { OsPainel, ResumoMes, SituacaoEncerrada } from "./dados";
 import type { ResultadoMes } from "./resultado";
@@ -39,6 +40,7 @@ type Props = {
   vendedores: VendedorPainel[]; mes: ResumoMes; resultado: ResultadoMes | null; estadiaDesde: number;
   cartoes: string[]; visoes: Visao[];
   /** Quem está usando a tela. */ eu: string;
+  /** Aprovação comercial: onde está ligada, aprovar e recusar só na Central de Fechamento. */ decisao: ConfigDecisao | null;
   /** null = falta rodar o SQL dos contatos: sem Registrar. */ contatos: Contato[] | null;
   /** null = falta rodar o SQL das retiradas: sem Retirar. */ retiradas: Retirada[] | null;
 };
@@ -334,7 +336,7 @@ export default function PainelNovo(x: Props) {
         </div>
       </section>
 
-      {aberta && assuntoDe(aberta) && <Registrar key={aberta.bling_id} o={aberta} feriados={feriados} hoje={hoje} eu={eu} gestor={gestor} contatos={contatos.filter((c) => c.bling_id === aberta.bling_id)} desfazer={desfazer} salvou={salvou} onFechar={() => setAbertaId(null)} />}
+      {aberta && assuntoDe(aberta) && <Registrar key={aberta.bling_id} o={aberta} soNaCentral={Boolean(x.decisao && decisaoLigada(x.decisao, aberta.numero))} feriados={feriados} hoje={hoje} eu={eu} gestor={gestor} contatos={contatos.filter((c) => c.bling_id === aberta.bling_id)} desfazer={desfazer} salvou={salvou} onFechar={() => setAbertaId(null)} />}
       {historico && <Historico contatos={historia} hoje={hoje} eu={eu} gestor={gestor} desfazer={desfazer} onFechar={() => setHistorico(false)} />}
       {retirada.cancelando && <CancelarRetirada key={retirada.cancelando.id} r={retirada.cancelando} onFechar={() => retirada.cancelar(null)} cancelou={retirada.cancelou} />}
       <BarraRetirada c={retirada} alta={aviso != null} />

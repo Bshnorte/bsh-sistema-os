@@ -167,3 +167,9 @@ main:has(.fc) { padding: 10px 14px; }
 @media (min-width: 761px) and (max-width: 1000px) { body:has(.painel-novo.fc) .chv-lembretes { width: calc(100vw - 500px); } }
 @media (min-width: 1001px) and (max-width: 1200px) { body:has(.painel-novo.fc) .chv-lembrete .chv-txt { display: none; } }
 @media (max-width: 760px) { main:has(.fc) { padding-bottom: 96px; } }
+/* Serviço aprovado, em negociação e não aprovado. */
+.fc-faixa.vd { background: #e6f4ec; }
+.fc .fc-b.nao { border-color: #d9a29b; color: #a3271b; }
+.fc-aviso-data { background: #fff6da; border-radius: 8px; padding: 8px 10px; }
+.fc-decisao { font-size: 13.5px; margin: 6px 0; } .fc-decisao summary { cursor: pointer; }
+.fc .fc-sugerir { margin-top: 8px; }

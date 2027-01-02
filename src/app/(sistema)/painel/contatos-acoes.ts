@@ -2,13 +2,15 @@
 
 import { hojeManaus } from "@/lib/atendimento";
 import { SITUACOES_FINAIS } from "@/lib/bling-situacoes";
+import { decisaoLigada } from "@/lib/decisao";
+import { lerConfigDecisoes } from "@/lib/decisao-servidor";
 import { roboId } from "@/lib/chavinha-aviso";
 import { diaManaus, ehManutencaoInviavel, situacaoDoPainel } from "@/lib/painel";
-import { conferirContato, type Contato, type Pedido } from "@/lib/painel-contatos";
+import { conferirContato, DECISOES, type Contato, type Pedido } from "@/lib/painel-contatos";
 import { assuntoDe } from "@/lib/painel-filtros";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { exigirComercial } from "@/lib/usuario";
-import { COLUNAS_CONTATO, paraTela, type LinhaContato } from "./contatos";
+import { paraTela, type LinhaContato } from "./contatos";
 
 // Registrar e desfazer o contato com o cliente. Grava só na nossa tabela: nada vai ao Bling e
 // nenhuma mensagem sai para o cliente. Só gestor e vendedor.
@@ -31,10 +33,15 @@ export async function registrarContato(p: Pedido & { blingId: number }): Promise
   const feriados = new Set(Array.isArray(param?.valor) ? (param.valor as unknown[]).map(String) : []);
   const c = conferirContato(p, hojeManaus(), feriados);
   if (!c.ok) return c;
+  if (DECISOES.includes(p.resultado)) {
+    const cfg = await lerConfigDecisoes(admin).catch(() => "erro" as const);
+    if (cfg === "erro") return { ok: false, erro: "Não consegui salvar. Tente de novo." };
+    if (cfg && decisaoLigada(cfg, os.numero)) return { ok: false, erro: "Aprovação e recusa agora são feitas só na Central de Fechamento." };
+  }
 
   const { data, error: e2 } = await admin.from("painel_contatos")
-    .insert({ bling_id: blingId, numero: os.numero, fila: p.fila, resultado: p.resultado, dia: c.dia, motivo: c.motivo, obs: c.obs, volta_em: c.volta, feito_por: usuario.id })
-    .select(COLUNAS_CONTATO).single();
+    .insert({ bling_id: blingId, numero: os.numero, fila: p.fila, resultado: p.resultado, dia: c.dia, motivo: c.motivo, obs: c.obs, volta_em: c.volta, feito_por: usuario.id, ...(c.objecoes.length ? { objecoes: c.objecoes } : {}) })
+    .select("*").single();
   if (e2 || !data) { console.error("[painel] registrar contato:", e2?.message); return { ok: false, erro: "Não consegui salvar. Tente de novo." }; }
   const aviso = p.resultado === "nao_espera" || p.resultado === "gestor" ? await avisarGestor(String(os.numero), usuario, p.resultado, c.obs) : undefined;
   return { ok: true, contato: paraTela(data as LinhaContato, new Map([[usuario.id, usuario.nome]])), aviso };

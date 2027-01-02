@@ -86,7 +86,7 @@ const PRODUTOS = [
 ];
 // Pedidos de venda (Cotação rápida e Central de Fechamento). O 88001 é uma compra antiga do cliente 9001.
 const PEDIDOS = [{ id: 88001, numero: 301, data: diasAtras(90), total: 230, contato: { id: 9001 }, observacoesInternas: "" }];
-const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 635, nome: "Orçada" }, { id: 968721, nome: "Aguardando consultor" }, { id: 449531, nome: "Liberado p/ Negociação" }, { id: 42609, nome: "Aguardando aprovação" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }];
+const SITUACOES = [{ id: 632, nome: "Em aberto" }, { id: 41403, nome: "Montar equipamento" }, { id: 44931, nome: "Sucata" }, { id: 635, nome: "Orçada" }, { id: 968721, nome: "Aguardando consultor" }, { id: 449531, nome: "Liberado p/ Negociação" }, { id: 42609, nome: "Aguardando aprovação" }, { id: 9002, nome: "Aprovada" }, { id: 9003, nome: "Consertar equipamento" }, { id: 9012, nome: "Impedida" }, { id: 9013, nome: "Não aprovada" }];
 const DEPOSITOS = [{ id: 1, descricao: "Geral", situacao: 1, padrao: true }, { id: 2, descricao: "Oficina", situacao: 1 }];
 
 function json(res, status, corpo) {

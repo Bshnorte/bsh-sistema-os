@@ -7,12 +7,11 @@ import type { Contato } from "@/lib/painel-contatos";
 // Contatos registrados no Painel. Tabela própria (painel_contatos), sem acesso pelo navegador.
 export type LinhaContato = {
   id: number; bling_id: number; numero: string; fila: string; resultado: string; dia: string | null; motivo: string | null; obs: string | null;
-  volta_em: string | null; feito_por: string; feito_em: string;
+  volta_em: string | null; feito_por: string; feito_em: string; objecoes?: string[] | null;
 };
-export const COLUNAS_CONTATO = "id, bling_id, numero, fila, resultado, dia, motivo, obs, volta_em, feito_por, feito_em";
 
 export const paraTela = (l: LinhaContato, nomes: ReadonlyMap<string, string>): Contato => ({
-  id: Number(l.id), bling_id: Number(l.bling_id), numero: l.numero, fila: l.fila, resultado: l.resultado, dia: l.dia, motivo: l.motivo, obs: l.obs, volta: l.volta_em,
+  id: Number(l.id), bling_id: Number(l.bling_id), numero: l.numero, fila: l.fila, resultado: l.resultado, dia: l.dia, motivo: l.motivo, obs: l.obs, volta: l.volta_em, objecoes: l.objecoes ?? [],
   por: l.feito_por, quem: nomes.get(l.feito_por) ?? "Usuário", quando: diaManaus(l.feito_em),
   hora: new Date(l.feito_em).toLocaleTimeString("pt-BR", { timeZone: "America/Manaus", hour: "2-digit", minute: "2-digit" }),
 });
@@ -26,7 +25,7 @@ export async function carregarContatos(osAbertas: ReadonlySet<number> | PromiseL
   const linhas: LinhaContato[] = [];
   const desde = somarDias(hoje, -365);
   for (let de = 0; ; de += 1000) {
-    const { data, error } = await admin.from("painel_contatos").select(COLUNAS_CONTATO).is("desfeito_em", null).gte("feito_em", `${desde}T00:00:00Z`).order("id", { ascending: false }).range(de, de + 999);
+    const { data, error } = await admin.from("painel_contatos").select("*").is("desfeito_em", null).gte("feito_em", `${desde}T00:00:00Z`).order("id", { ascending: false }).range(de, de + 999);
     if (error) { console.error("[painel] contatos:", error.message); return null; }
     linhas.push(...((data ?? []) as LinhaContato[]));
     if (!data || data.length < 1000) break;
