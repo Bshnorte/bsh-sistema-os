@@ -18,8 +18,8 @@ const pedirIa = async (corpo: object, signal: AbortSignal): Promise<Volta> => {
   return r.ok ? r.json() : { erro: "A IA não respondeu agora. Tente de novo em instantes." };
 };
 
-export function Busca({ linhas, texto, mudar, abrir, fazer, liberar, mandar, ocupado }: {
-  linhas: LinhaOs[]; texto: string; mudar: (t: string) => void; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; liberar: (id: number) => void; mandar: (id: number) => void; ocupado: boolean;
+export function Busca({ chave, linhas, texto, mudar, abrir, fazer, liberar, mandar, ocupado }: {
+  /** A chave Congelada da OS. */ chave: (id: number) => React.ReactNode; linhas: LinhaOs[]; texto: string; mudar: (t: string) => void; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; liberar: (id: number) => void; mandar: (id: number) => void; ocupado: boolean;
 }) {
   const [aberta, setAberta] = useState(false), [todas, setTodas] = useState(false), [feito, setFeito] = useState<Feito | null>(null), [lendo, setLendo] = useState<{ v: string; ia: boolean } | null>(null);
   const campo = useRef<HTMLInputElement>(null), caixa = useRef<HTMLElement>(null), vez = useRef<AbortController | null>(null), antes = useRef<{ pergunta: string; resposta: string } | null>(null);
@@ -70,7 +70,7 @@ export function Busca({ linhas, texto, mudar, abrir, fazer, liberar, mandar, ocu
             <>
               {r?.titulo && <p className="of-fr">{r.titulo}</p>}
               {r?.texto && <p className="of-ia" data-teste="resposta-ia">{r.texto}</p>}
-              {ficha && <Ficha l={ficha} frase={r?.titulo ?? ""} abrir={abrir} fazer={fazer} ocupado={ocupado} />}
+              {ficha && <Ficha chave={chave(ficha.id)} l={ficha} frase={r?.titulo ?? ""} abrir={abrir} fazer={fazer} ocupado={ocupado} />}
               {lendo?.v === v && lendo.ia && <p className="of-s">Lendo os registros para responder. Pode levar meio minuto. <button type="button" className="of-ln" onClick={parar}>Parar</button></p>}
               {resp?.motivo && <p>{resp.motivo}</p>}
               {resp?.erro && <p className="of-r">{resp.erro}</p>}
@@ -93,7 +93,7 @@ export function Busca({ linhas, texto, mudar, abrir, fazer, liberar, mandar, ocu
 }
 
 /** Tudo o que se pergunta sobre uma OS, sem abrir nada. */
-function Ficha({ l, frase, abrir, fazer, ocupado }: { l: LinhaOs; frase: string; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean }) {
+function Ficha({ chave, l, frase, abrir, fazer, ocupado }: { chave: React.ReactNode; l: LinhaOs; frase: string; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean }) {
   const dados: [string, React.ReactNode][] = [["Local", l.local ?? "sem local"], ["Sacola", l.sacola != null || l.pecas?.[0] ? <BotaoSacola id={l.id} os={l.n} n={l.sacola} cheia={Boolean(l.pecas && l.pecas[0] >= l.pecas[1])} /> : "–"]];
   if (l.lavada != null) dados.push(["Lavada", l.lavada ? "sim" : "não"]);
   if (l.pecas?.[1]) dados.push(["Peças", `${l.pecas[0]} de ${l.pecas[1]} na sacola`]);
@@ -101,7 +101,7 @@ function Ficha({ l, frase, abrir, fazer, ocupado }: { l: LinhaOs; frase: string;
   if (l.slot) dados.push(["Próximo serviço", l.slot.texto]);
   return (
     <div className="of-ficha" data-teste="ficha">
-      <div className="of-ft"><button type="button" className="of-num" onClick={() => abrir(l.id)}>{l.n}</button><span><b>{l.maq}</b><small>{l.cli}</small></span>{l.situacao && <span className="of-tg">{l.situacao}</span>}<Selo l={l} /></div>
+      <div className="of-ft">{chave}<button type="button" className="of-num" onClick={() => abrir(l.id)}>{l.n}</button><span><b>{l.maq}</b><small>{l.cli}</small></span>{l.situacao && <span className="of-tg">{l.situacao}</span>}<Selo l={l} /></div>
       <dl>{dados.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>
       {l.segura && !frase.includes(l.segura.que) && <p><b>O que segura:</b> {l.segura.que}. <b>Quem resolve:</b> {l.segura.quem}.</p>}
       <div className="of-acoes">{l.acao && <button type="button" className={`of-b${l.acao.tipo === "liberar" ? "" : " p"}`} disabled={ocupado} onClick={() => fazer(l)}>{l.acao.texto}</button>}<button type="button" className="of-b" onClick={() => abrir(l.id)}>Abrir a OS</button></div>

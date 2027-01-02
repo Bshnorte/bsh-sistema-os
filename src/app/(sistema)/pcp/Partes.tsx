@@ -1,5 +1,6 @@
 "use client";
 
+import { ChaveGelo, DadosGelo } from "./Gelo";
 import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { MOTIVOS_IMPEDIDA, podeImpedir } from "@/lib/oficina";
@@ -86,8 +87,8 @@ function VoltarParaOrcada({ id, pecas, acao, fechar }: { id: number; pecas: NonN
 }
 
 /** Tudo da OS para o PCP, sem valores: peças, combinado, relatório, histórico e o que dá para mudar. */
-export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar, mud, extra }: {
-  os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void;
+export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, separar, congelar, mud, extra }: {
+  os: OsVista; fechar: () => void; acao: Acao; mudar?: boolean; impedir?: boolean; separar?: () => void; /** Abre a janela da chave Congelada. */ congelar?: () => void;
   /** Na Programação: a mesma janela do efeito da tela, e o horário com cadeado. */
   mud?: ReturnType<typeof useMudar>; extra?: React.ReactNode;
 }) {
@@ -108,6 +109,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
     <Janela titulo={`OS ${os.n}, ${os.maq}`} fechar={fechar}>
       <p>{os.cli}. <b>{os.saida[0].toUpperCase()}{os.saida.slice(1)}</b>{os.critica && <span className="of-r"> · {os.critica}</span>}</p>
       <p className="of-s">{os.sit.texto}. Lavagem: {os.lavagem}. {os.trabalho.rotulo}: {os.trabalho.texto}.</p>
+      {congelar && (os.gelo || os.congela) && <div className="of-acoes of-gelada"><ChaveGelo os={os} congela={os.congela} acao={acao} abrir={congelar} />{os.gelo ? <><DadosGelo gelo={os.gelo} /><button type="button" className="of-b" onClick={congelar}>Mudar o prazo</button></> : <span>Congelada</span>}</div>}
       {mudar && (
         <div className="of-acoes">
           {separar && temPicking(os) && <button type="button" className="of-b p" onClick={separar} data-teste="os-picking">{os.sacola == null ? "Separar e imprimir o picking" : `Abrir a sacola S${os.sacola} e o picking`}</button>}
@@ -115,7 +117,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
             <label htmlFor="of-hora">Hora de saída</label><input id="of-hora" placeholder="10:30" value={hora} onChange={(e) => setHora(e.target.value)} />
             <button className="of-b" disabled={acao.ocupado}>Salvar</button>
           </form>
-          <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => pedir({ tipo: "frente", id: os.id, sim: !os.prioridade }, fechar)} data-teste="os-frente">{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>
+          {!os.gelo && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => pedir({ tipo: "frente", id: os.id, sim: !os.prioridade }, fechar)} data-teste="os-frente">{os.prioridade ? "Voltar à ordem normal" : "Passar na frente"}</button>}
           {os.sacolaVazia && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSacola(os.id), fechar)} data-teste="os-liberar">Liberar a sacola S{os.sacola}</button>}
           {os.st === "separar" && !os.esperaLavar && !os.completa && <button type="button" className="of-b" disabled={acao.ocupado} onClick={() => acao.rodar(() => liberarSemPeca(os.id), fechar)}>Liberar sem a peça</button>}
         </div>

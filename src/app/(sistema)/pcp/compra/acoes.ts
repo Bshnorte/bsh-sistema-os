@@ -23,7 +23,7 @@ import { lerConversa, type Mensagem } from "@/lib/conversa-kommo";
 import { INSTRUCOES_RESPOSTA, lerDaIa, MAX_ANEXOS, pedidoNaConversa, pedidoQueNaoChegou, respostaNaConversa, textoParaLer, tipoDoArquivo, type AnexoDele, type Lida } from "@/lib/resposta-fornecedor";
 import { CONTATO_FORNECEDOR, enviarPedidoPeloKommo, PEDIDO_EM_TESTE } from "@/lib/pedido-kommo";
 import { presaNoHunter } from "@/lib/hunter-reservas";
-import { dentroDoCorte, falta, porSaida } from "@/lib/oficina";
+import { dentroDoCorte, falta, fase, porSaida } from "@/lib/oficina";
 import { chegou, comprou } from "@/lib/entradas-servidor";
 import type { R } from "../acoes";
 
@@ -88,6 +88,7 @@ export async function osNoLote(id: number, osId: number, sim: boolean): Promise<
     }
     const o = of.entrada.os.find((x) => x.id === osId);
     if (!o) throw new Aviso("Esta OS não está mais na oficina.");
+    if (o.st === "congelada") throw new Aviso(`A OS ${o.n} está congelada. Descongele antes de comprar.`);
     const n = await porNoLote(admin, l.id, paraItem(o));
     if (!n) throw new Aviso("Esta OS não tem peça livre para comprar. Ela pode estar em outro lote.");
     return { ok: `OS ${o.n} no lote ${id}.` };
@@ -96,7 +97,7 @@ export async function osNoLote(id: number, osId: number, sim: boolean): Promise<
 /** Pelo painel: põe as peças que faltam das OS marcadas no lote aberto. */
 export async function comprarDasOs(ids: number[]): Promise<R & { lote?: number }> {
   return agir<R & { lote?: number }>(async ({ eu, admin, of }) => {
-    const itens = of.entrada.os.filter((o) => ids.includes(o.id)).sort(porSaida).flatMap(paraItem);
+    const itens = of.entrada.os.filter((o) => ids.includes(o.id) && o.st !== "congelada").sort(porSaida).flatMap(paraItem);
     if (!itens.length) throw new Aviso("Nenhuma peça a comprar nestas OS. Separe primeiro e marque o que não tem.");
     const lote = await loteQueRecebe(admin, eu.id), n = await porNoLote(admin, lote, itens);
     return { lote, ok: `${n} peça${n === 1 ? "" : "s"} no lote ${lote}.` };
@@ -684,7 +685,7 @@ export async function chegouCompra(id: number, fornecedor: string, veio: Record<
         if (i.hunterOs) await admin.from("hunter_pecas_usadas").upsert({ os_bling_id: i.hunterOs, codigo: i.usado || i.codigo, destino_os_bling_id: i.os, nao_serve: false, usado_por: eu.id }, { onConflict: "os_bling_id,codigo" });
         if (i.hunterOs) { const nota = await anotarDoacao({ doadora: i.hunterOs, codigo: i.usado || i.codigo, destino: i.os, quem: eu.nome }); if (nota) notas.push(nota); }
         if (impedida) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o!.n}, que está impedida. Guarde no estoque.`, { os: o!.n });
-        else if (o?.st === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
+        else if (o && fase(o) === "separar" && !o.esperaLavar) await darSacola(admin, o.id);
         else if (o) await avisarEquipe("pcp", `Chegou ${i.nome} da OS ${o.n}, que já está na oficina. Leve para a bancada.`, { os: o.n });
         await registrar(admin, primeiro(eu.nome), `Chegou ${i.nome}, ${un(i.qtd)}, ${origem}`, { id: i.os, chave: i.chave, lote: id });
       }

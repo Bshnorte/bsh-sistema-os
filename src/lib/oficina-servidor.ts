@@ -3,6 +3,7 @@ import { comVez } from "@/lib/vez-da-os";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
+import { geloVale, podeCongelar } from "@/lib/congelamento";
 import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
 import { primeiraLinha, lerMarca } from "@/lib/padronizacao";
 import { chaveDaPeca, montarPecas } from "@/lib/pecas-da-os";
@@ -15,7 +16,7 @@ import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
-  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
+  AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, fase, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Os, type Pessoa, type Quadro, type RegrasOficina, type Tipo, type Travas,
 } from "@/lib/oficina";
 
@@ -32,6 +33,8 @@ export type Oficina = {
   entrada: Entrada;
   ausencias: { pessoa: string; dia: string; motivo: string; horas: [number, number] | null }[];
   avisadas: number[];
+  /** O SQL do congelamento (01/2027) ainda não foi rodado: a chave avisa em vez de gravar. */
+  semGelo: boolean;
   /** O SQL da Programação nova (cadeado, falta de parte do dia, pedido) ainda não foi rodado. */
   semProgramacao: boolean;
   /** Venda nova ou data mudada que faria um cliente esperar: fora da conta até o gestor decidir. */
@@ -49,7 +52,7 @@ async function emLotes<T>(ids: number[], ler: (lote: number[]) => PromiseLike<{ 
 }
 
 const vazia = (erro: string | null, semSql: boolean): Oficina => ({
-  semSql, erro, ausencias: [], avisadas: [], semProgramacao: false, chegadas: new Map(),
+  semSql, erro, ausencias: [], avisadas: [], semGelo: false, semProgramacao: false, chegadas: new Map(),
   entrada: { os: [], emCurso: [], equipe: [], cal: { feriados: new Set(), ausencias: new Map() }, regras: REGRAS_INICIAIS, agora: minutoManaus(new Date()), travas: {} },
 });
 
@@ -60,7 +63,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
   try {
     const hojeMin = minutoManaus(new Date());
     const desde = new Date((Math.floor(hojeMin / 1440) - 7) * 86400000).toISOString().slice(0, 10);
-    const [eq, osR, params, travasR, faltas, abertos, { data: presas }] = await Promise.all([
+    const [eq, osR, params, travasR, faltas, abertos, { data: presas }, gelos] = await Promise.all([
       admin.from("oficina_equipe").select("id, nome, papel, coordenador").eq("ativo", true).order("ordem"),
       admin.from("os_bling").select("bling_id, numero, data, data_prevista, situacao_nome, equipamento, cliente_id, contato_bling_id, observacoes_internas")
         .not("situacao_id", "in", `(${SITUACOES_FINAIS.join(",")})`)
@@ -71,9 +74,14 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       admin.from("oficina_ausencias").select("*").gte("dia", desde).order("dia"),
       admin.from("oficina_trabalhos").select("bling_id, tipo, pessoa, inicio").is("fim", null),
       admin.from("oficina_os").select("bling_id").not("sacola", "is", null),
+      admin.from("oficina_congelamentos").select("bling_id, ate, motivo, em, usuarios!oficina_congelamentos_por_fkey(nome)").is("liberada_em", null).limit(1000),
     ]);
     if (eq.error) return vazia(tabelaFaltando(eq.error) ? null : "Não consegui ler a oficina agora. Tente atualizar.", tabelaFaltando(eq.error));
     if (osR.error) throw new Error(osR.error.message);
+    // Sem ler os congelamentos, uma congelada voltaria para a fila calada: melhor não mostrar nada.
+    if (gelos.error && !tabelaFaltando(gelos.error)) throw new Error(gelos.error.message);
+    const trabalhando = new Set((abertos.data ?? []).map((t) => Number(t.bling_id)));
+    const gelo = new Map((gelos.data ?? []).filter((g) => geloVale(g.ate as string | null, hojeMin) && !trabalhando.has(Number(g.bling_id))).map((g) => [Number(g.bling_id), g]));
     const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila);
     const ids = linhas.map((o) => Number(o.bling_id));
     const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
@@ -141,10 +149,13 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       // Venceu há mais de 5 dias: fora da conta até haver nova data, combinada pelo consultor (gestor, 26/12).
       if (dataVelha(o, hojeMin)) { const nova = proposta && diaDoIso(proposta) >= diaDe(hojeMin) ? proposta : null; o.dataFila = nova; if (nova) o.novaData = nova; }
       if (!o.mudarNoBling && deveAguardar(o)) o.mudarNoBling = AGUARDANDO;
+      // Congelada (gestor, 01/01/2027): sai de tudo o que olha a fase, e guarda a fase para onde volta.
+      const g = gelo.get(id);
+      if (g && podeCongelar(o.st)) { o.gelo = { st: o.st, ate: g.ate as string | null, motivo: String(g.motivo), por: ((g.usuarios as unknown as { nome?: string } | null)?.nome ?? "").trim().split(" ")[0], em: String(g.em) }; o.st = "congelada"; o.mudarNoBling = null; }
       return o;
     });
     // A OS saiu da fila: sacola vazia fica livre; com peça, espera o PCP desfazer (sacolas-servidor.ts).
-    const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && ATIVA_NA_OFICINA.has(o.st)));
+    const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && ATIVA_NA_OFICINA.has(fase(o))));
     if (soltas.length) {
       const cheias = await admin.from("oficina_pecas").select("bling_id").eq("situacao", "ok").in("bling_id", soltas);
       const vazias = cheias.error ? [] : soltas.filter((i) => !cheias.data.some((c) => Number(c.bling_id) === i));
@@ -163,7 +174,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const entrada: Entrada = { os, emCurso, equipe, cal, regras: lerRegras(p.get("oficina")), agora: hojeMin, travas };
     const { os: osNaFila, chegadas } = receberChegadas(entrada, Date.now());
     return {
-      semSql: false, erro: null, chegadas, semProgramacao: tabelaFaltando(travasR.error),
+      semSql: false, erro: null, chegadas, semProgramacao: tabelaFaltando(travasR.error), semGelo: tabelaFaltando(gelos.error),
       ausencias: (faltas.data ?? []).filter((a) => diaDoIso(String(a.dia)) >= Math.floor(hojeMin / 1440)).map((a) => ({ pessoa: String(a.pessoa), dia: String(a.dia), motivo: String(a.motivo), horas: a.de_min == null ? null : [Number(a.de_min), Number(a.ate_min)] })),
       avisadas: avisos.map((a) => Number(String(a.chave).split(":")[1])),
       entrada: { ...entrada, os: osNaFila },

@@ -10,6 +10,7 @@ import { fecharSeparacao, liberarSemPeca, mandarParaOficina } from "../acoes";
 import { Cadeado, CorpoEfeito, useMudar } from "../Efeito";
 import { JanelaOs, JanelaSeparar } from "../Partes";
 import { BotaoSacola } from "../BotaoSacola";
+import { ChaveGelo, DadosGelo, JanelaGelo } from "../Gelo";
 import { Janela, useAcao, Vivo } from "../ui";
 import { encerrarPedido, mandarDatas, mudar, type Janela as DadosEfeito } from "./acoes";
 import { Busca, Selo } from "./Busca";
@@ -36,7 +37,7 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
   linhas: LinhaOs[]; vistas: Record<number, OsVista>; agoraPessoas: AgoraPessoa[]; prontas: { n: number; min: number }; pendencias: Pendencia[]; tempo: LinhaPessoa[]; dias: DiaTela[]; hoje: number; agora: number; vencidas: Vencida[]; cadeados: string[]; abrirDatas: boolean;
 }) {
   const router = useRouter(), acao = useAcao(), { rodar, ocupado, avisar } = acao, mud = useMudar(acao);
-  const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
+  const [aberta, setAberta] = useState<number | null>(null), [separando, setSeparando] = useState<number[] | null>(null), [gelando, setGelando] = useState<number | null>(null), [falta, setFalta] = useState(false), [datas, setDatas] = useState<number | "todas" | null>(abrirDatas ? "todas" : null);
   const [dia, setDia] = useState<number | "semana">(dias[0]?.dia ?? hoje), [filtro, setFiltro] = useState<Filtro>("todas"), [texto, setTexto] = useState(""), [tudo, setTudo] = useState(false), [todasPend, setTodasPend] = useState(false);
   // "A separar": o PCP marca as que quer separar agora (gestor, 28/12/2026). A busca só esconde linhas: as marcas ficam.
   const [marcadas, setMarcadas] = useState<number[]>([]), [qual, setQual] = useState("");
@@ -75,12 +76,13 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
   };
   const { pegar, arrastando, dica } = useArrastar({ tempo, hoje, agora, ocupado, avisar, soltar: mud.pedir });
   const vista = aberta != null ? vistas[aberta] : undefined, linha = aberta != null ? linhas.find((l) => l.id === aberta) : undefined;
+  const chave = (id: number) => vistas[id] && <ChaveGelo os={vistas[id]} congela={vistas[id].congela} acao={acao} abrir={() => setGelando(id)} />;
   const pend = todasPend ? pendencias : pendencias.slice(0, 4);
 
   return (
     <>
       <Vivo />
-      <Busca linhas={linhas} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
+      <Busca chave={chave} linhas={linhas} texto={texto} mudar={setTexto} abrir={setAberta} fazer={fazer} liberar={(id) => rodar(() => liberarSemPeca(id))} mandar={mandar} ocupado={ocupado} />
       <section className="of-cx of-ago" aria-label="Oficina agora" data-teste="agora">
         {agoraPessoas.map((a) => (
           <div key={a.id}><small>{a.nome}, {a.faz}</small>
@@ -119,7 +121,7 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
               </form>
             )}
             {!vis.length ? <p>{foraDaLista ? `A OS ${foraDaLista.n} não está em A separar${foraDaLista.situacao ? `: ${foraDaLista.situacao}` : ""}.` : aSeparar && qual.trim() ? "Nenhuma OS em A separar com essa busca." : "Nenhuma OS aqui."}</p>
-              : <Tabela l={todasAVista ? vis : vis.slice(0, 10)} abrir={setAberta} fazer={fazer} ocupado={ocupado} marca={aSeparar ? { pode: podeMarcar, sim: (id) => sel.some((l) => l.id === id), cheio: sel.length >= MAX_LOTE, mudar: marcar } : undefined} />}
+              : <Tabela l={todasAVista ? vis : vis.slice(0, 10)} abrir={setAberta} fazer={fazer} ocupado={ocupado} chave={chave} gelo={(id) => vistas[id]?.gelo ?? null} prazo={setGelando} marca={aSeparar ? { pode: podeMarcar, sim: (id) => sel.some((l) => l.id === id), cheio: sel.length >= MAX_LOTE, mudar: marcar } : undefined} />}
             {vis.length > 10 && !aSeparar && <button type="button" className="of-ln" onClick={() => setTudo(!tudo)} data-teste="mostrar-todas">{tudo ? "Mostrar menos" : `Mostrar as ${vis.length}`}</button>}
           </section>
         </div>
@@ -134,7 +136,8 @@ export function Programacao({ linhas, vistas, agoraPessoas, prontas, pendencias,
         )}
       </div>
       {arrastando && <div className="of-fant" ref={dica} />}
-      {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir separar={() => { setSeparando([vista.id]); setAberta(null); }} extra={linha && <Horario l={linha} tempo={tempo} dias={dias} pedir={mud.pedir} fechar={() => setAberta(null)} ocupado={ocupado} />} /> : mud.janela}
+      {gelando != null && vistas[gelando] && <JanelaGelo key={gelando} os={vistas[gelando]} acao={acao} fechar={() => setGelando(null)} />}
+      {vista ? <JanelaOs key={vista.id} os={vista} acao={acao} mud={mud} fechar={() => setAberta(null)} mudar={vista.st !== "orcar"} impedir congelar={() => { setGelando(vista.id); setAberta(null); }} separar={() => { setSeparando([vista.id]); setAberta(null); }} extra={linha && <Horario l={linha} tempo={tempo} dias={dias} pedir={mud.pedir} fechar={() => setAberta(null)} ocupado={ocupado} />} /> : mud.janela}
       {separando != null && <JanelaSeparar ids={separando} acao={acao} fechar={() => { const ids = separando; setSeparando(null); setMarcadas((m) => m.filter((id) => !ids.includes(id))); router.refresh(); rodar(() => fecharSeparacao(ids)); }} />}
       {falta && <Falta tempo={tempo} dias={dias} hoje={hoje} agora={agora} fechar={() => setFalta(false)} acao={acao} registrar={mud.valer} />}
       {datas != null && vencidas.length > 0 && <Datas l={datas === "todas" ? vencidas : vencidas.filter((v) => v.id === datas)} hojeIso={new Date(hoje * 86400000).toISOString().slice(0, 10)} acao={acao} fechar={() => setDatas(null)} />}
@@ -200,21 +203,21 @@ function Semana({ tempo, dias, abrir, pegar, apagado, desfazer }: Ver & { dias: 
 
 const temSacola = (o: LinhaOs) => o.sacola != null || Boolean(o.pecas?.[0]);
 type Marca = { pode: (l: LinhaOs) => boolean; sim: (id: number) => boolean; cheio: boolean; mudar: (id: number, sim: boolean) => void };
-function Tabela({ l, abrir, fazer, ocupado, marca }: { l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean; marca?: Marca }) {
+function Tabela({ l, abrir, fazer, ocupado, marca, chave, gelo, prazo }: { chave: (id: number) => React.ReactNode; gelo: (id: number) => OsVista["gelo"]; prazo: (id: number) => void; l: LinhaOs[]; abrir: (id: number) => void; fazer: (l: LinhaOs) => void; ocupado: boolean; marca?: Marca }) {
   const nada = <span className="of-s">–</span>;
   return (
     <table className="of-tb">
       <thead><tr><th>OS</th><th>Máquina</th><th>Local e sacola</th><th>Lavada</th><th>Peças</th><th>Cliente vem</th><th>Fica pronta</th><th><span className="of-oculto">O que fazer</span></th></tr></thead>
       <tbody>{l.map((o) => (
         <tr key={o.id} className={classe(o.sinal, Boolean(o.velha)).trim()} data-teste={`linha-os-${o.n}`}>
-          <td>{marca?.pode(o) && <label className="of-mk"><input type="checkbox" aria-label={`Marcar a OS ${o.n} para separar`} checked={marca.sim(o.id)} disabled={marca.cheio && !marca.sim(o.id)} onChange={(e) => marca.mudar(o.id, e.target.checked)} /></label>}<button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></td>
+          <td><span className="of-pri">{chave(o.id)}{marca?.pode(o) && <label className="of-mk"><input type="checkbox" aria-label={`Marcar a OS ${o.n} para separar`} checked={marca.sim(o.id)} disabled={marca.cheio && !marca.sim(o.id)} onChange={(e) => marca.mudar(o.id, e.target.checked)} /></label>}<button type="button" className="of-num" onClick={() => abrir(o.id)}>{o.n}</button></span></td>
           <td>{o.maq}<small>{o.cli}</small></td>
           <td data-l="Local">{o.local ? <b>{o.local}</b> : <span className="of-s">sem local</span>}{temSacola(o) && <BotaoSacola id={o.id} os={o.n} n={o.sacola} cheia={Boolean(o.pecas && o.pecas[0] >= o.pecas[1])} />}</td>
           <td data-l="Lavada">{o.lavada == null ? nada : o.lavada ? <span className="of-o">✓<span className="of-oculto"> sim</span></span> : <span className="of-s">não</span>}</td>
           <td data-l="Peças">{!o.pecas ? nada : o.pecas[0] >= o.pecas[1] ? <span className="of-o">✓<span className="of-oculto"> completas</span></span> : `${o.pecas[0]} de ${o.pecas[1]}`}</td>
           <td data-l="Cliente vem">{o.velha ? (o.velha.proposta ? <>proposta {o.velha.proposta}<small>esperando o consultor</small></> : <>venceu há {o.velha.dias} dias<small>era {o.velha.era}</small></>) : o.vem || nada}</td>
           <td data-l="Fica pronta">{o.pronta ? <span className={o.prevista ? "of-s" : ""}>{o.pronta}</span> : nada} <Selo l={o} /></td>
-          <td>{o.acao ? <button type="button" className="of-b" disabled={ocupado} onClick={() => fazer(o)}>{o.acao.texto}</button> : <span className="of-s">{o.situacao}</span>}{o.sit && o.acao && <small>{o.sit}</small>}</td>
+          <td>{gelo(o.id) ? <><DadosGelo gelo={gelo(o.id)!} /><button type="button" className="of-b" onClick={() => prazo(o.id)}>Mudar o prazo</button></> : o.acao ? <button type="button" className="of-b" disabled={ocupado} onClick={() => fazer(o)}>{o.acao.texto}</button> : <span className="of-s">{o.situacao}</span>}{o.sit && o.acao && <small>{o.sit}</small>}</td>
         </tr>
       ))}</tbody>
     </table>

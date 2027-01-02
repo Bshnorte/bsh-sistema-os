@@ -23,6 +23,7 @@ import { AvisoBaixa, type Baixa, baixaValendo, decidirDevolucao, exigirSemPedido
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { ordemRota, textoLocal } from "@/lib/rota-estoque";
 import { lerSacolaDaOs } from "@/lib/sacola-da-os";
+import { AvisoGelo, conferirGelo, congelar, descongelar } from "@/lib/congelamento-servidor";
 import { resumoParaPatricia } from "@/lib/resumo-patricia";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { criarLote, fecharSeAcabou, loteQueRecebe, porNoLote } from "@/lib/compras-servidor";
@@ -35,7 +36,7 @@ import {
 // liberadas em parametros_loja.oficina.bling_situacao (começa sem nenhuma), e nenhuma mensagem vai a cliente ou fornecedor.
 
 export type R = { ok?: string; erro?: string };
-type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Oficina; os: (id: number) => Os };
+type Ctx = { eu: UsuarioAtual; admin: ReturnType<typeof clienteAdmin>; of: Oficina; /** A OS, para mexer nela. Congelada não anda: só `osQualquer` a devolve. */ os: (id: number) => Os; osQualquer: (id: number) => Os };
 
 class Aviso extends Error {}
 
@@ -46,17 +47,22 @@ async function agir<T extends R>(fn: (c: Ctx) => Promise<T>): Promise<T | { erro
     const of = await carregarOficina();
     if (of.semSql) return { erro: "Falta rodar o SQL da Oficina no Supabase." };
     if (of.erro) return { erro: of.erro };
-    const os = (id: number) => {
+    const osQualquer = (id: number) => {
       const o = of.entrada.os.find((x) => x.id === id);
       if (!o) throw new Aviso("Esta OS não está mais na oficina. Atualize a tela.");
       return o;
     };
-    const r = await fn({ eu, admin: clienteAdmin(), of, os });
+    const os = (id: number) => {
+      const o = osQualquer(id);
+      if (o.st === "congelada") throw new Aviso(`A OS ${o.n} está congelada: ${o.gelo!.motivo}. Descongele antes.`);
+      return o;
+    };
+    const r = await fn({ eu, admin: clienteAdmin(), of, os, osQualquer });
     revalidatePath("/pcp", "layout");
     revalidatePath("/oficina", "layout");
     return r;
   } catch (e) {
-    if (e instanceof Aviso || e instanceof AvisoBaixa) return { erro: e.message };
+    if (e instanceof Aviso || e instanceof AvisoBaixa || e instanceof AvisoGelo) return { erro: e.message };
     console.error("oficina acao", e instanceof Error ? e.message : e);
     return { erro: "Não consegui salvar agora. Tente de novo." };
   }
@@ -127,8 +133,8 @@ export async function abrirOs(id: number): Promise<{ detalhe?: Detalhe; erro?: s
 }
 
 export async function anotarPeca(id: number, posicao: string, texto: string): Promise<R> {
-  return agir(async ({ eu, admin, os }) => {
-    const o = os(id), p = posicao.trim().slice(0, 30), t = texto.trim().slice(0, 500);
+  return agir(async ({ eu, admin, osQualquer }) => {
+    const o = osQualquer(id), p = posicao.trim().slice(0, 30), t = texto.trim().slice(0, 500);
     if (!p || !t) throw new Aviso("Diga o número da peça no desenho e a anotação.");
     const { error } = await admin.from("oficina_anotacoes").insert({ modelo: chaveCodigo(o.modelo || o.maq).slice(0, 60), posicao: p, texto: t, autor: primeiro(eu.nome) });
     if (error) throw new Error(error.message);
@@ -374,6 +380,7 @@ export async function mandarParaOficina(numero: string, liberar = false): Promis
     if (!n) throw new Aviso("Digite o número da OS.");
     const o = of.entrada.os.find((x) => x.n === n && x.st !== "orcar");
     if (!o) throw new Aviso(`Não achei a OS ${n} entre as aprovadas.`);
+    if (o.st === "congelada") throw new Aviso(`A OS ${n} está congelada: ${o.gelo!.motivo}. Descongele antes de entregar.`);
     if (o.st === "oficina") throw new Aviso(`A OS ${n} já está na oficina.`);
     if (o.st !== "separar") throw new Aviso(`A OS ${n} não está esperando ir para a oficina.`);
     if (o.esperaLavar) throw new Aviso(`A OS ${n} já foi mandada. Só falta lavar.`);
@@ -430,6 +437,21 @@ export async function marcarImpedida(id: number, motivo: string, texto: string):
     await avisarEquipe("consultor", `OS ${o.n}, ${o.maq}, ${o.cli}: IMPEDIDA, não dá para executar. ${m}: ${t} Fale com o cliente.`, { os: o.n, id });
     return { ok: `OS ${o.n} impedida. O comercial foi avisado.${soltas.length ? " A sacola foi para \"Sacolas a desfazer\": confirme lá a volta das peças." : ""}${compradas.length ? ` Já comprada, vai para o estoque: ${compradas.join(", ")}.` : ""}${bling ? ` ${bling}` : ""}` };
   });
+}
+
+// ───────────── congelar ─────────────
+
+/** Sem `confirmar`, só confere e conta o risco para a data combinada. Serve também para mudar o dia ou o motivo. */
+export async function congelarOs(id: number, ate: string | null, motivo: string, confirmar: boolean): Promise<R & { risco?: string }> {
+  return agir<R & { risco?: string }>(async ({ eu, admin, of, osQualquer }) => {
+    const o = osQualquer(id);
+    if (of.semGelo) throw new Aviso("Falta rodar o SQL do congelamento no Supabase.");
+    if (!confirmar) { const { risco } = await conferirGelo(admin, of, o, ate, motivo); if (risco) return { risco }; }
+    return { ok: await congelar(admin, of, o, ate, motivo, eu) };
+  });
+}
+export async function descongelarOs(id: number): Promise<R> {
+  return agir(async ({ eu, admin, osQualquer }) => ({ ok: await descongelar(admin, osQualquer(id), eu) }));
 }
 
 // ───────────── baixa nativa no Bling ─────────────
@@ -517,8 +539,8 @@ export async function sacolaUsada(id: number): Promise<R> {
 // ───────────── dados da OS que são só nossos ─────────────
 
 export async function salvarHoraSaida(id: number, texto: string): Promise<R> {
-  return agir(async ({ eu, admin, os }) => {
-    const o = os(id), t = texto.trim();
+  return agir(async ({ eu, admin, osQualquer }) => {
+    const o = osQualquer(id), t = texto.trim();
     const m = t.match(/^(\d{1,2})(?:[:h](\d{2})?)?$/i);
     if (t && (!m || Number(m[1]) > 23 || Number(m[2] ?? 0) > 59)) throw new Aviso("Escreva a hora assim: 10h ou 10:30.");
     await gravarOs(admin, id, { saida_minuto: m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : null });
@@ -534,8 +556,8 @@ export async function lerObs(id: number): Promise<Obs[]> {
   return (data ?? []) as Obs[];
 }
 export async function salvarObs(id: number, texto: string): Promise<R> {
-  return agir(async ({ eu, admin, os }) => {
-    os(id);
+  return agir(async ({ eu, admin, osQualquer }) => {
+    osQualquer(id);
     const t = texto.trim().slice(0, 1000);
     if (!t) throw new Aviso("Escreva a observação.");
     const { error } = await admin.from("oficina_obs_pcp").insert({ bling_id: id, texto: t, autor: primeiro(eu.nome) });
@@ -553,8 +575,8 @@ export async function apagarObs(obsId: number): Promise<R> {
 // ───────────── sugestões e prazo ─────────────
 
 export async function avisarConsultor(id: number): Promise<R> {
-  return agir(async ({ admin, of, os }) => {
-    const o = os(id), q = montarQuadro(of.entrada);
+  return agir(async ({ admin, of, osQualquer }) => {
+    const o = osQualquer(id), q = montarQuadro(of.entrada);
     const fim = q.pl.os.get(id)?.m?.e ?? q.pj.os.get(id)?.m?.e, c = conferirPrazo(o, q);
     const texto = o.saida
       ? `OS ${o.n}, ${o.maq}, ${o.cli}: não fica pronta no prazo (${textoSaida(o, of.entrada.agora)}).${fim ? ` Fica pronta ${quando(fim, of.entrada.agora)}.` : ""}${c && !c.possivel ? ` Primeira saída possível: ${nomeDia(c.dia, diaDe(of.entrada.agora))}.` : ""} Combine a nova data com o cliente e mude a data no Bling.`
@@ -697,6 +719,8 @@ export async function comecar(id: number, t: Tipo, pessoa: string): Promise<R> {
     if (t === "m" && p.papel === "auxiliar" && !janelas(p, diaDe(of.entrada.agora), of.entrada.cal, "m").length) throw new Aviso(`${p.nome} só monta no sábado.`);
     const { error } = await admin.from("oficina_trabalhos").insert({ bling_id: id, tipo: t, pessoa, por: eu.id });
     if (error?.code === "23505") throw new Aviso(of.entrada.emCurso.some((c) => c.pessoa === pessoa) ? `${p.nome} já está com outra máquina. Termine ou pare antes.` : `A OS ${o.n} já está com outra pessoa.`);
+    // Congelada depois que esta tela abriu: o banco não deixa começar.
+    if (/OS congelada/.test(error?.message ?? "")) throw new Aviso(`A OS ${o.n} acabou de ser congelada no PCP. Não comece.`);
     if (error) throw new Error(error.message);
     await registrar(admin, p.nome, { o: "Começou o orçamento", m: "Começou a montagem", l: "Começou a lavar", r: "Começou a remontar" }[t], { id });
     return { ok: `OS ${o.n} começou.` };

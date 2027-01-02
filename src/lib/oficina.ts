@@ -82,6 +82,8 @@ export const saiuSemUsar = (situacao: string) => /impedid|montar|remontad|n[ãa]
 export const sacolaADesfazer = (o: { ativa: boolean; situacao: string; sacola: number | null; naSacola: number }) =>
   !o.ativa && o.naSacola > 0 && (o.sacola != null || saiuSemUsar(o.situacao));
 export const ATIVA_NA_OFICINA: ReadonlySet<Estado> = new Set(["separar", "oficina", "parada"]);
+/** A fase da OS, também quando ela está congelada: a sacola e as peças continuam dela. */
+export const fase = (o: Pick<Os, "st" | "gelo">): Estado => o.gelo?.st ?? o.st;
 
 export const podeImpedir = (st: Estado) => st === "orcar" || st === "separar" || st === "oficina" || st === "parada";
 export const IMPEDIDA = "Impedida";
@@ -242,7 +244,9 @@ export type Peca = {
   /** Comprada em partes: uma parte já chegou ou já foi comprada, e o resto ainda não. */
   dividida?: boolean;
 };
-export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida";
+export type Estado = "orcar" | "separar" | "oficina" | "parada" | "remontar" | "pronta" | "impedida" | "congelada";
+/** Congelada no PCP (congelamento.ts). `st` = a fase em que ela estava e para onde volta. `ate` vazio = liberação manual. */
+export type Gelo = { st: Estado; ate: string | null; motivo: string; por: string; em: string };
 export type Os = {
   id: number; n: string; maq: string; cli: string; marca: string; modelo: string; tensao: string; bling: string;
   st: Estado;
@@ -263,6 +267,7 @@ export type Os = {
   mudou?: { tipo: "venda" | "data"; em: string; de: string | null } | null;
   /** Data vencida há mais de 5 dias: a nova data já pedida ao consultor, até ela mudar no Bling. */
   novaData?: string | null;
+  gelo?: Gelo | null;
   /** O PCP pediu para lavar esta primeiro. */
   lavarAntes?: boolean;
 };
@@ -619,7 +624,7 @@ export function montarQuadro(x: Entrada): Quadro {
 
 /** Por que a OS está crítica; "" = não está. */
 export function critica(o: Os, q: Quadro): string {
-  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || esperaRemontar(o, q.x.agora)) return "";
+  if (o.st === "pronta" || o.st === "orcar" || o.st === "impedida" || o.st === "congelada" || esperaRemontar(o, q.x.agora)) return "";
   if (o.st === "parada") return "conserto parado";
   const lim = limite(o, q.x.cal);
   if (lim == null) return "";
@@ -647,7 +652,7 @@ export const chaveAviso = (id: number, saida: string | null | undefined): string
 export type Nivel = "" | "n1" | "n2" | "cr";
 export function nivel(o: Os, q: Quadro): Nivel {
   const lim = limite(o, q.x.cal);
-  if (lim == null) return "";
+  if (lim == null || o.st === "congelada") return "";
   if (critica(o, q)) return "cr";
   const p: Pessoa = { id: "", nome: "", papel: "tecnico", coordenador: false };
   let m = 0;
@@ -663,6 +668,7 @@ export function situacao(o: Os, q: Quadro): { texto: string; tom: Tom; detalhe?:
   if (o.st === "remontar") return { texto: fazendo ? "Remontando" : "Remontar", tom: "a" };
   if (o.st === "orcar") return { texto: fazendo ? "Orçando" : "A orçar", tom: "" };
   if (o.st === "pronta") return { texto: "Pronta", tom: "o" };
+  if (o.st === "congelada") return { texto: "Congelada", tom: "", detalhe: o.gelo?.ate ? `volta ${nomeDia(diaDoIso(o.gelo.ate), diaDe(q.x.agora))}` : "até liberação manual" };
   if (o.st === "impedida") return { texto: "Impedida", tom: "r", detalhe: "não dá para executar" };
   if (o.st === "parada") return { texto: "Conserto parado", tom: "r" };
   if (o.st === "oficina") return fazendo ? { texto: "Montando", tom: "" } : completa(o) || !o.pecas.some((p) => p.sit !== "ok" && p.sit !== "") ? { texto: "Programada", tom: "" } : { texto: "Programada, peça a caminho", tom: "a" };
