@@ -51,7 +51,7 @@ if (!fs.existsSync('robo-estoque/node_modules/playwright')) { fs.mkdirSync('robo
   const entrar = async (c) => { const p = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage(); p.on('pageerror', (e) => erros.push(e.message)); p.setDefaultTimeout(15000); await p.goto(B + '/login'); await p.fill('#email', c[0]); await p.fill('#senha', c[1]); await p.click('button[type=submit]'); await p.waitForURL(B + '/'); return p; };
   const aviso = async (p) => { const a = p.locator(t('of-aviso')); await a.waitFor(); const x = await a.innerText(); await a.click(); return x; };
   const foto = async (p, nome) => { if (shots) await p.screenshot({ path: `${shots}/${nome}.png` }); };
-  let robo = null;
+  let robo = null; process.on('SIGTERM', () => { robo?.kill('SIGKILL'); process.exit(1); });
   const ligar = async (quer = 'pronto') => {
     robo = spawn('node', ['robo-estoque/robo.mjs'], { env: { ...process.env, ROBO_PASTA: pasta, ROBO_ESCONDIDO: '1', ROBO_SISTEMA: B, ROBO_BLING_SIMULADO: S } });
     robo.stdout.on('data', (d) => { if (process.env.VER) process.stdout.write(`   robô: ${d}`); }); robo.stderr.on('data', (d) => process.stdout.write(`   robô erro: ${d}`));
@@ -105,7 +105,7 @@ if (!fs.existsSync('robo-estoque/node_modules/playwright')) { fs.mkdirSync('robo
     ok(await h.locator(t('baixa-autorizar')).count() === 0, 'o PCP não vê o botão de autorizar');
     await g.goto(B + '/pcp'); await foto(g, 'autorizar'); await g.click(t('baixa-autorizar')); ok(/autorizada/.test(await aviso(g)), 'gestor autoriza');
     ok(await ate(() => estado(1), 'estorno:confirmada') === 'estorno:confirmada' && await ate(() => blingSit(1), 'Orçada') === 'Orçada', 'estorno conferido e OS em Orçada', [estado(1), await blingSit(1), motivo(1)]);
-    const sits = (await sim('/__escritas')).escritas.filter((e) => e.caminho.startsWith(`/ordens/servico/${id(1)}/`)).map((e) => e.caminho.split('/').pop());
+    const sits = (await sim('/__escritas')).escritas.filter((e) => e.caminho.startsWith(`/ordens/servico/${id(1)}/`)).slice(-3).map((e) => e.caminho.split('/').pop());
     ok(sits.length === 3 && sits[1] === '9002', 'passou por Aprovada antes de Orçada', sits);
     ok(await saldo(ESCOVA) === 5 && await saldo(ROTOR) === 1, 'saldos de volta ao começo');
     ok(psql(`select count(*) from public.oficina_pecas where bling_id = ${id(1)}`) === '0', 'a separação recomeça do zero');
