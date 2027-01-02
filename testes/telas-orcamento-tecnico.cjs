@@ -27,7 +27,7 @@ const LAUDO = 'Induzido em curto e escovas gastas. As peças listadas precisam s
   }
   // As versões não podem ser apagadas nem pelo servidor: só o dono do banco local, com os gatilhos desligados. Leva também as sobras do teste da fila.
   const limpar = async () => {
-    require('child_process').execFileSync('psql', [process.env.DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-v', 'ON_ERROR_STOP=1', '-qc', `set session_replication_role = replica; ${['os_fila', 'os_autorizacoes', 'orcamento_versoes', 'orcamentos_tecnicos', 'os_localizacoes', 'vistas_conferidas', 'oficina_trabalhos', 'oficina_eventos', 'revisoes_ia', 'os_bling_itens', 'os_bling'].map((x) => `delete from public.${x} where ${x === 'os_bling_itens' ? 'os_bling_id' : 'bling_id'} between ${T} and 1900000;`).join(' ')}`]);
+    require('child_process').execFileSync('psql', [process.env.DB_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-v', 'ON_ERROR_STOP=1', '-qc', `set session_replication_role = replica; ${['os_fila', 'os_autorizacoes', 'orcamento_versoes', 'orcamentos_tecnicos', 'os_localizacoes', 'vistas_conferidas', 'oficina_trabalhos', 'oficina_eventos', 'revisoes_ia', 'os_bling_itens', 'os_bling'].map((x) => `delete from public.${x} where ${x === 'os_bling_itens' ? 'os_bling_id' : 'bling_id'} between 100000 and 1900000;`).join(' ')}`]);
     certo(await admin.from('biblioteca_versoes').delete().eq('codigo_produto', 'ZTF226')); };
   await limpar();
   const config = async (v) => certo(await admin.from('parametros_loja').upsert({ chave: 'orcamento_tecnico', valor: { modo: 'todas', so_os: [], protecao: false, consultores: [], ...v } }));
