@@ -54,13 +54,15 @@ export function Orcamento({ id, n, pessoa, prazo, horarios, fila, trocarPara, fe
   useEffect(() => { const antes = document.activeElement as HTMLElement | null; caixa.current?.focus(); document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = ""; antes?.focus?.(); }; }, []);
 
   /** Salva o que estiver pendente. Um envio por vez: o seguinte leva tudo o que mudou no meio. */
+  const perdeu = useRef(false);
   const salvar = useCallback(async (): Promise<boolean> => {
     if (emVoo.current) await emVoo.current;
     if (!sujo.current || !atual.current) return true;
     let foi = false;
     emVoo.current = (async () => {
       const enviado = atual.current!; sujo.current = false; setSalvo("salvando");
-      const r = await salvarOrcamento(id, estaAba(), rev.current, enviado).catch(() => ({ erro: "sem internet" } as { erro: string; tipo?: string }));
+      const r = await salvarOrcamento(id, estaAba(), rev.current, enviado, perdeu.current).catch(() => ({ erro: "sem internet", tipo: "rede" } as { erro: string; tipo?: string }));
+      perdeu.current = "erro" in r && r.tipo === "rede";
       if ("revisao" in r) { rev.current = r.revisao; foi = true; if (!sujo.current) { porCopia(id, null); setSalvo("salvo"); } else porCopia(id, { revisao: r.revisao, conteudo: atual.current! }); return; }
       sujo.current = true;
       if (r.tipo === "editor" || r.tipo === "velha") setEstado({ tipo: "outro", nome: "Outra pessoa ou outra aba" });

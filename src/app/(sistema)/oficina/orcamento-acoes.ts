@@ -176,8 +176,8 @@ export async function verEquivalentes(id: number, original: { codigo: string; no
   return agir(async () => { const o = await osDe(id); return { pecas: await equivalentes({ codigo: String(original?.codigo ?? "").slice(0, 60), nome: String(original?.nome ?? "").slice(0, 200) }, { id, n: o.numero }) }; });
 }
 
-export async function salvarOrcamento(id: number, aba: string, revisao: number, conteudo: ConteudoOrc): Promise<{ revisao: number } | Falha> {
-  return agir(async () => { conferir(id, aba); return { revisao: await salvarOrc(id, aba, revisao, limpar(conteudo)) }; });
+export async function salvarOrcamento(id: number, aba: string, revisao: number, conteudo: ConteudoOrc, semResposta = false): Promise<{ revisao: number } | Falha> {
+  return agir(async () => { conferir(id, aba); return { revisao: await salvarOrc(id, aba, revisao, limpar(conteudo), semResposta === true) }; });
 }
 export async function concluirOrcamento(id: number, aba: string, revisao: number, conteudo: ConteudoOrc, pessoa: string): Promise<{ ok: string } | Falha> {
   return agir(async (eu) => {

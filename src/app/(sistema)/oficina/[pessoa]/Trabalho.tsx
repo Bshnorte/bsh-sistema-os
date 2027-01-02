@@ -62,7 +62,7 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
       ) : monta && proxima && (
         <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p>{proxima.t === "o" && proxima.prazo && <p>Prazo do orçamento: <b className={proxima.atrasado ? "of-r" : ""}>{proxima.prazo}</b></p>}<Pegar local={proxima.local} />
           <PecaACaminho item={proxima} />
-          <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => (proxima.orc ? orcar(proxima) : rodar(() => comecar(proxima.id, proxima.t, pessoa.id)))} data-teste="comecar">Começar</button>
+          <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => (proxima.orc ? orcar(proxima) : rodar(() => comecar(proxima.id, proxima.t, pessoa.id)))} data-teste="comecar">{proxima.orc ? verbo(proxima) : "Começar"}</button>
             {proxima.t === "m" && <button type="button" className="of-b" onClick={() => setJanela({ tipo: "vista", item: proxima })}>Abrir vista explodida</button>}
             {pessoa.id !== PESSOA_TESTE && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         </section>

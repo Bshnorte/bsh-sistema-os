@@ -109,7 +109,8 @@ for (const [i, modo] of [[2, "antes"], [3, "depois"]] as const) {
   ok("segunda pessoa não salva", /Outra pessoa/.test(await erroDe(() => T.salvarOrc(id, "aba2", o2.revisao, o2.conteudo))));
   const rev = await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: LAUDO });
   ok("cópia velha não salva", /mudou em outra tela/.test(await erroDe(() => T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "x" }))) && rev === 1);
-  await T.concluirOrc(id, "aba1", rev, { ...o1.conteudo, pecas: [peca()], laudo: LAUDO, laudoOk: true, local: "B-03" }, tec);
+  ok("resposta perdida: a mesma tela continua de onde parou", (await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "y" }, true)) === o1.revisao + 2);
+  await T.concluirOrc(id, "aba1", rev + 1, { ...o1.conteudo, pecas: [peca()], laudo: LAUDO, laudoOk: true, local: "B-03" }, tec);
   // A fila e uma linha da Revisão IA ao mesmo tempo: as duas ficam.
   const [, obs] = await Promise.all([T.processarFila(id), R.gravarObs(id, (t: string) => `${t}\nREVISÃO IA teste`, "REVISÃO IA teste")]);
   await vencer(); await T.processarFila(id); os = await noBling(id);

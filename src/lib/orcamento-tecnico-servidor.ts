@@ -94,8 +94,12 @@ export async function abrirOrc(blingId: number, editor: string, quem: Quem, forc
   return data as unknown as Orc;
 }
 
-export async function salvarOrc(blingId: number, editor: string, revisao: number, conteudo: ConteudoOrc): Promise<number> {
-  const { data, error } = await clienteAdmin().rpc("orc_salvar", { p_bling: blingId, p_editor: editor, p_revisao: revisao, p_conteudo: conteudo });
+/** `semResposta`: o envio anterior desta tela ficou sem resposta e pode ter entrado. */
+export async function salvarOrc(blingId: number, editor: string, revisao: number, conteudo: ConteudoOrc, semResposta = false): Promise<number> {
+  const admin = clienteAdmin(), por = (rev: number) => admin.rpc("orc_salvar", { p_bling: blingId, p_editor: editor, p_revisao: rev, p_conteudo: conteudo });
+  let { data, error } = await por(revisao);
+  // Entrou, e a pessoa continuou escrevendo: a revisão seguinte é desta mesma tela, não de outra.
+  if (semResposta && error?.message.includes("ORC_REVISAO_VELHA") && (await lerOrc(admin, blingId))?.revisao === revisao + 1) ({ data, error } = await por(revisao + 1));
   checar(error);
   return Number(data);
 }
