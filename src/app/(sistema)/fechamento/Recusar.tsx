@@ -12,7 +12,7 @@ import { reais } from "./Partes";
 type Dias = { lista: DiaDeSaida[]; daOficina: boolean };
 
 /** Não aprovado em definitivo: motivo, o que acontece com a máquina, o dia e a taxa, numa janela só. */
-export function Recusar({ o, taxa, hoje, feriados, salvou, onFechar }: { o: OsPainel; taxa: number; hoje: string; feriados: ReadonlySet<string>; salvou: (r: Recusa, id: number) => void; onFechar: () => void }) {
+export function Recusar({ o, direto, taxa, hoje, feriados, salvou, onFechar }: { o: OsPainel; /** Grava sozinho no Bling. */ direto: boolean; taxa: number; hoje: string; feriados: ReadonlySet<string>; salvou: (r: Recusa, id: number, naFila: boolean) => void; onFechar: () => void }) {
   const [motivo, setMotivo] = useState(""), [detalhe, setDetalhe] = useState(""), [destino, setDestino] = useState<Destino | "">(""), [dia, setDia] = useState("");
   const [isentar, setIsentar] = useState(false), [porque, setPorque] = useState(""), [pagamento, setPagamento] = useState<FormaPagamento | "">("");
   const [dias, setDias] = useState<Dias | null>(null), [erro, setErro] = useState(""), [salvando, setSalvando] = useState(false);
@@ -33,7 +33,7 @@ export function Recusar({ o, taxa, hoje, feriados, salvou, onFechar }: { o: OsPa
     enviando.current = true; setSalvando(true); setErro("");
     try {
       const r = await recusar(o.bling_id, p);
-      if (r.ok) return salvou(c.recusa, r.id);
+      if (r.ok) return salvou(c.recusa, r.id, r.naFila);
       setErro(r.erro);
     } catch { setErro("Sem conexão: não sei se salvou. Atualize a tela antes de tentar de novo."); }
     enviando.current = false; setSalvando(false);
@@ -41,7 +41,7 @@ export function Recusar({ o, taxa, hoje, feriados, salvou, onFechar }: { o: OsPa
   const botao = (on: boolean, clicar: () => void, texto: React.ReactNode, val: string, resto: { disabled?: boolean } = {}) => <button type="button" key={val} className={on ? "on" : ""} aria-pressed={on} onClick={() => { setErro(""); clicar(); }} data-val={val} {...resto}>{texto}</button>;
 
   return (
-    <Janela titulo="Não aprovado em definitivo" sobre={`OS ${o.numero} · ${o.cliente}`} onFechar={onFechar}>
+    <Janela titulo={direto ? "Serviço não aprovado" : "Não aprovado em definitivo"} sobre={`OS ${o.numero} · ${o.cliente}`} onFechar={onFechar}>
       <h3>Por quê?</h3>
       <div className="pn-l fc-op" role="group" aria-label="Motivo">{MOTIVOS.map((m) => botao(motivo === m, () => setMotivo(m), m, m))}</div>
       <input type="text" className="fc-campo" value={detalhe} onChange={(e) => setDetalhe(e.target.value)} maxLength={MAX_DETALHE} placeholder={motivo === "Outro" ? "Escreva o motivo" : "Detalhe, se precisar"} aria-label="Detalhe do motivo" data-teste="detalhe" />
@@ -76,7 +76,7 @@ export function Recusar({ o, taxa, hoje, feriados, salvou, onFechar }: { o: OsPa
         </>
       )}
       {erro && <p className="pn-verm" role="alert">{erro}</p>}
-      <div className="fc-pe"><small>A máquina continua na fila Recusadas até sair da loja. O Bling você muda em seguida.</small><button type="button" className="fc-b ok" disabled={salvando} onClick={gravar} data-teste="confirmar-recusa">{salvando ? "Salvando…" : "Registrar recusa"}</button></div>
+      <div className="fc-pe"><small>A máquina continua na fila Recusadas até sair da loja. {direto ? "O Bling muda sozinho, e o PCP recebe a remontagem." : "O Bling você muda em seguida."}</small><button type="button" className="fc-b ok" disabled={salvando} onClick={gravar} data-teste="confirmar-recusa">{salvando ? "Salvando…" : "Registrar recusa"}</button></div>
     </Janela>
   );
 }

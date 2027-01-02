@@ -4,6 +4,7 @@ import "../painel/painel.css";
 import "./fechamento.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { decisaoLigada, type ConfigDecisao } from "@/lib/decisao";
 import { combinadoAReceber, momentoDa, outrasDoCliente, passosDaAprovacao, resumoDaOutra, type ContaRecusada, type Recusa } from "@/lib/fechamento";
 import { novoCodigoCotacao, type ClienteCotacao } from "@/lib/cotacao";
 import { filasDeVendas, resumoDaVenda, type Venda } from "@/lib/fechamento-vendas";
@@ -17,12 +18,15 @@ import Documentos from "../painel/Documentos";
 import { abrirOs, desfazerRecusa, type OsAberta } from "./acoes";
 import { Aprovar } from "./Aprovar";
 import { ComArranjo, Mesa, Modos, MostrarFila, RecolherFila } from "./Arranjo";
-import type { RecusaFeita } from "./dados";
+import type { AprovacaoFeita, Envio, RecusaFeita } from "./dados";
+import { desfazerAprovacao, sugerirAlternativas } from "./decisao-acoes";
 import { MioloDaOs } from "./MioloDaOs";
 import { CabConversa, ComConversa, PainelConversa } from "./Conversa";
 import { FichaCliente } from "./FichaCliente";
 import { MesaVenda } from "./MesaVenda";
+import { ChaveDaDecisao, NoBling } from "./NoBling";
 import { Recusar } from "./Recusar";
+import { ServicoAprovado } from "./ServicoAprovado";
 import { acharClientes, clienteDaOs, novaVenda, type ClienteAchado } from "./vendas-acoes";
 import { Abas, Copiar, FaltaNoBling, reais } from "./Partes";
 import { mensagemDaRecusaFeita, passosDaRecusaFeita } from "./recusa-feita";
@@ -31,6 +35,8 @@ type Props = {
   hoje: string; feriados: string[]; estadia: Estadia; lista: OsPainel[]; contas: Record<number, ContaRecusada>;
   /** null = falta rodar o SQL dos contatos ou das recusas. */
   contatos: Contato[] | null; recusas: Record<number, RecusaFeita> | null;
+  /** Aprovação e recusa gravadas no Bling. null = falta rodar o SQL: a tela segue como antes. */
+  decisao: ConfigDecisao | null; aprovacoes: Record<number, AprovacaoFeita>;
   /** null = falta rodar o SQL das vendas. */
   vendas: Venda[] | null; vendaInicial: number | null; clienteInicial: string | null;
   inicial: number | null; meu: number | null; vendedores: Record<number, string>; eu: { id: string; nome: string; gestor: boolean };
@@ -49,6 +55,7 @@ export default function MesaFechamento(x: Props) {
   // O que se registra aparece na hora; a leitura nova do servidor chega depois e confirma.
   const [novos, setNovos] = useState<Contato[]>([]), [tirados, setTirados] = useState<number[]>([]);
   const [minhasRecusas, setMinhasRecusas] = useState<Record<number, RecusaFeita | null>>({});
+  const [minhasAprovacoes, setMinhasAprovacoes] = useState<Record<number, AprovacaoFeita | null>>({});
   const base = x.contatos ?? VAZIOS;
   const contatos = useMemo(() => [...novos.filter((n) => !base.some((c) => c.id === n.id)), ...base].filter((c) => !tirados.includes(c.id)), [novos, base, tirados]);
   const recusaDe = useCallback((id: number): RecusaFeita | null => (id in minhasRecusas ? minhasRecusas[id] : x.recusas?.[id] ?? null), [minhasRecusas, x.recusas]);
@@ -152,9 +159,15 @@ export default function MesaFechamento(x: Props) {
     if (r.ok) setTirados((l) => [...l, c.id]);
     setAviso(r.ok ? `OS ${c.numero}: registro desfeito.` : r.erro ?? "Não consegui desfazer.");
   };
-  const recusou = (id: number, r: Recusa, recusaId: number) => {
-    setMinhasRecusas((m) => ({ ...m, [id]: { ...r, id: recusaId, por: eu.id, quem: eu.nome, quando: hoje } }));
-    setJanela(""); setAba("recusadas"); setAviso(`OS ${o?.numero}: recusa registrada. Falta mudar no Bling.`); router.refresh();
+  const aprovou = (id: number, a: AprovacaoFeita) => { setMinhasAprovacoes((l) => ({ ...l, [id]: a })); setJanela(""); router.refresh(); };
+  const desaprovar = async (id: number, a: AprovacaoFeita) => {
+    const d = await desfazerAprovacao(a.id).catch(() => ({ ok: false, erro: "Sem conexão. Tente de novo." }));
+    if (d.ok) { setMinhasAprovacoes((l) => ({ ...l, [id]: null })); router.refresh(); }
+    setAviso(d.ok ? "Aprovação desfeita. A OS voltou para a negociação." : d.erro ?? "Não consegui desfazer.");
+  };
+  const recusou = (id: number, r: Recusa, recusaId: number, naFila: boolean) => {
+    setMinhasRecusas((m) => ({ ...m, [id]: { ...r, id: recusaId, envio: naFila ? "fila" : "mao", erro: null, por: eu.id, quem: eu.nome, quando: hoje } }));
+    setJanela(""); setAba("recusadas"); setAviso(`OS ${o?.numero}: recusa registrada.${naFila ? "" : " Falta mudar no Bling."}`); router.refresh();
   };
   const voltarAtras = async (id: number, r: RecusaFeita) => {
     const d = await desfazerRecusa(r.id).catch(() => ({ ok: false, erro: "Sem conexão. Tente de novo." }));
@@ -187,8 +200,14 @@ export default function MesaFechamento(x: Props) {
   const m = o ? momento(o) : "outra", recusa = o ? recusaDe(o.bling_id) : null, c = o ? contatoVale(o) : null, conta = o ? x.contas[o.bling_id] : undefined;
   const outras = o ? outrasDoCliente(lista, o) : [], destaOs = o ? contatos.filter((k) => k.bling_id === o.bling_id) : [];
   const acao = o ? acaoDoContato(o, hoje) : null, combinado = combinadoAReceber(recusa, o?.taxaReceber ?? null);
-  const aceitou = m === "negociar" && c?.resultado === "aceitou" && c.dia;
-  const recusaNoBling = recusa && o && (momentoDa(o) === "negociar" || (o.chave === "nao_aprovada" && recusa.destino !== "fica"));
+  const direto = Boolean(o && x.decisao && decisaoLigada(x.decisao, o.numero));
+  const aprovacao = o ? (o.bling_id in minhasAprovacoes ? minhasAprovacoes[o.bling_id] : x.aprovacoes[o.bling_id] ?? null) : null;
+  // Gravada no Bling e a OS de novo em negociação: alguém voltou lá, e a aprovação precisa ser refeita.
+  const voltou = aprovacao?.envio === "feito" && m === "negociar" && !(o && o.bling_id in minhasAprovacoes);
+  const aprovada = aprovacao && !voltou ? aprovacao : null;
+  const naTela = (a: AprovacaoFeita) => (e: { envio: Envio; erro: string | null }) => { setMinhasAprovacoes((l) => ({ ...l, [o!.bling_id]: { ...a, ...e } })); if (e.envio !== "fila") router.refresh(); };
+  const aceitou = m === "negociar" && !aprovacao && c?.resultado === "aceitou" && c.dia;
+  const recusaNoBling = recusa && recusa.envio === "mao" && o && (momentoDa(o) === "negociar" || (o.chave === "nao_aprovada" && recusa.destino !== "fica"));
 
   return (
     <ComArranjo eu={eu.id}>
@@ -200,6 +219,7 @@ export default function MesaFechamento(x: Props) {
         <div className="pn-seg fc-vistas" role="group" aria-label="Parte da tela">{([["fila", "Fila"], ["mesa", "Negociação"], ["conversa", "Conversa"]] as const).map(([v, t]) => <button type="button" key={v} className={vista === v ? "on" : ""} aria-pressed={vista === v} onClick={() => setVista(v)} data-vista={v}>{t}</button>)}</div>
       </div>
       {eu.gestor && (!x.contatos || !x.recusas || !x.vendas) && <p className="mensagem aviso pequeno" data-teste="sem-sql">Falta rodar no banco o SQL {[!x.contatos && "dos contatos (painel_contatos)", !x.recusas && "das recusas (fechamento_recusas)", !x.vendas && "das vendas (fechamento_vendas)"].filter(Boolean).join(" e ")}. Até lá, essa parte não funciona.</p>}
+      {eu.gestor && x.decisao && <ChaveDaDecisao key={JSON.stringify(x.decisao)} c={x.decisao} mudou={() => router.refresh()} />}
       <Mesa>
         <aside className="pn-cx fc-fila" aria-label="Fila">
           <MostrarFila />
@@ -245,7 +265,7 @@ export default function MesaFechamento(x: Props) {
                 <Documentos blingId={o.bling_id} numero={o.numero} docs={o.docs} pago={o.pago} falta={o.falta} conferir={o.conferirPagamento} grupo={o.grupoPagamento} />
               </header>
               <div className="fc-tira">
-                <span>{acao && !recusa ? <><strong>{acao.titulo}</strong>{acao.nota ? `: ${acao.nota}` : ""}</> : m !== "recusada" ? o.acao : null}</span>
+                <span>{acao && !recusa && !aprovacao ? <><strong>{acao.titulo}</strong>{acao.nota ? `: ${acao.nota}` : ""}</> : m !== "recusada" ? o.acao : null}</span>
                 {o.chance && <span>Chance: <strong>{o.chance.rotulo}</strong></span>}
                 {o.vendedor != null && <span>Vendedor: {x.vendedores[o.vendedor]}</span>}
                 {o.cliente_id && <button type="button" className="fc-link" onClick={() => abrirCliente(o.cliente_id!)} data-teste="ver-cliente">Ver o cliente</button>}
@@ -260,12 +280,22 @@ export default function MesaFechamento(x: Props) {
               {dados?.ok && dados.aviso && <p className="fc-nota" role="status">{dados.aviso}</p>}
 
               {m === "aguarda" && <p className="fc-faixa am" data-teste="nao-liberada"><strong>Ainda não dá para negociar.</strong> {resumoDaOutra(o)}. Não passe valor ao cliente antes de a OS ficar em Liberado para negociação.</p>}
+              {aprovada && (
+                <div className="fc-faixa vd" data-teste="aprovada">
+                  <p><strong>Cliente aprovou por {reais(aprovada.valor)}, retirada {diaBr(aprovada.dia, hoje)}</strong> · {aprovada.condicao}{aprovada.brinde ? ` · brinde: ${aprovada.brinde}` : ""}</p>
+                  <p>Recebido: {reais(aprovada.jaPago + aprovada.recebido)}. {aprovada.aReceber > 0 ? `A receber: ${reais(aprovada.aReceber)} em ${diaBr(aprovada.receberEm!, hoje)}. ` : ""}<small>Registrado por {aprovada.quem}, {diaBr(aprovada.quando, hoje)}</small>
+                    {(eu.gestor || (aprovada.por === eu.id && aprovada.quando === hoje)) && <button type="button" className="fc-link" onClick={() => desaprovar(o.bling_id, aprovada)} data-teste="desfazer-aprovacao">Desfazer</button>}</p>
+                  <NoBling key={aprovada.id} tipo="aprovacao" id={aprovada.id} blingId={o.bling_id} envio={aprovada.envio} erro={aprovada.erro} mudou={naTela(aprovada)} />
+                </div>
+              )}
+              {voltou && <p className="fc-faixa am" data-teste="voltou"><strong>Esta OS já tinha sido aprovada</strong> por {reais(aprovacao!.valor)}, em {diaBr(aprovacao!.quando, hoje)}, e voltou para a negociação no Bling. Registre a nova decisão.</p>}
               {aceitou && <FaltaNoBling titulo={`Cliente aceitou, retirada ${diaBr(c.dia!, hoje)}`} blingId={o.bling_id} passos={passosDaAprovacao(c.dia!)} />}
               {recusa && (
                 <div className="fc-faixa vm" data-teste="recusa">
                   <p><strong>{recusa.destino === "fica" ? "Recusada: a máquina fica com a BSH" : `Recusada: ${recusa.destino === "motoboy" ? "motoboy leva" : "cliente busca"} ${diaBr(recusa.dia!, hoje)}`}</strong> · {recusa.motivo}{recusa.detalhe ? ` (${recusa.detalhe})` : ""}</p>
                   <p>{recusa.isenta ? `Taxa isenta: ${recusa.porqueIsentou}. ` : ""}{combinado > 0 ? `A receber: ${reais(combinado)}${recusa.motoboy ? " com o motoboy" : ""}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}. ` : conta ? `${conta.aviso}. ` : ""}<small>Registrado por {recusa.quem}, {diaBr(recusa.quando, hoje)}</small>
                     {(eu.gestor || (recusa.por === eu.id && recusa.quando === hoje)) && <button type="button" className="fc-link" onClick={() => voltarAtras(o.bling_id, recusa)} data-teste="desfazer-recusa">Desfazer</button>}</p>
+                  {recusa.envio !== "mao" && <NoBling key={recusa.id} tipo="recusa" id={recusa.id} blingId={o.bling_id} envio={recusa.envio} erro={recusa.erro} mudou={(e) => { setMinhasRecusas((l) => ({ ...l, [o.bling_id]: { ...recusa, ...e } })); if (e.envio !== "fila") router.refresh(); }} />}
                 </div>
               )}
               {recusaNoBling && <FaltaNoBling titulo="Falta mudar no Bling" blingId={o.bling_id} {...passosDaRecusaFeita(recusa)} />}
@@ -274,12 +304,12 @@ export default function MesaFechamento(x: Props) {
               {m === "recusada" && !recusa && <p className="fc-faixa vm"><strong>Recusada no Bling.</strong> {combinado > 0 ? `Taxa de análise a receber: ${reais(combinado)}. ` : ""}{conta?.estadia ? `Estadia até hoje: ${reais(conta.estadia)}.` : conta ? `${conta.aviso}.` : ""}</p>}
 
               <MioloDaOs key={o.bling_id} o={o} dados={dados} mostraValor={m !== "aguarda"} gestor={eu.gestor} reler={() => setVez((v) => v + 1)}
-                contatos={destaOs.length > 0 && <><h3>Contatos desta OS</h3><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa ? () => setAviso("Para desfazer, use o Desfazer da recusa.") : desfazer} /><h3>Andamento</h3></>} />
+                contatos={destaOs.length > 0 && <><h3>Contatos desta OS</h3><Linhas contatos={destaOs} hoje={hoje} eu={eu.id} gestor={eu.gestor} desfazer={recusa || aprovada ? () => setAviso(`Para desfazer, use o Desfazer da ${recusa ? "recusa" : "aprovação"}.`) : desfazer} /><h3>Andamento</h3></>} />
 
-              <footer className="fc-pe">
-                {(m === "negociar" || m === "recusada") && x.recusas && x.contatos && !recusa && dados?.ok && dados.podeRecusar && <button type="button" className="fc-b" onClick={() => setJanela("recusar")} data-teste="recusar">Não aprovado em definitivo</button>}
-                {x.contatos && assuntoDe(o) && !recusa && <button type="button" className="fc-b" onClick={() => setJanela("contato")} data-teste="registrar">{m === "negociar" ? "Combinar retorno" : "Registrar contato"}</button>}
-                {m === "negociar" && x.contatos && !aceitou && <button type="button" className="fc-b ok" onClick={() => setJanela("aprovar")} data-teste="aprovar">Cliente aprovou</button>}
+              <footer className={`fc-pe${direto && m === "negociar" ? " fc-decidir" : ""}`}>
+                {(m === "negociar" || m === "recusada") && x.recusas && x.contatos && !recusa && !aprovada && dados?.ok && dados.podeRecusar && <button type="button" className={`fc-b${direto ? " nao" : ""}`} onClick={() => setJanela("recusar")} data-teste="recusar">{direto ? "Serviço não aprovado" : "Não aprovado em definitivo"}</button>}
+                {x.contatos && assuntoDe(o) && !recusa && !aprovada && <button type="button" className="fc-b" onClick={() => setJanela("contato")} data-teste="registrar">{m !== "negociar" ? "Registrar contato" : direto ? "Em negociação" : "Combinar retorno"}</button>}
+                {m === "negociar" && x.contatos && !aceitou && !aprovada && <button type="button" className="fc-b ok" onClick={() => setJanela("aprovar")} data-teste="aprovar">{direto ? "Serviço aprovado" : "Cliente aprovou"}</button>}
               </footer>
             </section>
 
@@ -298,9 +328,10 @@ export default function MesaFechamento(x: Props) {
         )}
       </Mesa>
 
-      {o && !foco && janela === "contato" && <Registrar o={o} feriados={feriados} hoje={hoje} eu={eu.id} gestor={eu.gestor} contatos={destaOs} desfazer={desfazer} salvou={registrou} onFechar={() => setJanela("")} />}
-      {o && !foco && janela === "aprovar" && <Aprovar o={o} combinado={dados?.ok && !dados.combinado?.mudou ? dados.combinado?.c ?? null : null} hoje={hoje} feriados={feriados} salvou={registrou} onFechar={() => setJanela("")} />}
-      {o && !foco && janela === "recusar" && dados?.ok && <Recusar o={o} taxa={dados.taxa} hoje={hoje} feriados={feriados} salvou={(r, id) => recusou(o.bling_id, r, id)} onFechar={() => setJanela("")} />}
+      {o && !foco && janela === "contato" && <Registrar o={o} soNaCentral={direto} sugerir={direto && m === "negociar" ? (l) => sugerirAlternativas(o.bling_id, l) : undefined} feriados={feriados} hoje={hoje} eu={eu.id} gestor={eu.gestor} contatos={destaOs} desfazer={desfazer} salvou={registrou} onFechar={() => setJanela("")} />}
+      {o && !foco && janela === "aprovar" && direto && <ServicoAprovado o={o} hoje={hoje} feriados={feriados} salvou={(a) => aprovou(o.bling_id, a)} onFechar={() => setJanela("")} />}
+      {o && !foco && janela === "aprovar" && !direto && <Aprovar o={o} combinado={dados?.ok && !dados.combinado?.mudou ? dados.combinado?.c ?? null : null} hoje={hoje} feriados={feriados} salvou={registrou} onFechar={() => setJanela("")} />}
+      {o && !foco && janela === "recusar" && dados?.ok && <Recusar o={o} direto={direto} taxa={dados.taxa} hoje={hoje} feriados={feriados} salvou={(r, id, naFila) => recusou(o.bling_id, r, id, naFila)} onFechar={() => setJanela("")} />}
       {aviso && <div className="pn-aviso" role="status" data-teste="aviso">{aviso}</div>}
     </div>
     </ComArranjo>

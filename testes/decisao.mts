@@ -3,6 +3,8 @@ import { alvoDaAprovacao, camposDoValor, comLinhas, conferirAprovacao, decisaoLi
 import { diasDaEntrega } from "../src/lib/data-entrega.ts";
 import { minutoManaus, montarQuadro, REGRAS_INICIAIS, type Calendario, type Os, type Pessoa } from "../src/lib/oficina.ts";
 import { canonicoDaOs, type OsDoBling } from "../src/lib/orcamento-tecnico.ts";
+import { conferirContato } from "../src/lib/painel-contatos.ts";
+import { previsaoDeCaixa, type AReceber } from "../src/lib/previsao-caixa.ts";
 import { lerPagamento } from "../src/lib/painel.ts";
 
 let n = 0, ruins = 0;
@@ -55,6 +57,16 @@ const passo = { base, canonico: alvo, destino: 647, origens: [449531, 42609], ad
 ok(passoDaDecisao(passo) === "gravar" && passoDaDecisao({ ...passo, agora: alvo, obsCertas: true, dataCerta: true }) === "situacao" && passoDaDecisao({ ...passo, agora: alvo, obsCertas: true, dataCerta: true, situacao: 647 }) === "pronto", "gravar, situação, pronto");
 ok(passoDaDecisao({ ...passo, agora: alvo, obsCertas: true, dataCerta: true, situacao: 700 }) === "pronto", "a oficina já andou: não volta a situação");
 ok(passoDaDecisao({ ...passo, agora: canonicoDaOs(os({ total: 450 })) }) === "divergente" && passoDaDecisao({ ...passo, situacao: 635 }) === "divergente", "mudou no meio: para");
+
+// Negociação: objeções e próximo contato
+const neg = conferirContato({ fila: "ap", resultado: "caro", objecoes: ["Quer parcelar", "inventada"], proximo: "2027-01-21" }, hoje, fer);
+ok(neg.ok && neg.volta === "2027-01-21" && neg.objecoes.join() === "Quer parcelar", "próximo contato no dia escolhido, só objeção conhecida", neg);
+ok(!conferirContato({ fila: "ap", resultado: "caro", proximo: "2027-01-20" }, hoje, fer).ok && conferirContato({ fila: "ap", resultado: "retorno", dia: "2027-01-14", proximo: "2027-01-21" }, hoje, fer).ok, "loja fechada não vale; retorno usa o dia dele");
+
+// Caixa
+const rec = (x: Partial<AReceber>): AReceber => ({ blingId: 1, numero: "1", cliente: "", tipo: "aprovada", valor: 100, entrou: 0, dia: hoje, conferir: false, ...x });
+const cx = previsaoDeCaixa([rec({}), rec({ dia: "2027-01-10", entrou: 30 }), rec({ dia: "2027-02-01", valor: 50.1 }), rec({ entrou: 100 }), rec({ dia: null, valor: 7 })], hoje);
+ok(cx.total === 227.1 && cx.faixas.map((f) => `${f.chave}${f.total}`).join() === "atrasado70,semana100,depois50.1,sem_dia7", "caixa por dia, sem o que já entrou", cx);
 
 // Datas: oficina de mentira, com três pessoas
 const cal: Calendario = { feriados: fer, ausencias: new Map() }, agora = minutoManaus(`${hoje}T08:00:00-04:00`);

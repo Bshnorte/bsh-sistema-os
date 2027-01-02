@@ -1,3 +1,4 @@
+import { lerConfigDecisoes } from "@/lib/decisao-servidor";
 import { exigirComercial } from "@/lib/usuario";
 import { hojeManaus } from "@/lib/atendimento";
 import { lerLocais } from "@/lib/local-maquina";
@@ -24,7 +25,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
   const p = await searchParams;
   const hoje = hojeManaus();
   const painel = carregarPainel();
-  const [dados, pref, encerradas, resultado, contatos, locais, usuarios, retiradas, saldos] = await Promise.all([
+  const [dados, pref, encerradas, resultado, contatos, locais, usuarios, retiradas, saldos, decisao] = await Promise.all([
     painel, preferenciasDoUsuario(usuario.id), contarEncerradas(),
     carregarResultado(hoje).catch((e) => { console.error("[painel] metas:", e instanceof Error ? e.message : e); return null; }),
     carregarContatos(painel.then((d) => new Set(d.lista.map((o) => o.bling_id))), hoje).catch(() => null),
@@ -33,6 +34,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
     painel.then((d) => carregarRetiradas(d.lista.map((o) => o.bling_id))).catch(() => null),
     // Sem conseguir calcular, a OS pronta sai como "conferir valor".
     painel.then((d) => saldosDasProntas(d.lista, d.estadia, hoje)).catch((e) => { console.error("[painel] saldos:", e instanceof Error ? e.message : e); return null; }),
+    lerConfigDecisoes().catch(() => null),
   ]);
   const { vendedores } = dados;
   // Nenhum local lido = a leitura falhou: não escreve "sem local" em todas.
@@ -65,7 +67,7 @@ export default async function PaginaPainel({ searchParams }: { searchParams: Pro
         lista={lista} encerradas={encerradas} maxEncerradas={MAX_ENCERRADAS}
         vendedores={codigos.map((c) => ({ codigo: c, nome: vendedores.get(c)?.nome ?? nomeVendedorBling(c) ?? `Vendedor ${c}`, usuario_id: vendedores.get(c)?.usuario_id ?? null }))}
         mes={dados.mes} resultado={resultado} estadiaDesde={dados.estadia.a_partir_do_dia} cartoes={pref.cartoes} visoes={pref.visoes}
-        eu={usuario.id} contatos={contatos} retiradas={retiradas}
+        eu={usuario.id} decisao={decisao} contatos={contatos} retiradas={retiradas}
       />
 
       <details className="pn-ajuda">

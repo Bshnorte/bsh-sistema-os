@@ -109,5 +109,6 @@ const recusar = (id: number, x: object = {}) => sb.rpc("fechamento_recusar", { p
   ok("desfeita antes de ir: nada no Bling", (await noBling(d)).situacao.id === 42609 && (await escritas(d, "PUT")) === 0);
 }
 await sb.from("parametros_loja").upsert({ chave: "aprovacao_comercial", valor: antesCfg ?? { modo: "desligado", so_os: [] } });
+for (const t of ["os_fila", "fechamento_aprovacoes", "fechamento_recusas", "painel_contatos", "os_bling"]) await sb.from(t).delete().gte("bling_id", BASE).lt("bling_id", BASE + 100);
 console.log(ruins ? `\n${ruins} de ${n} com falha` : `\n${n} testes certos.`);
 process.exit(ruins ? 1 : 0);
