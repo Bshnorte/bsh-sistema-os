@@ -1,7 +1,8 @@
 import "server-only";
 import { blingGet, clienteAdmin, ErroBling, medidorBling } from "@/lib/bling";
 import { situacoesOs } from "@/lib/bling-gravacao";
-import { completarOs, guardarOs, importarUmaOs, lerDetalhe, pausa, type OsLista } from "@/lib/bling-importacao";
+import { completarOs, guardarOs, importarUmaOs, lerDetalhe, type OsLista } from "@/lib/bling-importacao";
+import { esperarQuemSalva, pausaDaRotina as pausa } from "@/lib/bling-prioridade";
 import { filaDaSituacao } from "@/lib/oficina";
 
 // Leitura rápida das OS da programação (gestor, 26/12/2026). SOMENTE LEITURA no Bling (só GET).
@@ -39,7 +40,7 @@ async function rodada(admin: Admin, soLista: boolean): Promise<ResultadoRapida> 
     const lista: NaLista[] = [];
     let inteira = false;
     for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
-      if (pagina > 1) await pausa();
+      await (pagina > 1 ? pausa() : esperarQuemSalva());
       const p = (await blingGet<{ data?: NaLista[] }>("/ordens/servico", { pagina, limite: POR_PAGINA, "idsSituacoes[]": situacoes.map(String) })).data ?? [];
       // Segurança: se o Bling ignorar o filtro, para (senão leria todas as OS).
       if (p.some((o) => o.situacao?.id !== undefined && !situacoes.includes(Number(o.situacao.id)))) throw new ErroBling("FILTRO", "O Bling não aplicou o filtro de situação; rodada interrompida.");

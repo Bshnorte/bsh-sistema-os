@@ -7,6 +7,7 @@ import { canonicoDaOs, type OsDoBling } from "@/lib/orcamento-tecnico";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
 import { limitesValidos, NOME_ESTADO, type EstadoAcao, type LimitesRisco } from "@/lib/riscos-revisao";
 import { pausa } from "@/lib/bling-importacao";
+import { esperarQuemSalva } from "@/lib/bling-prioridade";
 import { relerUmaOs } from "@/lib/bling-situacoes";
 import { situacoesOs } from "@/lib/bling-gravacao";
 import { CATEGORIA_GARANTIA } from "@/lib/os-para-bling";
@@ -737,6 +738,7 @@ export async function rodadaAutomatica(): Promise<string> {
   const feitas: string[] = [];
   for (const p of ((data ?? []) as { bling_id: number; erros: number }[]).filter((x) => !esperam.has(Number(x.bling_id))).slice(0, 5)) {
     if (Date.now() - inicio > 150_000) break; // deixa folga para a última terminar dentro do limite
+    await esperarQuemSalva();
     const r = await revisarOs(Number(p.bling_id), { origem: "auto", erroAnterior: Number(p.erros) || 0 });
     feitas.push(r.ok ? `${p.bling_id}:${r.cor}${r.movida ? "→consultor" : ""}` : `${p.bling_id}:erro`);
   }

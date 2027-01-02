@@ -1,5 +1,6 @@
 import "server-only";
 import { blingEscrever, blingGet, clienteAdmin, ErroBling } from "@/lib/bling";
+import { salvarPrimeiro } from "@/lib/bling-prioridade";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { hojeManaus, type Acessorio } from "@/lib/atendimento";
 import { paraLinha, normalizar } from "@/lib/bling-leitura";
@@ -294,8 +295,11 @@ export type Previa = {
   campos: [string, string][];
 };
 
-/** Prévia do que vai ao Bling. Nada é gravado aqui (só leituras no Bling). */
-export async function previaGravacao(ordemId: string, vendedor?: unknown, contatoEscolha?: string): Promise<Previa> {
+/** Prévia do que vai ao Bling. Nada é gravado aqui (só leituras no Bling). Passa na frente das leituras automáticas. */
+export const previaGravacao = (ordemId: string, vendedor?: unknown, contatoEscolha?: string): Promise<Previa> =>
+  salvarPrimeiro(() => montarPrevia(ordemId, vendedor, contatoEscolha));
+
+async function montarPrevia(ordemId: string, vendedor?: unknown, contatoEscolha?: string): Promise<Previa> {
   let l = await lerLinha(ordemId);
   // Tentativa anterior sem resposta: confere no Bling antes de qualquer coisa (nunca libera às cegas).
   let pendente: TentativaPendente | null = null;
@@ -526,12 +530,16 @@ export async function resolverTentativasPendentes(ordemId: string, usuarioId: st
   return res;
 }
 
+/** Grava a OS no Bling, na frente das leituras automáticas. */
+export const gravarNoBling = (ordemId: string, usuarioId: string, corpoVisto: string, vendedor: unknown, contatoEscolha?: string): Promise<ResultadoGravacao> =>
+  salvarPrimeiro(() => gravar(ordemId, usuarioId, corpoVisto, vendedor, contatoEscolha));
+
 /**
  * Grava a OS no Bling. O "Confirmar" da tela manda de volta o corpo que o gestor
  * viu; se a OS mudou desde a prévia, recusa (para gravar exatamente o que foi visto).
  */
-export async function gravarNoBling(ordemId: string, usuarioId: string, corpoVisto: string, vendedor: unknown, contatoEscolha?: string): Promise<ResultadoGravacao> {
-  const previa = await previaGravacao(ordemId, vendedor, contatoEscolha);
+async function gravar(ordemId: string, usuarioId: string, corpoVisto: string, vendedor: unknown, contatoEscolha?: string): Promise<ResultadoGravacao> {
+  const previa = await montarPrevia(ordemId, vendedor, contatoEscolha);
   if (previa.bloqueio) return { ok: false, erro: previa.bloqueio };
   if (!previa.corpo) return { ok: false, erro: `Falta: ${previa.faltas.join("; ")}.` };
   if (JSON.stringify(previa.corpo) !== corpoVisto) return { ok: false, erro: "A OS mudou desde a prévia. Veja a prévia de novo antes de confirmar." };
