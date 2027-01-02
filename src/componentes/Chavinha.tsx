@@ -21,6 +21,9 @@ import { entenderFinanceiro, type ConsultaFin } from "@/lib/chavinha-financeiro"
 import { hojeManaus } from "@/lib/atendimento";
 import { SUGESTOES, type Consulta, type Opcao } from "@/lib/chavinha-consultas";
 import type { Turno } from "@/lib/chavinha-ia";
+import { falaDeGelo } from "@/lib/chavinha-gelo";
+import { pedirGelo } from "@/app/(sistema)/chavinha/gelo";
+import { CartaoDoGelo } from "./ChavinhaGelo";
 import { BarraAnexos, Imagens, useAnexos } from "./ChavinhaImagens";
 import {
   apelido, contextoDaTela, dependeDoAnterior, destino, ehRobo, entenderPedido, EVENTO_OS, falasDaEquipe, haQuanto, horaDeLembrar, nomeQueSobra, osNoTexto, pessoaNoComeco, quando,
@@ -295,13 +298,20 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     }, 0);
     return () => clearTimeout(t);
   }, [eu.id]);
-  const falar = useCallback((...novas: FalaChavinha[]) => setFalas((atuais) => {
-    const todas = [...atuais, ...novas].slice(-MAX_FALAS);
+  const guardarFalas = useCallback((mudar: (atuais: FalaChavinha[]) => FalaChavinha[]) => setFalas((atuais) => {
+    const todas = mudar(atuais).slice(-MAX_FALAS);
     // Valor do financeiro não fica guardado no navegador, que às vezes é o do balcão.
-    const guardar = todas.map((f) => (f.fin ? { ...f, texto: "Resposta de financeiro não fica guardada. Pergunte de novo.", fin: undefined } : f));
+    // Pedido de congelar sem resposta também não: depois de recarregar, a OS pode ter mudado.
+    const guardar = todas.map((f) => (f.gelo ? { ...f, texto: "Pedido de congelamento sem confirmação. Escreva de novo.", gelo: undefined } : f.fin ? { ...f, texto: "Resposta de financeiro não fica guardada. Pergunte de novo.", fin: undefined } : f));
     try { sessionStorage.setItem(chaveFalas(eu.id), JSON.stringify(guardar)); } catch { /* */ }
     return todas;
   }), [eu.id]);
+  const falar = useCallback((...novas: FalaChavinha[]) => guardarFalas((atuais) => [...atuais, ...novas]), [guardarFalas]);
+  /** A pessoa decidiu: o cartão sai e fica o que aconteceu. */
+  const terminarGelo = useCallback((fala: string, os: number, texto: string) => guardarFalas((atuais) => [
+    ...atuais.map((f) => { if (f.id !== fala) return f; const gelo = f.gelo?.filter((g) => g.id !== os); return gelo?.length ? { ...f, gelo } : { ...f, gelo: undefined, texto: f.texto.replace(/\s*Confira antes de eu gravar:$/, "") }; }).filter((f) => f.id !== fala || f.texto || f.gelo),
+    novaFala({ de: "chavinha", texto }),
+  ]), [guardarFalas]);
 
   const comEspera = useCallback(async (fazer: () => Promise<void>, falha: string) => {
     setPensando(true);
@@ -367,6 +377,10 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
     irPara("conversa");
     const historico: Turno[] = falas.slice(-6).map((f) => ({ quem: f.de === "eu" ? "pessoa" : "chavinha", texto: f.fin ? f.fin.resumo : [f.texto, ...(f.os ?? []).map((o) => o.frase)].filter(Boolean).join(" ") }));
     falar(novaFala({ de: "eu", texto }));
+    if (falaDeGelo(texto)) {
+      await comEspera(async () => { const r = await pedirGelo(texto, osDaTela ?? contextoDaTela(caminho, busca.toString()).os); falar(novaFala({ de: "chavinha", ...r })); }, "Não consegui ler a oficina agora. Tente de novo.");
+      return;
+    }
     const pedido = entenderPedido(texto);
     const fin = pedido.tipo === "os" || pedido.tipo === "ainda_nao" ? null : entenderFinanceiro(texto, hojeManaus(), nomeQueSobra);
     /** true = a IA entendeu e a resposta já saiu. */
@@ -408,7 +422,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
           }));
       }
     }, "Não consegui procurar agora. Tente de novo.");
-  }, [comEspera, falar, falas, irPara, mostrarCliente, mostrarEstoque, mostrarFinanceiro, mostrarLista, mostrarOs]);
+  }, [busca, caminho, comEspera, falar, falas, irPara, osDaTela, mostrarCliente, mostrarEstoque, mostrarFinanceiro, mostrarLista, mostrarOs]);
 
   const escolherOpcao = useCallback((o: Opcao) => {
     if (!o.consulta) { void perguntar(o.texto); return; }
@@ -533,7 +547,7 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
                   </div>
                 )}
                 {linhaDoTempo.map((l) => l.chavinha
-                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} abrirOs={setResumo} pensando={pensando} escolherOpcao={escolherOpcao} escolherCliente={(nome, c) => { falar(novaFala({ de: "eu", texto: c.nome })); void procurarCliente(nome, c.chave); }} />
+                  ? <FalaDaChavinha key={l.chave} f={l.chavinha} terminarGelo={terminarGelo} abrirOs={setResumo} pensando={pensando} escolherOpcao={escolherOpcao} escolherCliente={(nome, c) => { falar(novaFala({ de: "eu", texto: c.nome })); void procurarCliente(nome, c.chave); }} />
                   : <FalaDaEquipe key={l.chave} f={l.equipe!} responder={comecarResposta} abrirOs={setResumo} supabase={supabase} />)}
                 {pensando && <div className="chv-fala dela suave" role="status" data-teste="chavinha-pensando">Procurando…</div>}
                 <div ref={fimDaLista} />
@@ -597,14 +611,15 @@ export function Chavinha({ eu, gestor }: { eu: { id: string; nome: string }; ges
 // ---------- falas da aba Conversa ----------
 const OS_NA_LISTA = 10;
 
-function FalaDaChavinha({ f, abrirOs, pensando, escolherCliente, escolherOpcao }: {
-  f: FalaChavinha; abrirOs: (blingId: number) => void; pensando: boolean; escolherCliente: (nome: string, c: ClienteParecido) => void; escolherOpcao: (o: Opcao) => void;
+function FalaDaChavinha({ f, terminarGelo, abrirOs, pensando, escolherCliente, escolherOpcao }: {
+  f: FalaChavinha; terminarGelo: (fala: string, os: number, texto: string) => void; abrirOs: (blingId: number) => void; pensando: boolean; escolherCliente: (nome: string, c: ClienteParecido) => void; escolherOpcao: (o: Opcao) => void;
 }) {
   const [todas, setTodas] = useState(false);
   if (f.de === "eu") return <div className="chv-fala minha" data-teste="chavinha-fala-minha">{f.texto}</div>;
   return (
     <div className="chv-fala dela" data-teste="chavinha-fala-dela">
       {f.texto && <p className="chv-txt">{f.texto}</p>}
+      {(f.gelo ?? []).map((g) => <CartaoDoGelo key={g.id} g={g} aoTerminar={(texto) => terminarGelo(f.id, g.id, texto)} />)}
       {(f.os ?? []).map((o: RespostaOs) => (
         <div key={o.numero} className="chv-os">
           <strong>{o.frase}</strong>

@@ -1300,6 +1300,11 @@ main:has(.tela-makita) { max-width: 1320px; }
 .chv-fala-botoes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
 .chv-os + .chv-os { border-top: 1px solid #c5d6ea; margin-top: 10px; padding-top: 10px; }
 .chv-fala > .chv-txt + .chv-os { margin-top: 6px; }
+.chv-gelo { display: grid; gap: 7px; }
+.chv-gelo p { margin: 0; }
+.chv-gelo p.erro { color: var(--erro, #b3261e); }
+.chv-gelo label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 400; margin: 0; }
+.chv-gelo label input { width: auto; margin: 0; }
 .chv-os dl { margin: 7px 0 0; background: #fff; border-radius: 10px; padding: 9px 11px; display: grid; gap: 3px; font-size: 14px; }
 .chv-os dl > div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
 .chv-os dt { color: var(--suave); font-weight: 600; }

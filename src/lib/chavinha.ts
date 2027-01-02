@@ -4,6 +4,7 @@
 import type { PecaEstoque } from "./chavinha-estoque.ts";
 import { entenderConsulta, type Consulta, type Opcao } from "./chavinha-consultas.ts";
 import type { LinhaFin } from "./chavinha-financeiro.ts";
+import type { CartaoGelo } from "./chavinha-gelo.ts";
 
 export type Nivel = "normal" | "urgente" | "critico";
 
@@ -381,6 +382,8 @@ export type FalaChavinha = {
   lista?: OsDoCliente[]; escolher?: { nome: string; clientes: ClienteParecido[] };
   /** Botões que perguntam de novo: pelo texto deles, ou já com a consulta pronta. */
   opcoes?: Opcao[];
+  /** Congelar, prorrogar ou descongelar, para a pessoa conferir. Sai daqui quando ela decide. */
+  gelo?: CartaoGelo[];
   /** A IA ajudou nesta resposta. */
   ia?: boolean;
   /** Resposta de financeiro. Não fica guardada no navegador; `resumo` (sem valores) é o que a IA vê como conversa anterior. */
