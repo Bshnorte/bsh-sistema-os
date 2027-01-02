@@ -17,7 +17,7 @@ export function Desenho({ versao, marcadas, escolher, aoAbrir, cheio = false }: 
   if (!d) return <p className="of-s">Abrindo o desenho…</p>;
   const pg = d.paginas.find((p) => p.pagina === pagina) ?? d.paginas[0], alvo = filtro.trim().toLowerCase();
   const tocar = async (p: BibliotecaAberta["pecas"][number]) => { setPondo(p.codigoFormatado); try { await escolher({ codigo: p.codigoFormatado, nome: p.nome, posicao: p.posicao, substituto: p.substitutoFormatado }); } finally { setPondo(""); } };
-  const lista = d.pecas.filter((p) => (alvo ? `${p.posicao} ${p.nome} ${p.codigoFormatado}`.toLowerCase().includes(alvo) : p.pagina === pg?.pagina)).filter((p, i, l) => l.findIndex((y) => y.codigoFormatado === p.codigoFormatado && y.posicao === p.posicao) === i);
+  const lista = d.pecas.filter((p) => (alvo ? `${p.posicao} ${p.nome} ${p.codigoFormatado}`.toLowerCase().includes(alvo) : p.pagina === pg?.pagina)).filter((p, i, l) => l.findIndex((y) => y.codigoFormatado === p.codigoFormatado && y.posicao === p.posicao) === i).sort((a, b) => a.posicao.localeCompare(b.posicao, "pt-BR", { numeric: true }));
   return (
     <div className={`orc-vista${grande ? " grande" : ""}`} data-teste="orc-vista">
       <div className="of-acoes">{d.paginas.length > 1 && d.paginas.map((p) => <button key={p.pagina} type="button" className={`of-b${p === pg ? " p" : ""}`} onClick={() => setPagina(p.pagina)}>Desenho {p.pagina}</button>)}{!cheio && <button type="button" className="of-b" onClick={() => setGrande(!ampla)} data-teste="orc-ampliar">{ampla ? "Voltar ao orçamento" : "Ampliar"}</button>}</div>

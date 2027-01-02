@@ -32,7 +32,7 @@ async function criar(os: Os4, marca: string) {
   if (!/TESTE\s*BSH/i.test(c?.nome ?? "")) throw new Error("O contato não é o TESTE BSH. Nada foi gravado.");
   const corpo = {
     numero: String((await proximoNumero()).numero), data: hojeManaus(), dataPrevista: hojeManaus(), vendedor: { id: VENDEDORES_BLING[0].id }, contato: { id: CONTATO_TESTE },
-    categoria: { id: CATEGORIA_VENDA_SERVICOS }, equipamento: os === "D" || os === "F" ? "MARTELETE GBH 2-24 D 127V BOSCH" : os === "E" ? "ESMERILHADEIRA GWS 850 127V BOSCH" : "FURADEIRA DE TESTE 127V", descricaoProblema: "TESTE DO SISTEMA, NAO E SERVICO REAL",
+    categoria: { id: CATEGORIA_VENDA_SERVICOS }, equipamento: os === "D" || os === "F" || os === "G" ? "MARTELETE GBH 2-24 D 127V BOSCH" : os === "E" ? "ESMERILHADEIRA GWS 850 127V BOSCH" : "FURADEIRA DE TESTE 127V", descricaoProblema: "TESTE DO SISTEMA, NAO E SERVICO REAL",
     observacoes: "Acessórios: nenhum", observacoesInternas: [MARCA_TESTE, marca, MARCA_BSH_FLOW].join("\n"), ...campos(T4.inicial),
   };
   let corte: string | undefined;
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   await exigirGestor();
   if (req.headers.get("x-teste-gravacao") !== "1") return Response.json({ ok: false, erro: "Pedido recusado." }, { status: 400 });
   const os = new URL(req.url).searchParams.get("os") as Os4;
-  if (!["A", "B", "C", "D", "E", "F"].includes(os)) return Response.json({ ok: false, erro: "Falta dizer qual OS do teste." }, { status: 400 });
+  if (!["A", "B", "C", "D", "E", "F", "G"].includes(os)) return Response.json({ ok: false, erro: "Falta dizer qual OS do teste." }, { status: 400 });
   const marca = MARCA4[os];
   const { passo, id: pedido } = (await req.json()) as { passo: string; id?: number };
   try {

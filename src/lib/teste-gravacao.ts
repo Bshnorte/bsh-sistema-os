@@ -154,7 +154,7 @@ export const retrato = (l: Lida) => JSON.stringify([
 ]);
 
 // ───────────── teste 4 (gestor, 01/01/2027: "Autorizo os testes complementares de preservação de dados") ─────────────
-export const MARCA4 = { A: "TESTE GRAVACAO 4A - 01/2027", B: "TESTE GRAVACAO 4B - 01/2027", C: "TESTE GRAVACAO 4C - 01/2027", /** Homologação da tela do técnico. */ D: "HOMOLOGACAO ORCAMENTO 1 - 01/2027", E: "HOMOLOGACAO ORCAMENTO 2 - 01/2027", /** OS para o gestor experimentar a tela. */ F: "OS PARA O MARCUS EXPERIMENTAR A TELA - 01/2027" };
+export const MARCA4 = { A: "TESTE GRAVACAO 4A - 01/2027", B: "TESTE GRAVACAO 4B - 01/2027", C: "TESTE GRAVACAO 4C - 01/2027", /** Homologação da tela do técnico. */ D: "HOMOLOGACAO ORCAMENTO 1 - 01/2027", E: "HOMOLOGACAO ORCAMENTO 2 - 01/2027", /** OS para o gestor experimentar a tela. */ F: "OS PARA O MARCUS EXPERIMENTAR A TELA - 01/2027", G: "OS PARA O MARCUS EXPERIMENTAR A TELA 2 - 01/2027" };
 export type Os4 = keyof typeof MARCA4;
 const laudo4 = (t: string) => `[LAUDO BSH FLOW]\n${t}\n[FIM DO LAUDO]`;
 export const T4 = {
