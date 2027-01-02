@@ -74,6 +74,12 @@ const dia = (n) => new Date(Date.now() - 4 * 3600e3 + n * 864e5).toISOString().s
     await h.fill(t('busca-campo'), num(1)); await h.waitForSelector(t('ficha')); ok(/Congelada/.test(await h.locator(t('ficha')).innerText()), 'a busca acha a congelada'); await foto(h, '5-busca');
     await h.locator(`${t('ficha')} ${t(`gelo-${num(1)}`)}`).click(); ok(/descongelada/.test(await aviso(h)) && gelo(1).endsWith('|manual'), 'a chave na ficha descongela', gelo(1));
     await h.fill(t('busca-campo'), num(4)); await h.locator(`${t('ficha')} ${t(`gelo-${num(4)}`)}`).click(); await h.click(t('gelo-manual')); await h.fill(t('gelo-motivo'), 'Orçamento suspenso'); await h.click(t('gelo-confirmar')); ok(/79504 congelada/.test(await aviso(h)), 'congela também o orçamento');
+    // ── ordem dos orçamentos ──
+    await x(admin.from('os_bling').insert([5, 6].map((n) => ({ ...os(n, 'Em aberto', 9007, null, 'FURADEIRA GSB 13 RE 220V BOSCH'), data: dia(0), contato_bling_id: n === 6 ? 9950 : 9951 })).concat([7, 8].map((n) => ({ ...os(n, 'Finalizada', 9009, null, 'SERRA'), contato_bling_id: 9950 })))));
+    await h.goto(B + '/pcp/programacao'); await h.click(t('filtro-orcar')); const ordem = () => h.locator(`${t('lista')} tbody tr`).evaluateAll((l) => l.map((r) => r.dataset.teste));
+    const o1 = await ordem(); ok(o1.indexOf(`linha-os-${num(6)}`) < o1.indexOf(`linha-os-${num(5)}`) && /recorrente/.test(await h.locator(t(`porque-${num(6)}`)).innerText()), 'cliente recorrente na frente, com o porquê', o1);
+    await h.locator(`${t(`linha-os-${num(5)}`)} .of-num`).click(); await h.click(t('na-loja')); ok(/próxima a orçar/.test(await aviso(h)), 'marcou cliente esperando na loja');
+    await h.waitForFunction((n) => document.querySelector(`[data-teste="lista"] tbody tr`).dataset.teste === n, `linha-os-${num(5)}`); ok(/esperando na loja/.test(await h.locator(t(`porque-${num(5)}`)).innerText()), 'virou o primeiro da fila'); await h.locator(t('lista')).scrollIntoViewIfNeeded(); await foto(h, '9-ordem');
     await h.goto(B + '/pcp'); await h.waitForSelector(t(`os-${num(1)}`)); ok(true, 'a descongelada voltou ao Painel');
     // ── a busca no topo das outras abas ──
     for (const aba of ['/pcp', '/pcp/compra', '/pcp/sacolas', '/pcp/parados', '/pcp/compativeis', '/pcp/otimizacao', '/pcp/programacao']) { await h.goto(B + aba); await h.waitForSelector(t('busca-campo')); ok(await h.locator(t('busca-campo')).count() === 1, `${aba}: uma busca no topo`); }
@@ -89,6 +95,13 @@ const dia = (n) => new Date(Date.now() - 4 * 3600e3 + n * 864e5).toISOString().s
     const r = await fetch(B + '/api/importacao/programacao', { method: 'POST', headers: { 'x-atualizacao-segredo': psql('select segredo from public.atualizacao_os_bling where id = 1') } });
     ok(r.status === 200, 'a rotina rodou', [r.status, await r.text()]);
     await rodou(() => gelo(3).endsWith('|data'), 'chegou o dia: descongelou sozinha'); await rodou(() => gelo(4).endsWith('|saiu'), 'saiu da oficina no Bling: congelamento encerrado');
+    // ── data combinada em risco: avisa uma vez, e só se durar ──
+    const r9 = os(9, 'Consertar equipamento', 9003, psql("select to_char(now() at time zone 'America/Manaus', 'YYYY-MM-DD')"), 'MARTELO GSH 11 E 220V BOSCH'), chama = async () => { psql('update public.leitura_rapida set em_execucao_desde = null'); await fetch(B + '/api/importacao/programacao', { method: 'POST', headers: { 'x-atualizacao-segredo': psql('select segredo from public.atualizacao_os_bling where id = 1') } }); await dorme(3000); };
+    await x(admin.from('os_bling').insert([r9])); await fetch(S + '/__teste/os', { method: 'POST', body: JSON.stringify({ id: id(9), numero: Number(num(9)), data: r9.data, dataPrevista: r9.data_prevista, situacao: { id: 9003, nome: 'Consertar equipamento' }, contato: { id: 1, nome: 'x' } }) });
+    const linha = () => psql(`select count(*) filter (where avisada_em is null) || '/' || count(*) filter (where avisada_em is not null) from public.oficina_sugestoes where chave like 'risco:${id(9)}:%'`), recados = () => Number(psql(`select count(*) from public.chavinha_mensagens where texto like 'Data combinada em risco%${num(9)}%'`)), antes = recados();
+    await chama(); ok(linha() === '1/0' && recados() === antes, 'primeira vez: só anota', linha());
+    psql(`update public.oficina_sugestoes set vista_em = now() - interval '20 minutes' where chave like 'risco:${id(9)}:%'`); await chama(); const d1 = recados(); ok(linha() === '0/1' && d1 > antes, 'durou: avisa', [linha(), d1 - antes]);
+    await chama(); ok(recados() === d1, 'não repete');
     ok(Number(psql(`select count(*) from public.oficina_eventos where bling_id between 795001 and 795004 and (texto ilike '%congel%')`)) >= 6, 'tudo no histórico da OS');
     ok(!erros.length, 'sem erro no navegador', erros);
   } catch (e) { ok(false, 'parou: ' + e.message.split('\n')[0]); } finally { limpar(); psql(`delete from public.compras_lotes where id = ${lote.id}`); await browser.close(); }

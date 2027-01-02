@@ -13,7 +13,8 @@ import { blingEscrever } from "@/lib/bling";
 import { baixaNativa } from "@/lib/baixa-nativa";
 import { baixaRecusada, lancaEstoque } from "@/lib/estoque-os";
 import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor";
-import { taxaNoBling } from "@/lib/painel";
+import { decisaoDaOs, lerPagamento, taxaNoBling } from "@/lib/painel";
+import { naLojaHoje, prioridadeDoOrcamento, type HistoricoOrc } from "@/lib/prioridade-orcamento";
 import { roboId } from "@/lib/chavinha-aviso";
 import {
   AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, fase, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
@@ -57,6 +58,23 @@ const vazia = (erro: string | null, semSql: boolean): Oficina => ({
 });
 
 export { chaveDaPeca };
+
+/** O que o cliente de cada orçamento já decidiu, das OS dele no Bling. Sem conseguir ler, a ordem segue sem o histórico. */
+async function historicoDoOrcamento(admin: Admin, l: { bling_id: unknown; contato_bling_id: unknown }[]): Promise<Map<number, HistoricoOrc>> {
+  const r = new Map<number, HistoricoOrc>(), contatos = [...new Set(l.map((o) => Number(o.contato_bling_id)).filter((c) => c > 0))];
+  if (!contatos.length) return r;
+  const linhas = await emLotes<Linha>(contatos, (c) => admin.from("os_bling").select("contato_bling_id, situacao_nome, observacoes_internas").in("contato_bling_id", c).order("data", { ascending: false }).limit(1000)).catch((e) => { console.error("histórico do orçamento", e instanceof Error ? e.message : e); return []; });
+  const por = new Map<number, HistoricoOrc>();
+  for (const x of linhas) {
+    const d = decisaoDaOs(x.situacao_nome as string);
+    if (!d) continue;
+    const k = Number(x.contato_bling_id), h = por.get(k) ?? { aprovadas: 0, recusadas: 0, antecipadas: 0 };
+    if (d === "recusada") h.recusadas++; else { h.aprovadas++; if (lerPagamento(x.observacoes_internas as string | null).pago > 0) h.antecipadas++; }
+    por.set(k, h);
+  }
+  for (const o of l) { const h = por.get(Number(o.contato_bling_id)); if (h) r.set(Number(o.bling_id), h); }
+  return r;
+}
 
 export const carregarOficina = cache(async (): Promise<Oficina> => {
   const admin = clienteAdmin();
@@ -167,6 +185,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
       feriados: new Set(Array.isArray(p.get("feriados")) ? (p.get("feriados") as unknown[]).map(String) : []),
       ausencias: new Map((faltas.data ?? []).map((a) => [`${a.pessoa}|${a.dia}`, a.de_min == null ? String(a.motivo) : [Number(a.de_min), Number(a.ate_min)] as const])),
     };
+    const histOrc = await historicoDoOrcamento(admin, linhas.filter((l) => l.fila === "orcar"));
+    for (const o of os) if (o.st === "orcar") o.orc = prioridadeDoOrcamento(o, histOrc.get(o.id) ?? { aprovadas: 0, recusadas: 0, antecipadas: 0 }, naLojaHoje(mNosso.get(o.id)?.na_loja_em as string | null, hojeMin), hojeMin, cal);
     const travas: Travas = Object.fromEntries((travasR.data ?? []).map((t) => [String(t.chave), { q: String(t.pessoa), s: minutoManaus(String(t.inicio)), ate: t.ate ? diaDoIso(String(t.ate)) : null }]));
     const vivos = new Set(ids);
     const emCurso: EmCurso[] = (abertos.data ?? []).filter((t) => vivos.has(Number(t.bling_id)))

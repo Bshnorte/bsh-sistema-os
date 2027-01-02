@@ -303,6 +303,8 @@ export type LinhaOs = {
   pronta: string; prevista: boolean; acao: { tipo: AcaoLinha; texto: string } | null; sit: string; situacao: string; segura: { que: string; quem: string } | null;
   /** O próximo trabalho dela, se dá para mexer. */
   slot: { k: string; q: string; dia: number; texto: string; preso: boolean; ate: string | null } | null; servicos: string[];
+  /** Por que está nesta posição, sem valores. */
+  porque: string; inicio: number | null;
   busca: string; ordem: number;
 };
 export const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -316,6 +318,12 @@ function acaoDe(o: Os, q: Quadro, s: Slot | undefined): LinhaOs["acao"] {
   if (prontaParaOficina(o)) return { tipo: "mandar", texto: "Entregar à oficina" };
   if (o.st === "separar" && !o.esperaLavar && dependePeca(o)) return { tipo: "liberar", texto: "Liberar sem a peça" };
   return s && !s.fazendo && !o.prioridade ? { tipo: "frente", texto: "Passar na frente" } : null;
+}
+/** A justificativa da prioridade, com o que o sistema sabe. */
+export function porqueDaOrdem(o: Os, agora: number): string {
+  if (o.st === "congelada" || o.st === "pronta" || o.st === "impedida") return "";
+  const l = [...(o.orc?.nivel === 0 ? [] : o.prioridade ? ["passada na frente pelo PCP"] : []), ...(o.st === "orcar" ? o.orc?.porque ?? [] : [dataVelha(o, agora) ? "data vencida, no fim da fila até ter nova data" : o.saida ? `entrega combinada ${vemTx(o, agora)}` : "sem data combinada, no fim da fila"])];
+  return maiuscula(l.join(", "));
 }
 export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
   const { agora } = q.x, hoje = diaDe(agora), velha = dataVelha(o, agora), sn = sinal(o, q), f = ficaPronta(o, q), semPeca = fase(o) === "orcar" || fase(o) === "remontar", s = slotDe(q, o.id), g = segura(o, q);
@@ -331,6 +339,7 @@ export function linhaOs(o: Os, q: Quadro, local: string | null): LinhaOs {
     sit: falta ? `falta ${falta.nome.toLowerCase()}, ${falta.previsto ? `chega ${quando(falta.previsto, agora)}` : textoSit(falta).replace(/^falta, /, "")}` : s && !s.fazendo ? `${NOME_TIPO[s.t]} ${quando(s.s, agora)}` : g ? g.que.toLowerCase() : "",
     slot: s && !s.fazendo ? { k: s.k, q: s.q, dia: diaDe(s.s), texto: `${maiuscula(NOME_TIPO[s.t])} ${textoSlot(q, s)}`, preso: Boolean(s.preso), ate: s.preso && trava?.ate != null ? nomeDia(trava.ate, hoje) : null } : null,
     servicos: (["l", "o", "m", "r"] as Tipo[]).flatMap((t) => { const y = pl[t] ?? (t === "m" ? q.pj.os.get(o.id)?.m : undefined); return y ? [`${maiuscula(NOME_TIPO[t])}: ${pl[t] ? "" : "prevista "}${y.fazendo ? `agora, até ${hora(y.e)}` : quando(y.s, agora)}, ${nomeDe(q, y.q)}`] : []; }),
+    porque: porqueDaOrdem(o, agora), inicio: s?.s ?? null,
     busca: semAcento([o.n, o.maq, o.cli, local ?? "", ...o.pecas.flatMap((p) => [p.nome, p.codigo])].join(" ")), ordem: (velha ? 3 : sn === "espera" ? 0 : sn === "folga" ? 1 : 2) * 1e9 + (o.saida ? diaDoIso(o.saida) * DIA + (o.minuto ?? FIM) : 9e8),
   };
 }

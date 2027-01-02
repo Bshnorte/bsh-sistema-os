@@ -49,7 +49,7 @@ export function Programacao({ linhas, soNaBusca, andamentos, vistas, agoraPessoa
   const acha = texto.trim() ? achar(linhas, texto) : [], daBusca = acha.length ? new Set(acha.map((l) => l.id)) : null;
   const passa = (id: number) => { const l = linhas.find((x) => x.id === id); return Boolean(l && l.filtros.includes(filtro) && (!daBusca || daBusca.has(id))); };
   const apagado = filtro !== "todas" || daBusca ? (id: number) => (passa(id) ? "" : " fora") : () => "";
-  const noFiltro = linhas.filter((l) => l.filtros.includes(filtro) && (!daBusca || daBusca.has(l.id))), aSeparar = filtro === "separar", vis = aSeparar ? acharOs(noFiltro, qual) : noFiltro;
+  const noFiltro = linhas.filter((l) => l.filtros.includes(filtro) && (!daBusca || daBusca.has(l.id))), aSeparar = filtro === "separar", vis = aSeparar ? acharOs(noFiltro, qual) : filtro === "orcar" ? [...noFiltro].sort((a, b) => (a.inicio ?? 9e15) - (b.inicio ?? 9e15)) : noFiltro;
   // Quem saiu de "A separar" enquanto a tela estava aberta deixa de contar.
   const podeMarcar = (l: LinhaOs) => l.filtros.includes("separar") && Boolean(vistas[l.id] && temPicking(vistas[l.id])), sel = linhas.filter((l) => marcadas.includes(l.id) && podeMarcar(l)), todasAVista = tudo || aSeparar;
   const marcar = (id: number, sim: boolean) => setMarcadas(() => { const m = sel.map((l) => l.id).filter((x) => x !== id); return sim && m.length < MAX_LOTE ? [...m, id] : m; });
@@ -218,7 +218,7 @@ function Tabela({ l, abrir, fazer, ocupado, marca, chave, gelo, prazo }: { chave
           <td data-l="Peças">{!o.pecas ? nada : o.pecas[0] >= o.pecas[1] ? <span className="of-o">✓<span className="of-oculto"> completas</span></span> : `${o.pecas[0]} de ${o.pecas[1]}`}</td>
           <td data-l="Cliente vem">{o.velha ? (o.velha.proposta ? <>proposta {o.velha.proposta}<small>esperando o consultor</small></> : <>venceu há {o.velha.dias} dias<small>era {o.velha.era}</small></>) : o.vem || nada}</td>
           <td data-l="Fica pronta">{o.pronta ? <span className={o.prevista ? "of-s" : ""}>{o.pronta}</span> : nada} <Selo l={o} /></td>
-          <td>{gelo(o.id) ? <><DadosGelo gelo={gelo(o.id)!} /><button type="button" className="of-b" onClick={() => prazo(o.id)}>Mudar o prazo</button></> : o.acao ? <button type="button" className="of-b" disabled={ocupado} onClick={() => fazer(o)}>{o.acao.texto}</button> : <span className="of-s">{o.situacao}</span>}{o.sit && o.acao && <small>{o.sit}</small>}</td>
+          <td>{gelo(o.id) ? <><DadosGelo gelo={gelo(o.id)!} /><button type="button" className="of-b" onClick={() => prazo(o.id)}>Mudar o prazo</button></> : o.acao ? <button type="button" className="of-b" disabled={ocupado} onClick={() => fazer(o)}>{o.acao.texto}</button> : <span className="of-s">{o.situacao}</span>}{o.sit && o.acao && <small>{o.sit}</small>}{o.filtros.includes("orcar") && o.porque && <small data-teste={`porque-${o.n}`}>{o.porque}</small>}</td>
         </tr>
       ))}</tbody>
     </table>

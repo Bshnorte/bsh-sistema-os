@@ -439,6 +439,18 @@ export async function marcarImpedida(id: number, motivo: string, texto: string):
   });
 }
 
+/** O cliente espera o orçamento na loja: prioridade zero, só hoje. Não tira ninguém do que já começou. */
+export async function marcarNaLoja(id: number, sim: boolean): Promise<R> {
+  return agir(async ({ eu, admin, os }) => {
+    const o = os(id);
+    if (o.st !== "orcar") throw new Aviso(`A OS ${o.n} não está mais a orçar.`);
+    const { error } = await admin.from("oficina_os").upsert({ bling_id: id, na_loja_em: sim ? new Date().toISOString() : null, atualizado_em: new Date().toISOString() }, { onConflict: "bling_id" });
+    if (error) throw error.code === "PGRST204" ? new Aviso("Falta rodar o SQL do cliente na loja no Supabase.") : new Error(error.message);
+    await registrar(admin, primeiro(eu.nome), sim ? "Cliente esperando o orçamento na loja: vai na frente" : "Cliente não está mais esperando na loja", { id });
+    return { ok: sim ? `OS ${o.n} é a próxima a orçar. Quem já começou um serviço termina antes.` : `OS ${o.n} voltou à ordem normal.` };
+  });
+}
+
 // ───────────── congelar ─────────────
 
 /** Sem `confirmar`, só confere e conta o risco para a data combinada. Serve também para mudar o dia ou o motivo. */

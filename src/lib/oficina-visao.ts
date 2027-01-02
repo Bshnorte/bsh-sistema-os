@@ -1,4 +1,5 @@
 // O que as telas da Oficina e do PCP mostram de cada OS, já em texto. Só contas, sem banco.
+import { porqueDaOrdem } from "./programacao.ts";
 import { podeCongelar, riscoDoGelo, textoAte } from "./congelamento.ts";
 import {
   aguardaNoBling, completa, critica, diaDe, diaDoIso, dentroDoCorte, faltam, fugiuDoPrazo, minutoManaus, naSacola, nivel, paraSeparar, podeLiberarSacola, prontaParaOficina, quando, semVer, situacao, situacaoDaPeca, textoParcial, textoSaida, travas,
@@ -12,6 +13,8 @@ export type OsVista = {
   obs: number; sacola: number | null; sacolaVazia: boolean; naSacola: number; total: number; limpa: boolean; completa: boolean; sit: { texto: string; tom: Tom; detalhe?: string };
   acao: "mandar" | "resolver" | "separar" | "continuar" | "conferir" | null; aSeparar: boolean; semData: boolean; corte: boolean; temCompra: boolean; travas: string[];
   prioridade: boolean; semPecaOk: boolean; esperaLavar: boolean; pecas: PecaVista[]; parou: Os["parou"]; grupos: Grupo[];
+  /** Orçamento: o cliente espera na loja, e o porquê da ordem. */
+  naLoja: boolean; porque: string;
   /** Dá para ligar a chave "Congelada". */
   congela: boolean; gelo: { ate: string | null; volta: string; motivo: string; por: string; em: string; risco: string } | null;
 };
@@ -51,7 +54,7 @@ export function verOs(o: Os, q: Quadro): OsVista {
     acao: aSeparar ? (aguardaNoBling(o) ? "conferir" : o.sacola == null ? "separar" : "continuar") : prontaParaOficina(o) ? "mandar" : o.st === "parada" ? "resolver" : null,
     aSeparar, semData: aprovada && !o.saida, corte: dentroDoCorte(o, q.x), temCompra: aberta && faltam(o).some((p) => p.sit === "falta"), travas: o.st === "separar" ? travas(o, q) : [],
     prioridade: o.prioridade, semPecaOk: o.semPecaOk, esperaLavar: o.esperaLavar, parou: o.parou, grupos,
-    congela: podeCongelar(o.st), gelo: o.gelo && o.st === "congelada" ? { ate: o.gelo.ate, volta: textoAte(o.gelo.ate, agora), motivo: o.gelo.motivo, por: o.gelo.por, em: quando(minutoManaus(o.gelo.em), agora), risco: riscoDoGelo(o, o.gelo, q.x) } : null,
+    naLoja: o.orc?.nivel === 0, porque: porqueDaOrdem(o, agora), congela: podeCongelar(o.st), gelo: o.gelo && o.st === "congelada" ? { ate: o.gelo.ate, volta: textoAte(o.gelo.ate, agora), motivo: o.gelo.motivo, por: o.gelo.por, em: quando(minutoManaus(o.gelo.em), agora), risco: riscoDoGelo(o, o.gelo, q.x) } : null,
     pecas: o.pecas.map((p) => ({
       chave: p.chave, codigo: p.usado || p.codigo, nome: p.nome, qtd: p.qtd,
       texto: p.sit === "ok" ? (p.origem ?? "Estoque") : `${textoParcial(p)}${situacaoDaPeca(p, agora)}`,

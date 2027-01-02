@@ -29,7 +29,7 @@ async function abasDoPcp(d: Dados): Promise<Aba[]> {
   const urgentes = sugerir(d.q, new Set(d.of.avisadas)).filter((s) => s.urgente).length;
   const comprar = d.of.entrada.os.filter((o) => noPainel(o) && o.st !== "impedida" && o.st !== "congelada").flatMap((o) => o.pecas).filter((p) => p.sit === "falta").length + lotes.filter((l) => l.situacao === "cotando").reduce((s, l) => s + l.itens.length, 0);
   return [
-    { href: "/pcp", nome: "Painel de OS", n: urgentes }, { href: "/pcp/programacao", nome: "Programação" }, { href: "/pcp/compra", nome: "Lista de compra", n: comprar },
+    { href: "/pcp", nome: "Operação", n: urgentes }, { href: "/pcp/programacao", nome: "Programação" }, { href: "/pcp/compra", nome: "Lista de compra", n: comprar },
     { href: "/pcp/compativeis", nome: "Peças compatíveis", n: comp.count ?? 0 }, { href: "/pcp/parados", nome: "Consertos parados", n: d.of.entrada.os.filter((o) => o.st === "parada").length },
     { href: "/pcp/sacolas", nome: "Sacolas a desfazer", n: sacolas.length }, { href: "/pcp/otimizacao", nome: "Otimização de estoque" },
   ];

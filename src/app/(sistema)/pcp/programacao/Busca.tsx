@@ -129,6 +129,7 @@ function Ficha({ chave, etapas, l, frase, abrir, fazer, ocupado }: { chave: Reac
     <div className="of-ficha" data-teste="ficha">
       <div className="of-ft">{chave}<button type="button" className="of-num" onClick={() => abrir(l.id)}>{l.n}</button><span><b>{l.maq}</b><small>{l.cli}</small></span>{l.situacao && <span className="of-tg">{l.situacao}</span>}<Selo l={l} /></div>
       <dl>{dados.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl>
+      {l.porque && <p className="of-s">{l.porque}.</p>}
       {l.segura && !frase.includes(l.segura.que) && <p><b>O que segura:</b> {l.segura.que}. <b>Quem resolve:</b> {l.segura.quem}.</p>}
       <div className="of-acoes">{l.acao && <button type="button" className={`of-b${l.acao.tipo === "liberar" ? "" : " p"}`} disabled={ocupado} onClick={() => fazer(l)}>{l.acao.texto}</button>}<button type="button" className="of-b" onClick={() => abrir(l.id)}>Abrir a OS</button></div>
     </div>

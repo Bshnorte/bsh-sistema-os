@@ -10,7 +10,7 @@ import { passarDeSacola, porNaSacola, type Reserva, sacolasDaPeca, textoLivres, 
 import { porParada } from "@/lib/rota-estoque";
 import { useTermica } from "./Termica";
 import {
-  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra, voltarParaOrcada,
+  abrirOs, abrirSeparacao, apagarObs, conferirFechamento, fecharSacola, lerObs, liberarSacola, liberarSemPeca, mandarParaOficina, marcarImpedida, marcarNaLoja, marcarPeca, salvarHoraSaida, salvarObs, usarDeOutra, voltarParaOrcada,
   type Detalhe, type Divergente, type FolhaOs, type Obs, type RMandar, type Separacao,
 } from "./acoes";
 import { useMudar } from "./Efeito";
@@ -110,6 +110,7 @@ export function JanelaOs({ os, fechar, acao, mudar = true, impedir = false, sepa
       <p>{os.cli}. <b>{os.saida[0].toUpperCase()}{os.saida.slice(1)}</b>{os.critica && <span className="of-r"> · {os.critica}</span>}</p>
       <p className="of-s">{os.sit.texto}. Lavagem: {os.lavagem}. {os.trabalho.rotulo}: {os.trabalho.texto}.</p>
       {congelar && (os.gelo || os.congela) && <div className="of-acoes of-gelada"><ChaveGelo os={os} congela={os.congela} acao={acao} abrir={congelar} />{os.gelo ? <><DadosGelo gelo={os.gelo} /><button type="button" className="of-b" onClick={congelar}>Mudar o prazo</button></> : <span>Congelada</span>}</div>}
+      {os.st === "orcar" && congelar && <div className="of-acoes">{os.porque && <span className="of-s">{os.porque}.</span>}<button type="button" className={`of-b${os.naLoja ? " on" : ""}`} aria-pressed={os.naLoja} disabled={acao.ocupado} onClick={() => acao.rodar(() => marcarNaLoja(os.id, !os.naLoja), fechar)} data-teste="na-loja">Cliente esperando na loja</button></div>}
       {mudar && (
         <div className="of-acoes">
           {separar && temPicking(os) && <button type="button" className="of-b p" onClick={separar} data-teste="os-picking">{os.sacola == null ? "Separar e imprimir o picking" : `Abrir a sacola S${os.sacola} e o picking`}</button>}

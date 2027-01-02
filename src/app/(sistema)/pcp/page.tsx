@@ -9,7 +9,7 @@ import { dadosDoSetor, Tela } from "./comum";
 import { OQueMudou } from "./OQueMudou";
 import { Painel, type Aberta, type PrazoVista } from "./Painel";
 
-export const metadata: Metadata = { title: "PCP · Painel de OS" };
+export const metadata: Metadata = { title: "PCP · Operação" };
 
 /** Chegou do Painel do comercial (/pcp?picking=ID): abre a sacola da OS, ou a OS quando não há o que separar. */
 const aoChegar = (linhas: OsVista[], id: number): Aberta => {
@@ -32,7 +32,7 @@ export default async function PainelPcp({ searchParams }: { searchParams: Promis
   const linhas = lista.map((o) => verOs(o, q));
   const dias = Object.fromEntries(linhas.filter((l) => l.dia != null).map((l) => [l.dia!, tituloDia(l.dia!, hoje)]));
   return (
-    <Tela setor="pcp" titulo="Painel de OS" dados={d}>
+    <Tela setor="pcp" titulo="Operação" dados={d}>
       <OQueMudou {...mudou} />
       <Painel baixas={baixas.map((b) => ({ id: b.id, n: b.numero, tipo: b.tipo, estado: b.estado, motivo: b.motivo, autor: b.autor, quando: quando(minutoManaus(b.pedido_em), agora), destino: b.destino, porque: String(b.evidencia.motivo ?? ""), pecas: b.itens.map((i) => `${numero(i.qtd)} de ${i.codigo || i.nome}`) }))} conducao={conducao} abrir={picking ? aoChegar(linhas, Number(picking)) : null} linhas={linhas} dias={dias} prazos={prazos} sugestoes={sug.slice(0, 3).map((s) => ({ ...s, saida: saida.get(s.id) ?? "" }))} maisSugestoes={Math.max(0, sug.length - 3)}
         avisadas={of.avisadas} gestor={d.eu.perfil === "gestor"} mudar={os.filter((o) => o.mudarNoBling).map((o) => ({ id: o.id, n: o.n, para: o.mudarNoBling! }))} />
