@@ -19,7 +19,7 @@ import type { ResultadoMes } from "./resultado";
 import { apagarVisao, lerEncerradas, procurarEncerradas, salvarCartao, salvarVisao } from "./acoes";
 import { desfazerContato } from "./contatos-acoes";
 import { Historico, Registrar } from "./Contatos";
-import { BarraRetirada, CancelarRetirada, LinhaRetirada, porQueBarrada, useRetirada, type ControleRetirada } from "./Retirada";
+import { BarraRetirada, CancelarRetirada, LinhaRetirada, PendentesRetirada, porQueBarrada, useRetirada, type ControleRetirada } from "./Retirada";
 import type { Retirada } from "./retiradas";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import Documentos from "./Documentos";
@@ -222,6 +222,7 @@ export default function PainelNovo(x: Props) {
           <button type="button" className="pn-gb" disabled={!temFiltro} onClick={() => mudar(limpar)} data-teste="limpar">✕ Limpar filtros</button>
           {botaoGaveta("hoje", "Fazer hoje", paraFazer)}
           {botaoGaveta("numeros", "Indicadores")}
+          <PendentesRetirada c={retirada} hoje={hoje} />
         </div>
         <div className="pn-l pn-res">
           <strong data-teste="resumo">{mostradas.length} OS · {curto(soma(mostradas, aReceber))} a receber se tudo fechar</strong>

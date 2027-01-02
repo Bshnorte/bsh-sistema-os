@@ -1,5 +1,6 @@
 // Retirada de máquinas no Painel de OS (especificação "Retirada e entrega" v1.0 do gestor, fase 2, 31/12/2026).
 // Regras puras: quem pode sair, quanto está em aberto. O papel está em retirada-papel.ts. Testes: testes/retirada.mts
+import { minutosComerciais } from "./horario-comercial.ts";
 import { lerPagamento, situacaoDoPainel, taxaNoBling, valorEstadia, type Estadia } from "./painel.ts";
 
 export type ProntaParaSair = "servico_concluido" | "remontado";
@@ -101,3 +102,28 @@ export const MAX_LOTE = 20;
 export const MAX_MOTIVO = 200;
 /** Motivos de um toque para cancelar a retirada. */
 export const MOTIVOS_CANCELAR = ["Pedi por engano", "Cliente não vai levar agora", "Máquina não encontrada", "Faltou acertar o valor"];
+
+// ───────────────────────── Régua da retirada parada (fase 3, 02/01/2027) ─────────────────────────
+/** Passou disto sem encerrar: vermelho no Painel. Minutos de relógio. */
+export const ATRASO_MIN = 10;
+/** Passou disto: Chavinha. Minutos de loja aberta, a regra dos prazos da Chavinha (gestor, 26/12/2026). */
+export const URGENCIA_MIN = 120;
+/** Até quando uma retirada ainda é acompanhada pela rotina e pela tela aberta. */
+export const DIAS_DA_RETIRADA = 30;
+const minutosDesde = (quando: string, agora: number) => Math.max(0, Math.floor((agora - Date.parse(quando)) / 60000));
+export const atrasada = (quando: string, agora: number) => minutosDesde(quando, agora) >= ATRASO_MIN;
+export const horaDeUrgencia = (quando: string, agora: number, feriados: ReadonlySet<string>) => minutosComerciais(Date.parse(quando), agora, feriados) >= URGENCIA_MIN;
+/** "12 min", "2 h 10 min", "3 dias". */
+export function tempoDaRetirada(quando: string, agora: number): string {
+  const m = minutosDesde(quando, agora), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} ${d === 1 ? "dia" : "dias"}` : h ? `${h} h${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`;
+}
+/** Como se encerra enquanto não existe o botão Confirmar entrega (fase 4). */
+export const COMO_ENCERRAR = "Se o cliente levou, passe a OS no Bling para Finalizada, ou Finalizada sem conserto se foi só remontada. Se não levou, cancele a retirada no Painel.";
+/** Mensagem interna: uma por atendimento, com todas as máquinas paradas dele. */
+export function textoDaUrgencia(l: { numero: string; maquina: string; cliente: string; atendente: string; pedida_em: string }[], agora: number): string {
+  const d = new Date(l[0].pedida_em), z = { timeZone: "America/Manaus" } as const, curto = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trim()}…` : t);
+  const hora = `${d.toLocaleDateString("pt-BR", { ...z, day: "2-digit", month: "2-digit" })} às ${d.toLocaleTimeString("pt-BR", { ...z, hour: "2-digit", minute: "2-digit" })}`;
+  return `${l.length === 1 ? "Retirada" : `${l.length} retiradas`} sem encerrar há ${tempoDaRetirada(l[0].pedida_em, agora)}. Cliente: ${curto(l[0].cliente, 60)}. ${l.map((r) => `OS ${r.numero}, ${curto(r.maquina, 40)}`).slice(0, 10).join("; ")}${l.length > 10 ? `; e mais ${l.length - 10}` : ""}. `
+    + `Pedida por ${l[0].atendente} em ${hora}. ${COMO_ENCERRAR}`;
+}

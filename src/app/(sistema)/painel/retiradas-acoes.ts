@@ -1,13 +1,15 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { hojeManaus } from "@/lib/atendimento";
 import { relerSeAntiga } from "@/lib/bling-situacoes";
 import { estadoDoTrabalho, type EstadoEtiqueta } from "@/lib/etiqueta";
 import { impressoraErrada } from "@/lib/picking-termica";
 import { enviarCru, estadoImpressora, estadoNoPrintnode, impressoraPicking, printnodeConfigurado } from "@/lib/printnode";
-import { MAX_LOTE, MAX_MOTIVO } from "@/lib/retirada";
+import { DIAS_DA_RETIRADA, MAX_LOTE, MAX_MOTIVO } from "@/lib/retirada";
 import { retiradaBase64 } from "@/lib/retirada-papel";
+import { encerradasNoBling, encerrarAvisosDaRetirada } from "@/lib/retirada-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { exigirComercial } from "@/lib/usuario";
 import { carregarPainel } from "./dados";
@@ -130,6 +132,17 @@ export async function acompanharRetiradas(ids: string[]): Promise<Retirada[]> {
   return l.map(retiradaParaTela);
 }
 
+/** A tela aberta pergunta de tempos em tempos: o que os outros pediram ou cancelaram, e o que já foi finalizado no Bling. null = não deu para ler. */
+export async function retiradasValendo(): Promise<Retirada[] | null> {
+  await exigirComercial();
+  const admin = clienteAdmin();
+  const { data, error } = await admin.from("retiradas").select(COLUNAS_RETIRADA).is("cancelada_em", null).gte("pedida_em", new Date(Date.now() - DIAS_DA_RETIRADA * 86400000).toISOString()).order("pedida_em", { ascending: false }).limit(1000);
+  if (error) { console.error("[retirada] valendo:", error.message); return null; }
+  const l = (data ?? []) as unknown as LinhaRetirada[];
+  const fim = await encerradasNoBling(admin, l.map((r) => Number(r.bling_id))).catch(() => null);
+  return fim && l.map((r) => ({ ...retiradaParaTela(r), ...(fim.has(Number(r.bling_id)) ? { saiu: true } : {}) }));
+}
+
 /** Cancela o pedido com motivo. A OS segue na mesma situação do Bling e pode ser pedida de novo. */
 export async function cancelarRetirada(id: string, motivo: string): Promise<{ ok: boolean; erro?: string }> {
   const usuario = await exigirComercial();
@@ -139,5 +152,6 @@ export async function cancelarRetirada(id: string, motivo: string): Promise<{ ok
   const { error } = await clienteAdmin().from("retiradas")
     .update({ cancelada_em: new Date().toISOString(), cancelada_por: usuario.id, cancelada_motivo: m }).eq("id", id).is("cancelada_em", null);
   if (error) { console.error("[retirada] cancelar:", error.message); return { ok: false, erro: "Não consegui cancelar. Tente de novo." }; }
+  after(() => encerrarAvisosDaRetirada().catch((e) => console.error("[retirada] encerrar aviso:", e instanceof Error ? e.message : e)));
   return { ok: true };
 }

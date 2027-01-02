@@ -121,6 +121,11 @@ main:has(.painel-novo) { max-width: 1720px; }
 .pn-junto:has(:disabled) { opacity: .45; cursor: default; }
 .pn-rt > strong { color: #6a3fa0; }
 .pn-rt small.pn-verm { font-weight: 700; }
+.pn-rt > strong.pn-pulsa { color: #fff; display: inline-block; padding: 2px 7px; border-radius: 6px; }
+.pn-pulsa, .painel-novo .pn-gb.pn-pulsa { background: #b3261e; border-color: #b3261e; color: #fff; animation: pn-pulsa 2.4s ease-in-out infinite; }
+.painel-novo .pn-gb.pn-pulsa:hover:enabled { background: #97201a; border-color: #97201a; }
+@keyframes pn-pulsa { 50% { background: #cf5a53; border-color: #cf5a53; } }
+@media (prefers-reduced-motion: reduce) { .pn-pulsa, .painel-novo .pn-gb.pn-pulsa { animation: none; } }
 .pn-alta { bottom: 88px; }
 .pn-lote small { display: block; color: #c9d7e4; }
 .painel-novo .pn-lote .pn-lim { background: none; color: #fff; text-decoration: underline; padding: 7px 4px; font-weight: 400; }
