@@ -89,7 +89,9 @@ export async function abrirOrc(blingId: number, editor: string, quem: Quem, forc
     o = await lerOrc(admin, blingId);
   }
   if (o!.estado === "concluido") return o!;
-  const { data, error } = await admin.rpc("orc_editar", { p_bling: blingId, p_editor: editor, p_usuario: quem.id, p_nome: quem.nome, p_forcar: forcar && (quem.gestor || o!.editor_usuario === quem.id) });
+  // A mesma pessoa em outra aba continua direto: a trava é só entre pessoas. O login da oficina pode ser um só, por isso o nome também conta.
+  const souEu = o!.editor_usuario === quem.id && o!.editor_nome === quem.nome;
+  const { data, error } = await admin.rpc("orc_editar", { p_bling: blingId, p_editor: editor, p_usuario: quem.id, p_nome: quem.nome, p_forcar: souEu || forcar && (quem.gestor || o!.editor_usuario === quem.id) });
   checar(error);
   return data as unknown as Orc;
 }

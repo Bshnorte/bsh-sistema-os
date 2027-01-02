@@ -107,6 +107,8 @@ for (const [i, modo] of [[2, "antes"], [3, "depois"]] as const) {
   const id = await nova(7); const o1 = await T.abrirOrc(id, "aba1", tec), o2 = await T.abrirOrc(id, "aba2", outro);
   ok("segunda pessoa vê quem está editando", o2.editor === "aba1" && o2.editor_nome === "Tecnico");
   ok("segunda pessoa não salva", /Outra pessoa/.test(await erroDe(() => T.salvarOrc(id, "aba2", o2.revisao, o2.conteudo))));
+  const o3 = await T.abrirOrc(id, "aba3", tec), barrada = await erroDe(() => T.salvarOrc(id, "aba1", o1.revisao, o1.conteudo)); await T.abrirOrc(id, "aba1", tec);
+  ok("a mesma pessoa em outra aba continua direto, e a aba antiga não grava por cima", o3.editor === "aba3" && /Outra pessoa/.test(barrada));
   const rev = await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: LAUDO });
   ok("cópia velha não salva", /mudou em outra tela/.test(await erroDe(() => T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "x" }))) && rev === 1);
   ok("resposta perdida: a mesma tela continua de onde parou", (await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "y" }, true)) === o1.revisao + 2);
