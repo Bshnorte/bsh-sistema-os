@@ -22,7 +22,6 @@ export function Laudo({ id, c, mudar }: { id: number; c: ConteudoOrc; mudar: Mud
   };
   return (
     <div>
-      <h3>Laudo técnico</h3>
       <label htmlFor="orc-obs">Conte o que você viu, em poucas palavras</label><input id="orc-obs" className="orc-largo" placeholder="Ex.: induzido queimado, rolamento com folga" value={c.observacao} onChange={(e) => mudar((x) => ({ ...x, observacao: e.target.value }))} data-teste="orc-obs" />
       <div className="of-acoes"><button type="button" className="of-b p" disabled={lendo} onClick={() => void pedir(c, false)} data-teste="orc-ia">{lendo ? "A IA está escrevendo…" : c.laudo ? "Escrever de novo com a IA" : "Escrever o laudo com a IA"}</button></div>
       {erro && <p className="of-am" data-teste="orc-ia-erro">{erro}</p>}

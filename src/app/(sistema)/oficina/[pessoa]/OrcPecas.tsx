@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { estoqueDa, mesmoCodigo, NOME_ESTOQUE, rolamento, type acharReferencias, type Achado, type Disponivel, type ItemDaVista, type PecaOrc } from "@/lib/orcamento-tecnico";
+import { codigoOriginal, estoqueDa, mesmoCodigo, NOME_ESTOQUE, rolamento, type acharReferencias, type Achado, type Disponivel, type ItemDaVista, type PecaOrc } from "@/lib/orcamento-tecnico";
 import type { Equivalente, PecaAchada } from "@/lib/pecas-base";
 import { procurarPecas, verEquivalentes, verPecas } from "../orcamento-acoes";
 
-export type Pedido = { codigo: string; nome: string; posicao?: string; desenho?: string; qtd?: number };
+export type Pedido = { codigo: string; nome: string; posicao?: string; desenho?: string; qtd?: number; troca?: PecaOrc["troca"] };
 type Por = (a: PecaAchada | null, p: Pedido) => boolean;
 
 /** As formas de lançar que não são o desenho: números em lote, código ou nome, e peça sem cadastro. */
@@ -58,28 +58,31 @@ export function Peca({ id, p, disp, lista, outras, trocar, tirar, avisar }: { id
   const e = estoqueDa(p, disp), semPreco = p.produtoId != null && !(p.lista && p.lista > 0), ajuda = !p.original && (p.produtoId == null || rolamento(p.nome) != null);
   const [abre, setAbre] = useState(false), [eq, setEq] = useState<Equivalente[] | null>(null), [ref, setRef] = useState("");
   const original = { codigo: p.original?.codigo ?? p.desenho ?? p.codigo, nome: p.original?.nome ?? p.nome };
-  const { codigo, nome } = original, ver = abre || ajuda;
+  const { codigo, nome } = original, outro = codigoOriginal(p), semOrigem = Boolean(outro && !outro.origem), ver = abre || ajuda || semOrigem;
+  // Rascunho antigo não guardou de onde veio a troca: procura no cadastro.
+  const origem = outro?.origem || (semOrigem ? eq?.find((x) => x.produtoId === p.produtoId)?.motivo ?? "" : "");
   useEffect(() => { if (!ver || !codigo) return; let vivo = true; void verEquivalentes(id, { codigo, nome }).then((r) => { if (vivo) setEq("pecas" in r ? r.pecas : []); }).catch(() => { if (vivo) setEq([]); }); return () => { vivo = false; }; }, [id, ver, codigo, nome]);
   const usar = (x: Equivalente) => {
     if (outras.some((o) => o.uid !== p.uid && o.produtoId === x.produtoId)) return avisar(`${x.nome} já está no orçamento em outra linha. Tire esta peça e aumente a quantidade da outra.`);
-    avisar(""); setAbre(false); trocar(({ fora: _f, ...y }) => { void _f; return { ...y, original, produtoId: x.produtoId, codigo: x.codigo, nome: x.nome, lista: x.preco }; });
+    avisar(""); setAbre(false); trocar(({ fora: _f, troca: _t, ...y }) => { void _f; void _t; return { ...y, original: { ...original, origem: `${x.motivo}, confirmado pelo técnico` }, produtoId: x.produtoId, codigo: x.codigo, nome: x.nome, lista: x.preco }; });
   };
-  const voltar = async () => { const r = await verPecas(id, [codigo]).catch(() => null), a = r && "pecas" in r ? r.pecas[codigo] : undefined; trocar(({ original: o, ...y }) => ({ ...y, produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? o?.codigo ?? y.codigo, nome: a?.nome ?? o?.nome ?? y.nome, lista: a?.preco ?? null })); };
+  const voltar = async () => { const r = await verPecas(id, [codigo]).catch(() => null), a = r && "pecas" in r ? r.pecas[codigo] : undefined; trocar(({ original: o, ...y }) => ({ ...y, produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? o?.codigo ?? y.codigo, nome: a?.nome ?? o?.nome ?? y.nome, lista: a?.preco ?? null, ...(a?.no_lugar_de ? { troca: { codigo: a.no_lugar_de, origem: a.origem ?? "" } } : {}) })); };
   const noLugar = () => {
     const item = lista.find((x) => x.posicao.toUpperCase() === ref.trim().toUpperCase());
     if (!item) return avisar(`O número ${ref.trim()} não está na lista desta máquina.`);
     if (outras.some((o) => o.uid !== p.uid && o.desenho && mesmoCodigo(o.desenho, item.codigo))) return avisar(`${item.nome}, nº ${item.posicao}, já está no orçamento. Tire uma das duas.`);
-    avisar(""); trocar(({ fora: _f, ...y }) => { void _f; return { ...y, posicao: item.posicao, desenho: item.codigo, original: { codigo: item.codigo, nome: item.nome } }; });
+    avisar(""); trocar(({ fora: _f, troca: _t, ...y }) => { void _f; void _t; return { ...y, posicao: item.posicao, desenho: item.codigo, original: { codigo: item.codigo, nome: item.nome, origem: "Informada pelo técnico" } }; });
   };
   const sugestoes = (eq ?? []).filter((x) => x.produtoId !== p.produtoId);
   return (
     <div className={`orc-peca${p.fora && !p.original && (p.porque ?? "").trim().length < 5 ? " falta" : ""}`} data-teste="orc-peca">
       <div className="orc-linha">
         <b className="orc-ref">{p.posicao || "–"}</b>
-        <span><b>{p.nome}</b><br /><span className="of-s">{p.codigo || "sem código"}</span> <span className={`of-tg ${e === "disponivel" ? "o" : e === "sem_cadastro" || e === "sem_estoque" ? "a" : ""}`} data-teste="orc-estoque">{e === "nao_confirmada" && disp === undefined ? "Consultando estoque…" : NOME_ESTOQUE[e]}</span>{semPreco && <span className="of-tg a">Sem preço</span>}{(p.produtoId == null || semPreco) && <span className="of-s"> O consultor resolve.</span>}</span>
+        <span><b>{p.nome}</b><br />{!outro && <><span className="of-s">{p.codigo || "sem código"}</span> </>}<span className={`of-tg ${e === "disponivel" ? "o" : e === "sem_cadastro" || e === "sem_estoque" ? "a" : ""}`} data-teste="orc-estoque">{e === "nao_confirmada" && disp === undefined ? "Consultando estoque…" : NOME_ESTOQUE[e]}</span>{semPreco && <span className="of-tg a">Sem preço</span>}{(p.produtoId == null || semPreco) && <span className="of-s"> O consultor resolve.</span>}</span>
         <span className="orc-qtd"><button type="button" className="of-b" aria-label={`Menos uma: ${p.nome}`} disabled={p.qtd <= 1} onClick={() => trocar((y) => ({ ...y, qtd: Math.max(1, y.qtd - 1) }))}>−</button><b>{p.qtd}</b><button type="button" className="of-b" aria-label={`Mais uma: ${p.nome}`} onClick={() => trocar((y) => ({ ...y, qtd: y.qtd + 1 }))}>+</button><button type="button" className="of-b v" aria-label={`Tirar: ${p.nome}`} onClick={tirar}>Tirar</button></span>
       </div>
-      {p.original && <p className="orc-eq">Equivalente, no lugar de <b>{p.original.nome}</b> ({p.original.codigo}). <button type="button" className="of-ln" onClick={() => void voltar()}>Voltar à original</button></p>}
+      {outro && <div className="orc-eq orc-cods" data-teste="orc-codigos"><span>Original do fabricante: <b>{outro.codigo}</b></span><span>Lançado, do Bling: <b>{p.codigo}</b></span>
+        <span className={origem ? "" : "of-am"}>{origem ? `Origem: ${origem}.` : semOrigem && !eq ? "Procurando a origem…" : "Troca sem origem no cadastro. Confira se serve."}{p.original && <> No lugar de {p.original.nome}. <button type="button" className="of-ln" onClick={() => void voltar()}>Voltar à original</button></>}</span></div>}
       {ver && sugestoes.length > 0 && <div className="orc-eq" data-teste="orc-equivalentes">{p.original ? "Outras equivalentes:" : "Equivalente que a loja tem:"}{sugestoes.slice(0, abre ? 6 : 1).map((x) => <span key={x.produtoId} className="orc-sug"><span><b>{x.nome}</b> <small>{x.codigo}. {x.motivo}. {NOME_ESTOQUE[estoqueDa({ produtoId: x.produtoId, qtd: p.qtd }, x.disp)]}</small></span><button type="button" className="of-b" onClick={() => usar(x)} data-teste="orc-usar">Usar esta</button></span>)}</div>}
       {abre && eq && !sugestoes.length && <p className="of-s">Não achei equivalente no cadastro. Procure pelo nome em “Código completo ou nome da peça” e diga o número que ela substitui.</p>}
       {!abre && <button type="button" className="of-ln" onClick={() => setAbre(true)} data-teste="orc-eq-ver">{sugestoes.length > 1 ? "Ver outras equivalentes" : p.original ? "Trocar a equivalente" : "Usar equivalente"}</button>}

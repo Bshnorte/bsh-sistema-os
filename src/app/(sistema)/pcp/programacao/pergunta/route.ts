@@ -35,7 +35,7 @@ export async function POST(req: Request) {
         if (r?.titulo) return json({ resposta: r });
       }
     }
-    const [[prontas, locais, ordem], orcamentos, mudou] = await Promise.all([lidos(), temposDosOrcamentos(q.x.agora, q.x.regras, q.x.equipe).then(temposParaIA).catch(() => []), lerNovidades(of, q, eu.id).then((n) => n.lista.map((m) => `${m.texto} ${m.efeito ?? ""}`.trim())).catch(() => [])]);
+    const [[prontas, locais, ordem], orcamentos, mudou] = await Promise.all([lidos(), temposDosOrcamentos(q.x.agora, q.x.regras, q.x.equipe, q.pl).then(temposParaIA).catch(() => []), lerNovidades(of, q, eu.id).then((n) => n.lista.map((m) => `${m.texto} ${m.efeito ?? ""}`.trim())).catch(() => [])]);
     const dados = semNomes(registros(q, { prontas, locais, ordem, mudou, orcamentos }), q);
     const b = await chamarIaChavinha(INSTRUCOES_INVESTIGAR, `Registros:\n${dados}\n\n${anterior ? `Pergunta anterior: ${anterior.pergunta}\nResposta: ${anterior.resposta}\n\n` : ""}Pergunta: ${pergunta}`, eu.id, 45_000);
     if (!("texto" in b)) return json({ naoSei: true, motivo: MOTIVO[b.motivo] });

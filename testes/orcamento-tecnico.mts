@@ -95,4 +95,11 @@ const papel = { n: "95152", maquina: "GBH 2-24 D 127V", tecnico: "Janderson", da
 const cmd = comandosDoOrcamento(montarPapel(papel));
 for (const x of ["OS 95152", "B-03", "sem cadastro", "RASCUNHO"]) assert.ok(cmd.includes(x), x);
 assert.match(cmd, /1x n. 3 Rotor/); assert.ok(!/123|R\$/.test(cmd)); assert.match(comandosDoOrcamento(montarPapel({ ...papel, concluido: true })), /CONCLU/);
+
+// o que falta em cada área e os dois códigos à vista
+assert.deepEqual(o.faltaPorArea(C({ pecas: [P({})] }), false), { pecas: false, laudo: false, local: false });
+assert.deepEqual(o.faltaPorArea(C({ pecas: [], laudoOk: false, local: "" }), false), { pecas: true, laudo: true, local: true }); assert.equal(o.faltaPorArea(C({ pecas: [] }), true).pecas, false);
+const troca = { codigo: "1600A0032J", origem: "O fabricante trocou o código" };
+assert.deepEqual(o.codigoOriginal(P({ codigo: "1614465012", troca })), troca); assert.equal(o.codigoOriginal(P({ codigo: "1600A0032J", desenho: "1 600 A00 32J" })), null);
+assert.match(comandosDoOrcamento(montarPapel({ ...papel, conteudo: C({ pecas: [P({ codigo: "1614465012", troca })] }) })), /1600A0032J/);
 console.log("orçamento técnico ok");

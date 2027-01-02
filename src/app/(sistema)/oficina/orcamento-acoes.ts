@@ -14,7 +14,7 @@ import { semDadosPessoais } from "@/lib/ia-precos";
 import { INSTRUCOES_LAUDO, impedimentos, lerRespostaLaudo, mesmoCodigo, textoDoLaudo, type ConteudoOrc, type PerguntaLaudo } from "@/lib/orcamento-tecnico";
 import { ACESSORIOS } from "@/lib/atendimento";
 import { equivalentes, type Equivalente } from "@/lib/pecas-base";
-import { ligar, lerRelogios, pausar, pausarOutra, type Relogio } from "@/lib/relogio-orcamento";
+import { anotarMotivo, ligar, lerRelogios, pausar, pausarOutra, type Relogio } from "@/lib/relogio-orcamento";
 import { clienteDaSessao } from "@/lib/supabase/servidor";
 import { conferirVista, procurarNaBosch, procurarVistas, trazerDaBosch, vistasDaOs, type MaquinaDaOs, type NaBosch, type SituacaoVista, type VistaDaOs } from "@/lib/vistas-servidor";
 import { abrirOrc, AvisoOrc, concluirOrc, lerConfigOrc, lerOrc, ligadoPara, processarFila, reabrirOrc, salvarOrc, type Orc } from "@/lib/orcamento-tecnico-servidor";
@@ -50,7 +50,7 @@ function limpar(c: ConteudoOrc): ConteudoOrc {
     pecas: (Array.isArray(c.pecas) ? c.pecas : []).slice(0, 150).map((p) => ({
       uid: t(p.uid, 60), produtoId: p.produtoId == null ? null : num(p.produtoId), codigo: t(p.codigo, 60).trim(), nome: t(p.nome, 200).trim(), qtd: num(p.qtd), lista: p.lista == null ? null : num(p.lista),
       ...(p.desc ? { desc: num(p.desc) } : {}), ...(p.precoDoConsultor ? { precoDoConsultor: true } : {}), ...(p.posicao ? { posicao: t(p.posicao, 30) } : {}), ...(p.desenho ? { desenho: t(p.desenho, 60) } : {}),
-      ...(p.fora ? { fora: true } : {}), ...(p.original?.codigo ? { original: { codigo: t(p.original.codigo, 60), nome: t(p.original.nome, 200) } } : {}), ...(p.porque ? { porque: t(p.porque, 200) } : {}),
+      ...(p.fora ? { fora: true } : {}), ...(p.original?.codigo ? { original: { codigo: t(p.original.codigo, 60), nome: t(p.original.nome, 200), ...(p.original.origem ? { origem: t(p.original.origem, 200) } : {}) } } : {}), ...(p.troca?.codigo ? { troca: { codigo: t(p.troca.codigo, 60), origem: t(p.troca.origem, 200) } } : {}), ...(p.porque ? { porque: t(p.porque, 200) } : {}),
     })),
     servicos: c.servicos, desconto: c.desconto, laudo: t(c.laudo, 6000), laudoOrigem: c.laudoOrigem === "ia" ? "ia" : "manual",
     respostas: (Array.isArray(c.respostas) ? c.respostas : []).slice(0, 20).map((r) => ({ pergunta: t(r.pergunta, 200), resposta: t(r.resposta, 300) })), observacao: t(c.observacao, 2000), local: t(c.local, 20),
@@ -103,7 +103,7 @@ export async function abrirOrcamento(id: number, aba: string, pessoa: string, fo
 // ───────────── cronômetro ─────────────
 
 /** Começa ou retoma. O que a pessoa estava fazendo pausa sozinho, sem mudar nada no Bling. */
-export async function comecarOrcamento(id: number, pessoa: string): Promise<{ ok: string; relogio: Relogio | null } | Falha> {
+export async function comecarOrcamento(id: number, pessoa: string, plano: { s: number; e: number } | null = null): Promise<{ ok: string; relogio: Relogio | null } | Falha> {
   return agir(async (eu) => {
     if (!ID(id)) throw new AvisoOrc("OS inválida.");
     const admin = clienteAdmin(), q = await quem(eu, pessoa), { data: os } = await admin.from("os_bling").select("numero, situacao_id, contato_bling_id").eq("bling_id", id).maybeSingle();
@@ -111,7 +111,7 @@ export async function comecarOrcamento(id: number, pessoa: string): Promise<{ ok
     if ((Number(os.contato_bling_id) === CONTATO_TESTE) !== (pessoa === "teste")) throw new AvisoOrc(pessoa === "teste" ? "A tela de teste só abre OS TESTE BSH." : "OS de teste só abre na tela de teste.");
     const antes = (await lerRelogios(admin, [id])).get(id), { data: aberto } = await admin.from("oficina_trabalhos").select("pessoa, oficina_equipe(nome)").eq("bling_id", id).is("fim", null).maybeSingle();
     if (aberto && aberto.pessoa !== pessoa) throw new AvisoOrc(`Esta OS está em andamento com ${(aberto.oficina_equipe as unknown as { nome: string } | null)?.nome ?? "outra pessoa"}.`);
-    const outra = await pausarOutra(admin, pessoa, id), r = await ligar(admin, id, pessoa, eu.id);
+    const outra = await pausarOutra(admin, pessoa, id), p = !antes && plano && Number.isSafeInteger(plano.s) && Number.isSafeInteger(plano.e) && plano.s > 0 && plano.e > plano.s ? { s: plano.s, e: plano.e } : null, r = await ligar(admin, id, pessoa, eu.id, p);
     if (r === "sql") throw new AvisoOrc("Falta rodar o SQL desta entrega para o cronômetro da tela de teste funcionar.");
     if (r === "outra") throw new AvisoOrc("Esta OS está em andamento com outra pessoa.");
     if (outra) await registrar(admin, q.nome, `Pausou: começou a OS ${os.numero}`, { id: outra });
@@ -123,10 +123,22 @@ export async function comecarOrcamento(id: number, pessoa: string): Promise<{ ok
 export async function pausarOrcamento(id: number, pessoa: string, motivo: string): Promise<{ ok: string; relogio: Relogio | null } | Falha> {
   return agir(async (eu) => {
     if (!ID(id)) throw new AvisoOrc("OS inválida.");
-    const admin = clienteAdmin(), m = String(motivo).trim().slice(0, 120) || "Interrupção";
-    if (await pausar(admin, id, m)) await registrar(admin, (await quem(eu, pessoa)).nome, `Pausou o orçamento: ${m}`, { id });
+    const admin = clienteAdmin(), m = String(motivo ?? "").trim().slice(0, 120);
+    if (await pausar(admin, id, m)) await registrar(admin, (await quem(eu, pessoa)).nome, m ? `Pausou o orçamento: ${m}` : "Pausou o orçamento", { id });
     revalidatePath("/oficina", "layout"); revalidatePath("/pcp", "layout");
     return { ok: "Pausado. O rascunho está guardado.", relogio: (await lerRelogios(admin, [id])).get(id) ?? null };
+  });
+}
+
+/** Motivo da pausa, se a pessoa quiser dizer. */
+export async function motivoDaPausa(id: number, pessoa: string, motivo: string): Promise<{ ok: string } | Falha> {
+  return agir(async (eu) => {
+    const m = String(motivo ?? "").trim().slice(0, 120);
+    if (!ID(id) || !m) throw new AvisoOrc("Escolha o motivo.");
+    const admin = clienteAdmin();
+    if (await anotarMotivo(admin, id, pessoa, m)) await registrar(admin, (await quem(eu, pessoa)).nome, `Motivo da pausa: ${m}`, { id });
+    revalidatePath("/oficina", "layout"); revalidatePath("/pcp", "layout");
+    return { ok: "Motivo anotado." };
   });
 }
 

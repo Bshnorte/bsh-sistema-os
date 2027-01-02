@@ -1,6 +1,7 @@
 import "server-only";
 import { comVez } from "@/lib/vez-da-os";
 import { cache } from "react";
+import { lerRelogios, type Relogio } from "@/lib/relogio-orcamento";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
@@ -161,7 +162,10 @@ export const carregarOficina = cache(async (teste?: true): Promise<Oficina> => {
     const vivos = new Set(ids);
     const emCurso: EmCurso[] = (abertos.data ?? []).filter((t) => vivos.has(Number(t.bling_id)))
       .map((t) => ({ id: Number(t.bling_id), t: t.tipo as Tipo, pessoa: String(t.pessoa), inicio: minutoManaus(String(t.inicio)) }));
-    const entrada: Entrada = { os, emCurso, equipe, cal, regras: lerRegras(p.get("oficina")), agora: hojeMin, travas };
+    // Orçamento pausado ou retomado: a previsão desconta o que já foi trabalhado.
+    const aOrcar = os.filter((o) => o.st === "orcar").map((o) => o.id), relogios = aOrcar.length ? await lerRelogios(admin, aOrcar).catch(() => new Map<number, Relogio>()) : new Map<number, Relogio>();
+    const feito = new Map([...relogios].map(([id, r]) => [id, Math.floor(r.segundos / 60)]));
+    const entrada: Entrada = { os, emCurso, equipe, cal, feito, regras: lerRegras(p.get("oficina")), agora: hojeMin, travas };
     const { os: osNaFila, chegadas } = receberChegadas(entrada, Date.now());
     return {
       semSql: false, erro: null, chegadas, semProgramacao: tabelaFaltando(travasR.error),

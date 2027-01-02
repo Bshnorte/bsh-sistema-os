@@ -1,13 +1,13 @@
 // Impressão do orçamento técnico, sem valores (gestor, 01/01/2027): térmica de 80 mm ou A4. Imprimir não finaliza nada.
 import { CORTE, FIM, INICIO, linha, RISCO } from "./picking-termica.ts";
-import { pendencias, type ConteudoOrc } from "./orcamento-tecnico.ts";
+import { codigoOriginal, pendencias, type ConteudoOrc } from "./orcamento-tecnico.ts";
 
 export type PapelOrc = { n: string; maquina: string; tecnico: string; data: string; local: string; concluido: boolean; pecas: { ref: string; codigo: string; nome: string; qtd: string; original: string; pendente: string }[]; servico: string; pendencias: string[] };
 export function montarPapel(a: { n: string; maquina: string; tecnico: string; data: string; concluido: boolean; conteudo: ConteudoOrc; abertas?: string[] }): PapelOrc {
   const c = a.conteudo, pend = pendencias(c).filter((p) => !a.abertas || a.abertas.includes(p.uid));
   return {
     n: a.n, maquina: a.maquina, tecnico: a.tecnico, data: a.data, local: c.local.trim(), concluido: a.concluido, servico: c.servicos[0]?.nome ?? "",
-    pecas: c.pecas.map((p) => ({ ref: p.posicao ?? "", codigo: p.codigo, nome: p.nome, qtd: String(p.qtd).replace(".", ","), original: p.original ? `No lugar de ${p.original.codigo}` : "", pendente: { sem_cadastro: "sem cadastro", sem_preco: "sem preço", sem_servico: "", servico_errado: "", retirada: "" }[pend.find((x) => x.uid === p.uid)?.tipo ?? "sem_servico"] })),
+    pecas: c.pecas.map((p) => ({ ref: p.posicao ?? "", codigo: p.codigo, nome: p.nome, qtd: String(p.qtd).replace(".", ","), original: codigoOriginal(p) ? `No lugar de ${codigoOriginal(p)!.codigo}` : "", pendente: { sem_cadastro: "sem cadastro", sem_preco: "sem preço", sem_servico: "", servico_errado: "", retirada: "" }[pend.find((x) => x.uid === p.uid)?.tipo ?? "sem_servico"] })),
     pendencias: pend.map((p) => p.texto),
   };
 }

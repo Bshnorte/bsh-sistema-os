@@ -2,13 +2,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { acharReferencias, erroDoLocal, impedimentos, lerLocal, mesmoCodigo, naLista, pendencias, type ConteudoOrc, type Disponivel, type ItemDaVista, type PecaOrc } from "@/lib/orcamento-tecnico";
+import { acharReferencias, erroDoLocal, faltaPorArea, impedimentos, lerLocal, mesmoCodigo, naLista, pendencias, type ConteudoOrc, type Disponivel, type ItemDaVista, type PecaOrc } from "@/lib/orcamento-tecnico";
 import type { PecaAchada } from "@/lib/pecas-base";
 import type { Relogio } from "@/lib/relogio-orcamento";
-import { abrirOrcamento, comecarOrcamento, concluirOrcamento, pausarOrcamento, reabrirOrcamento, salvarOrcamento, verPecas, type Cabecalho, type Vistas } from "../orcamento-acoes";
+import { abrirOrcamento, comecarOrcamento, concluirOrcamento, motivoDaPausa, pausarOrcamento, reabrirOrcamento, salvarOrcamento, verPecas, type Cabecalho, type Vistas } from "../orcamento-acoes";
 import { Imprimir } from "./Imprimir";
 import { Laudo } from "./OrcLaudo";
 import { Lancar, Peca, type Pedido } from "./OrcPecas";
+import { Area, DuasAreas, FilaAoLado, TemposDaOs, usePreferencia, type Horarios, type NaFila } from "./OrcPartes";
 import { VistaTecnica } from "./OrcVista";
 import { Cronometro, insistir } from "./Cronometro";
 
@@ -28,11 +29,12 @@ const MOTIVOS = ["Intervalo", "Consultar informação técnica", "Interrupção"
 type Estado = { tipo: "abrindo" } | { tipo: "erro"; texto: string } | { tipo: "outro"; nome: string } | { tipo: "concluido"; sincronizado: boolean } | { tipo: "edita" };
 export type Mudar = (f: (x: ConteudoOrc) => ConteudoOrc) => void;
 
-export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number; n: string; pessoa: { id: string; nome: string }; prazo: string; fechar: () => void; pronto: (texto: string) => void }) {
+export function Orcamento({ id, n, pessoa, prazo, horarios, fila, trocarPara, fechar, pronto }: { id: number; n: string; pessoa: { id: string; nome: string }; prazo: string; horarios: Horarios; fila: NaFila[]; trocarPara: (id: number) => void; fechar: () => void; pronto: (texto: string) => void }) {
   const [estado, setEstado] = useState<Estado>({ tipo: "abrindo" }), [cab, setCab] = useState<Cabecalho | null>(null), [vistas, setVistas] = useState<Vistas | null>(null), [relogio, setRelogio] = useState<Relogio | null>(null);
   const [c, setC] = useState<ConteudoOrc | null>(null), [salvo, setSalvo] = useState<"salvo" | "salvando" | "local">("salvo"), [perdida, setPerdida] = useState<Copia | null>(null);
-  const [disp, setDisp] = useState<Record<string, Disponivel | null>>({}), [aviso, setAviso] = useState(""), [repetida, setRepetida] = useState<PecaOrc | null>(null), [tentou, setTentou] = useState(false), [soServico, setSoServico] = useState(false), [ocupado, setOcupado] = useState(false), [pausando, setPausando] = useState(false), [foto, setFoto] = useState("");
-  const [lista, setLista] = useState<ItemDaVista[]>([]);
+  const [disp, setDisp] = useState<Record<string, Disponivel | null>>({}), [aviso, setAviso] = useState(""), [repetida, setRepetida] = useState<PecaOrc | null>(null), [tentou, setTentou] = useState(false), [soServico, setSoServico] = useState(false), [ocupado, setOcupado] = useState(false), [motivo, setMotivo] = useState<"" | "perguntar" | "anotado">(""), [foto, setFoto] = useState("");
+  const [lista, setLista] = useState<ItemDaVista[]>([]), [verFila, setVerFila] = usePreferencia<boolean>("orc-fila", false), [curto, setCurto] = usePreferencia<boolean>("orc-entrada-curta", false);
+  const [fechadas, setFechadas] = useState<Record<string, boolean>>({});
   const rev = useRef(0), atual = useRef<ConteudoOrc | null>(null), sujo = useRef(false), emVoo = useRef<Promise<void> | null>(null), caixa = useRef<HTMLDivElement>(null);
 
   const receber = useCallback((conteudo: ConteudoOrc, revisao: number, mudou = false) => { rev.current = revisao; atual.current = conteudo; sujo.current = mudou; setC(conteudo); setEstado({ tipo: "edita" }); }, []);
@@ -113,7 +115,7 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
     const item = pedido.desenho ? null : naLista([pedido.codigo, a?.codigo ?? "", a?.no_lugar_de ?? ""].filter(Boolean), lista), desenho = pedido.desenho ?? item?.codigo, posicao = pedido.posicao ?? item?.posicao;
     const ja = x.pecas.find((p) => (desenho && p.desenho ? mesmoCodigo(p.desenho, desenho) : false) || (a ? p.produtoId === a.produtoId : p.produtoId == null && p.codigo === pedido.codigo && p.nome === pedido.nome));
     if (ja) { setRepetida(ja); return false; }
-    const nova: PecaOrc = { uid: novoId(), produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? pedido.codigo, nome: a?.nome || pedido.nome, qtd: pedido.qtd ?? 1, lista: a?.preco ?? null, ...(posicao ? { posicao } : {}), ...(desenho ? { desenho } : {}), ...(lista.length && !desenho ? { fora: true } : {}) };
+    const nova: PecaOrc = { uid: novoId(), produtoId: a?.produtoId ?? null, codigo: a?.codigo ?? pedido.codigo, nome: a?.nome || pedido.nome, qtd: pedido.qtd ?? 1, lista: a?.preco ?? null, ...(posicao ? { posicao } : {}), ...(desenho ? { desenho } : {}), ...(pedido.troca ? { troca: pedido.troca } : a?.no_lugar_de ? { troca: { codigo: a.no_lugar_de, origem: a.origem ?? "" } } : {}), ...(lista.length && !desenho ? { fora: true } : {}) };
     setRepetida(null); mudar((y) => ({ ...y, pecas: [...y.pecas, nova] }));
     return true;
   }, [lista, mudar]);
@@ -122,12 +124,18 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
     setAviso(""); setRepetida(null);
     const r = await verPecas(id, itens.flatMap((p) => [p.codigo, ...(p.substituto ? [p.substituto] : [])])).catch(() => null), lidas = r && "pecas" in r ? r.pecas : null;
     if (!lidas) setAviso("Não consegui ler o cadastro agora. As peças entraram como pendentes para o consultor.");
-    for (const p of itens) por(lidas?.[p.codigo] ?? (p.substituto ? lidas?.[p.substituto] : undefined) ?? null, { codigo: p.codigo, nome: p.nome, posicao: p.posicao, desenho: p.codigo });
+    for (const p of itens) {
+      const mesma = lidas?.[p.codigo], nova = !mesma && p.substituto ? lidas?.[p.substituto] : undefined;
+      por(mesma ?? nova ?? null, { codigo: p.codigo, nome: p.nome, posicao: p.posicao, desenho: p.codigo, ...(nova ? { troca: { codigo: p.codigo, origem: "O fabricante indica o código novo na vista explodida" } } : {}) });
+    }
   }, [id, por]);
   const marcadas = useMemo(() => (c?.pecas ?? []).flatMap((p) => (p.desenho ? [p.desenho] : [])), [c]);
 
-  const ligar = async () => { setOcupado(true); const r = await insistir(() => comecarOrcamento(id, pessoa.id)).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e tente de novo." })); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setAviso(""); setRelogio(r.relogio); };
-  const parar = async (motivo: string) => { setOcupado(true); await salvar(); const r = await pausarOrcamento(id, pessoa.id, motivo).catch(() => ({ erro: "Sem resposta do sistema. O cronômetro continua ligado." })); setOcupado(false); setPausando(false); if ("erro" in r) return setAviso(r.erro); setRelogio(r.relogio); pronto(`OS ${n}: ${r.ok}`); };
+  const ligar = async () => { setOcupado(true); const r = await insistir(() => comecarOrcamento(id, pessoa.id, horarios.planejado)).catch(() => ({ erro: "Sem resposta do sistema. Confira a internet e tente de novo." })); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setAviso(""); setMotivo(""); setRelogio(r.relogio); };
+  // Um toque para o cronômetro. O rascunho vai junto e o motivo é opcional, depois.
+  const parar = async () => { setOcupado(true); const [r] = await Promise.all([insistir(() => pausarOrcamento(id, pessoa.id, "")).catch(() => ({ erro: "Sem resposta do sistema. O cronômetro continua ligado." })), salvar()]); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setAviso(""); setRelogio(r.relogio); setMotivo("perguntar"); };
+  const dizerMotivo = async (m: string) => { setOcupado(true); const r = await motivoDaPausa(id, pessoa.id, m).catch(() => ({ erro: "Não consegui anotar o motivo. A pausa continua valendo." })); setOcupado(false); if ("erro" in r) return setAviso(r.erro); setMotivo("anotado"); };
+  const outraOs = async (outra: number) => { setOcupado(true); await salvar(); setOcupado(false); trocarPara(outra); };
   const moldura = (corpo: React.ReactNode) => <div className="orc-tela of-janela" role="dialog" aria-modal="true" aria-label={`Orçamento da OS ${n}`} tabIndex={-1} ref={caixa}>{corpo}</div>;
   const simples = (corpo: React.ReactNode) => moldura(<div className="orc-simples"><h2>OS {n}</h2>{corpo}<div className="of-acoes"><button type="button" className="of-b gd" onClick={fechar}>Voltar à programação</button></div></div>);
 
@@ -146,12 +154,15 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
   );
   if (!c || !cab) return null;
 
+  const areas = faltaPorArea(c, soServico), obrigatorio = [["pecas", "Peças"], ["laudo", "Laudo"], ["local", "Localização"]].filter(([k]) => areas[k as keyof typeof areas]);
+  const irPara = (k: string) => { setFechadas((f) => ({ ...f, [k]: false })); setTimeout(() => document.getElementById(`orc-area-${k}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50); };
+  const area = (k: string) => ({ nome: k, falta: areas[k as keyof typeof areas], aberta: !fechadas[k], mudar: (v: boolean) => setFechadas((f) => ({ ...f, [k]: !v })) });
   const pend = pendencias(c), correndo = Boolean(relogio?.desde), erros = [...impedimentos(c), ...(!c.pecas.length && !soServico ? ["Nenhuma peça lançada. Se for só mão de obra, marque abaixo da lista de peças."] : [])];
   const trocar = (uid: string, f: (p: PecaOrc) => PecaOrc) => mudar((x) => ({ ...x, pecas: x.pecas.map((p) => (p.uid === uid ? f(p) : p)) }));
   const tirar = (uid: string) => { setRepetida(null); mudar((x) => ({ ...x, pecas: x.pecas.filter((p) => p.uid !== uid) })); };
   const finalizar = async () => {
     setTentou(true); setAviso("");
-    if (erros.length) return;
+    if (erros.length) { setFechadas({}); return; }
     setOcupado(true); await salvar();
     const r = sujo.current ? { erro: "Sem ligação com o sistema. O orçamento está guardado neste computador. Finalize quando a internet voltar." } : await concluirOrcamento(id, estaAba(), rev.current, atual.current!, pessoa.id).catch(() => ({ erro: "Não tive a confirmação. Abra a OS de novo para ver se concluiu." }));
     setOcupado(false);
@@ -160,44 +171,55 @@ export function Orcamento({ id, n, pessoa, prazo, fechar, pronto }: { id: number
   };
   return moldura(<>
     <header className="orc-cab" data-teste="orc">
+      <button type="button" className="of-b" aria-expanded={verFila} onClick={() => setVerFila(!verFila)} data-teste="orc-fila-ver">☰ Fila ({fila.filter((f) => f.id !== id).length})</button>
       <b className="orc-os">OS {n}</b>
       <div className="orc-maq"><b>{cab.modelo || "Máquina sem nome"}</b><span>{[cab.marca, cab.tensao || "tensão não informada", cab.codigo && `nº técnico ${cab.codigo}`].filter(Boolean).join(" · ")} · {cab.cliente || "cliente não informado"}</span></div>
-      {prazo && <div className="orc-num"><span>Prazo do orçamento</span><b>{prazo}</b></div>}
-      <div className="orc-num"><span>{correndo ? "Trabalhando" : "Em pausa"}</span><b data-teste="orc-relogio"><Cronometro relogio={relogio} /></b></div>
+      {prazo && <div className="orc-num"><span>Prazo</span><b>{prazo}</b></div>}
+      <TemposDaOs relogio={relogio} horarios={horarios} />
+      <div className="orc-num"><span>{correndo ? "Tempo usado" : "Em pausa"}</span><b data-teste="orc-relogio"><Cronometro relogio={relogio} /></b></div>
       <span className={`orc-salvo${salvo === "local" ? " local" : ""}`} role="status" data-teste="orc-salvo">{salvo === "salvo" ? "Salvo" : salvo === "salvando" ? "Salvando…" : "Guardado neste computador, esperando a internet"}</span>
     </header>
-    <section className="orc-info" aria-label="Dados da entrada" data-teste="orc-info">
+    <section className={`orc-info${curto ? " curta" : ""}`} aria-label="Dados da entrada" data-teste="orc-info">
       <div><h3>Acessórios recebidos</h3><p>{cab.acessorios.join(", ") || "Não anotados na entrada"}</p></div>
       <div><h3>O cliente contou</h3><p>{cab.problema || "Nada anotado"}{cab.combinado && <><br /><span className="of-s">{cab.combinado}</span></>}</p></div>
       <Servico cab={cab} c={c} mudar={mudar} />
       <div><h3>Fotos da entrada</h3>{cab.fotos.length ? <div className="orc-fotos">{cab.fotos.map((f) => <button key={f.url} type="button" onClick={() => setFoto(f.url)} aria-label={`Ampliar foto: ${f.nome}`}><img src={f.url} alt={f.nome} /></button>)}</div> : <p className="of-s">Nenhuma foto</p>}</div>
+      <button type="button" className="of-ln orc-encolher" aria-expanded={!curto} onClick={() => setCurto(!curto)} data-teste="orc-encolher">{curto ? "Mostrar tudo" : "Recolher"}</button>
     </section>
-    {!correndo && <div className="orc-pausa" data-teste="orc-pausado"><b>Em pausa.</b> O rascunho está guardado.<button type="button" className="of-b ok gd" disabled={ocupado} onClick={() => void ligar()} data-teste="orc-retomar">{relogio ? "Retomar" : "Começar"}</button></div>}
-    <div className="orc-corpo" inert={!correndo}>
-      <div className="orc-esq">
+    {!correndo && <div className="orc-pausa" data-teste="orc-pausado"><b>Em pausa.</b> {salvo === "local" ? "O rascunho está guardado neste computador." : "O rascunho está guardado."}<button type="button" className="of-b ok gd" disabled={ocupado} onClick={() => void ligar()} data-teste="orc-retomar">{relogio ? "Retomar" : "Começar"}</button>
+      {motivo === "perguntar" && <span className="orc-motivos" data-teste="orc-motivos">Motivo, se quiser dizer:{MOTIVOS.map((m) => <button key={m} type="button" className="of-b" disabled={ocupado} onClick={() => void dizerMotivo(m)}>{m}</button>)}</span>}{motivo === "anotado" && <span data-teste="orc-motivo-ok">Motivo anotado.</span>}</div>}
+    <div className="orc-meio">
+      {verFila && <FilaAoLado id={id} fila={fila} ocupado={ocupado} abrir={(o) => void outraOs(o)} fechar={() => setVerFila(false)} />}
+      <DuasAreas parado={!correndo} esquerda={<>
         {perdida && <div className="of-comb"><p>Este computador tem uma cópia antiga deste orçamento que não chegou ao sistema.</p><div className="of-acoes"><button type="button" className="of-b" onClick={() => { const x = perdida.conteudo; setPerdida(null); mudar(() => x); }}>Usar a cópia</button><button type="button" className="of-b" onClick={() => { setPerdida(null); porCopia(id, null); }}>Descartar</button></div></div>}
         {vistas && <VistaTecnica id={id} n={n} pessoa={pessoa.id} codigo={cab.codigo} vistas={vistas} mudouVistas={setVistas} marcadas={marcadas} escolher={(p) => porDaLista([p])} aoAbrir={aoAbrirVista} />}
-      </div>
-      <div className="orc-dir">
+      </>} direita={<>
+        <div className="orc-fixo">
         <Lancar id={id} lista={lista} postas={marcadas} achar={acharReferencias} por={por} porDaLista={porDaLista} />
         {repetida && <div className="orc-alerta" role="alert" data-teste="orc-repetida"><p><b>{repetida.nome}</b> já está no orçamento, com {repetida.qtd}.</p><div className="of-acoes"><button type="button" className="of-b" onClick={() => { trocar(repetida.uid, (p) => ({ ...p, qtd: p.qtd + 1 })); setRepetida(null); }}>Pôr mais uma</button><button type="button" className="of-b v" onClick={() => tirar(repetida.uid)}>Tirar do orçamento</button><button type="button" className="of-b" onClick={() => setRepetida(null)}>Deixar como está</button></div></div>}
-        <h3>Peças do orçamento ({c.pecas.length}){pend.length > 0 && <span className="of-tg a">parcial: {pend.length} {pend.length === 1 ? "pendência" : "pendências"}</span>}</h3>
+        </div>
+        <div className="orc-rola" data-teste="orc-rola">
+        <Area {...area("pecas")} titulo={`Peças (${c.pecas.length})`} resumo={pend.length ? `parcial: ${pend.length} ${pend.length === 1 ? "pendência" : "pendências"} para o consultor` : ""}>
         {!c.pecas.length && <label className="of-ch"><input type="checkbox" checked={soServico} onChange={(e) => setSoServico(e.target.checked)} data-teste="orc-so-servico" />É só mão de obra, sem peça</label>}
         {c.pecas.map((p) => <Peca key={p.uid} id={id} p={p} disp={disp[p.codigo]} lista={lista} outras={c.pecas} trocar={(f) => trocar(p.uid, f)} tirar={() => tirar(p.uid)} avisar={setAviso} />)}
-        <Laudo id={id} c={c} mudar={mudar} />
-        <h3><label htmlFor="orc-local">Onde a máquina desmontada ficou guardada</label></h3>
+        </Area>
+        <Area {...area("laudo")} titulo="Laudo técnico"><Laudo id={id} c={c} mudar={mudar} /></Area>
+        <Area {...area("local")} titulo="Localização" resumo={c.local}>
+        <p><label htmlFor="orc-local">Onde a máquina desmontada ficou guardada</label></p>
         <input id="orc-local" className="orc-local" maxLength={20} placeholder="Ex.: B-03" autoComplete="off" value={c.local} onChange={(e) => mudar((x) => ({ ...x, local: e.target.value.toUpperCase() }))} onBlur={() => mudar((x) => (erroDoLocal(x.local) || lerLocal(x.local) === x.local ? x : { ...x, local: lerLocal(x.local) }))} data-teste="orc-local" />
         <p className="of-s">{c.local && erroDoLocal(c.local) ? <span className="of-am">{erroDoLocal(c.local)}</span> : <>Obrigatório para finalizar.{cab.ultimoLocal && ` Última posição conhecida: ${cab.ultimoLocal}. Escreva onde ela está agora.`}</>}</p>
-      </div>
+        </Area>
+        </div>
+      </>} />
     </div>
     <footer className="orc-pe">
       {tentou && erros.length > 0 && <div className="orc-falta" role="alert" data-teste="orc-falta"><b>Falta para finalizar:</b><ul>{erros.map((e) => <li key={e}>{e}</li>)}</ul></div>}
       {aviso && <p className="of-r" role="alert" data-teste="orc-aviso">{aviso}</p>}
-      {pausando && <div className="orc-motivos" data-teste="orc-motivos"><b>Por que vai pausar?</b>{MOTIVOS.map((m) => <button key={m} type="button" className="of-b gd" disabled={ocupado} onClick={() => void parar(m)}>{m}</button>)}<button type="button" className="of-b" onClick={() => setPausando(false)}>Cancelar</button></div>}
       <div className="orc-botoes">
         <button type="button" className="of-b gd" onClick={() => { void salvar(); fechar(); }} data-teste="orc-voltar">Voltar</button>
         <Imprimir id={id} antes={salvar} />
-        {correndo && <button type="button" className="of-b gd" disabled={ocupado} onClick={() => setPausando(!pausando)} data-teste="orc-pausar">Pausar</button>}
+        {correndo && <button type="button" className="of-b gd" disabled={ocupado} onClick={() => void parar()} data-teste="orc-pausar">Pausar</button>}
+        <span className="orc-obrig" data-teste="orc-obrig">{obrigatorio.length ? <>Falta: {obrigatorio.map(([k, nome]) => <button key={k} type="button" className="of-b" onClick={() => irPara(k)}>{nome}</button>)}</> : "Tudo pronto para finalizar"}</span>
         <button type="button" className="of-b ok orc-finalizar" disabled={ocupado || !correndo} onClick={() => void finalizar()} data-teste="orc-finalizar">{ocupado ? "Aguarde…" : "Finalizar orçamento"}</button>
       </div>
     </footer>

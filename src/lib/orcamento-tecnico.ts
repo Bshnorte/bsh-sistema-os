@@ -29,7 +29,9 @@ export type PecaOrc = {
   /** Não está na lista técnica da máquina: pede a peça que ela substitui ou uma justificativa. */
   fora?: boolean;
   /** Equivalente confirmado pelo técnico: a peça original da máquina que ela substitui. */
-  original?: { codigo: string; nome: string };
+  original?: { codigo: string; nome: string; /** De onde veio a equivalência. */ origem?: string };
+  /** O fabricante trocou o código: o que está na vista e de onde veio a troca. */
+  troca?: { codigo: string; origem: string };
   porque?: string;
 };
 export type ServicoOrc = { id: number | null; codigo: string; nome: string; preco: number; horas: number };
@@ -118,6 +120,17 @@ export function impedimentos(c: ConteudoOrc): string[] {
   if (lugar) e.push(lugar);
   return [...new Set(e)];
 }
+
+/** O que ainda é obrigatório, por área da tela. */
+export const faltaPorArea = (c: ConteudoOrc, soServico: boolean) => {
+  const e = impedimentos(c), laudo = e.some((x) => /laudo/i.test(x)), lugar = erroDoLocal(c.local);
+  return { pecas: (!c.pecas.length && !soServico) || e.some((x) => !/laudo/i.test(x) && x !== lugar), laudo, local: Boolean(lugar) };
+};
+/** O código do desenho, quando é diferente do que vai para o Bling, e de onde veio a troca. */
+export const codigoOriginal = (p: PecaOrc): { codigo: string; origem: string } | null => {
+  const x = p.original ? { codigo: p.original.codigo, origem: p.original.origem ?? "" } : p.troca ?? (p.desenho ? { codigo: p.desenho, origem: "" } : null);
+  return x && p.codigo && !mesmoCodigo(x.codigo, p.codigo) ? x : null;
+};
 
 /** Posição da prateleira: letra e número (B-03), ou um lugar conhecido da loja. O resto não é lugar. */
 const LUGARES = /^(PISO|LOJA|BANCADA|CX|CAIXA|CHAO|CHÃO)([ -]?\d{1,3})?$|^\d PISO$/;

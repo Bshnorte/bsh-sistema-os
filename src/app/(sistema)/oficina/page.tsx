@@ -36,7 +36,7 @@ export default async function PaginaOficina({ searchParams }: { searchParams: Pr
   const coord = x.equipe.find((p) => p.coordenador), titulo = { titulo: "Visão do setor", sub: coord ? `${coord.nome}, coordenador da oficina` : undefined };
   if (d.of.semSql || d.of.erro) return <Tela setor="oficina" {...titulo} dados={d}>{null}</Tela>;
   const periodo = lerPeriodo(await searchParams, hoje), seg = segundaDe(hoje), de = Math.min(seg - 7, periodo.de), ate = seg + 26;
-  const [h, orcadas, tempos] = await Promise.all([carregarHistorico(de), esperando, temposDosOrcamentos(x.agora, x.regras, x.equipe).catch(() => [])]);
+  const [h, orcadas, tempos] = await Promise.all([carregarHistorico(de), esperando, temposDosOrcamentos(x.agora, x.regras, x.equipe, q.pl).catch(() => [])]);
   const dias = diasDoSetor(q, q.pl, h.feitos, de, ate), naTela = dias.filter((y) => y.dia >= seg - 7);
   const inicio = Object.values(h.desde).filter((y): y is number => y != null);
   const usadas = new Set([...naTela.flatMap((y) => y.blocos.map((b) => b.id)), ...criticasDoSetor(q, h.feitos).map((c) => c.id)]);
