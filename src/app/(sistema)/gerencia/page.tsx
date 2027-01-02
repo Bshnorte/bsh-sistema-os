@@ -7,6 +7,7 @@ import {
 } from "@/lib/gerencia";
 import { BotaoResumo } from "../resumo/ResumoOS";
 import { carregarGerencia, type CaixaEstacao, type OsGerencia } from "./dados";
+import { PrevisaoCaixa } from "./PrevisaoCaixa";
 import { AbasGerencia } from "./Abas";
 import { contarParaAprovar } from "./compras/dados";
 import { marcarPassivoConferida, salvarMetas } from "./acoes";
@@ -244,6 +245,8 @@ export default async function PaginaGerencia({ searchParams }: { searchParams: P
         </div>
         <p className="cg-nota" style={{ marginTop: 8 }}>Entradas e saídas das estações vêm das mudanças de situação gravadas pelo sistema desde 11/12/2026 (últimos 7 dias, desde {dataCurta(g.semanaDesde)}).</p>
       </section>
+
+      <PrevisaoCaixa hoje={d.hoje} />
 
       <div className="cg-linha3">
         <section className="cg-cartao" id="lista" data-teste="lista-gerencia">

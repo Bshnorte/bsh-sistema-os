@@ -3,16 +3,21 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { contaDaRecusada, type ContaRecusada, type Destino, type FormaPagamento } from "@/lib/fechamento";
 import { listaExcecao } from "@/lib/orcamento-servidor";
 import { desdeQuando, diaManaus, type Estadia, type Mudanca } from "@/lib/painel";
+import type { Aprovacao } from "@/lib/decisao";
 import type { OsPainel } from "../painel/dados";
 
 // Recusas registradas e a conta (taxa e estadia) das recusadas que seguem na loja. Só leitura.
+/** mao = passada ao Bling à mão (função desligada). "feito" = gravada e conferida lá. */
+export type Envio = "mao" | "fila" | "feito" | "divergente" | "cancelado";
+export type AprovacaoFeita = Aprovacao & { id: number; envio: Envio; erro: string | null; por: string; quem: string; quando: string };
 export type RecusaFeita = {
+  envio: Envio; erro: string | null;
   id: number; motivo: string; detalhe: string | null; destino: Destino; dia: string | null; taxa: number; motoboy: number;
   isenta: boolean; porqueIsentou: string | null; pagamento: FormaPagamento | null; por: string; quem: string; quando: string;
 };
 type LinhaRecusa = {
   id: number; bling_id: number; motivo: string; detalhe: string | null; destino: string; dia: string | null; taxa: number | string; motoboy: number | string;
-  isenta: boolean; porque_isentou: string | null; pagamento: string | null; feito_por: string; feito_em: string;
+  isenta: boolean; porque_isentou: string | null; pagamento: string | null; feito_por: string; feito_em: string; envio?: Envio; erro?: string | null;
 };
 
 /** Recusas valendo, por OS. null = falta rodar o SQL (ou não deu para ler): a tela abre sem o botão da recusa. */
@@ -20,18 +25,36 @@ export async function lerRecusas(ids: number[]): Promise<Map<number, RecusaFeita
   const admin = clienteAdmin();
   const linhas: LinhaRecusa[] = [];
   for (let i = 0; i === 0 || i < ids.length; i += 200) {
-    const { data, error } = await admin.from("fechamento_recusas")
-      .select("id, bling_id, motivo, detalhe, destino, dia, taxa, motoboy, isenta, porque_isentou, pagamento, feito_por, feito_em")
-      .is("desfeito_em", null).in("bling_id", ids.slice(i, i + 200));
+    // "*": antes do SQL da aprovação comercial as colunas do envio ainda não existem.
+    const { data, error } = await admin.from("fechamento_recusas").select("*").is("desfeito_em", null).in("bling_id", ids.slice(i, i + 200));
     if (error) { console.error("[fechamento] recusas:", error.message); return null; }
     linhas.push(...((data ?? []) as LinhaRecusa[]));
   }
-  const autores = [...new Set(linhas.map((l) => l.feito_por))];
-  const { data: pessoas } = autores.length ? await admin.from("usuarios").select("id, nome").in("id", autores) : { data: [] };
-  const nomes = new Map((pessoas ?? []).map((u) => [String(u.id), String(u.nome)]));
+  const nomes = await nomesDe(linhas.map((l) => l.feito_por));
   return new Map(linhas.map((l) => [Number(l.bling_id), {
     id: Number(l.id), motivo: l.motivo, detalhe: l.detalhe, destino: l.destino as Destino, dia: l.dia, taxa: Number(l.taxa), motoboy: Number(l.motoboy),
     isenta: l.isenta, porqueIsentou: l.porque_isentou, pagamento: l.pagamento as FormaPagamento | null, por: l.feito_por, quem: nomes.get(l.feito_por) ?? "Usuário", quando: diaManaus(l.feito_em),
+    envio: l.envio ?? "mao", erro: l.erro ?? null,
+  }]));
+}
+async function nomesDe(ids: string[]): Promise<Map<string, string>> {
+  const { data } = ids.length ? await clienteAdmin().from("usuarios").select("id, nome").in("id", [...new Set(ids)]) : { data: [] };
+  return new Map((data ?? []).map((u) => [String(u.id), String(u.nome)]));
+}
+
+/** Aprovações valendo, por OS. null = falta rodar o SQL: a tela segue como antes. */
+export async function lerAprovacoes(ids: number[]): Promise<Map<number, AprovacaoFeita> | null> {
+  const linhas: Record<string, never>[] = [];
+  for (let i = 0; i === 0 || i < ids.length; i += 200) {
+    const { data, error } = await clienteAdmin().from("fechamento_aprovacoes")
+      .select("id, bling_id, valor, desconto, cheio, brinde, condicao, ja_pago, recebido, a_receber, receber_em, dia, obs, envio, erro, feito_por, feito_em").is("desfeito_em", null).in("bling_id", ids.slice(i, i + 200));
+    if (error) { console.error("[fechamento] aprovações:", error.message); return null; }
+    linhas.push(...((data ?? []) as never[]));
+  }
+  const nomes = await nomesDe(linhas.map((l) => l.feito_por));
+  return new Map(linhas.map((l) => [Number(l.bling_id), {
+    id: Number(l.id), valor: Number(l.valor), desconto: Number(l.desconto), cheio: Number(l.cheio), brinde: l.brinde, condicao: l.condicao, jaPago: Number(l.ja_pago), recebido: Number(l.recebido), aReceber: Number(l.a_receber),
+    receberEm: l.receber_em, dia: l.dia, obs: l.obs, envio: l.envio, erro: l.erro, por: l.feito_por, quem: nomes.get(l.feito_por) ?? "Usuário", quando: diaManaus(l.feito_em),
   }]));
 }
 
