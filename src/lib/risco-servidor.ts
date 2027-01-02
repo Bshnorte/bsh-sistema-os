@@ -1,7 +1,7 @@
 import "server-only";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { avisarEquipe, quadroDaOficina, registrar } from "@/lib/oficina-servidor";
-import { chaveAviso, quando, textoSaida, type Os } from "@/lib/oficina";
+import { chaveAviso, clienteVem, diaDe, quando, textoSaida, type Os } from "@/lib/oficina";
 import { ficaPronta } from "@/lib/programacao";
 import { emRisco } from "@/lib/risco";
 
@@ -26,7 +26,7 @@ export async function rodadaDoRisco(): Promise<void> {
     const { data: vend } = await admin.from("os_bling").select("bling_id, vendedor:bruto->vendedor->id").in("bling_id", firmes.map((o) => o.id));
     const deQuem = new Map(((vend ?? []) as unknown as { bling_id: number; vendedor: unknown }[]).map((v) => [Number(v.bling_id), String(v.vendedor ?? "")])), grupos = new Map<string, Os[]>();
     for (const o of firmes) { const k = deQuem.get(o.id) ?? ""; grupos.set(k, [...(grupos.get(k) ?? []), o]); }
-    const linha = (o: Os) => { const f = ficaPronta(o, q); return `OS ${o.n}, ${o.maq}, ${o.cli}: ${textoSaida(o, agora)}, ${f ? `fica pronta ${quando(f.t, agora)}` : "sem previsão"}.`; }, ditas: string[] = [];
+    const linha = (o: Os) => { const f = ficaPronta(o, q), vem = clienteVem(o, diaDe(agora)), perto = f && vem != null && f.t <= vem ? ", menos de 2 h antes de o cliente poder vir" : ""; return `OS ${o.n}, ${o.maq}, ${o.cli}: ${textoSaida(o, agora)}, ${f ? `fica pronta ${quando(f.t, agora)}${perto}` : "sem previsão"}.`; }, ditas: string[] = [];
     for (const g of grupos.values()) for (let i = 0; i < g.length; i += POR_RECADO) {
       // Quem roda junto não repete: só segue quem conseguiu marcar.
       const { data: meus } = await admin.from("oficina_sugestoes").update({ avisada_em: new Date().toISOString() }).in("chave", g.slice(i, i + POR_RECADO).map(chave)).is("avisada_em", null).select("chave");
