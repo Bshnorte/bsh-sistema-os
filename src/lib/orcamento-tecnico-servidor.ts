@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { blingEscrever, blingGet, ErroBling } from "@/lib/bling";
 import { relerUmaOs, SITUACOES_FINAIS } from "@/lib/bling-situacoes";
 import { chaveCodigo } from "@/lib/makita";
+import { depoisDaDecisao, enviarDecisao, type EnvioDecisao } from "@/lib/decisao-servidor";
 import { avisarEquipe, registrar } from "@/lib/oficina-servidor";
 import { corpoParaPut } from "@/lib/revisao-ia-servidor";
 import { SITUACAO_AGUARDANDO_CONSULTOR, SITUACAO_ORCADA } from "@/lib/revisao-ia";
@@ -138,7 +139,7 @@ export async function mudarLocal(blingId: number, local: string, quem: Pick<Quem
 
 // ───────────── envio ao Bling ─────────────
 
-type Envio = { id: number; bling_id: number; tipo: "orcamento" | "obs"; versao_id: number | null; tentativas: number };
+type Envio = { id: number; bling_id: number; tipo: "orcamento" | "obs" | EnvioDecisao["tipo"]; versao_id: number | null; tentativas: number };
 type Fim = { estado: "feito" | "pendente" | "divergente"; erro?: string; minutos?: number; detalhe?: Record<string, unknown> };
 const semCR = (s: unknown) => String(s ?? "").replace(/\r\n/g, "\n").trim();
 
@@ -217,14 +218,16 @@ export async function processarFila(blingId: number | null = null, limiteMs = 60
     const f = (data as Envio[] | null)?.[0];
     if (!f) return feitos;
     let fim: Fim;
-    try { fim = await (f.tipo === "obs" ? enviarObs : enviarOrcamento)(admin, f); } catch (e) {
+    const decisao = f.tipo === "aprovacao" || f.tipo === "recusa" ? (f as unknown as EnvioDecisao) : null;
+    try { fim = decisao ? await enviarDecisao(admin, decisao) : await (f.tipo === "obs" ? enviarObs : enviarOrcamento)(admin, f); } catch (e) {
       const m = e instanceof Error ? e.message : "erro";
       // Fora do ar ou incerto: tenta de novo, sempre relendo antes. Recusado pelo Bling: alguém precisa ver.
       fim = !recusado(e) ? { estado: "pendente", erro: m, minutos: esperaMin(f.tentativas) } : { estado: "divergente", erro: m };
     }
     const { data: fechou, error: eFim } = await admin.rpc("fila_fechar", { p_id: f.id, p_dono: dono, p_estado: fim.estado, p_erro: fim.erro ?? null, p_minutos: fim.minutos ?? 0, p_detalhe: fim.detalhe ?? null });
     if (eFim) console.error("fila das OS, fechar", f.id, eFim.message);
-    if (fechou) {
+    if (fechou && decisao) { if (fim.estado === "feito") feitos++; await depoisDaDecisao(admin, decisao, fim); }
+    else if (fechou) {
       const o = await lerOrc(admin, f.bling_id).catch(() => null), n = o?.numero ?? String(f.bling_id);
       if (fim.estado === "feito") { feitos++; if (f.tipo === "orcamento") await registrar(admin, "BSH Flow", "Orçamento gravado e conferido no Bling, OS em Orçada", { id: f.bling_id }); await relerUmaOs(f.bling_id).catch(() => false); }
       if (fim.estado === "divergente") await avisarResponsaveis(`OS ${n}: o orçamento ${f.tipo === "obs" ? "está certo, mas a observação interna não foi gravada" : "do técnico está guardado, mas não foi confirmado no Bling"}. ${fim.erro} Nada foi corrigido sozinho. Confira.`, n, f.bling_id);
