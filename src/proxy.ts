@@ -8,7 +8,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // /api/importacao: chamada pela rotina do banco; confere o segredo da carga ela mesma.
 // /api/revisao-ia/rotina: idem (revisão da IA das OS orçadas, mesmo segredo).
 // /api/orcamento-autorizado: o Make pergunta, com chave própria. /api/bling-avisos: o Bling avisa, com assinatura.
-const ROTAS_ABERTAS = ["/login", "/api/importacao", "/api/revisao-ia/rotina", "/api/orcamento-autorizado", "/api/bling-avisos"];
+// /api/robo-estoque: o robô da baixa nativa, com a chave dele.
+const ROTAS_ABERTAS = ["/login", "/api/importacao", "/api/revisao-ia/rotina", "/api/orcamento-autorizado", "/api/bling-avisos", "/api/robo-estoque"];
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

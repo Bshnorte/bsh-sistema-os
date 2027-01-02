@@ -48,11 +48,21 @@ async function lancar(admin: Admin, o: Alvo, autor: string, e: Envio): Promise<{
   }
 }
 
-async function depositoPadrao(): Promise<number> {
-  const r = await blingGet<{ data?: { id: number; situacao?: number; padrao?: boolean }[] }>("/depositos", { limite: 100, pagina: 1 });
+export async function depositoPadrao(): Promise<{ id: number; nome: string }> {
+  const r = await blingGet<{ data?: { id: number; descricao?: string; situacao?: number; padrao?: boolean }[] }>("/depositos", { limite: 100, pagina: 1 });
   const d = (r.data ?? []).find((x) => x.padrao);
   if (!d) throw new Error("Não achei o depósito padrão no Bling.");
-  return Number(d.id);
+  return { id: Number(d.id), nome: String(d.descricao ?? "").trim() };
+}
+
+/** Saldo físico de cada produto no depósito, lido do Bling na hora. */
+export async function lerSaldos(produtos: number[], deposito: number): Promise<Map<number, number>> {
+  const saldo = new Map<number, number>();
+  for (let i = 0; i < produtos.length; i += 50) {
+    const s = await blingGet<{ data?: { produto?: { id: number }; depositos?: { id: number; saldoFisico?: number }[] }[] }>("/estoques/saldos", { "idsProdutos[]": produtos.slice(i, i + 50).map(String) });
+    for (const x of s.data ?? []) if (x.produto) saldo.set(Number(x.produto.id), Number(x.depositos?.find((d) => Number(d.id) === deposito)?.saldoFisico ?? 0));
+  }
+  return saldo;
 }
 
 /** Tira do estoque as peças da OS, lidas do Bling na hora. */
@@ -67,12 +77,8 @@ export async function darSaida(o: Alvo, autor: string): Promise<ResultadoEstoque
   const novas = pecas.filter((p) => !jaSaiu.has(p.produto));
   if (!novas.length) return r;
 
-  const deposito = await depositoPadrao();
-  const saldo = new Map<number, number>();
-  for (let i = 0; i < novas.length; i += 50) {
-    const s = await blingGet<{ data?: { produto?: { id: number }; depositos?: { id: number; saldoFisico?: number }[] }[] }>("/estoques/saldos", { "idsProdutos[]": novas.slice(i, i + 50).map((p) => String(p.produto)) });
-    for (const x of s.data ?? []) if (x.produto) saldo.set(Number(x.produto.id), Number(x.depositos?.find((d) => Number(d.id) === deposito)?.saldoFisico ?? 0));
-  }
+  const { id: deposito } = await depositoPadrao();
+  const saldo = await lerSaldos(novas.map((p) => p.produto), deposito);
   const { lancar: vao, semSaldo } = separarPorSaldo(pecas, saldo, jaSaiu);
   for (const p of semSaldo) r.pendentes.push(`${pecaTexto(p)}: saldo no Bling é ${saldo.get(p.produto) ?? 0}`);
   for (const p of vao) {

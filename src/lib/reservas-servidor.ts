@@ -39,7 +39,9 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
   for (const l of comSacola.data as unknown as { bling_id: number; os_bling: Linha }[]) os.set(Number(l.bling_id), l.os_bling);
   for (const l of (semSaida.data ?? []) as unknown as { os_bling: Linha }[]) os.set(Number(l.os_bling.bling_id), l.os_bling);
   const ids = [...os.keys()];
-  const [pecas, itens, nossas, compradas] = await Promise.all([
+  const [baixadas, pecas, itens, nossas, compradas] = await Promise.all([
+    // Baixa nativa já conferida: a peça saiu do saldo, seja qual for a situação da OS (baixa-nativa.ts).
+    admin.from("oficina_baixas").select("bling_id").eq("tipo", "baixa").eq("estado", "confirmada").is("estornada_em", null).limit(1000),
     porPartes(ids, (l) => admin.from("oficina_pecas").select("*").eq("situacao", "ok").in("bling_id", l)),
     porPartes(ids, (l) => admin.from("os_bling_itens").select("os_bling_id, codigo, nome, quantidade").eq("tipo", "peca").in("os_bling_id", l)),
     porPartes(ids, (l) => admin.from("oficina_os").select("bling_id, sacola").in("bling_id", l)),
@@ -59,6 +61,7 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
     const k = `${c.bling_id}|${c.chave}`, e = (Array.isArray(c.compras_entradas) ? c.compras_entradas[0] : c.compras_entradas) as { situacao: string; saida: string | null };
     entradas.set(k, [...(entradas.get(k) ?? []), { ...e, qtd: Number(c.qtd), origem: `Compra ${c.fornecedor}` }]);
   }
+  const foraDoSaldo = new Set((baixadas.data ?? []).map((b) => Number(b.bling_id)));
   const r: Reservas = {};
   for (const p of pecas) {
     const id = Number(p.bling_id), l = os.get(id)!, origem = String(p.origem ?? "Estoque");
@@ -69,7 +72,7 @@ export const carregarReservas = cache(async (): Promise<Reservas> => {
       sacola: sacola.get(id) ?? null, n: String(l.numero), maq: primeiraLinha(l.equipamento as string) || "Máquina sem nome",
       saida: data && !data.startsWith("0000") ? data.slice(0, 10) : null, qtd, origem,
       // Sem entrada no Bling, a peça ainda não está no saldo: aparece, mas não desconta.
-      conta: e && e.situacao !== "feita" ? false : e?.saida === "falta" || noSaldo(String(l.situacao_nome ?? ""), origem),
+      conta: foraDoSaldo.has(id) || (e && e.situacao !== "feita") ? false : e?.saida === "falta" || noSaldo(String(l.situacao_nome ?? ""), origem),
       ...(e ? { entrada: e.situacao === "sem_nota" ? "nota" as const : e.situacao === "falta" ? "falta" as const : "feita" as const } : {}),
     });
     const lista = origem.startsWith("Compra") ? entradas.get(`${id}|${p.chave}`) ?? [] : [];

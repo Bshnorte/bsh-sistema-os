@@ -76,7 +76,7 @@ export function Busca({ linhas, texto, mudar, abrir, fazer, liberar, mandar, ocu
               {resp?.erro && <p className="of-r">{resp.erro}</p>}
               {vis.length > 0 && <ul className="of-rl">{vis.map((x, i) => (
                 <li key={`${x.n}${i}`}>{x.id != null ? <button type="button" className="of-num" onClick={() => abrir(x.id!)}>{x.n}</button> : <b>{x.n}</b>}<span>{x.titulo}{x.texto && <small>{maiuscula(x.texto)}</small>}</span>
-                  {x.pergunta ? <button type="button" className="of-b" onClick={() => usar(x.pergunta!)}>Esta</button> : x.mandar && x.id != null ? <button type="button" className="of-b" disabled={ocupado} onClick={() => mandar(x.id!)}>Mandar</button> : <span />}</li>
+                  {x.pergunta ? <button type="button" className="of-b" onClick={() => usar(x.pergunta!)}>Esta</button> : x.mandar && x.id != null ? <button type="button" className="of-b" disabled={ocupado} onClick={() => mandar(x.id!)}>Entregar</button> : <span />}</li>
               ))}</ul>}
               {itens.length > vis.length && <button type="button" className="of-ln" onClick={() => setTodas(true)}>Ver mais {itens.length - vis.length}</button>}
               {r?.nota && <p>{r.nota}</p>}

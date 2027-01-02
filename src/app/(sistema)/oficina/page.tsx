@@ -42,7 +42,7 @@ export default async function PaginaOficina({ searchParams }: { searchParams: Pr
         equipe={x.equipe.map((p) => ({ id: p.id, nome: p.nome, auxiliar: p.papel === "auxiliar" }))}
         vistas={Object.fromEntries(x.os.filter((o) => usadas.has(o.id)).map((o) => [o.id, { os: verOs(o, q), busca: o.saida ? textoSaida(o, x.agora).replace(/^sai /, "") : "", pronta: limite(o, x.cal) }]))}
         pecas={pecas.map((o) => ({ id: o.id, n: o.n, maq: o.maq, texto: esperaRemontar(o, x.agora) === "sem data" && o.saida ? "a data venceu há mais de 1 semana" : esperaRemontar(o, x.agora) }))}
-        chegar={[...chegar.map((o) => ({ id: o.id, n: o.n, maq: o.maq, texto: travas(o, q).join(", ").toLowerCase() || "pronta, falta mandar para a oficina" })), ...orcadas]}
+        chegar={[...chegar.map((o) => ({ id: o.id, n: o.n, maq: o.maq, texto: travas(o, q).join(", ").toLowerCase() || "pronta, falta entregar à oficina" })), ...orcadas]}
         hunter={d.eu.perfil === "gestor"}
       />
     </Tela>

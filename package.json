@@ -12,7 +12,7 @@
     "teste:fechamento": "node --experimental-strip-types testes/fechamento.mts && node --experimental-strip-types testes/exemplos-problemas.mts && node --experimental-strip-types testes/fechamento-vendas.mts && node --experimental-strip-types testes/conversa-kommo.mts && node --experimental-strip-types testes/pix.mts && node --experimental-strip-types testes/desconto.mts && node --experimental-strip-types testes/decisao.mts && node --experimental-strip-types testes/arranjo-tela.mts",
     "teste:painel": "node --experimental-strip-types testes/busca-painel.mts && node --experimental-strip-types testes/painel.mts && node --experimental-strip-types testes/painel-filtros.mts && node --experimental-strip-types testes/painel-contatos.mts && node --experimental-strip-types testes/retirada.mts",
     "teste:lista-comercial": "node --experimental-strip-types testes/lista-comercial.mts",
-    "teste:oficina": "node --experimental-strip-types testes/oficina.mts && node --experimental-strip-types testes/oficina-setor.mts && node --experimental-strip-types testes/estoque-os.mts",
+    "teste:oficina": "node --experimental-strip-types testes/oficina.mts && node --experimental-strip-types testes/oficina-setor.mts && node --experimental-strip-types testes/estoque-os.mts && node --experimental-strip-types testes/baixa-nativa.mts",
     "teste:chegadas": "node --experimental-strip-types testes/chegadas.mts",
     "teste:programacao": "node --experimental-strip-types testes/programacao.mts",
     "teste:conducao": "node --experimental-strip-types testes/conducao.mts",
