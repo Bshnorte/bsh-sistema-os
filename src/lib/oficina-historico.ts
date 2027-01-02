@@ -4,6 +4,7 @@ import { clienteAdmin } from "@/lib/supabase/admin";
 import { demolidorGrande, diaDe, esperaRemontar, filaDaSituacao, limite, minutoManaus, MOTIVO_COM_PECA, paraIso, porteDaMaquina, completa, tempoDe, type Quadro, type Tipo } from "@/lib/oficina";
 import { dataOriginal, limiteOrcamento, type Feito, type MudancaData, type Prometido } from "@/lib/oficina-setor";
 import { quadroDaOficina } from "@/lib/oficina-servidor";
+import { CONTATO_TESTE, PESSOA_TESTE } from "@/lib/os-teste";
 
 // O que a oficina já fez e o que tinha prometido (Visão do setor, 25/12/2026). Junta o que foi marcado aqui
 // (oficina_trabalhos) com a troca de situação vista no Bling (os_bling_situacoes). Só leitura.
@@ -55,13 +56,16 @@ export const carregarHistorico = cache(async (deDia: number): Promise<Historico>
 
 async function ler(q: Quadro, deDia: number): Promise<Historico> {
   const admin = clienteAdmin(), { x } = q, desdeIso = paraIso((deDia - FOLGA_DIAS) * 1440);
-  const [trocas, trabalhos, ini1, ini2] = await Promise.all([
+  const [trocas, trabalhos, ini1, ini2, testes] = await Promise.all([
     tudo((a, b) => admin.from("os_bling_situacoes").select("bling_id, situacao_anterior_nome, situacao_nome, visto_em").eq("origem", "mudanca").gte("visto_em", desdeIso)
       .or("situacao_nome.ilike.%conclu%,situacao_nome.ilike.remontado%,situacao_anterior_nome.ilike.%em aberto%").order("id").range(a, b)),
-    tudo((a, b) => admin.from("oficina_trabalhos").select("id, bling_id, tipo, pessoa, fim").eq("resultado", "terminou").gte("fim", desdeIso).order("id").range(a, b)),
+    tudo((a, b) => admin.from("oficina_trabalhos").select("id, bling_id, tipo, pessoa, fim").eq("resultado", "terminou").neq("pessoa", PESSOA_TESTE).gte("fim", desdeIso).order("id").range(a, b)),
     admin.from("os_bling_situacoes").select("visto_em").order("visto_em").limit(1).maybeSingle(),
     admin.from("oficina_trabalhos").select("fim").eq("tipo", "l").eq("resultado", "terminou").order("fim").limit(1).maybeSingle(),
+    admin.from("os_bling").select("bling_id").eq("contato_bling_id", CONTATO_TESTE).order("bling_id", { ascending: false }).limit(1000),
   ]);
+  // OS de teste não conta nos indicadores da oficina.
+  const deTeste = new Set((testes.data ?? []).map((o) => Number(o.bling_id)));
   // Uma vez por OS e processo: vale o primeiro registro.
   const cru = new Map<string, { t: Tipo; id: number; fim: number; quem: string | null }>();
   const por = (t: Tipo, id: number, em: string, quem: string | null) => {
@@ -69,7 +73,7 @@ async function ler(q: Quadro, deDia: number): Promise<Historico> {
     if (!ja) cru.set(k, { t, id, fim, quem }); else cru.set(k, { ...ja, fim: Math.min(ja.fim, fim), quem: ja.quem ?? quem });
   };
   for (const y of trabalhos) por(y.tipo as Tipo, Number(y.bling_id), String(y.fim), String(y.pessoa));
-  for (const y of trocas) { const t = feitoNoBling(y.situacao_anterior_nome, y.situacao_nome); if (t) por(t, Number(y.bling_id), String(y.visto_em), null); }
+  for (const y of trocas) { const t = feitoNoBling(y.situacao_anterior_nome, y.situacao_nome); if (t && !deTeste.has(Number(y.bling_id))) por(t, Number(y.bling_id), String(y.visto_em), null); }
 
   const abertas = new Map(x.os.map((o) => [o.id, o]));
   const ids = [...new Set([...[...cru.values()].map((f) => f.id), ...abertas.keys()])], fechadas = ids.filter((i) => !abertas.has(i));

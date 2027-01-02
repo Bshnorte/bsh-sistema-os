@@ -15,6 +15,7 @@ import { versoesDaMaquina } from "@/lib/biblioteca-servidor";
 import {
   carregarOficina, chaveDaPeca, darSacola, avisarEquipe, gravarOs, quadroDaOficina, registrar, trocarNoBling, type Oficina,
 } from "@/lib/oficina-servidor";
+import { pausar } from "@/lib/relogio-orcamento";
 import { mudarLocal } from "@/lib/orcamento-tecnico-servidor";
 import type { SacolaDaOs } from "@/lib/pecas-da-os";
 import type { Reservas } from "@/lib/reservas";
@@ -687,6 +688,9 @@ export async function comecar(id: number, t: Tipo, pessoa: string): Promise<R> {
     if (t === "r" && !o.taxaOk) throw new Aviso(`A OS ${o.n} está sem a taxa de análise no Bling. Não remonte: o consultor registra o pagamento ou libera sem pagamento no Resumo da OS.`);
     if (t === "r" && esperaRemontar(o, of.entrada.agora)) throw new Aviso(`A OS ${o.n} está sem data para o cliente buscar. Não remonte: o consultor coloca a data primeiro.`);
     if (t === "m" && p.papel === "auxiliar" && !janelas(p, diaDe(of.entrada.agora), of.entrada.cal, "m").length) throw new Aviso(`${p.nome} só monta no sábado.`);
+    // Orçamento feito aqui no sistema pausa sozinho quando a pessoa começa outra máquina (gestor, 01/01/2027).
+    const aberto = of.entrada.emCurso.find((c) => c.pessoa === pessoa && c.t === "o" && c.id !== id);
+    if (aberto && (await admin.from("orcamentos_tecnicos").select("bling_id").eq("bling_id", aberto.id).maybeSingle()).data) { await pausar(admin, aberto.id, `começou a OS ${o.n}`); await registrar(admin, p.nome, `Pausou o orçamento: começou a OS ${o.n}`, { id: aberto.id }); }
     const { error } = await admin.from("oficina_trabalhos").insert({ bling_id: id, tipo: t, pessoa, por: eu.id });
     if (error?.code === "23505") throw new Aviso(of.entrada.emCurso.some((c) => c.pessoa === pessoa) ? `${p.nome} já está com outra máquina. Termine ou pare antes.` : `A OS ${o.n} já está com outra pessoa.`);
     if (error) throw new Error(error.message);

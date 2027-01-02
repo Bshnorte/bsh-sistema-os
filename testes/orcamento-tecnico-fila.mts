@@ -46,7 +46,7 @@ const nova = async (i: number, x: object = {}) => {
 };
 const LAUDO = "Induzido em curto e rolamentos gastos. Troca das peças listadas.";
 const peca = (x: object = {}) => ({ uid: "p1", produtoId: 6002, codigo: "ZT-0001-1", nome: "Rotor", qtd: 2, lista: 50, ...x });
-const fazer = async (id: number, pecas: object[], quem = tec, local = "") => { const o = await T.abrirOrc(id, "aba", quem); return T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas, laudo: LAUDO, local }, quem); };
+const fazer = async (id: number, pecas: object[], quem = tec, local = "B-03") => { const o = await T.abrirOrc(id, "aba", quem); return T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas, laudo: LAUDO, laudoOk: true, local }, quem); };
 const vencer = () => sb.from("os_fila").update({ proxima_em: new Date(Date.now() - 1000).toISOString() }).eq("estado", "pendente");
 const orc = (id: number) => T.lerOrc(sb, id);
 
@@ -83,8 +83,8 @@ for (const [i, modo] of [[2, "antes"], [3, "depois"]] as const) {
 {
   const id = await nova(5); const o = await T.abrirOrc(id, "aba", tec);
   await posta("/__teste/queda", { modo: "fora" });
-  const c = await T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas: [peca()], laudo: LAUDO }, tec);
-  await T.processarFila(id); const f = (await sb.from("os_fila").select("estado, tentativas, erro").eq("bling_id", id).single()).data!;
+  const c = await T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas: [peca()], laudo: LAUDO, laudoOk: true, local: "B-03" }, tec);
+  await T.processarFila(id); const f = (await sb.from("os_fila").select("estado, tentativas, erro").eq("bling_id", id).eq("tipo", "orcamento").single()).data!;
   ok("Bling fora do ar: técnico conclui e o envio espera", c.versao === 1 && f.estado === "pendente" && f.tentativas === 1, f);
   await posta("/__teste/queda", { modo: "" }); await vencer(); await T.processarFila();
   ok("Bling voltou: entra sozinho", (await orc(id)).envio === "confirmado");
@@ -94,7 +94,7 @@ for (const [i, modo] of [[2, "antes"], [3, "depois"]] as const) {
 {
   const id = await nova(6); const o = await T.abrirOrc(id, "aba", tec);
   await posta("/__teste/os-campos", { id, servicos: [{ ...SERV[0], valorUnitario: 150 }], total: 150 });
-  await T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas: [peca()], laudo: LAUDO }, tec); await T.processarFila(id); os = await noBling(id);
+  await T.concluirOrc(id, "aba", o.revisao, { ...o.conteudo, pecas: [peca()], laudo: LAUDO, laudoOk: true, local: "B-03" }, tec); await T.processarFila(id); os = await noBling(id);
   const d = await orc(id), av = (await sb.from("mensagens_chavinha").select("texto")).data;
   ok("divergência: não grava por cima e guarda o orçamento", d.envio === "divergente" && os.pecas.length === 0 && os.total === 150 && d.conteudo.pecas.length === 1, { e: d.envio, os });
   const re = await T.reabrirOrc(id, "aba", tec); const q = await T.concluirOrc(id, "aba", re.revisao, re.conteudo, tec); await T.processarFila(id); os = await noBling(id);
@@ -107,9 +107,12 @@ for (const [i, modo] of [[2, "antes"], [3, "depois"]] as const) {
   const id = await nova(7); const o1 = await T.abrirOrc(id, "aba1", tec), o2 = await T.abrirOrc(id, "aba2", outro);
   ok("segunda pessoa vê quem está editando", o2.editor === "aba1" && o2.editor_nome === "Tecnico");
   ok("segunda pessoa não salva", /Outra pessoa/.test(await erroDe(() => T.salvarOrc(id, "aba2", o2.revisao, o2.conteudo))));
+  const o3 = await T.abrirOrc(id, "aba3", tec), barrada = await erroDe(() => T.salvarOrc(id, "aba1", o1.revisao, o1.conteudo)); await T.abrirOrc(id, "aba1", tec);
+  ok("a mesma pessoa em outra aba continua direto, e a aba antiga não grava por cima", o3.editor === "aba3" && /Outra pessoa/.test(barrada));
   const rev = await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: LAUDO });
   ok("cópia velha não salva", /mudou em outra tela/.test(await erroDe(() => T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "x" }))) && rev === 1);
-  await T.concluirOrc(id, "aba1", rev, { ...o1.conteudo, pecas: [peca()], laudo: LAUDO }, tec);
+  ok("resposta perdida: a mesma tela continua de onde parou", (await T.salvarOrc(id, "aba1", o1.revisao, { ...o1.conteudo, laudo: "y" }, true)) === o1.revisao + 2);
+  await T.concluirOrc(id, "aba1", rev + 1, { ...o1.conteudo, pecas: [peca()], laudo: LAUDO, laudoOk: true, local: "B-03" }, tec);
   // A fila e uma linha da Revisão IA ao mesmo tempo: as duas ficam.
   const [, obs] = await Promise.all([T.processarFila(id), R.gravarObs(id, (t: string) => `${t}\nREVISÃO IA teste`, "REVISÃO IA teste")]);
   await vencer(); await T.processarFila(id); os = await noBling(id);
@@ -186,6 +189,13 @@ for (const [i, sit] of [[21, 635], [22, 968721]] as const) { // tela antiga salv
   await T.processarFila(id); const d = (await orc(id)).envio; await T.ficarComOBling(id, cons);
   const v = (await sb.from("orcamento_versoes").select("tipo, total").eq("bling_id", id).order("versao")).data!;
   ok("ficar com o Bling", d === "divergente" && (await orc(id)).envio === "confirmado" && v[0].tipo === "tecnica" && Number(v[0].total) === 200 && Number(v.at(-1)!.total) === 110 && (await noBling(id)).total === 110, { d, v });
+}
+{ // consultor tira peça do técnico: proposta travada até confirmar com ele; se ela volta, destrava sozinha
+  const id = await nova(23); await fazer(id, [peca()]); await T.processarFila(id);
+  await posta("/__teste/os-campos", { id, pecas: [{ produto: { id: 6003, nome: "Escova", codigo: "ZT00022" }, quantidade: 1, precoLista: 10, valorUnitario: 10 }], total: 110, totalPecas: 10 });
+  await T.conciliarOs(sb, await orc(id), await noBling(id)); const d = await orc(id);
+  await T.resolverPendencia(id, d.pendentes.at(-1).uid, "Janderson confirmou a troca", cons); await T.conciliarOs(sb, await orc(id), await noBling(id)); const e = await orc(id);
+  ok("peça do técnico retirada pede a confirmação dele, uma vez só", d.pendencias === 1 && d.pendentes.at(-1).tipo === "retirada" && e.pendencias === 0 && e.pendentes.length === d.pendentes.length, { d: d.pendentes, e: e.pendentes });
 }
 ok("nenhuma escrita em estoque, pedido ou conta", (await escritas()).every((e) => /^\/ordens\/servico\/\d+(\/situacoes\/\d+)?$/.test(e.caminho)));
 await config({ modo: "desligado", consultores: [] });

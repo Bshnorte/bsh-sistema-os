@@ -432,6 +432,8 @@ export type Entrada = {
   os: Os[]; emCurso: EmCurso[]; equipe: Pessoa[]; cal: Calendario; regras: RegrasOficina; agora: number;
   /** Horários fixados à mão, pela chave do trabalho ("m95000"). */
   travas?: Travas;
+  /** Minutos já trabalhados no orçamento de cada OS, fora o trecho que está correndo: a previsão conta só o que falta. */
+  feito?: ReadonlyMap<number, number>;
   /** true = supõe que as OS ainda sem peça ou sem lavagem também serão montadas (previsão). */
   prever?: boolean;
 };
@@ -453,6 +455,14 @@ export function tempoDe(t: Tipo, m: Pick<Os, "porte" | "demolidor">, R: RegrasOf
   return t === "l" ? (m.porte === "maior" ? R.lavagem_grande_min : R.lavagem_min) : tempoMontar(m.porte, R);
 }
 
+/** O que ainda falta do trabalho. Orçamento que já passou do previsto conta 5 minutos. */
+export const faltaDe = (t: Tipo, id: number, m: Pick<Os, "porte" | "demolidor">, x: Pick<Entrada, "regras" | "feito">): number => { const d = tempoDe(t, m, x.regras), f = t === "o" ? x.feito?.get(id) ?? 0 : 0; return f ? Math.max(5, d - f) : d; };
+/** Quando acaba o que está em andamento. Começou fora do horário da loja e continua fora: conta o relógio, e não o próximo dia útil. */
+export function fimDoAndamento(p: Pessoa, inicio: number, dur: number, t: Tipo, x: Pick<Entrada, "cal" | "agora">): number {
+  const tipo = tipoNaJanela(p, t), fora = (m: number) => !janelas(p, diaDe(m), x.cal, tipo).some(([a, b]) => m >= a && m < b);
+  return Math.max(x.agora, t === "o" && diaDe(inicio) === diaDe(x.agora) && fora(inicio) && fora(x.agora) ? inicio + dur : terminaEm(p, inicio, dur, x.cal, tipo));
+}
+
 /** Lavagem e remontagem do auxiliar têm horário próprio no sábado; técnico não tem. */
 export const tipoNaJanela = (p: Pessoa, t: Tipo): Tipo | undefined => (p.papel === "auxiliar" ? t : undefined);
 const ESTADO_DO: Record<Tipo, Estado> = { o: "orcar", m: "oficina", l: "separar", r: "remontar" };
@@ -468,13 +478,13 @@ export function cadeados(x: Entrada): { ativos: Record<string, { q: string; s: n
   const comecou = new Set(x.emCurso.map((c) => chaveTrab(c.t, c.id)));
   for (const c of x.emCurso) {
     const p = dono.get(c.pessoa), o = mapa.get(c.id);
-    if (p && o) (por[p.id] ??= []).push([c.inicio, Math.max(x.agora, terminaEm(p, c.inicio, tempoDe(c.t, o, x.regras), x.cal, tipoNaJanela(p, c.t)))]);
+    if (p && o) (por[p.id] ??= []).push([c.inicio, fimDoAndamento(p, c.inicio, faltaDe(c.t, c.id, o, x), c.t, x)]);
   }
   for (const [k, v] of travas.sort(([, a], [, b]) => a.s - b.s)) {
     const t = k[0] as Tipo, o = mapa.get(Number(k.slice(1))), p = dono.get(v.q);
     if (!o || o.st !== ESTADO_DO[t] || (t === "l" && o.limpa) || comecou.has(k) || (v.ate != null && x.agora >= v.ate * DIA + FIM)) continue;
     // Passou da hora e ninguém começou: vale o primeiro horário a partir de agora.
-    const s = Math.max(v.s, x.agora), r = p && encaixa(p, s, tempoDe(t, o, x.regras), x.cal, tipoNaJanela(p, t));
+    const s = Math.max(v.s, x.agora), r = p && encaixa(p, s, faltaDe(t, o.id, o, x), x.cal, tipoNaJanela(p, t));
     const cabe = r && (v.s < x.agora || r.s === s) && !(por[v.q] ?? []).some(([a, b]) => r.s < b && r.e > a);
     if (cabe) { ativos[k] = { q: v.q, ...r }; (por[v.q] ??= []).push([r.s, r.e]); } else suspensos.push(k);
   }
@@ -485,7 +495,7 @@ export function programar(x: Entrada): Plano {
   const mapa = new Map(x.os.map((o) => [o.id, o]));
   const tec = x.equipe.filter((p) => p.papel === "tecnico"), aux = x.equipe.filter((p) => p.papel === "auxiliar");
   const dono = new Map(x.equipe.map((p) => [p.id, p]));
-  const dur = (j: Trabalho) => tempoDe(j.t, mapa.get(j.id) ?? { porte: "media", demolidor: false }, x.regras);
+  const dur = (j: Trabalho) => faltaDe(j.t, j.id, mapa.get(j.id) ?? { porte: "media", demolidor: false }, x);
   const cur = new Map(x.emCurso.map((c) => [c.pessoa, c]));
   const ocupadas = new Set(x.emCurso.map((c) => chaveTrab(c.t, c.id)));
   const libera = new Map<number, number>(); // previsão: a montagem só começa depois da lavagem
@@ -513,7 +523,7 @@ export function programar(x: Entrada): Plano {
     };
     return lista.map((j) => {
       const c = cur.get(q), tipo = tipoNaJanela(p, j.t);
-      const feito = c && chaveTrab(c.t, c.id) === j.k ? { s: c.inicio, e: Math.max(terminaEm(p, c.inicio, dur(j), x.cal, tipo), x.agora) } : null;
+      const feito = c && chaveTrab(c.t, c.id) === j.k ? { s: c.inicio, e: fimDoAndamento(p, c.inicio, dur(j), j.t, x) } : null;
       const r = feito ?? vago(Math.max(x.agora, j.t === "m" ? libera.get(j.id) ?? 0 : 0), dur(j), tipo);
       ocupar(r);
       return { ...j, q, ...r, fazendo: Boolean(feito) };

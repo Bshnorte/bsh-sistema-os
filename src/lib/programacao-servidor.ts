@@ -1,4 +1,5 @@
 import "server-only";
+import { PESSOA_TESTE } from "@/lib/os-teste";
 import { cache } from "react";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
@@ -27,7 +28,7 @@ export const locaisDaOficina = cache(async () => new Map([...(await lerLocais(cl
 
 /** O que a oficina já terminou hoje, para a linha do tempo. */
 export async function feitasHoje(agora: number): Promise<FeitaHoje[]> {
-  const admin = clienteAdmin(), { data } = await admin.from("oficina_trabalhos").select("bling_id, tipo, pessoa, inicio, fim, os_bling(numero)").gte("fim", paraIso(diaDe(agora) * 1440)).order("inicio").limit(200);
+  const admin = clienteAdmin(), { data } = await admin.from("oficina_trabalhos").select("bling_id, tipo, pessoa, inicio, fim, os_bling(numero)").neq("pessoa", PESSOA_TESTE).gte("fim", paraIso(diaDe(agora) * 1440)).order("inicio").limit(200);
   return ((data ?? []) as unknown as { bling_id: number; tipo: Tipo; pessoa: string; inicio: string; fim: string; os_bling: { numero: string } | null }[])
     .map((t) => ({ n: String(t.os_bling?.numero ?? ""), t: t.tipo, q: t.pessoa, de: Math.max(minutoManaus(t.inicio), diaDe(agora) * 1440), ate: minutoManaus(t.fim) }));
 }

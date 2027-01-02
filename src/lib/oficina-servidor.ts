@@ -1,6 +1,7 @@
 import "server-only";
 import { comVez } from "@/lib/vez-da-os";
 import { cache } from "react";
+import { lerRelogios, type Relogio } from "@/lib/relogio-orcamento";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { nomesDosClientes } from "@/lib/nomes-clientes";
 import { eventoDaSituacao, receberChegadas, type Chegada } from "@/lib/chegadas";
@@ -13,6 +14,7 @@ import { baixaRecusada, lancaEstoque } from "@/lib/estoque-os";
 import { darSaida, desencontros, devolverSaida } from "@/lib/estoque-os-servidor";
 import { taxaNoBling } from "@/lib/painel";
 import { roboId } from "@/lib/chavinha-aviso";
+import { CONTATO_TESTE, PESSOA_TESTE } from "@/lib/os-teste";
 import {
   AGUARDANDO, ATIVA_NA_OFICINA, chaveAviso, CONSERTAR, dataVelha, deveAguardar, diaDe, diaDoIso, diaIso, filaDaSituacao, demolidorGrande, IMPEDIDA, lerRegras, mesmaSituacao, alertasDoBling, mudaNoBling, porteDaMaquina, minutoManaus, montarQuadro, REGRAS_INICIAIS, sacolaLivre, semDataPrevista,
   type Calendario, type EmCurso, type Entrada, type Os, type Pessoa, type Quadro, type RegrasOficina, type Tipo, type Travas,
@@ -54,7 +56,8 @@ const vazia = (erro: string | null, semSql: boolean): Oficina => ({
 
 export { chaveDaPeca };
 
-export const carregarOficina = cache(async (): Promise<Oficina> => {
+/** `teste` = só as OS TESTE BSH, com a pessoa "teste". A programação real nunca vê essas OS, nem o contrário. */
+export const carregarOficina = cache(async (teste?: true): Promise<Oficina> => {
   const admin = clienteAdmin();
   try {
     const hojeMin = minutoManaus(new Date());
@@ -73,7 +76,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     ]);
     if (eq.error) return vazia(tabelaFaltando(eq.error) ? null : "Não consegui ler a oficina agora. Tente atualizar.", tabelaFaltando(eq.error));
     if (osR.error) throw new Error(osR.error.message);
-    const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila);
+    const linhas = (osR.data ?? []).map((o) => ({ ...o, fila: filaDaSituacao(o.situacao_nome as string) })).filter((o) => o.fila && (Number(o.contato_bling_id) === CONTATO_TESTE) === Boolean(teste));
     const ids = linhas.map((o) => Number(o.bling_id));
     const dataBoa = (v: unknown) => (v && !String(v).startsWith("0000") ? String(v) : null);
     const saidaDe = new Map(linhas.map((o) => [Number(o.bling_id), dataBoa(o.data_prevista)]));
@@ -103,7 +106,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const mParada = new Map<number, Linha>();
     for (const p of paradas) if (!mParada.has(Number(p.bling_id))) mParada.set(Number(p.bling_id), p);
     const pecasDe = montarPecas(pecasR, estados, compras);
-    const equipe = (eq.data ?? []) as Pessoa[];
+    const equipe = teste ? [{ id: PESSOA_TESTE, nome: "Teste", papel: "tecnico", coordenador: false } as Pessoa] : ((eq.data ?? []) as Pessoa[]);
     const nomePessoa = new Map(equipe.map((p) => [p.id, p.nome]));
 
     const os: Os[] = linhas.map((l) => {
@@ -144,7 +147,7 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     });
     // A OS saiu da fila: sacola vazia fica livre; com peça, espera o PCP desfazer (sacolas-servidor.ts).
     const soltas = (presas ?? []).map((p) => Number(p.bling_id)).filter((i) => !os.some((o) => o.id === i && ATIVA_NA_OFICINA.has(o.st)));
-    if (soltas.length) {
+    if (soltas.length && !teste) {
       const cheias = await admin.from("oficina_pecas").select("bling_id").eq("situacao", "ok").in("bling_id", soltas);
       const vazias = cheias.error ? [] : soltas.filter((i) => !cheias.data.some((c) => Number(c.bling_id) === i));
       if (vazias.length) await admin.from("oficina_os").update({ sacola: null }).in("bling_id", vazias);
@@ -159,7 +162,10 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
     const vivos = new Set(ids);
     const emCurso: EmCurso[] = (abertos.data ?? []).filter((t) => vivos.has(Number(t.bling_id)))
       .map((t) => ({ id: Number(t.bling_id), t: t.tipo as Tipo, pessoa: String(t.pessoa), inicio: minutoManaus(String(t.inicio)) }));
-    const entrada: Entrada = { os, emCurso, equipe, cal, regras: lerRegras(p.get("oficina")), agora: hojeMin, travas };
+    // Orçamento pausado ou retomado: a previsão desconta o que já foi trabalhado.
+    const aOrcar = os.filter((o) => o.st === "orcar").map((o) => o.id), relogios = aOrcar.length ? await lerRelogios(admin, aOrcar).catch(() => new Map<number, Relogio>()) : new Map<number, Relogio>();
+    const feito = new Map([...relogios].map(([id, r]) => [id, Math.floor(r.segundos / 60)]));
+    const entrada: Entrada = { os, emCurso, equipe, cal, feito, regras: lerRegras(p.get("oficina")), agora: hojeMin, travas };
     const { os: osNaFila, chegadas } = receberChegadas(entrada, Date.now());
     return {
       semSql: false, erro: null, chegadas, semProgramacao: tabelaFaltando(travasR.error),
@@ -174,8 +180,8 @@ export const carregarOficina = cache(async (): Promise<Oficina> => {
 });
 
 /** O quadro inteiro (programação real e previsão), uma vez por pedido. */
-export const quadroDaOficina = cache(async (): Promise<{ of: Oficina; q: Quadro }> => {
-  const of = await carregarOficina();
+export const quadroDaOficina = cache(async (teste?: true): Promise<{ of: Oficina; q: Quadro }> => {
+  const of = await (teste ? carregarOficina(teste) : carregarOficina());
   return { of, q: montarQuadro(of.entrada) };
 });
 

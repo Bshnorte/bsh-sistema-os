@@ -1,10 +1,11 @@
 import "server-only";
 import { blingGet } from "@/lib/bling";
-import { codigosAtuais, produtosPorCodigo, produtosPorNome } from "@/lib/cotacao-servidor";
-import { chaveDePara } from "@/lib/de-para";
+import { produtosPorCodigo, produtosPorNome } from "@/lib/cotacao-servidor";
+import { chaveDePara, NOME_FONTE, type FonteDePara, type ResultadoDePara } from "@/lib/de-para";
+import { consultarDePara } from "@/lib/de-para-servidor";
 import { chaveCodigo } from "@/lib/makita";
 import { chaveDaPeca } from "@/lib/oficina-servidor";
-import { disponivel, type Disponivel } from "@/lib/orcamento-tecnico";
+import { disponivel, rolamento, type Disponivel } from "@/lib/orcamento-tecnico";
 import { carregarReservas } from "@/lib/reservas-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 
@@ -20,7 +21,10 @@ export async function gravarPecas(l: PecaLida[], em: Date, completa = false): Pr
   }
 }
 
-export type PecaAchada = { produtoId: number; codigo: string; nome: string; preco: number | null; disp: Disponivel | null; /** O código pedido virou este. */ no_lugar_de?: string };
+export type PecaAchada = { produtoId: number; codigo: string; nome: string; preco: number | null; disp: Disponivel | null; /** O código pedido virou este. */ no_lugar_de?: string; /** De onde veio a troca do código. */ origem?: string };
+/** Só o fabricante troca código sozinho. O que a loja escreveu no nome do cadastro vira sugestão, e o técnico confirma. */
+const DO_FABRICANTE = new Set<FonteDePara>(["telecontrol", "planilha_makita", "vista_bosch"]);
+const trocaOficial = (r: ResultadoDePara | undefined) => (r?.caminho.length && !r.laco && !r.divergentes.length && r.caminho.every((p) => DO_FABRICANTE.has(p.fonte)) ? { codigo: r.atualTexto, origem: `O fabricante trocou o código (${[...new Set(r.caminho.map((p) => NOME_FONTE[p.fonte]))].join(", ")})` } : null);
 type Linha = { produto_id: number; codigo: string; chave: string; nome: string; preco: number | null; fisico: number | null; virtual: number | null };
 const daBase = (x: Linha) => ({ produtoId: Number(x.produto_id), codigo: x.codigo, nome: x.nome, preco: Number(x.preco) > 0 ? Number(x.preco) : null, fisico: x.fisico == null ? null : Number(x.fisico), virtual: x.virtual == null ? null : Number(x.virtual) });
 type Crua = ReturnType<typeof daBase>;
@@ -56,16 +60,16 @@ async function comprometidas(codigos: string[], destaOs: number): Promise<Map<st
 }
 
 async function completar(l: Crua[], os: { id: number; n: string }, aoVivo: boolean): Promise<PecaAchada[]> {
-  if (aoVivo) await saldosDeAgora(l).catch(() => {});
+  const velho = !aoVivo || !(await saldosDeAgora(l).then(() => true, () => false));
   const [reservas, comp] = await Promise.all([carregarReservas().catch(() => null), comprometidas(l.map((p) => p.codigo), os.id).catch(() => null)]);
-  return l.map(({ fisico, virtual, ...p }) => ({ ...p, disp: reservas && comp ? disponivel({ fisico, virtual, reservas: reservas[chaveCodigo(p.codigo)], comprometidas: comp.get(chaveCodigo(p.codigo)) ?? 0, n: os.n }) : null }));
+  return l.map(({ fisico, virtual, ...p }) => ({ ...p, disp: reservas && comp ? disponivel({ fisico, virtual, reservas: reservas[chaveCodigo(p.codigo)], comprometidas: comp.get(chaveCodigo(p.codigo)) ?? 0, n: os.n }) : null })).map((p) => (velho && p.disp ? { ...p, disp: { ...p.disp, velho } } : p));
 }
 
 /** Procura pelos códigos exatos, com o de/para. Devolve só o que tem cadastro. */
 export async function pecasPorCodigo(codigos: string[], os: { id: number; n: string }): Promise<Map<string, PecaAchada>> {
   const pedidos = [...new Set(codigos.map((c) => c.trim()).filter(Boolean))].slice(0, 60), admin = clienteAdmin(), saida = new Map<string, PecaAchada>();
   if (!pedidos.length) return saida;
-  const novos = await codigosAtuais(pedidos), querem = pedidos.map((c) => ({ c, tentar: [novos.get(chaveDePara(c)), c].filter((x): x is string => Boolean(x)) }));
+  const trocas = await consultarDePara(pedidos).catch(() => new Map<string, ResultadoDePara>()), querem = pedidos.map((c) => { const novo = trocaOficial(trocas.get(chaveDePara(c))); return { c, origem: novo?.origem ?? "", tentar: [novo?.codigo, c].filter((x): x is string => Boolean(x)) }; });
   const chaves = [...new Set(querem.flatMap((q) => q.tentar.map(chaveCodigo)))], achadas = new Map<string, Crua>();
   const { data } = await admin.from("pecas_base").select(COLUNAS).in("chave", chaves).eq("ativo", true);
   for (const x of (data ?? []) as Linha[]) { const ja = achadas.get(x.chave); if (!ja || (!ja.preco && x.preco)) achadas.set(x.chave, daBase(x)); }
@@ -81,7 +85,7 @@ export async function pecasPorCodigo(codigos: string[], os: { id: number; n: str
   const prontas = new Map((await completar([...new Map([...achadas.values()].map((p) => [p.produtoId, p])).values()], os, true)).map((p) => [chaveCodigo(p.codigo), p]));
   for (const q of querem) {
     const c = q.tentar.find((x) => prontas.has(chaveCodigo(x)));
-    if (c) saida.set(q.c, { ...prontas.get(chaveCodigo(c))!, ...(chaveCodigo(c) === chaveCodigo(q.c) ? {} : { no_lugar_de: q.c }) });
+    if (c) saida.set(q.c, { ...prontas.get(chaveCodigo(c))!, ...(chaveCodigo(c) === chaveCodigo(q.c) ? {} : { no_lugar_de: q.c, origem: q.origem }) });
   }
   return saida;
 }
@@ -104,6 +108,31 @@ export async function buscarPecas(texto: string, os: { id: number; n: string }):
     } catch (e) { if (!l.length) throw e; }
   }
   return completar(l, os, false);
+}
+
+export type Equivalente = PecaAchada & { motivo: string };
+/** O que pode entrar no lugar da peça original. Só sugere: quem confirma é o técnico (gestor, 01/01/2027). */
+export async function equivalentes(original: { codigo: string; nome: string }, os: { id: number; n: string }): Promise<Equivalente[]> {
+  const admin = clienteAdmin(), chave = chaveCodigo(original.codigo), achadas = new Map<string, { p: Crua; motivo: string; peso: number }>();
+  const { data: comp } = chave ? await admin.from("pecas_compativeis").select("compativel_chave, situacao").eq("original_chave", chave) : { data: [] };
+  const fora = new Set((comp ?? []).filter((c) => c.situacao === "nao_serve").map((c) => c.compativel_chave as string)), aprovadas = (comp ?? []).filter((c) => c.situacao === "aprovada").map((c) => c.compativel_chave as string);
+  const por = (l: unknown, motivo: string, peso: number) => { for (const x of (l ?? []) as Linha[]) if (x.chave !== chave && !fora.has(x.chave) && !achadas.has(x.chave)) achadas.set(x.chave, { p: daBase(x), motivo, peso: peso + (/2RS/i.test(x.nome) ? 0 : 0.5) }); };
+  const base = () => admin.from("pecas_base").select(COLUNAS).eq("ativo", true).limit(8);
+  if (aprovadas.length) por((await base().in("chave", aprovadas)).data, "Aprovada pela loja", 0);
+  // O cadastro da loja escreve no nome os códigos que a peça substitui: "ROLAMENTO 629 2RS (210125-4*/F000615004)".
+  const escritas = [...new Set([chave, original.codigo.replace(/[%_,()\\"]/g, "").trim()])].filter((c) => c.length >= 5);
+  for (const c of escritas) por((await base().ilike("nome", `%${c}%`)).data, "O cadastro da loja cita o código original", 1);
+  const n = rolamento(original.nome);
+  if (n) por((await base().ilike("nome", "%rolamento%").ilike("nome", `%${n}%`).ilike("nome", "%2rs%")).data, `Rolamento ${n} 2RS, mesma medida`, 2);
+  const l = [...achadas.values()].sort((a, b) => a.peso - b.peso).slice(0, 6), prontas = await completar(l.map((x) => x.p), os, true);
+  return prontas.map((p) => ({ ...p, motivo: l.find((x) => x.p.produtoId === p.produtoId)!.motivo }));
+}
+/** Pares que a loja já decidiu que não servem. */
+export async function naoServem(pares: { original: string; usada: string }[]): Promise<string[]> {
+  if (!pares.length) return [];
+  const { data, error } = await clienteAdmin().from("pecas_compativeis").select("original_chave, compativel_chave").eq("situacao", "nao_serve").in("original_chave", pares.map((p) => chaveCodigo(p.original)));
+  if (error) throw new Error(error.message);
+  return pares.filter((p) => data.some((d) => d.original_chave === chaveCodigo(p.original) && d.compativel_chave === chaveCodigo(p.usada))).map((p) => p.usada);
 }
 
 /** Aviso do Bling (produto ou estoque). Sem o valor no aviso, a conferência do dia acerta. */

@@ -71,6 +71,10 @@ ok(janelas(G, diaDoIso("2027-01-18"), cal).length === 0 && capacidade(J, diaDoIs
   const p2 = programar(ent([...orc, m], { emCurso: [{ id: orc[0].id, t: "o", pessoa: "adayan", inicio: agora - 10 }] }));
   ok(p2.os.get(orc[1].id)!.o!.q === "adayan", "quem começou a orçar continua orçando");
   ok(p2.por.adayan[0].fazendo && p2.por.adayan[0].e === agora + 30, "em curso termina 30 min depois");
+  const p3 = programar(ent([...orc, m], { emCurso: [{ id: orc[0].id, t: "o", pessoa: "adayan", inicio: agora - 10 }], feito: new Map([[orc[0].id, 25]]) }));
+  ok(p3.por.adayan[0].e === agora + 5, "retomado: a previsão desconta o que já foi trabalhado");
+  const noite = T("2027-01-13T20:00"), p4 = programar(ent([orc[0]], { agora: noite, emCurso: [{ id: orc[0].id, t: "o", pessoa: "adayan", inicio: noite - 10 }] }));
+  ok(p4.os.get(orc[0].id)!.o!.e === noite + 30, "fora do horário da loja conta o relógio", hora(p4.os.get(orc[0].id)!.o!.e));
 }
 {
   const l1 = os("separar", "2027-01-15"), l2 = os("separar", "2027-01-18", { esperaLavar: true }), r = os("remontar", "2027-01-19");

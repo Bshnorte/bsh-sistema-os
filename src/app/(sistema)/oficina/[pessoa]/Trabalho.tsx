@@ -1,15 +1,20 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MOTIVO_COM_PECA, MOTIVOS_PARADA, type Tipo } from "@/lib/oficina";
 import type { OsVista } from "@/lib/oficina-visao";
 import { VistaColorida } from "@/app/(sistema)/revisao-ia/[blingId]/VistaColorida";
-import { lancarDepois, type NaTela } from "../orcamento-acoes";
+import { comecarOrcamento, pausarOrcamento, type NaTela } from "../orcamento-acoes";
+import { maiuscula } from "@/lib/programacao";
+import { PESSOA_TESTE } from "@/lib/os-teste";
+import { Cronometro, insistir } from "./Cronometro";
 import { Orcamento } from "./Orcamento";
+import type { NaFila } from "./OrcPartes";
 import { Janela, Maquina, useAcao } from "../../pcp/ui";
 import { abrirOs, anotarPeca, apagarAnotacao, comecar, desfazerFalta, marcarFalta, parar, terminar, type Detalhe } from "../../pcp/acoes";
 
-export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; /** Prateleira da máquina: vazio = sem local no Bling. */ local: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[]; /** Orçamento feito aqui no sistema. null = como antes, no Bling. */ orc: NaTela | null };
+export type Item = { k: string; t: Tipo; id: number; os: OsVista; horario: string; sub: string; /** Prateleira da máquina: vazio = sem local no Bling. */ local: string; critica: string; fazendo: boolean; falta: { chave: string; nome: string; chega: string | null }[]; /** Prazo do orçamento definido pelo PCP. */ prazo: string; atrasado: boolean; /** Horário na programação de agora, em minutos de Manaus. */ plano: { s: number; e: number } | null; /** Orçamento feito aqui no sistema. null = como antes, no Bling. */ orc: NaTela | null };
 export type Bloco = { chave: string; t: Tipo; dia: number; titulo: string; ini: string; fim: string; itens: Item[] };
 /** OS que não está na sequência desta pessoa: só aparece na busca, dizendo onde está. */
 export type Fora = { id: number; n: string; maq: string; marca: string; onde: string; lavar: boolean; local: string };
@@ -21,13 +26,18 @@ const NOME: Record<Tipo, string> = { o: "Orçamento", m: "Montagem", l: "Lavagem
 const Pegar = ({ local }: { local: string }) => <span className={`of-pegar${local ? "" : " vazia"}`} data-teste="local">{local ? local.toUpperCase() : "sem local"}</span>;
 
 /** Tela de quem trabalha na oficina: a máquina de agora e a sequência. Sem valores. */
-export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados }: { pessoa: Pessoa; blocos: Bloco[]; fora: Fora[]; atual: Item | null; hojeIso: string; falta: string | null; enviados: Item[] }) {
-  const acao = useAcao(), { rodar, ocupado } = acao;
+export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados, comecados }: { pessoa: Pessoa; blocos: Bloco[]; fora: Fora[]; atual: Item | null; hojeIso: string; falta: string | null; enviados: Item[]; /** Orçamentos desta pessoa começados e não finalizados. */ comecados: Item[] }) {
+  const router = useRouter(), acao = useAcao(), { rodar, ocupado } = acao;
   const [janela, setJanela] = useState<{ tipo: "vista" | "terminar" | "parar" | "guardar" | "orcamento"; item: Item } | null>(null);
   const [indisponivel, setIndisponivel] = useState(false);
   const [motivo, setMotivo] = useState("");
   const itens = blocos.flatMap((b) => b.itens), proxima = atual ? null : itens.find((i) => i.orc?.estado !== "rascunho") ?? itens[0] ?? null;
-  const orcar = (item: Item) => setJanela({ tipo: "orcamento", item });
+  const abrirOrc = (item: Item) => setJanela({ tipo: "orcamento", item });
+  // Começar ou retomar liga o cronômetro e já abre a tela; a máquina anterior pausa sozinha.
+  const orcar = (item: Item) => (["nada", "rascunho"].includes(item.orc!.estado) ? rodar(() => insistir(() => comecarOrcamento(item.id, pessoa.id, item.plano)), () => abrirOrc(item)) : abrirOrc(item));
+  const deAgora = (id: number) => [...(atual ? [atual] : []), ...comecados, ...itens].find((i) => i.id === id && i.t === "o");
+  const naFila: NaFila[] = [...comecados.filter((c) => !itens.some((i) => i.k === c.k)), ...itens].map((i) => ({ k: i.k, id: i.id, n: i.os.n, maq: i.os.maq, tipo: NOME[i.t], quando: i.horario ? `${blocos.find((b) => b.itens.includes(i))?.titulo.split(":")[0].toLowerCase() ?? ""} ${i.horario}`.trim() : "", prazo: i.prazo, atrasado: i.atrasado, estado: i.orc?.relogio && !i.orc.relogio.desde ? "pausa" : "", pode: i.t === "o" && Boolean(i.orc) && !(atual && atual.t !== "o") }));
+  const verbo = (i: Item) => (i.orc!.estado === "rascunho" || i.orc!.relogio ? "Retomar" : "Começar");
   // Sábado de manhã o Gabriel monta: a máquina dele abre como a dos técnicos.
   const tec = !pessoa.auxiliar, monta = tec || (atual ?? proxima)?.t === "m";
   const fechar = () => setJanela(null);
@@ -44,20 +54,22 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
       ) : monta && atual ? (
         atual.t === "m" ? <Servico key={atual.k} item={atual} acao={acao} abrir={(tipo) => setJanela({ tipo, item: atual })} /> : (
           <section className="of-cx k" data-teste="maquina-atual"><p className="of-s">{NOME[atual.t]} em andamento</p><h2 className="of-g">OS {atual.os.n}, {atual.os.maq}</h2><p>{atual.os.cli}</p><Pegar local={atual.local} />
-            {atual.orc ? <><p>Desmonte e analise. Quando puder, lance o orçamento aqui ou deixe para depois, junto com outras máquinas.</p>
-              <div className="of-acoes"><button type="button" className="of-b p gd" onClick={() => orcar(atual)} data-teste="abrir-orcamento">{atual.orc.estado === "rascunho" ? "Continuar o orçamento" : "Lançar o orçamento"}</button><button type="button" className="of-b gd" disabled={ocupado} onClick={() => rodar(() => lancarDepois(atual.id, pessoa.id))} data-teste="lancar-depois">Analisei, lanço depois</button></div></> : <>
+            {atual.orc ? <><p className="orc-agora"><b><Cronometro relogio={atual.orc.relogio} /></b> de trabalho{atual.prazo && <>. Prazo do orçamento: <b className={atual.atrasado ? "of-r" : ""}>{atual.prazo}</b></>}</p><p className="of-s" data-teste="atual-horario">{maiuscula(atual.horario)}</p>
+              <div className="of-acoes"><button type="button" className="of-b p gd" onClick={() => abrirOrc(atual)} data-teste="abrir-orcamento">Abrir o orçamento</button><button type="button" className="of-b gd" disabled={ocupado} onClick={() => rodar(() => pausarOrcamento(atual.id, pessoa.id, ""))} data-teste="pausar">Pausar</button></div></> : <>
             <p>Faça o orçamento como hoje, no Bling. Quando acabar, toque em Terminei.</p>
             <div className="of-acoes"><button type="button" className="of-b ok" disabled={ocupado} onClick={() => rodar(() => terminar(atual.id, atual.t, pessoa.id))} data-teste="terminei">Terminei o orçamento</button></div></>}</section>
         )
       ) : monta && proxima && (
-        <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p><Pegar local={proxima.local} />
+        <section className={`of-cx k${proxima.critica ? " r" : ""}`} data-teste="proxima"><p className="of-s">Sua próxima máquina</p><h2 className="of-g">{NOME[proxima.t]}, OS {proxima.os.n}</h2><p><b>{proxima.os.maq}</b></p><p>{proxima.os.cli}. <b>{proxima.sub}</b></p>{proxima.t === "o" && proxima.prazo && <p>Prazo do orçamento: <b className={proxima.atrasado ? "of-r" : ""}>{proxima.prazo}</b></p>}<Pegar local={proxima.local} />
           <PecaACaminho item={proxima} />
-          <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => rodar(() => comecar(proxima.id, proxima.t, pessoa.id))} data-teste="comecar">Começar</button>
+          <div className="of-acoes"><button type="button" className="of-b p" disabled={ocupado} onClick={() => (proxima.orc ? orcar(proxima) : rodar(() => comecar(proxima.id, proxima.t, pessoa.id)))} data-teste="comecar">{proxima.orc ? verbo(proxima) : "Começar"}</button>
             {proxima.t === "m" && <button type="button" className="of-b" onClick={() => setJanela({ tipo: "vista", item: proxima })}>Abrir vista explodida</button>}
-            <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button></div>
+            {pessoa.id !== PESSOA_TESTE && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         </section>
       )}
-      <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
+      {comecados.length > 0 && <section className="of-cx" data-teste="orc-comecados"><h2>Orçamentos começados e não finalizados ({comecados.length})</h2>
+        {comecados.map((i) => <div key={i.k} className="of-entre of-li" data-teste={`comecado-${i.os.n}`}><span><b>OS {i.os.n}</b>, {i.os.maq}<br /><span className="of-s"><Cronometro relogio={i.orc!.relogio} /> de trabalho{i.orc!.relogio?.pausas.length ? `. ${i.orc!.relogio.pausas.at(-1)!.motivo}` : ""}</span>{i.prazo && <span className={i.atrasado ? "of-r" : "of-s"}>. Prazo: {i.prazo}</span>}{i.orc!.falta.length > 0 && <><br /><span className="of-s">Falta: {i.orc!.falta.join(" ")}</span></>}</span><button type="button" className="of-b p" disabled={ocupado} onClick={() => orcar(i)} data-teste={`retomar-${i.os.n}`}>Retomar</button></div>)}</section>}
+      <section className="of-cx" data-teste="sequencia"><div className="of-entre"><h2>Sua sequência</h2>{!tec && falta == null && pessoa.id !== PESSOA_TESTE && <button type="button" className="of-b" onClick={() => setIndisponivel(true)}>Estou indisponível</button>}</div>
         {!tec && <p className="of-s">Limpeza primeiro. A remontagem entra nos horários livres e não precisa lavar. Montagem, só no sábado de manhã.</p>}
         <div className="of-form of-buscaos" role="search"><input ref={campo} type="search" inputMode="numeric" autoComplete="off" aria-label="Buscar OS pelo número" placeholder="Buscar OS pelo número" value={busca} onChange={(e) => setBusca(e.target.value)} data-teste="busca-os" />{busca && <button type="button" className="of-b" onClick={limpar}>Limpar busca</button>}</div>
         {num && !vistos.length && !outras.length && <p data-teste="busca-nada">{num.length < 3 ? "Não está na sua sequência. Digite mais números para procurar nas outras." : `Não achei a OS ${num} entre as que estão em trabalho.`}</p>}
@@ -67,8 +79,8 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
             {b.itens.map((i) => (
               <div key={i.k} className={`of-seq${i.t === "l" && i.os.esperaLavar ? " pisca" : ""}`} data-teste={`seq-${i.os.n}`}>
                 <div><b>OS {i.os.n}</b><Pegar local={i.local} /></div><Maquina maq={i.os.maq} marca={i.os.marca} />
-                <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
-                {tec || i.t === "m" ? <span>{i.orc && i.k !== atual?.k && <button type="button" className="of-b" onClick={() => orcar(i)} data-teste={`orcar-${i.os.n}`}>{i.orc.estado === "rascunho" ? "Continuar orçamento" : "Lançar orçamento"}</button>} {i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
+                <span><b>{i.horario}</b> {i.os.maq}{i.t === "l" && i.os.esperaLavar && <><br /><b className="of-r">Só falta lavar para entrar na montagem</b></>}<br /><span className="of-s">{i.sub}</span>{i.t === "o" && i.prazo && <span className={i.atrasado ? "of-r" : "of-s"}>{i.sub && " · "}prazo {i.prazo}</span>}{i.critica && <span className="of-r"> · {i.critica}</span>}{i.falta.length > 0 && <span className="of-tg a">peça a caminho</span>}</span>
+                {tec || i.t === "m" ? <span>{i.orc && i.k !== atual?.k && <button type="button" className="of-b" disabled={ocupado} onClick={() => orcar(i)} data-teste={`orcar-${i.os.n}`}>{verbo(i)}</button>} {i.fazendo ? <span className="of-tg o">fazendo agora</span> : i.k === proxima?.k ? <span className="of-tg o">próxima</span> : null}</span>
                   : i.t === "l" ? limpa(i.id, i.os.n)
                     : <button type="button" className="of-b ok" onClick={() => setJanela({ tipo: "guardar", item: i })}>Terminei</button>}
               </div>
@@ -79,8 +91,8 @@ export function Trabalho({ pessoa, blocos, fora, atual, hojeIso, falta, enviados
           {outras.map((o) => <div key={o.id} className="of-seq" data-teste={`fora-${o.n}`}><div><b>OS {o.n}</b><Pegar local={o.local} /></div><Maquina maq={o.maq} marca={o.marca} /><span>{o.maq}<br /><span className="of-s">{o.onde}</span></span>{!tec && o.lavar ? limpa(o.id, o.n) : <span />}</div>)}</div>}
       </section>
       {enviados.length > 0 && <section className="of-cx" data-teste="orc-enviados"><h2>Orçamentos concluídos</h2>
-        {enviados.map((i) => <div key={i.k} className="of-entre of-li"><span><b>OS {i.os.n}</b>, {i.os.maq}<br /><span className={`of-tg ${i.orc!.estado === "divergente" ? "r" : "a"}`}>{i.orc!.estado === "divergente" ? "O consultor precisa conferir no Bling" : "Guardado, entrando no Bling"}</span></span><button type="button" className="of-b" onClick={() => orcar(i)}>Corrigir</button></div>)}</section>}
-      {janela?.tipo === "orcamento" && <Janela titulo={`OS ${janela.item.os.n}, orçamento`} fechar={fechar} larga><Orcamento key={janela.item.id} id={janela.item.id} n={janela.item.os.n} pessoa={pessoa.id} fechar={fechar} pronto={(texto) => { fechar(); rodar(async () => ({ ok: texto })); }} /></Janela>}
+        {enviados.map((i) => <div key={i.k} className="of-entre of-li"><span><b>OS {i.os.n}</b>, {i.os.maq}<br /><span className={`of-tg ${i.orc!.estado === "divergente" ? "r" : "a"}`}>{i.orc!.estado === "divergente" ? "O consultor precisa conferir no Bling" : "Orçamento concluído — aguardando sincronização"}</span></span><button type="button" className="of-b" onClick={() => abrirOrc(i)}>Abrir</button></div>)}</section>}
+      {janela?.tipo === "orcamento" && <Orcamento key={janela.item.id} id={janela.item.id} n={janela.item.os.n} pessoa={pessoa} prazo={janela.item.prazo} horarios={{ planejado: janela.item.orc?.relogio ? null : janela.item.plano, previsao: deAgora(janela.item.id)?.fazendo ? deAgora(janela.item.id)!.plano?.e ?? null : null }} fila={naFila} trocarPara={(o) => { const i = deAgora(o); if (i) orcar(i); }} fechar={() => { fechar(); router.refresh(); }} pronto={(texto) => { fechar(); acao.avisar(texto); router.refresh(); }} />}
       {janela?.tipo === "vista" && <Janela titulo={`OS ${janela.item.os.n}, vista explodida`} fechar={fechar} larga><VistaDaOs item={janela.item} acao={acao} /></Janela>}
       {janela?.tipo === "terminar" && <JanelaTerminar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}
       {janela?.tipo === "parar" && <JanelaParar item={janela.item} pessoa={pessoa.id} acao={acao} fechar={fechar} />}

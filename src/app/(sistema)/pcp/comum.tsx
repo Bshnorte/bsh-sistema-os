@@ -5,6 +5,7 @@ import { carregarLotes } from "@/lib/compras-servidor";
 import { carregarSacolas } from "@/lib/sacolas-servidor";
 import { clienteAdmin } from "@/lib/supabase/admin";
 import { noPainel } from "@/lib/oficina-visao";
+import { PESSOA_TESTE } from "@/lib/os-teste";
 import { ddmm, diaDe, hora, semana, sugerir } from "@/lib/oficina";
 import { Abas, type Aba } from "./Abas";
 
@@ -13,9 +14,9 @@ import { Abas, type Aba } from "./Abas";
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 
-export async function dadosDoSetor() {
+export async function dadosDoSetor(teste?: true) {
   const eu = await exigirOficina();
-  return { eu, ...(await quadroDaOficina()) };
+  return { eu, ...(await (teste ? quadroDaOficina(teste) : quadroDaOficina())) };
 }
 type Dados = Awaited<ReturnType<typeof dadosDoSetor>>;
 
@@ -37,7 +38,7 @@ async function abasDoPcp(d: Dados): Promise<Aba[]> {
 export async function Tela({ setor, titulo, sub, dados, children }: { setor: "pcp" | "oficina"; titulo: string; sub?: string; dados: Dados; children: React.ReactNode }) {
   const { of } = dados, falta = of.semSql || of.erro;
   const abas: Aba[] = falta ? [] : setor === "pcp" ? await abasDoPcp(dados)
-    : [{ href: "/oficina", nome: "Visão do setor" }, ...of.entrada.equipe.map((p) => ({ href: `/oficina/${p.id}`, nome: p.nome })), { href: "/agenda-oficina", nome: "Comercial" }];
+    : [{ href: "/oficina", nome: "Visão do setor" }, ...of.entrada.equipe.map((p) => ({ href: `/oficina/${p.id}`, nome: p.nome })), { href: "/agenda-oficina", nome: "Comercial" }, ...(dados.eu.perfil === "gestor" && !of.entrada.equipe.some((p) => p.id === PESSOA_TESTE) ? [{ href: `/oficina/${PESSOA_TESTE}`, nome: "Teste" }] : [])];
   const { agora } = of.entrada, relogio = `${DIAS[semana(diaDe(agora))]}, ${ddmm(diaDe(agora))}, ${hora(agora)}`;
   return (
     <div className="of" data-teste={`tela-${setor}`}>
